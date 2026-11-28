@@ -36,3 +36,7 @@
 ## 2026-11-28 · DataAgent 分析与模型视觉稿
 
 已交付静态评审稿 [经营分析](../design/finesse-dataagent-analysis.png) 和 [数据模型](../design/finesse-dataagent-model.png)。指标与柱高由曜境零售 CSV 重算，模型依据对应样例业务规则。已检查静态画面、数据和文字对比度。等待视觉确认，再确定交互原型与现有路由的接入范围。
+
+## 2026-11-28 · 66 正式源码发布的 Wren 0.18.0 基础镜像
+
+`codex/wren018-formal-runtime` 基于主线 2967af3b。源码构建和应用 Dockerfile 默认使用已在 66 准备的 `dataagent/runtime:20261128-wren018`，源码构建指引记录一次性补建方法。旧镜像及发布控制沿用。本地新基础镜像依赖检查、应用 Dockerfile 默认构建及离线 `image-check` 预检通过，预检使用既有应用 JAR。主线合入后的 66 一键发布待现场验收。

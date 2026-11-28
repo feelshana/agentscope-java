@@ -1,5 +1,5 @@
 # Build context is a generated whitelist of application files, never the repository.
-ARG RUNTIME_IMAGE=dataagent/runtime:20261028
+ARG RUNTIME_IMAGE=dataagent/runtime:20261128-wren018
 FROM ${RUNTIME_IMAGE}
 ARG SOURCE_REVISION
 LABEL org.opencontainers.image.revision=${SOURCE_REVISION} dataagent.application=true

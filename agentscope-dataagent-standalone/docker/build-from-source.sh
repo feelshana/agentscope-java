@@ -24,9 +24,9 @@ docker_cmd=(docker)
 [[ "${DATAAGENT_DOCKER_SUDO:-true}" == false ]] || docker_cmd=(sudo docker)
 d() { "${docker_cmd[@]}" "$@"; }
 builder="${DATAAGENT_BUILDER_IMAGE:-m.daocloud.io/docker.io/library/maven@sha256:f58d59b6273e785ac0a4477f6e9b5ba1d7731c75b906c0f7b34076f1851318cc}"
-runtime="${DATAAGENT_RUNTIME_IMAGE:-dataagent/runtime:20261028}"
+runtime="${DATAAGENT_RUNTIME_IMAGE:-dataagent/runtime:20261128-wren018}"
 d image inspect "$builder" >/dev/null 2>&1 || fail '先拉取Maven3.9.9/JDK17构建镜像'
-d image inspect "$runtime" >/dev/null 2>&1 || fail '已验收runtime镜像不存在'
+d image inspect "$runtime" >/dev/null 2>&1 || fail "缺少运行基础镜像 $runtime，请按 docs/guides/66-source-build.md 准备"
 for ref in "$builder" "$runtime"; do
     [[ "$(d image inspect --format '{{.Os}}/{{.Architecture}}' "$ref")" == linux/amd64 ]] || fail '仅支持已验收linux/amd64镜像'
 done

@@ -950,3 +950,7 @@ Codex 实施对象「更多」单条移除与目录「批量处理」。目录�
 ## 2026-11-28 Asia/Shanghai · 口径账期按原值筛选
 
 用户发现会员表 `period_id` 被生成视图转成日期，问数筛选用不上索引。改为视图原样输出账期列、Cube `period` 作普通维度按原值筛选，`CaliberQueryGate` 相应改写时间检查，验证查询按 `caliber,period` 分组。用 Wren `cube query --sql-only` 与 `dry-plan` 展开、本机 MySQL 8.4 临时库加索引对比执行计划：旧写法全表扫描，新写法 `Index lookup using idx_period`。口径相关 66 项测试通过。用户重新发布后实测问数一次调用 `period:eq:202610`，结果 187,657,138，查询 301ms。
+
+## 2026-11-28 · 正式部署默认 Wren 运行镜像修正
+
+在独立工作区更新源码构建和应用 Dockerfile 的默认镜像，同步两份 66 运维指引及架构说明。在本地 Linux Docker 实测基础镜像安装、pip 依赖与 Wren 预检、默认应用镜像封装及断网 `image-check`，Bash 语法及文档一致性检查通过。合入前执行 Maven clean verify 与 npm ci，前端三个前缀各 188 项通过，后端共 1281 项，零失败、零错误，23 项按运行条件跳过。正式 66 部署待验。
