@@ -575,11 +575,11 @@ export default function ChatPanel({
       if (!request) {
         const controller = new AbortController();
         groupControllers.current.add(controller);
-        request = listGroupPage({ page: groupPage, size: 20, search }, controller.signal)
+        request = listGroupPage({ page: groupPage, size: 20, search, listing: 'CHAT' }, controller.signal)
           .then(result => {
             if (!controller.signal.aborted) {
               groupPages.current.set(key, result);
-              // Bound long-lived chat metadata while retaining the default page for fast reopening.
+              // Bound search metadata while keeping the unfiltered page for local search.
               if (groupPages.current.size > 32) {
                 const oldest = [...groupPages.current.keys()].find(k => k !== JSON.stringify(['', 0]));
                 if (oldest) groupPages.current.delete(oldest);
@@ -601,6 +601,11 @@ export default function ChatPanel({
     // Closing the menu keeps an in-flight request reusable; unmounting aborts it.
     return () => { active = false; window.clearTimeout(timer); };
   }, [groupPickerOpen, groupPage, groupSearch]);
+
+  function openGroupPicker() {
+    groupPages.current.clear();
+    setGroupPickerOpen(true);
+  }
 
   const selectedGroupKey = selectedGroups.join(',');
   useEffect(() => {
@@ -1306,7 +1311,11 @@ export default function ChatPanel({
           <button
             type="button"
             className={`da-kb-select${!kbFrozen && (selectedGroups.length || selectAllGroups || selectedOntology) ? ' is-selected' : ''}${groupPickerOpen ? ' is-open' : ''}`}
-            onClick={() => kbFrozen ? setChatMode('kb') : setGroupPickerOpen(open => !open)}
+            onClick={() => {
+              if (kbFrozen) setChatMode('kb');
+              else if (groupPickerOpen) setGroupPickerOpen(false);
+              else openGroupPicker();
+            }}
             disabled={kbSelectionLocked || restoring || scopeRestoring || busy}
             aria-expanded={groupPickerOpen}
             aria-controls="chat-knowledge-picker"
@@ -1379,7 +1388,7 @@ export default function ChatPanel({
             <span>{webSearchAvailable === false ? '联网搜索不可用' : '联网搜索'}</span>
           </button>
         )}
-        {scopeNotice && <button className="da-btn da-btn-sm" onClick={() => setGroupPickerOpen(true)}>重新选择知识库</button>}
+        {scopeNotice && <button className="da-btn da-btn-sm" onClick={openGroupPicker}>重新选择知识库</button>}
         {effectiveAgentId === 'data-agent' && !ordinaryChat && (
           <span className="da-chat-composer-analysis">
             <AnalysisMenu value={analysisMethod} onChange={setAnalysisMethod} disabledReason={analysisDisabledReason}

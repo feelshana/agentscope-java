@@ -17,8 +17,20 @@ package io.agentscope.dataagent.web.persistence.jpa;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
+import io.agentscope.dataagent.dataset.DatasetException;
+import io.agentscope.dataagent.dataset.KnowledgeBaseAccessService;
+import io.agentscope.dataagent.dataset.KnowledgeBaseAccessService.Listing;
+import io.agentscope.dataagent.dataset.KnowledgeBaseOperations;
+import io.agentscope.dataagent.dataset.MdlCatalog;
+import io.agentscope.dataagent.dataset.PublicKnowledgeBaseService;
+import io.agentscope.dataagent.web.auth.UserStore;
+import jakarta.persistence.EntityManager;
 import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -46,6 +58,7 @@ class DatasetGroupMdlBackfillTest {
     @Autowired private DatasetRepository datasets;
     @Autowired private KnowledgeBaseGrantRepository grants;
     @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private EntityManager entityManager;
 
     /**
      * Inserts a row exactly as a pre-M1 schema left it: NULL mdl_state and NULL mdl_version. The
@@ -143,6 +156,159 @@ class DatasetGroupMdlBackfillTest {
         assertThat(second.getContent())
                 .extracting(DatasetGroupEntity::getId)
                 .containsExactly("sales-2", "sales-1");
+    }
+
+    @Test
+    void automaticExampleClassificationRequiresAnEmptyGroupAndRespectsManualChoice() {
+        saveCandidate("sample", "reader", 1, 0, false);
+        saveCandidate("business", "reader", 2, 0, true);
+        saveCandidate("manual", "reader", 3, 0, false);
+        repository.flush();
+        repository.setExampleKnowledgeBase("manual", false);
+
+        assertThat(repository.markExampleOnFirstImport("sample")).isOne();
+        assertThat(repository.markExampleOnFirstImport("sample")).isZero();
+        assertThat(repository.markExampleOnFirstImport("business")).isZero();
+        assertThat(repository.markExampleOnFirstImport("manual")).isZero();
+        entityManager.clear();
+        assertThat(repository.findById("sample").orElseThrow().isExampleKnowledgeBase()).isTrue();
+        var manual = repository.findById("manual").orElseThrow();
+        assertThat(manual.hasExampleClassification()).isTrue();
+        assertThat(manual.isExampleKnowledgeBase()).isFalse();
+    }
+
+    @Test
+    void administratorDiscoveryFiltersExamplesAndAppliesPinBeforePaginationOnlyInChat() {
+        saveCandidate("pin", "reader", 4, 1, true).setUpdatedAt(Instant.ofEpochSecond(1));
+        saveCandidate("recent", "reader", 1, 1, true).setUpdatedAt(Instant.ofEpochSecond(3));
+        saveCandidate("example", "reader", 2, 1, true).setUpdatedAt(Instant.ofEpochSecond(4));
+        saveCandidate("draft", "reader", 3, 0, false).setUpdatedAt(Instant.ofEpochSecond(2));
+        repository.flush();
+        repository.setExampleKnowledgeBase("example", true);
+        entityManager.clear();
+
+        var users = mock(UserStore.class);
+        when(users.findById("admin"))
+                .thenReturn(
+                        Optional.of(
+                                new UserStore.UserRecord("admin", "admin", "", List.of("admin"))));
+        when(users.findById("reader"))
+                .thenReturn(
+                        Optional.of(
+                                new UserStore.UserRecord("reader", "reader", "", List.of("user"))));
+        var access =
+                new KnowledgeBaseAccessService(
+                        repository, grants, users, mock(KnowledgeBaseOperations.class));
+        var catalog = mock(MdlCatalog.class);
+        var mdl = Optional.of(mock(MdlCatalog.GroupMdl.class));
+        when(catalog.load("pin")).thenReturn(mdl);
+        when(catalog.load("recent")).thenReturn(mdl);
+        var settings = new PublicKnowledgeBaseService(access, repository, entityManager, catalog);
+        assertThatThrownBy(() -> settings.setExample("reader", "example", false))
+                .isInstanceOfSatisfying(
+                        DatasetException.class, e -> assertThat(e.status()).isEqualTo(403));
+        assertThatThrownBy(() -> settings.setPinned("admin", "example", true))
+                .isInstanceOfSatisfying(
+                        DatasetException.class, e -> assertThat(e.status()).isEqualTo(409));
+        assertThatThrownBy(() -> settings.setPinned("admin", "draft", true))
+                .isInstanceOfSatisfying(
+                        DatasetException.class, e -> assertThat(e.status()).isEqualTo(409));
+        settings.setPinned("admin", "pin", true);
+        entityManager.clear();
+
+        var first = access.page("admin", 0, 1, "", "date", false, false, Listing.CHAT, true);
+        assertThat(first.getTotalElements()).isEqualTo(3);
+        assertThat(first.getContent()).extracting(DatasetGroupEntity::getId).containsExactly("pin");
+        assertThat(
+                        access.page("admin", 1, 1, "", "date", false, false, Listing.CHAT, false)
+                                .getContent())
+                .extracting(DatasetGroupEntity::getId)
+                .containsExactly("recent");
+        assertThat(
+                        access.page(
+                                        "admin",
+                                        0,
+                                        20,
+                                        "recent",
+                                        "date",
+                                        false,
+                                        false,
+                                        Listing.CHAT,
+                                        false)
+                                .getContent())
+                .extracting(DatasetGroupEntity::getId)
+                .containsExactly("recent");
+        assertThat(
+                        access.page(
+                                        "admin",
+                                        0,
+                                        20,
+                                        "example",
+                                        "date",
+                                        false,
+                                        false,
+                                        Listing.CHAT,
+                                        false)
+                                .getContent())
+                .isEmpty();
+        assertThat(access.publishedPage("admin", 0).getContent())
+                .extracting(DatasetGroupEntity::getId)
+                .containsExactly("recent", "pin");
+        assertThat(access.publishedPage("reader", 0).getContent())
+                .extracting(DatasetGroupEntity::getId)
+                .containsExactly("example", "recent", "pin");
+        assertThat(
+                        access.page("reader", 0, 20, "", "date", false, false, Listing.CHAT, false)
+                                .getContent())
+                .extracting(DatasetGroupEntity::getId)
+                .containsExactly("example", "recent", "draft", "pin");
+        assertThat(
+                        access.page(
+                                        "admin",
+                                        0,
+                                        20,
+                                        "example",
+                                        "date",
+                                        false,
+                                        false,
+                                        Listing.LIBRARY,
+                                        false)
+                                .getContent())
+                .isEmpty();
+        for (var viewer : List.of("admin", "reader")) {
+            assertThat(
+                            access.page(
+                                            viewer,
+                                            0,
+                                            20,
+                                            "example",
+                                            "date",
+                                            false,
+                                            false,
+                                            Listing.LIBRARY,
+                                            viewer.equals("admin"))
+                                    .getContent())
+                    .extracting(DatasetGroupEntity::getId)
+                    .containsExactly("example");
+            assertThat(access.requireQuery(viewer, "example").getId()).isEqualTo("example");
+        }
+
+        settings.setPinned("admin", "recent", true);
+        entityManager.clear();
+        assertThat(repository.findQueryableAdminPin())
+                .get()
+                .extracting(DatasetGroupEntity::getId)
+                .isEqualTo("recent");
+        assertThat(repository.findById("pin").orElseThrow().isAdminQueryPinned()).isFalse();
+        settings.setExample("admin", "recent", true);
+        entityManager.clear();
+        assertThat(repository.findQueryableAdminPin()).isEmpty();
+        assertThat(repository.findById("recent").orElseThrow().isAdminQueryPinned()).isFalse();
+        settings.setExample("admin", "recent", false);
+        entityManager.clear();
+        assertThat(access.publishedPage("admin", 0).getContent())
+                .extracting(DatasetGroupEntity::getId)
+                .containsExactly("recent", "pin");
     }
 
     private DatasetGroupEntity saveCandidate(

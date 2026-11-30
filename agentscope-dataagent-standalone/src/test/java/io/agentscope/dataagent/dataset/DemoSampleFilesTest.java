@@ -8,6 +8,7 @@ import io.agentscope.dataagent.dataset.parser.ExcelParser;
 import io.agentscope.dataagent.web.onboarding.OnboardingController;
 import io.agentscope.dataagent.web.onboarding.OnboardingService;
 import io.agentscope.dataagent.web.persistence.jpa.ExternalDataSourceRepository;
+import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.util.HashSet;
@@ -32,6 +33,16 @@ class DemoSampleFilesTest {
         assertThat(service.samples()).containsExactly("示例订单.xlsx", "示例客户.xlsx");
         var controller = new OnboardingController(mock(OnboardingService.class), service);
         var customerBytes = controller.sample("示例客户.xlsx").block().getBody();
+        try (var upload = new BufferedInputStream(new ByteArrayInputStream(customerBytes))) {
+            assertThat(DemoDataService.matchesSample(upload)).isTrue();
+            assertThat(upload.readAllBytes()).isEqualTo(customerBytes);
+        }
+        byte[] modified = customerBytes.clone();
+        modified[modified.length - 1] ^= 1;
+        try (var upload = new BufferedInputStream(new ByteArrayInputStream(modified))) {
+            assertThat(DemoDataService.matchesSample(upload)).isFalse();
+            assertThat(upload.readAllBytes()).isEqualTo(modified);
+        }
         var customers = parser.parse(new ByteArrayInputStream(customerBytes), "示例客户.xlsx", 21);
         assertThat(customers.totalRows()).isEqualTo(20);
         // The read-only source seeds from the same files and rejects any other row count.

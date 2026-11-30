@@ -36,18 +36,21 @@ import java.util.List;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 class DatasetImportRollbackTest {
     private DatasetRepository repository;
+    private DatasetGroupRepository groups;
     private DatasetImportService importer;
     private DatasetService service;
 
     @BeforeEach
     void setup() {
         repository = mock(DatasetRepository.class);
+        groups = mock(DatasetGroupRepository.class);
         importer = mock(DatasetImportService.class);
         var props = mock(DatasetStoreProperties.class);
         when(props.url()).thenReturn("jdbc:mysql://localhost/data");
@@ -56,7 +59,7 @@ class DatasetImportRollbackTest {
         service =
                 new DatasetService(
                         repository,
-                        mock(DatasetGroupRepository.class),
+                        groups,
                         mock(DatasetKnowledgeRepository.class),
                         mock(SemanticViewRepository.class),
                         mock(SemanticBusinessRuleRepository.class),
@@ -118,6 +121,27 @@ class DatasetImportRollbackTest {
         TransactionSynchronizationManager.getSynchronizations()
                 .forEach(sync -> sync.afterCompletion(TransactionSynchronization.STATUS_COMMITTED));
         verify(importer, never()).cleanupFailedImport(any(), any());
+    }
+
+    @Test
+    void successfulFirstUploadOfRenamedSampleMarksTheGroup() throws Exception {
+        try (var sample = new ClassPathResource("demo-samples/示例客户.xlsx").getInputStream()) {
+            service.ingest("u", "g", "renamed", null, sample, "renamed.xlsx");
+        }
+        verify(groups).markExampleOnFirstImport("g");
+    }
+
+    @Test
+    void failedSampleUploadLeavesGroupUnclassified() throws Exception {
+        when(importer.importFileForGroup(any(), any(), any(), any(), any(), any()))
+                .thenReturn(
+                        new DatasetImportService.ImportResult(List.of(), 0, "sample", "ds_fresh"));
+        try (var sample = new ClassPathResource("demo-samples/示例客户.xlsx").getInputStream()) {
+            assertThatThrownBy(
+                            () -> service.ingest("u", "g", "renamed", null, sample, "renamed.xlsx"))
+                    .hasMessageContaining("No data rows");
+        }
+        verify(groups, never()).markExampleOnFirstImport(any());
     }
 
     @Test

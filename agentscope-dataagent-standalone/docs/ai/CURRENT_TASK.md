@@ -1,4 +1,14 @@
-# 当前任务 · 合并 liyufan_dev 工作台改版与口径页交互重设计
+# 当前任务 · 示例知识库与问数选库
+
+## 2026-11-30 · 示例知识库与问数选库
+
+`develop-2.0` 从 `origin/develop-2.0` 的 `2b93a3c8` 开始实施 [spec154](../specs/154-knowledge-base-examples-and-chat-pin.md)。用户已授权推送主线，66 尚未部署。在原分支 `codex/architecture-phase1` 撤回未提交的大模型调用日志，保留已提交的前端改版 `c205a1d8`。
+
+- 首次成功导入内置示例数据时自动标记，管理员可在「更多 → 公共知识库」人工修正。管理员的问数入口及默认知识库列表过滤示例，可在列表勾选「显示示例库」。普通用户按授权使用。
+- 问数下拉和新对话按更新时间排序，管理员可单独置顶一个库。代码涉及样例导入、知识库分页、公共库管理和新对话候选。上线前在平台库执行 [0157](../migrations/0157-knowledge-base-presentation-mysql.sql)，既有示例库上线后由用户手动标记。
+- 2026-11-30 发布前在隔离工作区执行 `mvn clean verify -Dfrontend.npm.install.arguments=ci`，后端 1285 项中 23 项按环境条件跳过，其余通过。前端三个前缀各 188 项通过，生产构建和应用打包成功。外部结构测试在隔离 MySQL 8.4.5 迁移后单独通过，Playwright 已用隔离响应核对两种角色的入口。
+
+## 2026-11-26 · 主线合并与口径页改版
 
 2026-11-26，分支 develop-2.0（合并已提交 54d6a425，未推送）。合并前的两条线：[口径资产 P0–P7](archive/CURRENT_TASK-caliber-p7-20261126.md)（已提交 0af2f85a）、[liyufan_dev 知识库工作台改版](archive/CURRENT_TASK-liyufan-workspace-20261126.md)（8d6ab688）。
 
