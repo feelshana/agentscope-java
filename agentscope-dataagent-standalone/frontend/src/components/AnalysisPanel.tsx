@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
 import { ANALYSIS_NAMES } from '../api/chat';
 import type { AnalysisMethod } from '../api/chat';
 import Icon from './Icon';
@@ -25,13 +24,6 @@ export const METHOD_PLACEHOLDERS: Record<MethodChoice, string | null> = {
   forecast: '例如：预测未来 7 天访问次数',
 };
 
-const trigger: CSSProperties = {
-  display: 'inline-flex', alignItems: 'center', gap: 'var(--da-analysis-gap, 6px)', height: 36,
-  padding: '0 var(--da-analysis-padding, 10px)', borderRadius: 8,
-  border: '1px solid var(--da-border)', background: 'var(--da-surface)',
-  color: 'var(--da-text)', fontSize: 13, cursor: 'pointer',
-};
-
 /**
  * The composer's "分析" menu: hidden until opened, so a plain question stays a plain query. A
  * chosen method shows as a removable chip; methods are greyed out with the reason when unusable.
@@ -44,6 +36,7 @@ export function AnalysisMenu({ value, onChange, disabledReason, disabled }: {
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [placement, setPlacement] = useState<'up' | 'down'>('up');
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -51,13 +44,21 @@ export function AnalysisMenu({ value, onChange, disabledReason, disabled }: {
     document.addEventListener('mousedown', close);
     return () => document.removeEventListener('mousedown', close);
   }, [open]);
+  const toggleMenu = () => {
+    if (!open && root.current) {
+      const rect = root.current.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      setPlacement(spaceBelow >= 240 ? 'down' : 'up');
+    }
+    setOpen(o => !o);
+  };
   const chosen = value === 'auto' ? null : value;
   return (
     <div ref={root} className="da-analysis-menu"
       onKeyDown={e => { if (e.key === 'Escape') setOpen(false); }}>
       {chosen ? (
-        <span style={{ ...trigger, cursor: 'default', borderColor: 'var(--da-primary)', background: 'var(--da-primary-soft)', color: 'var(--da-primary)', paddingRight: 4 }}>
-          <button type="button" disabled={disabled} onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open}
+        <span className="da-analysis-chosen">
+          <button type="button" disabled={disabled} onClick={toggleMenu} aria-haspopup="menu" aria-expanded={open}
             style={{ border: 'none', background: 'none', color: 'inherit', font: 'inherit', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6, padding: 0 }}>
             <Icon name="chart" size="sm" />{ANALYSIS_NAMES[chosen]}
           </button>
@@ -65,14 +66,15 @@ export function AnalysisMenu({ value, onChange, disabledReason, disabled }: {
             style={{ border: 'none', background: 'none', color: 'inherit', cursor: 'pointer', width: 24, height: 24, borderRadius: 8, fontSize: 15, lineHeight: '24px' }}>×</button>
         </span>
       ) : (
-        <button type="button" disabled={disabled} onClick={() => setOpen(o => !o)} aria-haspopup="menu" aria-expanded={open} style={trigger}
+        <button type="button" disabled={disabled} onClick={toggleMenu} aria-haspopup="menu" aria-expanded={open}
+          className={`da-analysis-trigger${open ? ' is-open' : ''}`}
           title="指标归因、异常检测、趋势预测">
-          <Icon name="chart" size="sm" />分析<Icon name="chevron" size="sm" />
+          <Icon name="chart" size="sm" /><span>分析</span><span className="da-analysis-caret"><Icon name="chevron" size="sm" /></span>
         </button>
       )}
       {open && (
-        <div role="menu" aria-label="分析方法" style={{ position: 'absolute', bottom: 'calc(100% + 8px)', left: 0, zIndex: 20, width: 300, background: 'var(--da-surface)', border: '1px solid var(--da-border)', borderRadius: 12, boxShadow: '0 8px 24px rgba(20,24,31,0.12)', padding: 6 }}>
-          <div style={{ fontSize: 12, color: 'var(--da-text-muted)', padding: '6px 10px 4px' }}>
+        <div role="menu" aria-label="分析方法" className={`da-analysis-popover is-${placement}`}>
+          <div className="da-analysis-popover-hint">
             {disabledReason ? `暂不可用：${disabledReason}` : '选择后提问，先确认参数再分析'}
           </div>
           {METHODS.map(m => {
@@ -80,9 +82,9 @@ export function AnalysisMenu({ value, onChange, disabledReason, disabled }: {
             return (
               <button key={m} type="button" role="menuitemradio" aria-checked={value === m} aria-disabled={off}
                 onClick={() => { if (!off) { onChange(m); setOpen(false); } }}
-                style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 2, width: '100%', textAlign: 'left', border: 'none', borderRadius: 8, padding: '8px 10px', cursor: off ? 'not-allowed' : 'pointer', background: value === m ? 'var(--da-primary-soft)' : 'transparent', opacity: off ? 0.55 : 1, font: 'inherit' }}>
-                <span style={{ fontSize: 14, fontWeight: 600, color: 'var(--da-text)' }}>{ANALYSIS_NAMES[m]}</span>
-                <span style={{ fontSize: 12, color: 'var(--da-text-muted)' }}>{HINTS[m]}</span>
+                className={`da-analysis-option${value === m ? ' is-selected' : ''}`}>
+                <span className="da-analysis-option-title">{ANALYSIS_NAMES[m]}</span>
+                <span className="da-analysis-option-desc">{HINTS[m]}</span>
               </button>
             );
           })}

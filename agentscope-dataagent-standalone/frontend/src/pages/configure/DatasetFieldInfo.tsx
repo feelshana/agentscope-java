@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { DatasetColumn } from '../../api/datasets';
 import Icon from '../../components/Icon';
+import { readableColumnType } from '../../components/modeling/semanticSnapshot';
 
 /** Non-modal field help stays next to its trigger, including inside the portal iframe. */
 export default function DatasetFieldInfo({ column, anchor, close }: {
@@ -52,6 +53,6 @@ export default function DatasetFieldInfo({ column, anchor, close }: {
     style={position ? { ...position, visibility: 'visible' } : { top: 0, left: 0, visibility: 'hidden' }}>
     <header><strong id="kd-field-help-title">{column.displayName?.trim() || column.originalName || column.name}</strong>
       <button className="kd-info" aria-label="关闭字段说明" onClick={close}><Icon name="close" size="sm" /></button></header>
-    <code>{column.name} · {column.sqlType}</code><p>{column.description || '暂无字段说明'}</p>
+    <code title={column.sqlType}>{column.name} · {readableColumnType(column.sqlType)}</code><p>{column.description || '暂无字段说明'}</p>
   </div>, anchor.closest('dialog') || document.body);
 }

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, useLayoutEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../../components/Icon';
-import { datasetColumnLabel, DatasetFieldsTable, DatasetPreviewTable } from '../../components/DatasetReadOnlyTables';
+import { COLUMN_GROUP_LABELS, columnGroupOf, datasetColumnLabel, DatasetFieldsTable, DatasetPreviewTable, type ColumnGroup } from '../../components/DatasetReadOnlyTables';
+import { readableColumnType } from '../../components/modeling/semanticSnapshot';
 import { type DatasetColumn, type GroupDetail, type Preview, deleteDataset, getPreview, updateColumns, updateDatasetDescription, refreshDatasetSample } from '../../api/datasets';
 import { datasetSource } from './KnowledgeWorkspaceOverview';
 import { knowledgePath, modelingPath, type KnowledgeModelingHost } from './knowledgeWorkspaceRoutes';
@@ -35,7 +36,10 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
   const [fieldDraft, setFieldDraft] = useState<string | null>(null);
   const [descriptionDraft, setDescriptionDraft] = useState<string | null>(null);
   const [showDescriptions, setShowDescriptions] = useState(false);
-  const [viewportCounts, setViewportCounts] = useState({ rows: 0, columnsRight: 0 });
+  const [columnGroup, setColumnGroup] = useState<'all' | ColumnGroup>('all');
+  const [showSystemId, setShowSystemId] = useState(false);
+  const [previewLimit, setPreviewLimit] = useState<20 | 50 | 100>(50);
+  const [viewportCounts, setViewportCounts] = useState({ rows: 0, columnsLeft: 0, columnsRight: 0 });
   const previewScroll = useRef<HTMLDivElement>(null);
   const selected = dataset?.columns.find(column => column.name === selectedName) ?? dataset?.columns[0];
   const dirty = (fieldDraft !== null && fieldDraft !== (selected?.description ?? ''))
@@ -44,17 +48,19 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
   const loadedId = dataset?.id;
   const root = knowledgePath(group.id);
 
+  useEffect(() => { setColumnGroup('all'); setShowSystemId(false); }, [loadedId]);
+
   useEffect(() => {
     if (!loadedId || tab !== 'preview') return;
     const controller = new AbortController();
     setPreviewLoading(true); setPreviewError('');
-    void getPreview(loadedId, 20, controller.signal).then(value => {
+    void getPreview(loadedId, previewLimit, controller.signal).then(value => {
       if (!controller.signal.aborted) setPreview(value);
     }).catch(e => {
       if (!controller.signal.aborted) setPreviewError(messageOf(e));
     }).finally(() => { if (!controller.signal.aborted) setPreviewLoading(false); });
     return () => controller.abort();
-  }, [loadedId, tab]);
+  }, [loadedId, tab, previewLimit]);
 
   const updatePreviewOverflow = useCallback(() => {
     const el = previewScroll.current;
@@ -63,14 +69,23 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
     const top = Math.max(bounds.top, el.querySelector('thead th')?.getBoundingClientRect().bottom ?? bounds.top);
     const bottom = bounds.top + el.clientHeight;
     const right = bounds.left + el.clientWidth;
+    const stickyRight = el.querySelector('thead th:nth-child(2)')?.getBoundingClientRect().right ?? bounds.left + 36;
     const rows = Array.from(el.querySelectorAll('tbody tr')).filter(row => {
       const rect = row.getBoundingClientRect();
       return rect.top >= top - 1 && rect.bottom <= bottom + 1;
     }).length;
-    const columnsRight = Array.from(el.querySelectorAll('thead th:not(.rownum)'))
-      .filter(column => column.getBoundingClientRect().right > right + 1).length;
-    setViewportCounts(current => current.rows === rows && current.columnsRight === columnsRight ? current : { rows, columnsRight });
+    const dataHeaders = Array.from(el.querySelectorAll('thead th:not(.rownum)'));
+    const columnsLeft = dataHeaders.slice(1).filter(column => column.getBoundingClientRect().left < stickyRight - 1).length;
+    const columnsRight = dataHeaders.filter(column => column.getBoundingClientRect().right > right + 1).length;
+    setViewportCounts(current => current.rows === rows && current.columnsLeft === columnsLeft && current.columnsRight === columnsRight
+      ? current : { rows, columnsLeft, columnsRight });
   }, []);
+
+  const scrollPreviewBy = (direction: -1 | 1) => {
+    const el = previewScroll.current;
+    if (!el) return;
+    el.scrollBy({ left: direction * Math.max(240, Math.round(el.clientWidth * 0.7)), behavior: 'smooth' });
+  };
 
   useLayoutEffect(() => {
     const scroll = previewScroll.current;
@@ -80,7 +95,7 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
     if (scroll.firstElementChild) observer.observe(scroll.firstElementChild);
     updatePreviewOverflow();
     return () => observer.disconnect();
-  }, [tab, preview, previewLoading, previewError, search, showDescriptions, updatePreviewOverflow]);
+  }, [tab, preview, previewLoading, previewError, search, showDescriptions, columnGroup, updatePreviewOverflow]);
 
   useLayoutEffect(() => {
     const guard = () => !busy && abandon();
@@ -133,7 +148,7 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
     try {
       await refreshDatasetSample(dataset.id);
       await onChanged();
-      if (tab === 'preview') setPreview(await getPreview(dataset.id, 20));
+      if (tab === 'preview') setPreview(await getPreview(dataset.id, previewLimit));
       setMessage('样本已刷新。');
     } catch (e) { setError(messageOf(e)); }
     finally { setBusy(false); }
@@ -148,11 +163,27 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
     finally { setBusy(false); }
   }
   const filter = search.trim().toLowerCase();
+  const isSystemIdColumn = (column: DatasetColumn) =>
+    column.name.toLowerCase() === 'id' && /^(?:tinyint|smallint|int|bigint|mediumint)\b/i.test(column.sqlType);
+  const hasSystemIdColumn = useMemo(() => preview?.columns.some(isSystemIdColumn) ?? false, [preview]);
   const shownColumnIndices = useMemo(() => preview?.columns.flatMap((column, index) =>
-    column.name.toLowerCase() === 'id' && /^(?:tinyint|smallint|int|bigint|mediumint)\b/i.test(column.sqlType) ? [] : [index]) ?? [], [preview]);
+    !showSystemId && isSystemIdColumn(column) ? [] : [index]) ?? [], [preview, showSystemId]);
+  const allColumns = useMemo(() => preview && dataset ? shownColumnIndices.map(index => {
+    const column = preview.columns[index];
+    return dataset.columns.find(item => item.name === column.name) ?? column;
+  }) : [], [preview, dataset, shownColumnIndices]);
+  const groupCounts = useMemo(() => {
+    const counts: Record<ColumnGroup, number> = { time: 0, dimension: 0, metric: 0 };
+    for (const col of allColumns) counts[columnGroupOf(col)] += 1;
+    return counts;
+  }, [allColumns]);
+  const showColumnGroupBar = allColumns.length > 4 && Object.values(groupCounts).filter(c => c > 0).length >= 2;
+  const visibleColumnPositions = useMemo(() => allColumns.flatMap((col, pos) =>
+    columnGroup === 'all' || columnGroupOf(col) === columnGroup ? [pos] : []), [allColumns, columnGroup]);
+  const columns = useMemo(() => visibleColumnPositions.map(pos => allColumns[pos]), [allColumns, visibleColumnPositions]);
   const rows = useMemo(() => preview?.rows.map((values, index) => ({
-    values: shownColumnIndices.map(position => values[position] ?? null), index,
-  })).filter(row => !filter || row.values.some(value => String(value ?? '').toLowerCase().includes(filter))) ?? [], [preview, filter, shownColumnIndices]);
+    values: visibleColumnPositions.map(pos => values[shownColumnIndices[pos]] ?? null), index,
+  })).filter(row => !filter || row.values.some(value => String(value ?? '').toLowerCase().includes(filter))) ?? [], [preview, filter, shownColumnIndices, visibleColumnPositions]);
   const fields = useMemo(() => dataset?.columns.filter(c =>
     [c.name, c.originalName, c.displayName, c.sqlType, c.description].join(' ').toLowerCase().includes(filter)) ?? [], [dataset, filter]);
   if (!dataset) return <div className="kbw-page">
@@ -164,10 +195,6 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
   const scale = dataset.rowCount == null ? '总行数未统计' : dataset.rowCount.toLocaleString() + ' 行';
   const sampling = dataset.sampling;
   const sampleDate = sampling?.sampledAt ? new Date(sampling.sampledAt).toLocaleString('zh-CN') : '';
-  const columns = preview ? shownColumnIndices.map(index => {
-    const column = preview.columns[index];
-    return dataset.columns.find(item => item.name === column.name) ?? column;
-  }) : [];
   const sampledRows = sampling?.status === 'SUCCESS' ? sampling.sampledRows : preview?.rows.length;
   const metadata = [
     ['所属知识库', group.name], ['来源类型', datasetSource(dataset)], ['来源文件 / 表', dataset.sourceFileName || '—'],
@@ -201,6 +228,16 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
           {item.title}{item.key === 'fields' && <small>{dataset.columns.length}</small>}
         </button>)}</div>
       {tab === 'preview' && <div className="kd-preview-options">
+        {showColumnGroupBar && <div className="kd-col-groups" role="group" aria-label="列分组筛选">
+          <button type="button" className="kd-col-group-btn" aria-pressed={columnGroup === 'all'} onClick={() => setColumnGroup('all')}>
+            全部列<small>{allColumns.length}</small>
+          </button>
+          {(['time', 'dimension', 'metric'] as const).filter(g => groupCounts[g] > 0).map(g => (
+            <button key={g} type="button" className="kd-col-group-btn" aria-pressed={columnGroup === g} onClick={() => setColumnGroup(g)}>
+              {COLUMN_GROUP_LABELS[g]}<small>{groupCounts[g]}</small>
+            </button>
+          ))}
+        </div>}
         {external && <div className="kd-sample-summary" role="status"><Icon name="info" size="sm" /><span>
           {sampling?.status === 'SUCCESS' ? '采样 ' + sampling.sampledRows + ' 行 · 仅供观察' + (sampleDate ? ' · ' + sampleDate : '')
             : sampling?.status === 'FAILED' ? '采样失败，已保留表结构。' : sampling?.status === 'DISABLED' ? '采样已关闭。' : '尚无有效采样摘要。'}
@@ -215,13 +252,32 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
       {tab === 'preview' && <div className="kd-table-card kbw-preview">
         {previewLoading ? <div className="kw-empty" role="status">加载数据预览…</div>
           : previewError ? <div className="kw-empty" role="alert">{previewError}</div>
-            : <div className="kd-preview-frame" data-more-columns={viewportCounts.columnsRight > 0 || undefined}><div className="kw-table-scroll kd-preview-scroll" ref={previewScroll} onScroll={updatePreviewOverflow} tabIndex={0} role="region" aria-label="数据预览表">
-              <DatasetPreviewTable columns={columns} rows={rows} showDescriptions={showDescriptions} />
+            : <div className="kd-preview-frame" data-more-left={viewportCounts.columnsLeft > 0 || undefined} data-more-columns={viewportCounts.columnsRight > 0 || undefined}><div className="kw-table-scroll kd-preview-scroll" ref={previewScroll} onScroll={updatePreviewOverflow} tabIndex={0} role="region" aria-label="数据预览表">
+              <DatasetPreviewTable columns={columns} rows={rows} showDescriptions={showDescriptions} showColumnGroups={showColumnGroupBar} />
               {!rows.length && <div className="kw-empty">{filter ? '当前样本没有匹配的数据' : '暂无数据行'}</div>}
             </div></div>}
         <footer className="kw-tablebottom">
-          <span title={`当前预览共 ${rows.length} 行`}>显示 {previewLoading || previewError ? 0 : viewportCounts.rows} 行{sampledRows !== undefined && ` · 采样自 ${sampledRows} 行`} · {dataset.rowCount == null ? scale : `总行数 ${scale}`}</span>
-          {viewportCounts.columnsRight > 0 && !previewLoading && !previewError && <span>向右滚动查看其余 {viewportCounts.columnsRight} 列</span>}
+          <div className="kd-preview-meta">
+            <span title={`当前预览共 ${rows.length} 行`}>显示 {previewLoading || previewError ? 0 : viewportCounts.rows}/{rows.length} 行{sampledRows !== undefined && ` · 采样自 ${sampledRows} 行`} · {dataset.rowCount == null ? scale : `总行数 ${scale}`}{columnGroup !== 'all' && ` · ${COLUMN_GROUP_LABELS[columnGroup]}列 ${columns.length}/${allColumns.length}`}</span>
+            {hasSystemIdColumn && (
+              <button type="button" className="kd-inline-toggle" onClick={() => setShowSystemId(v => !v)}>
+                {showSystemId ? '隐藏系统主键 id' : '已隐藏系统主键 id · 显示'}
+              </button>
+            )}
+            <span className="kd-limit-switch" role="group" aria-label="预览行数">
+              {([20, 50, 100] as const).map(limit => (
+                <button key={limit} type="button" aria-pressed={previewLimit === limit} disabled={previewLoading}
+                  onClick={() => setPreviewLimit(limit)}>{limit} 行</button>
+              ))}
+            </span>
+          </div>
+          {!previewLoading && !previewError && (viewportCounts.columnsLeft > 0 || viewportCounts.columnsRight > 0) && (
+            <span className="kd-scroll-nav">
+              <button type="button" className="kd-scroll-btn" disabled={viewportCounts.columnsLeft === 0} onClick={() => scrollPreviewBy(-1)}>‹ 左移</button>
+              <span>{viewportCounts.columnsRight > 0 ? `右侧还有 ${viewportCounts.columnsRight} 列` : `已至最右 · 左侧 ${viewportCounts.columnsLeft} 列`}</span>
+              <button type="button" className="kd-scroll-btn" disabled={viewportCounts.columnsRight === 0} onClick={() => scrollPreviewBy(1)}>右移 ›</button>
+            </span>
+          )}
         </footer>
       </div>}
       {tab === 'fields' && <div className="kbw-field-layout">
@@ -236,7 +292,7 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
         <aside className="kbw-card kbw-card-pad kbw-field-inspector" aria-label="字段详情">
           <h2><Icon name="terms" size="sm" />{selected ? datasetColumnLabel(selected) : '字段说明'}</h2>
           {selected ? <dl className="kbw-meta-list"><div><dt>字段名称</dt><dd><code>{selected.name}</code></dd></div>
-            <div><dt>原字段名称</dt><dd>{selected.originalName || '—'}</dd></div><div><dt>数据类型</dt><dd><code>{selected.sqlType}</code></dd></div></dl>
+            <div><dt>原字段名称</dt><dd>{selected.originalName || '—'}</dd></div><div><dt>数据类型</dt><dd><span className="kw-type" title={selected.sqlType}>{readableColumnType(selected.sqlType)}</span></dd></div></dl>
             : <p>选择字段，查看类型和业务说明。</p>}
           {canManage ? <form onSubmit={event => { event.preventDefault(); void saveField(); }}
                 onKeyDown={event => {

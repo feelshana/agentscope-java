@@ -22,7 +22,7 @@
 @media (prefers-reduced-motion:reduce) { .da-composer-submit-face { transition:none; } }
 @media (max-width:760px),(pointer:coarse) { .answer-action-button { width:44px; height:44px; } }
 .da-chat-thread-region { position:relative; flex:1; min-height:0; display:flex; min-width:0; }
-.da-chat-jump { position:absolute; bottom:18px; left:50%; transform:translateX(-50%); z-index:2; }
+.da-chat-jump { position:absolute; bottom:18px; right:28px; z-index:2; }
 .da-chat-jump-button { display:grid; place-items:center; width:40px; height:40px; padding:0; border:1px solid #e4e5ec; border-radius:50%; background:var(--da-surface); color:#555968; cursor:pointer; box-shadow:0 2px 5px #20233808,0 7px 20px #20233812; }
 .da-chat-jump-button .da-icon { width:18px; height:18px; }
 .da-chat-jump-button:hover { color:var(--da-primary); border-color:#d7d2e6; box-shadow:0 3px 7px #2023380a,0 9px 24px #20233816; }

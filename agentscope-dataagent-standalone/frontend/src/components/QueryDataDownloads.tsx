@@ -8,7 +8,7 @@ export default function QueryDataDownloads({ files }: { files: QueryDataFile[] }
   const [error, setError] = useState<string | null>(null);
   if (files.length === 0) return null;
   return (
-    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, marginTop: 10 }}>
+    <>
       {files.map((f, i) => {
         const url = fileUrl(f.href);
         if (!url) return null;
@@ -22,6 +22,6 @@ export default function QueryDataDownloads({ files }: { files: QueryDataFile[] }
         </button>;
       })}
       {error && <span role="alert" style={{ fontSize: 12, color: 'var(--da-warn)' }}>{error}</span>}
-    </div>
+    </>
   );
 }

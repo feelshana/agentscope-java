@@ -81,6 +81,14 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 9px;
 }
+@container chat-main (max-width: 960px) {
+  .da-ob-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .da-ob-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .da-ob-step {
   position: relative;
   display: flex;
@@ -169,14 +177,16 @@
   color: var(--da-primary);
 }
 .da-ob-step.is-current .da-ob-step-action {
-  min-height: 29px;
-  padding: 4px 8px;
+  min-height: 28px;
+  padding: 4px 10px;
   border-radius: 8px;
-  background: var(--da-primary);
-  color: #fff;
+  border: 1px solid rgba(91, 75, 214, 0.28);
+  background: var(--da-primary-subtle, #f3f0ff);
+  color: var(--da-primary);
 }
 .da-ob-step.is-current .da-ob-step-action:hover {
-  background: var(--da-primary-hover);
+  background: rgba(91, 75, 214, 0.14);
+  border-color: rgba(91, 75, 214, 0.45);
 }
 .da-ob-step-state {
   margin-top: 6px;

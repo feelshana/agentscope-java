@@ -18,12 +18,21 @@ export default function LoginPage() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    const trimmedUser = username.trim();
+    if (!trimmedUser || !password) {
+      setError('请输入用户名和密码');
+      return;
+    }
     setError('');
     setLoading(true);
     try {
-      const res = await login(username, password);
+      const res = await login(trimmedUser, password);
       saveToken(res.token);
-      navigate('/chat', { replace: true });
+      const from = (location.state as { from?: { pathname?: string; search?: string; hash?: string } } | null)?.from;
+      const target = from?.pathname && from.pathname.startsWith('/') && !from.pathname.startsWith('/login')
+        ? `${from.pathname}${from.search ?? ''}${from.hash ?? ''}`
+        : '/chat';
+      navigate(target, { replace: true });
     } catch {
       setError('用户名或密码不正确');
     } finally {
@@ -88,7 +97,7 @@ export default function LoginPage() {
           <div>
             <span className="da-eyebrow">Sign in</span>
             <div className="da-page-title" style={{ fontSize: 22 }}>
-              登录红海DataAgent
+              登录红海 DataAgent
             </div>
           </div>
           <div>

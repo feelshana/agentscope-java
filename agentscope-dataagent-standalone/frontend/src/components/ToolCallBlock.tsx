@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import Icon, { IconName } from './Icon';
 import { officialToolName, wrenToolLabel } from '../utils/wrenToolPresentation';
 import { inspectResult } from '../utils/toolInspectorPresentation';
+import type { TraceToolEntry } from '../utils/chatTrace';
 
 export interface ToolInspectPayload {
   id: string;
@@ -13,6 +14,8 @@ export interface ToolInspectPayload {
 
 interface Props {
   finished?: boolean;
+  /** True when this failed call was superseded by a later successful call in a non-failed turn. */
+  recovered?: boolean;
   toolName: string;
   toolCallId: string;
   input?: string;
@@ -108,6 +111,7 @@ export function toolIcon(name: string, input?: string): IconName {
 
 export default function ToolCallBlock({
   finished = false,
+  recovered = false,
   toolName,
   toolCallId,
   input,
@@ -118,6 +122,7 @@ export default function ToolCallBlock({
   const running = !finished && result === undefined;
   const failed = !running && inspectResult(toolName, result).state === 'error';
   const label = wrenToolLabel(toolName, input) ?? toolLabel(toolName);
+  const statusClass = failed ? (recovered ? ' recovered' : ' failed') : '';
 
   return (
     <div className="da-toolcall">
@@ -132,15 +137,17 @@ export default function ToolCallBlock({
           <Icon name={toolIcon(toolName, input)} size="sm" />
         </span>
         <span className="da-toolcall-name">{label}</span>
-        <span className={`da-toolcall-status${failed ? ' failed' : ''}`}>
+        <span className={`da-toolcall-status${statusClass}`}>
           {unconfirmed ? '结果未确认' : running ? (
             <>
               <span className="da-dot" />运行中
             </>
           ) : failed ? (
-            <>
-              <Icon name="close" size="sm" />失败
-            </>
+            recovered ? '已重试' : (
+              <>
+                <Icon name="close" size="sm" />失败
+              </>
+            )
           ) : (
             <Icon name="check" size="sm" />
           )}
@@ -149,6 +156,67 @@ export default function ToolCallBlock({
           <Icon name="chevron" size="sm" />
         </span>
       </button>
+    </div>
+  );
+}
+
+/** Collapsible group for consecutive failed attempts of the same tool to prevent trace flooding. */
+export function ToolRetryGroup({
+  toolName,
+  input,
+  tools,
+  recovered = false,
+  finished = true,
+  onInspect,
+}: {
+  toolName: string;
+  input?: string;
+  tools: TraceToolEntry[];
+  recovered?: boolean;
+  finished?: boolean;
+  onInspect?: (t: ToolInspectPayload) => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const label = wrenToolLabel(toolName, input) ?? toolLabel(toolName);
+
+  return (
+    <div className="da-toolcall da-retry-group">
+      <button
+        type="button"
+        className="da-toolcall-head"
+        aria-expanded={expanded}
+        onClick={() => setExpanded(v => !v)}
+        title={expanded ? '收起重复尝试明细' : '展开查看每次尝试明细'}
+      >
+        <span style={{ color: 'var(--da-text-muted)', display: 'inline-flex' }}>
+          <Icon name={toolIcon(toolName, input)} size="sm" />
+        </span>
+        <span className="da-toolcall-name">{label}</span>
+        <span className={`da-toolcall-status${recovered ? ' recovered' : ' failed'}`}>
+          {recovered ? `已重试 ${tools.length} 次` : `连续失败 ${tools.length} 次`}
+        </span>
+        <span className={`da-trace-chevron${expanded ? ' open' : ''}`} aria-hidden="true">
+          <Icon name="chevron" size="sm" />
+        </span>
+      </button>
+      {expanded && (
+        <div className="da-retry-group-list">
+          {tools.map((t, index) => (
+            <div key={t.id} className="da-retry-group-item">
+              <span className="da-retry-group-idx">#{index + 1}</span>
+              <ToolCallBlock
+                toolName={t.name}
+                toolCallId={t.id}
+                input={t.input}
+                result={t.result}
+                finished={finished}
+                recovered={recovered}
+                onInspect={onInspect}
+              />
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

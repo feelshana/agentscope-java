@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Navigate } from 'react-router-dom';
+import { Navigate, useLocation } from 'react-router-dom';
 import { AUTH_EXPIRED_EVENT, getEntryOptions, getToken, me, clearToken, watchSessionExpiry } from '../api/auth';
 import { appPath } from '../api/paths';
 import { readBiAccount } from '../utils/biAccount';
@@ -7,6 +7,7 @@ import BiEntryPage from '../pages/BiEntryPage';
 
 /** Validate cached credentials before mounting protected pages or fetching their data. */
 export default function SessionGate({ children }: { children: React.ReactElement }) {
+  const location = useLocation();
   const [hadToken] = useState(() => Boolean(getToken()));
   const [state, setState] = useState<'checking' | 'ready' | 'expired' | 'error'>(
     () => getToken() ? 'checking' : 'expired',
@@ -35,7 +36,7 @@ export default function SessionGate({ children }: { children: React.ReactElement
   }, [attempt]);
   useEffect(() => state === 'ready' ? watchSessionExpiry() : undefined, [state]);
   if (state === 'expired') return getEntryOptions().passwordLoginEnabled
-    ? <Navigate to="/login" replace state={{ sessionExpired: hadToken }} />
+    ? <Navigate to="/login" replace state={{ sessionExpired: hadToken, from: location }} />
     : <BiEntryPage receive={!hadToken && Boolean(getEntryOptions().biAccountLoginEnabled)} />;
   if (state === 'ready') return children;
   if (state === 'checking') return null;

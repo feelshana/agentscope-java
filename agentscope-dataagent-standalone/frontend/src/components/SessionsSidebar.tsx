@@ -2,8 +2,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Brand, { BrandMark } from './Brand';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ACTIVE_AGENT_ID } from '../api/activeAgent';
-import { apiFetch, getToken, isAdmin } from '../api/auth';
+import { apiFetch, clearToken, getEntryOptions, getToken, isAdmin } from '../api/auth';
 import { InboxEntry, deleteSession, inboxPage } from '../api/sessions';
+import { setHelpOpen } from '../api/onboarding';
 import Icon, { IconName } from './Icon';
 import { OnboardingSidebarEntry } from './Onboarding';
 
@@ -17,8 +18,6 @@ interface UtilityItem {
 const NAV_ITEMS: UtilityItem[] = [
   { label: '知识库', path: '/configure/datasets', icon: 'book' },
   { label: '仪表盘', path: '/dashboards', icon: 'chart' },
-  // spec092: modeling is reviewed and published per knowledge base; give it its own entry.
-  { label: '语义模型', path: '/configure/modeling', icon: 'model' },
   { label: '例行任务', path: '/configure/scheduled-tasks', icon: 'calendar' },
 ];
 
@@ -66,6 +65,15 @@ function relTime(ms: number): string {
   return `${Math.floor(diff / 86_400_000)} 天前`;
 }
 
+function compactTime(ms: number): string {
+  const diff = Date.now() - ms;
+  if (diff < 60_000) return '刚刚';
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}分前`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}时前`;
+  const d = new Date(ms);
+  return `${d.getMonth() + 1}/${d.getDate()}`;
+}
+
 export interface SessionsSidebarProps {
   refreshKey: number;
   /** Icon-only rail; the modeling workbench starts collapsed to give the work area the width. */
@@ -76,9 +84,9 @@ export interface SessionsSidebarProps {
 export default function SessionsSidebar({ refreshKey, collapsed = false, onNewChat }: SessionsSidebarProps) {
   const navigate = useNavigate();
   const location = useLocation();
-  const navigationItems = location.pathname.startsWith('/knowledge-bases/')
-    ? NAV_ITEMS.filter(item => item.path !== '/configure/modeling') : NAV_ITEMS;
-  const moreActive = ['/more', '/workspace', '/admin/models', '/admin/public-knowledge-bases', '/admin/bi-sync', '/admin/conversation-history', '/admin/global-administrators'].includes(location.pathname);
+  const navigationItems = NAV_ITEMS;
+  const moreActive = ['/more', '/workspace', '/admin/models', '/admin/public-knowledge-bases', '/admin/conversation-history', '/admin/administrators'].includes(location.pathname)
+    || location.pathname.startsWith('/admin/bi-sync');
   const isNavigationActive = (path: string) => location.pathname.startsWith(path)
     || (path === '/configure/datasets' && location.pathname === '/configure/datasources');
   const [searchParams] = useSearchParams();
@@ -90,6 +98,8 @@ export default function SessionsSidebar({ refreshKey, collapsed = false, onNewCh
   const [loading, setLoading] = useState(true);
   const [retryNonce, setRetryNonce] = useState(0);
   const [batchMode, setBatchMode] = useState(false);
+  const [historySearchOpen, setHistorySearchOpen] = useState(false);
+  const [historyQuery, setHistoryQuery] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchDeleting, setBatchDeleting] = useState(false);
   const attempts = useRef(0);
@@ -143,13 +153,19 @@ export default function SessionsSidebar({ refreshKey, collapsed = false, onNewCh
     return () => { cancelled = true; controller.abort(); moreRequest.current?.abort(); };
   }, [refreshKey, retryNonce]);
 
+  const filteredEntries = useMemo(() => {
+    const q = historyQuery.trim().toLowerCase();
+    if (!q) return entries;
+    return entries.filter(e => `${e.title ?? ''} ${e.label ?? ''}`.toLowerCase().includes(q));
+  }, [entries, historyQuery]);
+
   // Missing entries may be on a later page; do not fabricate a draft for an old URL.
   const grouped = useMemo(() => {
     const map: Record<Bucket, InboxEntry[]> = { today: [], yesterday: [], earlier: [] };
 
-    for (const e of entries) map[bucketOf(e.lastActivityMs)].push(e);
+    for (const e of filteredEntries) map[bucketOf(e.lastActivityMs)].push(e);
     return map;
-  }, [entries]);
+  }, [filteredEntries]);
 
   function handleNewChat() {
     onNewChat();
@@ -194,8 +210,8 @@ export default function SessionsSidebar({ refreshKey, collapsed = false, onNewCh
   }
 
   function toggleSelectAll() {
-    const allKeys = entries.map(e => entryNavKey(e));
-    const allSelected = allKeys.every(k => selected.has(k));
+    const allKeys = filteredEntries.map(e => entryNavKey(e));
+    const allSelected = allKeys.length > 0 && allKeys.every(k => selected.has(k));
     setSelected(allSelected ? new Set() : new Set(allKeys));
   }
 
@@ -228,13 +244,16 @@ export default function SessionsSidebar({ refreshKey, collapsed = false, onNewCh
         <span className="rail-icon-label" aria-hidden="true">{label}</span>
       </button>;
     return (
-      <div id="app-sidebar-content">
+      <div id="app-sidebar-content" className="rail-collapsed-wrap">
         <div className="rail-brand-mark"><BrandMark label="红海 DataAgent" /></div>
         <nav className="rail-icon-nav" aria-label="主导航">
           {rail('新建对话', 'compose', newChatActive, handleNewChat)}
           {navigationItems.map(item => rail(item.label, item.icon, isNavigationActive(item.path), () => navigate(item.path)))}
           {rail('更多', 'moreHorizontal', moreActive, () => navigate('/more'))}
         </nav>
+        <div className="rail-collapsed-footer">
+          <UserMenu username={getUsername()} compact />
+        </div>
       </div>
     );
   }
@@ -260,23 +279,54 @@ export default function SessionsSidebar({ refreshKey, collapsed = false, onNewCh
             {batchMode ? (
               <button type="button" className="rail-history-cancel" disabled={batchDeleting} onClick={toggleBatchMode}>取消</button>
             ) : entries.length > 0 && (
-              <button
-                type="button"
-                onClick={toggleBatchMode}
-                className="rail-history-more"
-                title="批量管理"
-                aria-label="批量管理历史会话"
-              >
-                <Icon name="moreHorizontal" size="sm" />
+              <>
+                <button
+                  type="button"
+                  onClick={() => setHistorySearchOpen(open => { if (open) setHistoryQuery(''); return !open; })}
+                  className={`rail-history-more${historySearchOpen ? ' is-active' : ''}`}
+                  title="筛选历史会话"
+                  aria-label="筛选历史会话"
+                  aria-expanded={historySearchOpen}
+                >
+                  <Icon name="search" size="sm" />
+                </button>
+                <button
+                  type="button"
+                  onClick={toggleBatchMode}
+                  className="rail-history-more"
+                  title="批量管理"
+                  aria-label="批量管理历史会话"
+                >
+                  <Icon name="moreHorizontal" size="sm" />
+                </button>
+              </>
+            )}
+          </div>
+        {historySearchOpen && !batchMode && (
+          <div className="rail-history-search">
+            <Icon name="search" size="sm" />
+            <input
+              type="text"
+              autoFocus
+              value={historyQuery}
+              onChange={e => setHistoryQuery(e.target.value)}
+              placeholder="筛选对话标题…"
+              aria-label="筛选历史会话"
+              onKeyDown={e => { if (e.key === 'Escape') { setHistoryQuery(''); setHistorySearchOpen(false); } }}
+            />
+            {historyQuery && (
+              <button type="button" aria-label="清空筛选" onClick={() => setHistoryQuery('')}>
+                <Icon name="close" size="sm" />
               </button>
             )}
           </div>
+        )}
         {batchMode && <label className="rail-select-all">
-          <input type="checkbox" disabled={batchDeleting || entries.length === 0}
-            checked={entries.length > 0 && entries.every(e => selected.has(entryNavKey(e)))}
-            ref={el => { if (el) el.indeterminate = entries.some(e => selected.has(entryNavKey(e))) && !entries.every(e => selected.has(entryNavKey(e))); }}
+          <input type="checkbox" disabled={batchDeleting || filteredEntries.length === 0}
+            checked={filteredEntries.length > 0 && filteredEntries.every(e => selected.has(entryNavKey(e)))}
+            ref={el => { if (el) el.indeterminate = filteredEntries.some(e => selected.has(entryNavKey(e))) && !filteredEntries.every(e => selected.has(entryNavKey(e))); }}
             onChange={toggleSelectAll} />
-          <span>全选已加载</span><small aria-live="polite">已选 {selected.size}</small>
+          <span>全选</span>
         </label>}
         <div className="rail-history-scroll" onScroll={e => {
           const el = e.currentTarget;
@@ -298,6 +348,9 @@ export default function SessionsSidebar({ refreshKey, collapsed = false, onNewCh
         )}
         {!loading && !err && entries.length === 0 && (
           <div style={S.muted}>暂无会话。发送消息即可开始第一段对话。</div>
+        )}
+        {!loading && !err && entries.length > 0 && filteredEntries.length === 0 && (
+          <div style={S.muted}>没有匹配的对话。</div>
         )}
 
         {(['today', 'yesterday', 'earlier'] as Bucket[]).map(b => {
@@ -358,20 +411,24 @@ interface RowProps {
 
 function SessionRow({ entry, active, batchMode, selected, disabled, onOpen, onDelete, onToggleSelect }: RowProps) {
   const title = entry.title ?? entry.label ?? '新对话';
-  return <div className={`rail-session${active ? ' is-active' : ''}${selected && batchMode ? ' is-selected' : ''}`}>
+  return <div className={`rail-session${active ? ' is-active' : ''}${selected && batchMode ? ' is-selected' : ''}${batchMode ? ' is-batch' : ''}`}>
     {batchMode && <input type="checkbox" aria-label={`选择对话：${title}`} checked={selected} disabled={disabled} onChange={onToggleSelect} />}
     <button className="rail-session-open" title={`${title} · ${relTime(entry.lastActivityMs)}`} aria-current={active ? 'page' : undefined}
-      disabled={disabled} onClick={batchMode ? onToggleSelect : onOpen}>{title}</button>
+      disabled={disabled} onClick={batchMode ? onToggleSelect : onOpen}>
+      <span className="rail-session-title">{title}</span>
+      <span className="rail-session-time" aria-hidden="true">{compactTime(entry.lastActivityMs)}</span>
+    </button>
     {!batchMode && <button className="rail-session-delete" onClick={onDelete} aria-label={`删除对话：${title}`}><Icon name="trash" size="sm" /></button>}
   </div>;
 }
 
-function UserMenu({ username }: { username: string }) {
+function UserMenu({ username, compact = false }: { username: string; compact?: boolean }) {
   const [profile, setProfile] = useState<{ displayName?: string; company?: string; department?: string } | null>(null);
   useEffect(() => { const controller = new AbortController(); void apiFetch('/api/auth/profile', { signal: controller.signal, headers: { Authorization: `Bearer ${getToken()}` } })
     .then(r => r.ok ? r.json() : null).then(p => { if (!controller.signal.aborted) setProfile(p); }).catch(() => {});
     return () => controller.abort(); }, [username]);
   const location = useLocation();
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -383,12 +440,36 @@ function UserMenu({ username }: { username: string }) {
     return () => { document.removeEventListener('pointerdown', outside); document.removeEventListener('keydown', escape); };
   }, [open]);
   useEffect(() => { setOpen(false); }, [location.pathname]);
-  return <div ref={ref} className="rail-account">
-    <button ref={trigger} type="button" className="rail-account-button" onClick={() => setOpen(value => !value)} aria-label="查看当前用户" aria-expanded={open}>
-      <span className="rail-avatar">{username.charAt(0).toUpperCase() || '用'}</span>
-      <span className="rail-account-copy"><span>{profile?.displayName || username || '用户'}</span><small>{profile?.company || (isAdmin() ? '全局管理员' : '用户')}</small></span>
+  const displayName = profile?.displayName?.trim() || username || '用户';
+  const showHandle = !!username && displayName !== username;
+  const orgText = [profile?.company?.trim(), profile?.department?.trim()].filter(Boolean).join(' · ');
+  const canLogout = getEntryOptions().passwordLoginEnabled;
+  return <div ref={ref} className={`rail-account${compact ? ' is-compact' : ''}`}>
+    <button ref={trigger} type="button" className="rail-account-button" onClick={() => setOpen(value => !value)}
+      aria-label="查看当前用户" title={compact ? displayName : undefined} aria-expanded={open}>
+      <span className="rail-avatar">{displayName.charAt(0).toUpperCase() || '用'}</span>
+      {!compact && <span className="rail-account-copy"><span>{displayName}</span><small>{profile?.company || (isAdmin() ? '全局管理员' : '普通用户')}</small></span>}
     </button>
-    {open && <div className="rail-account-popover" role="status">{profile?.displayName || username} · {username}<br />{profile?.company} {profile?.department}<br />{isAdmin() ? '全局管理员' : '普通用户'}</div>}
+    {open && <div className="rail-account-popover" role="dialog" aria-label="当前账号信息">
+      <div className="rail-account-head">
+        <div className="rail-account-name">
+          <span>{displayName}</span>
+          {showHandle && <small>@{username}</small>}
+        </div>
+        {orgText && <div className="rail-account-org">{orgText}</div>}
+        <span className="rail-account-role">{isAdmin() ? '全局管理员' : '普通用户'}</span>
+      </div>
+      <div className="rail-account-actions">
+        <button type="button" className="rail-account-action" onClick={() => { setOpen(false); setHelpOpen(true); }}>
+          <Icon name="book" size="sm" />帮助与引导
+        </button>
+        {canLogout && (
+          <button type="button" className="rail-account-action is-danger" onClick={() => { setOpen(false); clearToken(); navigate('/login', { replace: true }); }}>
+            <Icon name="close" size="sm" />退出登录
+          </button>
+        )}
+      </div>
+    </div>}
   </div>;
 }
 

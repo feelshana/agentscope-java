@@ -33,26 +33,17 @@ export default function PythonArtifactsPanel({ tools, onInspect }: Props) {
   if (allArtifacts.length === 0) return null;
 
   return (
-    <div className="da-toolcall">
-      <button
-        type="button"
-        className="da-toolcall-head"
-        onClick={() => onInspect?.({ id: '__python_artifacts__', name: 'run_python', pythonTools })}
-        title="在右侧栏预览或下载分析文件"
-        aria-label="查看分析文件"
-        disabled={!onInspect}
-      >
-        <span style={{ color: 'var(--da-text-muted)', display: 'inline-flex' }}>
-          <Icon name="file" size="sm" />
-        </span>
-        <span className="da-toolcall-name">分析文件（{allArtifacts.length} 个文件）</span>
-        <span className="da-toolcall-status">
-          <Icon name="check" size="sm" />
-        </span>
-        <span className="da-trace-chevron">
-          <Icon name="chevron" size="sm" />
-        </span>
-      </button>
-    </div>
+    <button
+      type="button"
+      className="da-btn da-btn-sm da-artifact-btn"
+      onClick={() => onInspect?.({ id: '__python_artifacts__', name: 'run_python', pythonTools })}
+      title="在右侧栏预览或下载分析文件"
+      aria-label="查看分析文件"
+      disabled={!onInspect}
+    >
+      <Icon name="file" size="sm" />
+      <span>分析文件（{allArtifacts.length} 个文件）</span>
+      <Icon name="chevron" size="sm" />
+    </button>
   );
 }

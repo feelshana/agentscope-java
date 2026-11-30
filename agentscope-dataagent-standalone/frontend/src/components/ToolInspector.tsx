@@ -4,10 +4,10 @@ import Markdown from './Markdown';
 import ErrorNotice from './ErrorNotice';
 import AttachmentImage from './AttachmentImage';
 import { ArtifactInfo, artifactSrc, downloadArtifact, parseResult } from './PythonCodeBlock';
-import { downloadFile } from '../api/artifacts';
+import { downloadFile, fileUrl } from '../api/artifacts';
 import { toolIcon, type ToolInspectPayload } from './ToolCallBlock';
 import { officialToolName, record, wrenToolLabel } from '../utils/wrenToolPresentation';
-import { decodeToolValue, displayText, inputFields, inspectResult, tableData, valueText } from '../utils/toolInspectorPresentation';
+import { decodeToolValue, displayText, inputFields, inspectResult, parseUserToolNote, tableData, valueText } from '../utils/toolInspectorPresentation';
 import './ToolInspector.css';
 
 const EChartsBlock = lazy(() => import('./EChartsBlock'));
@@ -45,8 +45,9 @@ function Code({ text, label }: { text: string; label?: string }) {
 
 function ResultTable({ data, sourceLabel = '返回' }: { data: NonNullable<ReturnType<typeof tableData>>; sourceLabel?: string }) {
   const [limit, setLimit] = useState(50);
-  const numeric = data.columns.map((_, i) => data.rows.some(row => typeof row[i] === 'number')
-    && data.rows.every(row => row[i] == null || typeof row[i] === 'number'));
+  const isNum = (v: unknown) => typeof v === 'number' || (typeof v === 'string' && /^-?\d+(?:\.\d+)?$/.test(v.trim()));
+  const numeric = data.columns.map((_, i) => data.rows.some(row => isNum(row[i]))
+    && data.rows.every(row => row[i] == null || isNum(row[i])));
   return <><div className="da-ti-caption"><strong>{sourceLabel} {data.rows.length.toLocaleString()} 行 · {data.columns.length} 列</strong>
     {data.rows.length > limit && <small>当前显示前 {limit} 行</small>}</div>
     {data.truncated && <div className="da-ti-notice">接口标记结果已截断，这里仅展示已返回的数据，不能据此推断完整总量。</div>}
@@ -178,11 +179,33 @@ function ResultContent({ tool, display, onInput }: { tool: ToolInspectPayload; d
   if (Array.isArray(matches)) return <><h3>相似问答</h3><p className="da-ti-muted">{matches.length ? `返回 ${matches.length} 条参考问答，参考示例不等于本次查询结果。` : '未找到相似问答，可依据已发布模型继续查询。'}</p>
     {matches.map((m, i) => <article className="da-ti-match" key={i}><h3>{i + 1}. {record(m) ? valueText(m.nl_query ?? m.nl ?? m.question) : valueText(m)}</h3>
       {record(m) && <Structured value={Object.fromEntries(Object.entries(m).filter(([k]) => !['nl_query', 'nl', 'question'].includes(k)))} />}</article>)}</>;
+  const parsedNote = parseUserToolNote(display.note);
   return <>{typeof display.receipt?.question === 'string' && <h3>{display.receipt.question}</h3>}
     {typeof sql === 'string' && <Code text={sql} label="SQL" />}
     {table ? <ResultTable data={table} /> : display.data !== undefined ? <Structured value={display.data} /> : null}
-    {display.note && (display.note.length > 20000 ? <Code text={display.note} label="返回文本" /> : <Markdown>{display.note}</Markdown>)}
-    {display.data === undefined && !display.note && <p className="da-ti-muted">工具已返回，内容为空。</p>}</>;
+    {parsedNote.downloads.length > 0 && <NoteDownloads downloads={parsedNote.downloads} />}
+    {parsedNote.text && (parsedNote.text.length > 20000 ? <Code text={parsedNote.text} label="返回文本" /> : <Markdown>{parsedNote.text}</Markdown>)}
+    {display.data === undefined && !parsedNote.text && parsedNote.downloads.length === 0 && <p className="da-ti-muted">工具已返回，内容为空。</p>}</>;
+}
+
+function NoteDownloads({ downloads }: { downloads: { label: string; href: string }[] }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  return <div className="da-ti-downloads">
+    {downloads.map(dl => {
+      const url = fileUrl(dl.href);
+      if (!url) return null;
+      return <button key={dl.href} type="button" className="da-ti-download-btn" disabled={busy !== null}
+        onClick={() => {
+          setBusy(dl.href); setError('');
+          void downloadFile(url).catch(e => setError(e instanceof Error ? e.message : '下载失败')).finally(() => setBusy(null));
+        }}>
+        <Icon name="table" size="sm" />
+        <span>{busy === dl.href ? '下载中…' : dl.label}</span>
+      </button>;
+    })}
+    {error && <span className="da-ti-download-error" role="alert">{error}</span>}
+  </div>;
 }
 
 function Inspector({ tool, onClose }: ToolInspectorProps) {
@@ -240,7 +263,6 @@ function Inspector({ tool, onClose }: ToolInspectorProps) {
       <h2 title={title}>{title}</h2><span className={`da-ti-state da-ti-state-${state}`}>{stateLabel}</span>
       {!narrow && <button type="button" className="da-ti-icon-button" aria-label={expanded ? '恢复侧栏' : '放大阅读工具详情'} title={expanded ? '恢复侧栏' : '放大阅读'} onClick={() => setExpanded(v => !v)}><Icon name={expanded ? 'back' : 'fit'} size="sm" /></button>}
       <button ref={close} type="button" className="da-ti-icon-button" aria-label="关闭工具详情" title="关闭" onClick={onClose}><Icon name="close" size="sm" /></button></header>
-    <div className="da-ti-meta"><code>{officialToolName(tool.name, tool.input)}</code><span title={tool.id}>本次调用 · {tool.id === '__python_artifacts__' ? '文件汇总' : tool.id.slice(-8)}</span></div>
     <nav role="tablist" aria-label="工具详情内容" className="da-ti-tabs">{TABS.map(([key, label], i) => <button key={key} ref={node => { tabs.current[i] = node; }} type="button" role="tab" id={`${id}-${key}`} aria-controls={`${id}-panel`} aria-selected={tab === key} tabIndex={tab === key ? 0 : -1} onClick={() => setTab(key)} onKeyDown={e => {
       let next = i;
       if (e.key === 'ArrowRight') next = (i + 1) % 3; else if (e.key === 'ArrowLeft') next = (i + 2) % 3;
@@ -257,7 +279,8 @@ function Inspector({ tool, onClose }: ToolInspectorProps) {
         {tool.input !== undefined && !record(decodeToolValue(tool.input)) ? <Code text={displayText(decodeToolValue(tool.input))} label="参数" /> : null}
         {tool.input === undefined ? <p className="da-ti-muted">当前记录没有保存输入参数。</p> : null}
         <button type="button" className="da-ti-text-button" onClick={() => { setRawPart('input'); setTab('raw'); tabs.current[2]?.focus(); }}>查看完整原始输入</button>
-      </> : <><div className="da-ti-raw-select"><label htmlFor={`${id}-raw-source`}>原始内容类型</label><select id={`${id}-raw-source`} value={rawPart} onChange={e => setRawPart(e.target.value)}><option value="result">原始返回</option><option value="input">原始输入</option></select></div>
+      </> : <><div className="da-ti-raw-meta"><code>{officialToolName(tool.name, tool.input)}</code><span title={tool.id}>调用标识 · {tool.id === '__python_artifacts__' ? '文件汇总' : tool.id.slice(-8)}</span></div>
+        <div className="da-ti-raw-select"><label htmlFor={`${id}-raw-source`}>原始内容类型</label><select id={`${id}-raw-source`} value={rawPart} onChange={e => setRawPart(e.target.value)}><option value="result">原始返回</option><option value="input">原始输入</option></select></div>
         {source !== undefined ? <Code key={rawPart} text={source} label="原文" /> : <div className="da-ti-notice">当前记录没有保存{rawPart === 'input' ? '输入' : '结果回执'}。</div>}
         <p className="da-ti-muted">保留原始字符、转义及错误信息，不自动补齐或重新执行工具。</p></>}
     </section>

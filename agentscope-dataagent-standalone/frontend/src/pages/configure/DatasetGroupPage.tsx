@@ -8,8 +8,11 @@ import EmptyIllustration from '../../components/EmptyIllustration';
 import Icon from '../../components/Icon';
 import { WorkspaceMenu } from '../../components/KnowledgeWorkspace';
 import { releaseDecision } from '../../components/modeling/releaseDecision';
-import { caliberReleaseBlocker } from '../../components/modeling/caliberPresentation';
+import { caliberReleaseBlocker, publishCheck } from '../../components/modeling/caliberPresentation';
+import type { CheckItem } from '../../components/modeling/caliberPresentation';
 import type { ReviewSection } from '../../components/modeling/releaseDecision';
+import DraftBar from '../../components/modeling/DraftBar';
+import CaliberPublishDrawer from '../../components/modeling/CaliberPublishDrawer';
 import { useKnowledgeReleaseData } from '../../components/modeling/useKnowledgeReleaseData';
 import { useQueryCoachData } from '../../components/modeling/useQueryCoachData';
 import { getDraftReview } from '../../api/draftReview';
@@ -47,6 +50,7 @@ import KnowledgeSourceConnection from './KnowledgeSourceConnection';
 import DatasetDetailPage from './DatasetDetailPage';
 import { datasetPath, knowledgePath, modelingParams, modelingPath, modelingPreparationPath, modelingReviewPath, modelingSection, type KnowledgeModelingHost, type KnowledgeSection, type ModelingHeaderActivity } from './knowledgeWorkspaceRoutes';
 import './DatasetGroupPage.css';
+import './SemanticModelingPage.css';
 import '../../detail-surfaces.css';
 import './KnowledgeDetails.css';
 
@@ -473,7 +477,6 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
 
   const visibleDatasets = detail?.datasets.filter(d => `${d.name} ${d.sourceFileName ?? ''} ${d.description ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())) ?? [];
   const hasUncountedExternalTables = detail?.datasets.some(d => d.origin === 'datasource' && d.rowCount == null);
-  const hasLocalDatasets = detail?.datasets.some(dataset => dataset.origin !== 'datasource') ?? false;
   const importing = !!association && association.phase !== 'done' || uploadStatuses.some(item => ACTIVE_UPLOAD.includes(item.status));
   useEffect(() => {
     if (importing) setImportHistoryOpen(true);
@@ -514,11 +517,43 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
   const activity = modelRoute ? modelActivity : null;
   const canAsk = queryAllowed && queryPreparation === null && !activity?.setup && !tourHoldsQuery(tour, groupId);
   const releaseStatus = release.loading || coach.loading ? 'loading' : release.error || coach.error ? 'failed' : 'ready';
+  const [inPlaceReview, setInPlaceReview] = useState<ReviewSection | null>(null);
+  const [caliberCheckOpen, setCaliberCheckOpen] = useState(false);
+  useEffect(() => {
+    if (modelRoute) {
+      setInPlaceReview(null);
+      setCaliberCheckOpen(false);
+    }
+  }, [modelRoute]);
+  useEffect(() => {
+    if (modelRoute || !canManage) return;
+    const requested = searchParams.get('review');
+    if (!requested) return;
+    const section: ReviewSection = requested === 'tasks' ? 'tasks' : requested === 'checks' ? 'checks' : 'changes';
+    setInPlaceReview(section);
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.delete('review');
+      return next;
+    }, { replace: true });
+  }, [modelRoute, canManage, searchParams, setSearchParams]);
   const ask = () => void go(`/chat?groups=${encodeURIComponent(groupId)}`);
   const review = (section: ReviewSection = 'changes') => {
+    if (!modelRoute && canManage && !singleViewTour) {
+      setInPlaceReview(section);
+      return;
+    }
     const params = modelRoute ? new URLSearchParams(searchParams) : new URLSearchParams(modelingParams('graph'));
     params.set('review', section === 'changes' ? '1' : section);
+    if (!modelRoute && current === 'overview') params.set('from', 'overview');
     void go(`${modelPath}?${params}`);
+  };
+  const openCaliberCheck = () => {
+    if (!modelRoute && canManage && release.calibers) {
+      setCaliberCheckOpen(true);
+      return;
+    }
+    void go(`${modelPath}?asset=calibers&mode=board&check=1`);
   };
   const showImport = () => { setImportHistoryOpen(true); select('datasets'); };
   const statusAction = (() => {
@@ -548,7 +583,12 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
         viewVersion: 'draft', viewStage: verify ? 'verify' : 'overview' });
       return { label: verify ? '去验证视图' : '去核查视图', action: () => void go(`${modelPath}?${params}`), tone: 'blocked' };
     }
-    if (decision.blocker?.kind === 'caliber') return { label: '完成口径', action: () => void go(`${modelPath}?asset=calibers&mode=board&check=1`), tone: 'blocked' };
+    const caliberBlockingCount = release.calibers ? publishCheck(release.calibers).blocking.length : 0;
+    if (decision.blocker?.kind === 'caliber') return {
+      label: caliberBlockingCount > 0 ? `发布检查 · ${caliberBlockingCount} 阻断` : '完成口径',
+      action: openCaliberCheck,
+      tone: 'blocked',
+    };
     if (decision.blocker?.kind === 'engineering') return { label: '查看校验问题', action: () => review('checks'), tone: 'blocked' };
     if (!publishedVersion && release.screening?.some(table => !table.confirmed)) {
       return { label: '确认建模字段', action: () => void go(modelingPreparationPath(groupId)) };
@@ -564,12 +604,21 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
   })();
   const hasStatusAction = statusAction !== null && 'action' in statusAction;
   const hasReleaseWork = decision.objectCount > 0 || decision.taskCount > 0 || decision.republish || !!decision.blocker;
+  const caliberBlockingCount = release.calibers ? publishCheck(release.calibers).blocking.length : 0;
+  const reviewQuestions = coach.reviews.filter(q => q.status === 'REVIEW').map(q => ({ id: q.question.id, question: q.question.question, reasons: q.reviewReasons }));
+  const handleCaliberCheckGo = (model: string | undefined, step: CheckItem['step']) => {
+    setCaliberCheckOpen(false);
+    if (step === 'document') { select('materials'); return; }
+    if (step === 'draft' || !model || !step) { select('calibers'); return; }
+    void go(`${modelPath}?asset=calibers&mode=board&table=${encodeURIComponent(model)}&step=${step}`);
+  };
 
   if (modelRoute && searchParams.get('asset') === 'publish') return <Navigate to={modelingReviewPath(groupId)} replace />;
   if (searchParams.get('view') === 'modeling' && !modelRoute && canManage) return <Navigate to={modelPath} replace />;
   return (
-    <KnowledgeWorkspaceShell detail={detail} current={current} datasetId={datasetId}
+    <KnowledgeWorkspaceShell detail={detail} current={current} datasetId={datasetId} setupActive={activity?.setup}
       version={publishedVersion} draftCount={releaseStatus === 'ready' ? decision.objectCount : undefined}
+      caliberBlockingCount={releaseStatus === 'ready' ? caliberBlockingCount : undefined}
       statusAction={hasStatusAction ? <button type="button" className="da-btn da-btn-primary kbw-flow-action"
         data-tone={statusAction.tone} onClick={statusAction.action}>{statusAction.label}</button> : statusAction}
       queryAction={canAsk && <button type="button" className={`da-btn kbw-query-action${hasStatusAction ? '' : ' da-btn-primary'}`} onClick={ask}>
@@ -578,11 +627,18 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
       onSelect={select} onDataset={openDataset} versionRef={setVersionTarget} actionsRef={setActionsTarget}>
       {error && current !== 'datasets' && <div className="kbw-error kw-alert" role="alert">{error}</div>}
       {!detail && !error && <div className="kbw-loading" role="status">正在打开知识库…</div>}
-      {detail && current === 'overview' && <KnowledgeWorkspaceOverview detail={detail} decision={decision} releaseStatus={releaseStatus} publishedViews={release.publishedViews}
+      {detail && current === 'overview' && <KnowledgeWorkspaceOverview detail={detail} decision={decision} releaseStatus={releaseStatus}
+        calibers={release.calibers} draftFiles={release.review?.changes}
+        pendingReviewCount={reviewQuestions.length} pendingConfirmations={release.confirmations?.length ?? 0}
+        publishedViews={release.publishedViews}
         version={publishedVersion} ruleCount={ruleCount} publishedAt={canManage ? publishedAt : null}
         queryAvailable={queryAvailable} preparing={preparing} onGo={select}
+        onCaliberCheck={canManage && detail.group.mode === 'CALIBER' ? openCaliberCheck : undefined}
         onReview={canManage && fileCount > 0 && releaseStatus === 'ready' && hasReleaseWork && !singleViewTour
-          ? () => review(decision.blocker?.kind === 'engineering' ? 'checks' : decision.objectCount || decision.republish ? 'changes' : 'tasks') : undefined}
+          ? () => {
+            if (detail.group.mode === 'CALIBER' && decision.blocker?.kind === 'caliber') { openCaliberCheck(); return; }
+            review(decision.blocker?.kind === 'engineering' ? 'checks' : decision.objectCount || decision.republish ? 'changes' : 'tasks');
+          } : undefined}
         onDataset={openDataset}
         onAsk={canAsk ? ask : undefined}
         onUpload={() => { select('datasets'); openUpload(); }} onAssociate={() => { select('datasets'); openAssociate(); }} />}
@@ -601,8 +657,45 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
       {detail && current === 'members' && (canManage
         ? <KnowledgeBaseMembersModal key={groupId} groupId={groupId} name={detail.group.name} onChanged={() => void refresh()} inline />
         : <div className="kbw-page"><WorkspaceHeading title="成员与权限" /><section className="kbw-card kbw-card-pad"><h2>使用权限</h2><p>你可以查看数据集、浏览已发布的语义模型并基于此库提问。联系知识库管理者变更授权。</p></section></div>)}
-      {detail && current === 'settings' && <KnowledgeWorkspaceSettings key={groupId} detail={detail} version={publishedVersion} workflow={workflow}
-        leave={leave} onChanged={refreshDetail} onPublish={() => void go(modelingReviewPath(groupId))} />}
+      {detail && current === 'settings' && <KnowledgeWorkspaceSettings key={groupId} detail={detail} version={publishedVersion}
+        draftObjectCount={releaseStatus === 'ready' ? decision.objectCount : undefined} workflow={workflow}
+        leave={leave} onChanged={refreshDetail}
+        onPublish={() => {
+          if (detail.group.mode === 'CALIBER') openCaliberCheck();
+          else review();
+        }} />}
+      {!modelRoute && canManage && inPlaceReview && <DraftBar compact groupId={groupId} release={release} decision={decision}
+        assistantActive={!!release.review?.assistantRunning} pendingConfirmations={release.confirmations?.length ?? 0}
+        confirmations={release.confirmations ?? []} importing={importing} checksPending={release.loading || coach.loading}
+        stateError={release.error ?? coach.error}
+        reviewQuestions={reviewQuestions}
+        onLocate={() => { setInPlaceReview(null); void go(modelPath + '?asset=modeling&mode=chat'); }}
+        onReviewQuestion={id => { setInPlaceReview(null); void go(`${modelPath}?asset=coach&mode=board&question=${encodeURIComponent(id)}`); return true; }}
+        onReviewAsset={target => {
+          setInPlaceReview(null);
+          const params = new URLSearchParams({ asset: 'assets', mode: 'board', viewGroup: 'pending', viewItem: `${target.kind}:${target.name}`,
+            viewVersion: 'draft', viewStage: target.step === 'VERIFY_PENDING' ? 'verify' : 'overview' });
+          void go(`${modelPath}?${params}`);
+          return true;
+        }}
+        onInspectChange={path => {
+          setInPlaceReview(null);
+          const origin = current === 'overview' ? '&from=overview' : '';
+          void go(`${modelPath}?asset=engineering&path=${encodeURIComponent(path)}&compare=1&fromReview=1${origin}`);
+          return true;
+        }}
+        onOpenEngineering={() => { setInPlaceReview(null); select('engineering'); return true; }}
+        onPrepareData={() => { setInPlaceReview(null); select('datasets'); return true; }}
+        onPrepareModel={() => { setInPlaceReview(null); void go(modelingPreparationPath(groupId)); return true; }}
+        onCalibers={() => { setInPlaceReview(null); setCaliberCheckOpen(true); return true; }}
+        onRetryState={() => { void reloadRelease(); coach.reload(); }}
+        reviewRequested={inPlaceReview}
+        onDismissReview={() => setInPlaceReview(null)} />}
+      {!modelRoute && canManage && caliberCheckOpen && release.calibers && <CaliberPublishDrawer
+        tables={release.calibers} assistantIdle={!release.review?.assistantRunning}
+        onGo={handleCaliberCheckGo}
+        onClose={() => setCaliberCheckOpen(false)}
+        onPublish={() => { setCaliberCheckOpen(false); setInPlaceReview('changes'); }} />}
       <input ref={fileRef} type="file" multiple accept=".xlsx,.xls,.csv" hidden onChange={e => { if (e.target.files?.length) void uploadFiles(e.target.files); e.target.value = ''; }} />
       {current === 'datasets' && !datasetId && <div className="kbw-page kbw-data-page kd-page dataset-workspace">
         <WorkspaceHeading title="数据集" description={detail ? `共 ${fileCount} 个数据集${fileCount ? '' : ' · 添加数据后可以整理字段和建模'}` : undefined}>
@@ -618,7 +711,7 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
           <button type="button" className="da-btn da-btn-primary" onClick={() => void go(modelPath)}>进入建模对话<Icon name="chevron" size="sm" /></button>
         </section>}
         {detail && <KnowledgeSourceConnection datasets={detail.datasets} canManage={canManage} onAssociate={openAssociate} />}
-        <details className="kbw-card kbw-imports" aria-label="导入记录" open={importing || importHistoryOpen}>
+        {(fileCount > 0 || importing || !!association || uploadStatuses.length > 0) && <details className="kbw-card kbw-imports" aria-label="导入记录" open={importing || importHistoryOpen}>
           <summary className="kbw-import-summary" onClick={event => {
             event.preventDefault();
             if (!importing) setImportHistoryOpen(value => !value);
@@ -685,9 +778,14 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
               ))}
             </ul>
           )}
-        </details>
+        </details>}
         {detail && <>
-          {fileCount > 0 && <div className="kw-toolbar dw-toolbar"><label className="kw-search"><Icon name="search" size="sm" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索数据集名称或来源…" aria-label="搜索数据集" /></label></div>}
+          {fileCount > 0 && <div className="kw-toolbar dw-toolbar">
+            <label className="kw-search"><Icon name="search" size="sm" /><input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索数据集名称或来源…" aria-label="搜索数据集" /></label>
+            {canManage && !hasExternalDatasets && <div className="dw-data-actions">
+              <button type="button" className="da-btn" disabled={busy} onClick={openUpload}><Icon name="upload" size="sm" />上传文件</button>
+            </div>}
+          </div>}
           {detail && fileCount === 0 && (canManage ? <div className="kd-empty-grid" data-tour="kb-source">
             <div className={`kd-empty-drop${dragOver ? ' dragging' : ''}`} onDragOver={e => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={e => { e.preventDefault(); setDragOver(false); if (!busy && e.dataTransfer.files.length) void uploadFiles(e.dataTransfer.files); }}>
               <span className="kd-tile"><Icon name="upload" /></span><h2>把 Excel 或 CSV 拖到这里</h2><p>先把业务数据放进来，再整理字段与业务口径。</p>
@@ -697,25 +795,15 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
             <div className="kd-empty-aside"><section><h3><Icon name="database" size="sm" />或者关联数据库表</h3><p>连接已有数据源，选择需要分析的表，原始数据保留在数据库中。</p><button className="da-btn" disabled={busy} onClick={openAssociate}>关联数据源<Icon name="chevron" size="sm" /></button><button className="dw-text" onClick={() => navigate('/configure/datasources')}>管理数据源</button></section>
             <section><h3><Icon name="file" size="sm" />没有文件？用示例数据</h3><p>使用内置演示文件，体验从建模到问数的完整过程。</p><button className="da-btn" disabled={busy || sampleBusy} onClick={openUpload}>查看示例数据<Icon name="chevron" size="sm" /></button></section></div>
           </div> : <div className="kw-empty"><EmptyIllustration variant="table" caption="这个知识库还没有数据" /></div>)}
-          {detail && fileCount > 0 && <><div className="kw-tablebox dw-tablebox"><div className="kw-table-scroll"><table className="kw-table dw-table" aria-label="知识库数据集"><thead><tr><th scope="col">数据集</th><th scope="col">来源</th><th scope="col">字段</th><th scope="col">业务说明</th><th scope="col" className="end">操作</th></tr></thead><tbody>
+          {detail && fileCount > 0 && <div className="kw-tablebox dw-tablebox"><div className="kw-table-scroll"><table className="kw-table dw-table" aria-label="知识库数据集"><thead><tr><th scope="col">数据集</th><th scope="col">来源</th><th scope="col">字段</th><th scope="col">业务说明</th><th scope="col" className="end">操作</th></tr></thead><tbody>
             {visibleDatasets.map(d => <tr key={d.id}>
-              <td><button className="dw-name" title={d.name} onClick={() => openDataset(d.id)}><span className="dw-table-icon" aria-hidden="true"><Icon name="table" size="sm" /></span><span className="dw-name-text">{d.name}</span>{(d.currentVersion ?? 1) > 1 && <span className="kw-badge">v{d.currentVersion}</span>}</button></td>
+              <td><button className="dw-name" title={d.description?.trim() ? `${d.name} · ${d.description.trim()}` : d.name} onClick={() => openDataset(d.id)}><span className="dw-table-icon" aria-hidden="true"><Icon name="table" size="sm" /></span><span className="dw-name-body"><span className="dw-name-row"><span className="dw-name-text">{d.name}</span>{(d.currentVersion ?? 1) > 1 && <span className="kw-badge">v{d.currentVersion}</span>}</span>{d.description?.trim() && <small className="dw-name-desc">{d.description.trim()}</small>}</span></button></td>
               <td><span className="kd-source-badge"><Icon name={d.origin === 'datasource' ? 'database' : 'file'} size="sm" />{d.origin === 'datasource' ? '数据源' : d.origin === 'derived' ? '派生' : '文件'}</span></td>
-              <td>{d.columns.length}</td><td><span className="kbw-field-count" data-missing={describedColumns(d) < d.columns.length || undefined}>{describedColumns(d)}/{d.columns.length}</span></td>
+              <td className="kd-scale">{d.columns.length}</td><td><span className="kbw-field-count" data-missing={describedColumns(d) < d.columns.length || undefined}>{describedColumns(d)}/{d.columns.length}</span></td>
               <td className="end"><div className="dw-row-actions"><button className="dw-text" aria-label={`查看 ${d.name} 的数据`} onClick={() => openDataset(d.id)}>查看</button><WorkspaceMenu label={`${d.name}的更多操作`} items={[{ label: '查看数据集', icon: 'table', onClick: () => openDataset(d.id) }, ...(canManage ? [{ label: d.origin === 'datasource' ? '移除关联' : '删除数据集', icon: 'trash' as const, danger: true, disabled: busy, onClick: () => void handleDeleteDataset(d.id) }] : [])]} /></div></td>
             </tr>)}
             {visibleDatasets.length === 0 && <tr><td colSpan={5} className="kw-empty">没有匹配的数据集</td></tr>}
-          </tbody></table></div><div className="kw-tablebottom"><span>{query.trim() ? `找到 ${visibleDatasets.length} 个，共 ${fileCount} 个数据集` : `共 ${fileCount} 个数据集`}</span><span className="dw-table-note"><Icon name="info" size="sm" />{hasUncountedExternalTables ? '外部数据表总行数未统计 · 按需采样，完整数据保留在源库' : '点击名称查看数据与字段'}</span></div></div>
-          {canManage && <div className="kbw-data-entry-actions">
-            <div className="kbw-data-entry-card">
-              <button type="button" disabled={busy || hasExternalDatasets} onClick={openUpload}><Icon name="upload" size="sm" /><span><strong>上传文件</strong><small>{hasExternalDatasets ? '此库通过数据源接入。上传文件需在未关联数据源的知识库中进行。' : '从 Excel 或 CSV 导入数据'}</small></span>{!hasExternalDatasets && <Icon name="chevron" size="sm" />}</button>
-              {hasExternalDatasets && <DatasetSourceHelp />}
-            </div>
-            <div className="kbw-data-entry-card">
-              <button type="button" disabled={busy || hasLocalDatasets} onClick={openAssociate}><Icon name="database" size="sm" /><span><strong>关联数据表</strong><small>{hasLocalDatasets ? '此库已有上传文件。关联数据表需在未上传文件的知识库中进行。' : '从已有数据源选择业务表'}</small></span>{!hasLocalDatasets && <Icon name="chevron" size="sm" />}</button>
-              {hasLocalDatasets && <DatasetSourceHelp />}
-            </div>
-          </div>}</>}
+          </tbody></table></div><div className="kw-tablebottom"><span>{query.trim() ? `找到 ${visibleDatasets.length} 个，共 ${fileCount} 个数据集` : `共 ${fileCount} 个数据集`}</span><span className="dw-table-note"><Icon name="info" size="sm" />{hasUncountedExternalTables ? '外部数据表总行数未统计 · 按需采样，完整数据保留在源库' : '点击名称查看数据与字段'}</span></div></div>}
         </>}
       </div>}
       {canManage && uploadOpen && <div className="da-modal-overlay" onClick={() => setUploadOpen(false)}><div className="da-modal-shell" style={{ width: 'min(560px, 92vw)' }} onClick={e => e.stopPropagation()}><div className="da-modal-head"><div className="da-modal-title">上传数据文件</div></div><div className="da-modal-body">{error && <div className="kw-alert" role="alert">{error}</div>}<div className="da-dropzone" role="button" tabIndex={0} style={dragOver ? { borderColor: 'var(--da-primary)' } : undefined} onClick={() => fileRef.current?.click()} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }} onDragOver={e => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={e => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); }}><Icon name="upload" /><div style={{ marginTop: 12 }}>点击选择或拖入 Excel / CSV 文件</div><div className="da-small" style={{ marginTop: 8 }}>支持 .xlsx / .xls / .csv；单文件 {uploadPolicy ? uploadPolicy.maxFileBytes / 1024 ** 2 : 50} MB，最多 {uploadPolicy?.maxFiles ?? 10} 个，总计 {uploadPolicy ? uploadPolicy.maxSelectionBytes / 1024 ** 2 : 100} MB</div>{(busy || sheetPickerBusy) && <div className="da-small" style={{ marginTop: 12 }}>{sheetPickerBusy ? '检测工作表…' : '上传并解析中…'}</div>}</div>{!!onboarding?.samples.length && <div className="kw-samples"><strong>没有文件？用示例数据</strong><span className="da-small">系统内置，不用下载，点一下就会导入到这个知识库</span><ul>{onboarding.samples.map(name => <li key={name}><Icon name="file" size="sm" />{name}</li>)}</ul><button type="button" className="da-btn da-btn-primary" data-tour="sample-use" disabled={busy || sampleBusy} onClick={() => void uploadSamples()}>{sampleBusy ? '正在读取示例文件…' : '使用示例文件'}</button></div>}</div><div className="da-modal-foot"><button className="da-btn" onClick={() => setUploadOpen(false)}>关闭</button></div></div></div>}
@@ -806,14 +894,4 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
 
     </KnowledgeWorkspaceShell>
   );
-}
-
-function DatasetSourceHelp() {
-  return <details className="kbw-source-help">
-    <summary>了解区别</summary>
-    <div>
-      <p><strong>文件库</strong> 从 Excel 或 CSV 导入文件，更新时重新上传。</p>
-      <p><strong>数据源库</strong> 关联数据库中的业务表，原表留在数据源。</p>
-    </div>
-  </details>;
 }

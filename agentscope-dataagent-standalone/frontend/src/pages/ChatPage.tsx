@@ -68,7 +68,7 @@ export default function ChatPage() {
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       <ChatHeader title={title} />
       <div className="da-chat-page-body">
-        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+        <div className="da-chat-main-pane">
           <ChatPanel
             agentId={ACTIVE_AGENT_ID}
             onSessionUpdate={ctx.bumpSidebar}

@@ -53,3 +53,9 @@ test('compact fields combine names while retaining business descriptions and typ
   assert.match(html, /含税金额/);
   assert.doesNotMatch(html, /原字段名称|<button/);
 });
+
+test('datasetColumnLabel strips duplicated leading physical column name prefixes', () => {
+  assert.equal(datasetColumnLabel({ name: 'order_id', originalName: 'order_id 订单编号', displayName: null, sqlType: 'VARCHAR', description: null }), '订单编号');
+  assert.equal(datasetColumnLabel({ name: 'customer_id', originalName: 'customer_id - 客户编号', displayName: null, sqlType: 'VARCHAR', description: null }), '客户编号');
+  assert.equal(datasetColumnLabel({ name: 'order_id', originalName: 'order_id', displayName: null, sqlType: 'VARCHAR', description: null }), 'order_id');
+});

@@ -1,4 +1,22 @@
-/* spec102: the analysis parameter card on the query page. */
+/* spec102: the analysis menu & parameter card on the query page. */
+.da-analysis-menu { position: relative; }
+.da-analysis-trigger { display: inline-flex; align-items: center; gap: var(--da-analysis-gap, 6px); height: 36px; padding: 0 var(--da-analysis-padding, 10px); border-radius: 10px; border: 1px solid var(--da-border); background: var(--da-surface); color: var(--da-text); font: inherit; font-size: 13px; cursor: pointer; transition: border-color .15s, background .15s, color .15s; }
+.da-analysis-trigger:hover:not(:disabled) { border-color: var(--da-primary-line); background: var(--da-primary-soft); color: var(--da-primary); }
+.da-analysis-trigger.is-open { border-color: var(--da-primary-line); background: var(--da-primary-soft); color: var(--da-primary); }
+.da-analysis-trigger .da-analysis-caret { display: inline-flex; transition: transform .16s ease; transform: rotate(90deg); }
+.da-analysis-trigger.is-open .da-analysis-caret { transform: rotate(-90deg); }
+.da-analysis-chosen { display: inline-flex; align-items: center; gap: 4px; height: 36px; padding: 0 4px 0 10px; border-radius: 10px; border: 1px solid var(--da-primary); background: var(--da-primary-soft); color: var(--da-primary); font-size: 13px; }
+.da-analysis-popover { position: absolute; left: 0; z-index: 30; width: 296px; background: var(--da-surface); border: 1px solid var(--da-border); border-radius: 12px; box-shadow: 0 10px 28px rgba(20, 24, 31, .12); padding: 6px; }
+.da-analysis-popover.is-up { bottom: calc(100% + 8px); }
+.da-analysis-popover.is-down { top: calc(100% + 8px); }
+.da-analysis-popover-hint { font-size: 11.5px; color: var(--da-text-muted); padding: 6px 10px 4px; }
+.da-analysis-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; border: none; border-radius: 8px; padding: 8px 10px; background: transparent; cursor: pointer; font: inherit; transition: background .12s; }
+.da-analysis-option:hover:not([aria-disabled="true"]) { background: #f4f2fc; }
+.da-analysis-option.is-selected { background: var(--da-primary-soft); }
+.da-analysis-option[aria-disabled="true"] { cursor: not-allowed; opacity: .55; }
+.da-analysis-option-title { font-size: 13px; font-weight: 600; color: var(--da-text); }
+.da-analysis-option-desc { font-size: 12px; color: var(--da-text-muted); line-height: 1.45; }
+
 .ap-card { margin-top: 12px; border: 1px solid var(--da-border); border-radius: 14px; background: var(--da-surface); overflow: hidden; box-shadow: 0 1px 2px rgba(20, 24, 31, .04); }
 .ap-head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; background: linear-gradient(180deg, var(--da-primary-soft), transparent); border-bottom: 1px solid var(--da-border); }
 .ap-badge { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--da-primary); color: #fff; }
