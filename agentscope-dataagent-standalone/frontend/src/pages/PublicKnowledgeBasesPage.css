@@ -1,10 +1,11 @@
 .pkb-page .am-content { max-width: 1280px; }
-.pkb-table th:first-child { width: 42%; }
-.pkb-table th:nth-child(2) { width: 18%; }
-.pkb-table th:nth-child(3) { width: 20%; }
-.pkb-table th:last-child { width: 20%; text-align: right; }
+.pkb-table th:first-child { width: 32%; }
+.pkb-table th:nth-child(2) { width: 12%; }
+.pkb-table th:nth-child(3), .pkb-table th:nth-child(4) { width: 14%; }
+.pkb-table th:last-child { width: 28%; text-align: right; }
 .pkb-table tr:not(.am-confirm-row) td:last-child { text-align: right; }
 .pkb-table .am-confirm-row td { text-align: left; }
+.pkb-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
 .pkb-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .pkb-name strong {
   color: var(--am-label); font-size: 13.5px; font-weight: 600;

@@ -35,6 +35,10 @@ import java.time.Instant;
             @Index(
                     name = "ix_dataagent_group_owner_name",
                     columnList = "owner_id,name",
+                    unique = true),
+            @Index(
+                    name = "ux_dataagent_group_admin_query_pin",
+                    columnList = "admin_query_pin",
                     unique = true)
         })
 public class DatasetGroupEntity {
@@ -132,6 +136,26 @@ public class DatasetGroupEntity {
 
     public void setPublicQuery(boolean value) {
         publicQuery = value;
+    }
+
+    /** Null allows automatic classification. An explicit false survives future imports. */
+    @Column(name = "example_knowledge_base", updatable = false)
+    private Boolean exampleKnowledgeBase;
+
+    /** Only the pinned group has a non-null value. Writes use the presentation updates. */
+    @Column(name = "admin_query_pin", updatable = false)
+    private Byte adminQueryPin;
+
+    public boolean hasExampleClassification() {
+        return exampleKnowledgeBase != null;
+    }
+
+    public boolean isExampleKnowledgeBase() {
+        return Boolean.TRUE.equals(exampleKnowledgeBase);
+    }
+
+    public boolean isAdminQueryPinned() {
+        return adminQueryPin != null;
     }
 
     /**

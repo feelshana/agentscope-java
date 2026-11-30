@@ -34,6 +34,7 @@ export interface DatasetGroup {
   role: 'QUERY' | 'MANAGE';
   canManage: boolean;
   canQuery: boolean;
+  example?: boolean;
   deletionPending?: boolean;
   ownerUsername?: string | null;
   id: string;
@@ -168,7 +169,16 @@ export async function listSheets(file: File): Promise<string[]> {
 // ---------------------------------------------------------------- groups (KB)
 
 export interface GroupPage { items: DatasetGroup[]; total: number; page: number; size: number }
-export interface GroupListOptions { page?: number; size?: number; search?: string; sort?: string; manageOnly?: boolean; activeOnly?: boolean }
+export interface GroupListOptions {
+  page?: number;
+  size?: number;
+  search?: string;
+  sort?: string;
+  manageOnly?: boolean;
+  activeOnly?: boolean;
+  listing?: 'CHAT' | 'LIBRARY';
+  includeExamples?: boolean;
+}
 
 export async function listGroupCards(ids: string[], signal?: AbortSignal): Promise<DatasetGroup[]> {
   if (!ids.length) return [];
@@ -187,6 +197,8 @@ export async function listGroupPage(options: GroupListOptions = {}, signal?: Abo
     const params = new URLSearchParams({ page: String(options.page ?? 0), size: String(options.size ?? 20),
       search: options.search ?? '', sort: options.sort ?? 'date', manageOnly: String(options.manageOnly ?? false) });
     if (options.activeOnly) params.set('activeOnly', 'true');
+    if (options.listing) params.set('listing', options.listing);
+    if (options.includeExamples) params.set('includeExamples', 'true');
     const res = await apiFetch(`/api/dataset-groups/page?${params}`, {
       headers: authHeaders(),
       signal: controller.signal,
@@ -209,7 +221,7 @@ export async function listGroupPage(options: GroupListOptions = {}, signal?: Abo
 export async function listGroups(
   signal?: AbortSignal,
   manageOnly = false,
-  options: Pick<GroupListOptions, 'search' | 'sort'> = {},
+  options: Pick<GroupListOptions, 'search' | 'sort' | 'listing' | 'includeExamples'> = {},
 ): Promise<DatasetGroup[]> {
   const all: DatasetGroup[] = [];
   for (let page = 0; ; page++) {

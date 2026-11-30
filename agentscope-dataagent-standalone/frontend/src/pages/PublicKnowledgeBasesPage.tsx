@@ -5,8 +5,16 @@ import { knowledgeRequest } from '../api/knowledgeWorkspace';
 import '../admin-help.css';
 import './PublicKnowledgeBasesPage.css';
 
-interface Item { id: string; name: string; publishedVersion: number; publicQuery: boolean }
+interface Item {
+  id: string;
+  name: string;
+  publishedVersion: number;
+  publicQuery: boolean;
+  example: boolean;
+  pinned: boolean;
+}
 interface Page { items: Item[]; total: number; page: number }
+const UPDATE_PATHS = { publicQuery: '', example: '/example', pinned: '/pin' } as const;
 
 export default function PublicKnowledgeBasesPage() {
   const [data, setData] = useState<Page | null>(null);
@@ -29,15 +37,21 @@ export default function PublicKnowledgeBasesPage() {
     return () => { clearTimeout(timer); abort.abort(); };
   }, [search, page, revision]);
 
-  async function applyChange(item: Item) {
+  async function applyChange(item: Item, field: keyof typeof UPDATE_PATHS) {
     setBusy(true); setError(''); setNotice('');
     try {
-      await knowledgeRequest<void>(`/api/admin/public-knowledge-bases/${encodeURIComponent(item.id)}`, {
+      await knowledgeRequest<void>(`/api/admin/public-knowledge-bases/${encodeURIComponent(item.id)}${UPDATE_PATHS[field]}`, {
         method: 'PUT',
-        body: JSON.stringify({ publicQuery: !item.publicQuery }),
+        body: JSON.stringify({ [field]: !item[field] }),
       });
       setConfirming(null);
-      setNotice(item.publicQuery ? `已取消「${item.name}」的全员使用权限。` : `已将「${item.name}」设为全员可使用。`);
+      if (field === 'publicQuery') {
+        setNotice(item.publicQuery ? `已取消「${item.name}」的全员使用权限。` : `已将「${item.name}」设为全员可使用。`);
+      } else if (field === 'example') {
+        setNotice(item.example ? `已取消「${item.name}」的示例标记。` : `已将「${item.name}」标为示例库。`);
+      } else {
+        setNotice(item.pinned ? `已取消「${item.name}」的置顶。` : `已将「${item.name}」置顶到管理员问数下拉。`);
+      }
       setRevision(n => n + 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -57,6 +71,7 @@ export default function PublicKnowledgeBasesPage() {
         <div>
           <h1>公共知识库</h1>
           <p>设置全体已登录用户（包括未来新增用户）默认可使用的知识库。</p>
+          <p>示例库默认从管理员的问数选库和知识库列表隐藏。问数下拉可置顶一个已发布、可用的非示例库。</p>
         </div>
       </header>
       {error && <p className="am-error" role="alert">{error} <button type="button" className="am-text" onClick={() => setRevision(n => n + 1)}>重试</button></p>}
@@ -93,6 +108,7 @@ export default function PublicKnowledgeBasesPage() {
                 <th>知识库</th>
                 <th>已发布版本</th>
                 <th>开放范围</th>
+                <th>问数展示</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -118,6 +134,11 @@ export default function PublicKnowledgeBasesPage() {
                       </span>
                     </td>
                     <td>
+                      <span className={`pkb-pill${item.pinned ? ' is-version' : ''}`}>
+                        {item.example ? '示例库' : item.pinned ? '已置顶' : '按更新时间'}
+                      </span>
+                    </td>
+                    <td><div className="pkb-actions">
                       <button
                         type="button"
                         className="am-btn small"
@@ -127,10 +148,20 @@ export default function PublicKnowledgeBasesPage() {
                       >
                         {item.publicQuery ? '取消全员使用' : '设为全员使用'}
                       </button>
-                    </td>
+                      <button type="button" className="am-btn small" disabled={busy}
+                        title={item.pinned ? '标为示例库会取消置顶' : undefined}
+                        onClick={() => void applyChange(item, 'example')}>
+                        {item.example ? '取消示例标记' : '标为示例库'}
+                      </button>
+                      <button type="button" className="am-btn small"
+                        disabled={busy || (!item.pinned && (item.example || !item.publishedVersion))}
+                        onClick={() => void applyChange(item, 'pinned')}>
+                        {item.pinned ? '取消置顶' : '置顶到问数'}
+                      </button>
+                    </div></td>
                   </tr>
                   {isConfirming && <tr className="am-confirm-row">
-                    <td colSpan={4}>
+                    <td colSpan={5}>
                       <div className={`am-inline-confirm${item.publicQuery ? '' : ' pkb-inline-confirm'}`}>
                         <span className={item.publicQuery ? 'am-danger-icon' : 'pkb-confirm-icon'}>
                           <Icon name="book" size="sm" />
@@ -145,7 +176,7 @@ export default function PublicKnowledgeBasesPage() {
                             type="button"
                             className={`am-btn small ${item.publicQuery ? 'danger' : 'primary'}`}
                             disabled={busy}
-                            onClick={() => void applyChange(item)}
+                            onClick={() => void applyChange(item, 'publicQuery')}
                           >
                             {busy ? '处理中…' : item.publicQuery ? '确认取消' : '确认启用'}
                           </button>

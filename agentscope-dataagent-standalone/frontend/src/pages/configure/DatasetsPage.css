@@ -10,6 +10,7 @@
 
 .kb-library .kw-toolbar { flex-wrap: wrap; gap: 10px; margin-bottom: 13px; }
 .kb-toolbar-end { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
+.kb-example-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; }
 .kb-filter-menu { position: relative; }
 .kb-filter-trigger {
   display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;

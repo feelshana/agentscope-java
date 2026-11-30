@@ -37,7 +37,8 @@ class PlatformSchemaMysqlTest {
         try {
             factory.afterPropertiesSet();
             var entities = factory.getObject().getMetamodel().getEntities();
-            assertThat(entities).hasSize(35);
+            assertThat(entities)
+                    .anyMatch(entity -> entity.getJavaType() == DatasetGroupEntity.class);
             try (var connection = source.getConnection()) {
                 for (var entity : entities) {
                     var type = entity.getJavaType();

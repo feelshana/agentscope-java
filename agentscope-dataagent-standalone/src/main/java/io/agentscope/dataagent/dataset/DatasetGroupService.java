@@ -157,13 +157,17 @@ public class DatasetGroupService {
     }
 
     public org.springframework.data.domain.Page<DatasetGroupEntity> pageGroups(
-            String userId, int page, int size, String search, String sort, boolean manageOnly) {
-        return access.page(userId, page, size, search, sort, manageOnly);
-    }
-
-    public org.springframework.data.domain.Page<DatasetGroupEntity> pageActiveGroups(
-            String userId, int page, int size, String search, String sort, boolean manageOnly) {
-        return access.page(userId, page, size, search, sort, manageOnly, true);
+            String userId,
+            int page,
+            int size,
+            String search,
+            String sort,
+            boolean manageOnly,
+            boolean activeOnly,
+            KnowledgeBaseAccessService.Listing listing,
+            boolean includeExamples) {
+        return access.page(
+                userId, page, size, search, sort, manageOnly, activeOnly, listing, includeExamples);
     }
 
     public Map<String, KnowledgeBaseAccessService.Role> roles(

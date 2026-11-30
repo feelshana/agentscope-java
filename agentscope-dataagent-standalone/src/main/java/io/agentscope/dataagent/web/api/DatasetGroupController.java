@@ -101,6 +101,7 @@ public class DatasetGroupController {
             String role,
             boolean canManage,
             boolean canQuery,
+            boolean example,
             // spec149 P7-2: NORMAL or CALIBER, fixed at creation.
             String mode) {}
 
@@ -177,16 +178,25 @@ public class DatasetGroupController {
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "false")
                     boolean manageOnly,
             @org.springframework.web.bind.annotation.RequestParam(defaultValue = "false")
-                    boolean activeOnly) {
+                    boolean activeOnly,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "GENERAL")
+                    io.agentscope.dataagent.dataset.KnowledgeBaseAccessService.Listing listing,
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "false")
+                    boolean includeExamples) {
         String userId = (String) auth.getPrincipal();
         return Mono.fromCallable(
                         () -> {
                             var result =
-                                    activeOnly
-                                            ? groupService.pageActiveGroups(
-                                                    userId, page, size, search, sort, manageOnly)
-                                            : groupService.pageGroups(
-                                                    userId, page, size, search, sort, manageOnly);
+                                    groupService.pageGroups(
+                                            userId,
+                                            page,
+                                            size,
+                                            search,
+                                            sort,
+                                            manageOnly,
+                                            activeOnly,
+                                            listing,
+                                            includeExamples);
                             return new GroupPage(
                                     listVO(userId, result.getContent()),
                                     result.getTotalElements(),
@@ -468,6 +478,7 @@ public class DatasetGroupController {
                 role == null ? null : role.name(),
                 role == io.agentscope.dataagent.dataset.KnowledgeBaseAccessService.Role.MANAGE,
                 role != null && !groupService.deletionPending(g.getId()),
+                g.isExampleKnowledgeBase(),
                 g.getKnowledgeMode());
     }
 
