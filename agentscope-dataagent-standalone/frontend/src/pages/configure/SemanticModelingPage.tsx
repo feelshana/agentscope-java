@@ -458,10 +458,13 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
     setReveal({ id: ++sequence.current, item });
     return true;
   };
-  const openEngineering = (path?: string, compare = false) => {
+  const openEngineering = (path?: string, compare = false, fromReview = false) => {
     if (!canLeaveField()) return false;
     setComparisonOpen(false);
+    const origin = params.get('from');
     setParams({ ...modelingParams('engineering'), ...(path ? { path } : {}), ...(compare ? { compare: '1' } : {}),
+      ...(fromReview ? { fromReview: '1' } : {}),
+      ...(fromReview && origin ? { from: origin } : {}),
       ...(version === 'published' && !compare ? { version: 'published' } : {}) });
     return true;
   };
@@ -692,18 +695,28 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
   };
   const guidedScreening = setupFields && tourStep === 'screening' && !tour?.paused;
   const editingScreening = setupFields && (fieldEditor !== null || guidedScreening);
-  const preparation = setupActive ? <div className="mw-setup-intro">
+  const preparation = setupActive ? <div className="mw-setup-intro" data-wide={editingScreening || undefined}>
     <ol className="mw-setup-progress" aria-label="首次建模步骤">
       <li aria-current={setupFields ? 'step' : undefined} className={setupFields ? undefined : 'is-complete'}>
         <span>{setupFields ? '1' : <Icon name="check" size="sm" />}</span>整理字段
       </li>
       <li aria-current={setupFields ? undefined : 'step'}><span>2</span>准备</li>
-      <li><span>3</span>自动建模</li>
+      <li><span>3</span>{caliberKb ? '自动建模与起草口径' : '自动建模'}</li>
     </ol>
-    <div key={setupFields ? 'field-review' : 'model-preparation'} className="mw-setup-stage">
-      {setupFields ? <FieldScreeningReview groupId={groupId} tables={screening} editorOpen={editingScreening}
+    <div key={editingScreening ? 'field-editor' : setupFields ? 'field-review' : 'model-preparation'} className="mw-setup-stage">
+      {editingScreening ? <div className="mw-field-inline-editor">
+        <header>
+          <button type="button" className="da-btn da-btn-sm" autoFocus={fieldEditor !== null} disabled={guidedScreening}
+            onClick={async () => { if (!setupLeaveGuard.current || await setupLeaveGuard.current()) setFieldEditor(null); }}>
+            <Icon name="back" size="sm" />返回表清单
+          </button>
+          <strong>整理建模字段</strong>
+        </header>
+        <FieldScreeningPanel groupId={groupId} mode="setup" datasetId={fieldEditor?.datasetId ?? (guidedScreening ? screening?.find(table => !table.confirmed)?.datasetId : undefined)}
+          pendingOnly={fieldEditor?.pendingOnly} leaveGuard={setupLeaveGuard} onDone={finishScreening} />
+      </div> : setupFields ? <FieldScreeningReview groupId={groupId} tables={screening} editorOpen={editingScreening}
         onOpen={setFieldEditor} onStatus={setScreening} onBusy={setConfirmingScreening} onDone={finishScreening} />
-        : screening === null ? <GraphLoading /> : <ModelingPreparation groupId={groupId} tables={screening} startSignal={startSignal} onReady={updateWindowReady}
+        : screening === null ? <GraphLoading /> : <ModelingPreparation groupId={groupId} mode={group.mode} tables={screening} startSignal={startSignal} onReady={updateWindowReady}
           onEditFields={() => { setSetupPhase('fields'); setFieldEditor({}); }} onDocumentsChanged={documentsChanged}
           onStart={startModeling} confirmWindow={tourStep === 'window' && !tour?.paused} />}
     </div>
@@ -747,9 +760,14 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
     : reviewParam === 'tasks' || reviewParam === 'checks' ? reviewParam : null;
   const clearReviewRequest = () => {
     if (!reviewRequested) return;
+    if (params.get('from') === 'overview') {
+      navigate(knowledgePath(groupId), { replace: true });
+      return;
+    }
     setParams(previous => {
       const next = new URLSearchParams(previous);
       next.delete('review');
+      next.delete('from');
       return next;
     }, { replace: true });
   };
@@ -761,6 +779,20 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
   useLayoutEffect(() => () => onActivity(null), [onActivity]);
 
   const [focusConfirmation, setFocusConfirmation] = useState(false);
+  const [confirmationVisible, setConfirmationVisible] = useState(true);
+  useEffect(() => {
+    const target = conversationConfirmation.current;
+    if (!inChat || !target || typeof IntersectionObserver === 'undefined') {
+      setConfirmationVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      entries => { setConfirmationVisible(entries[0]?.isIntersecting ?? true); },
+      { threshold: 0.15 },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [inChat, confirmations.length, comparingCoach, coachSelection]);
   useEffect(() => {
     if (!focusConfirmation || !inChat) return;
     const target = conversationConfirmation.current;
@@ -827,7 +859,7 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
     && screening !== null && !screeningPending && idle && !serverModeling)) && <NextStepCard summary={draftSummary}
     nextVersion={publishedVersion + 1} firstPublishedVersion={workflow?.publishedVersion === 1 && !workflow.draftChanged ? 1 : null}
     preparing={preparing} onView={onBoard ? undefined : showBoard} onPublish={tourStep === 'publish' ? publishDraft : goToRelease}
-    publishLabel={tourStep === 'publish' ? undefined : '审阅并发布'} onQuery={toQuery} queryHeldHint={queryHeld ? TOUR_QUERY_HINT : undefined} />;
+    publishLabel={tourStep === 'publish' ? undefined : '审阅并发布'} quietCta onQuery={toQuery} queryHeldHint={queryHeld ? TOUR_QUERY_HINT : undefined} />;
   return <div className={`modeling-workbench mw mw-workspace-layout mw-in-knowledge mw-conversation-workspace ${inChat ? 'mw-conversation' : 'mw-board'}${comparingConversation ? ' mw-comparing' : ''}${splitReview ? ' mw-coach-comparing' : ''}${setupActive ? ' mw-preparation' : ''}${compactWorkbench ? ' mw-compact-workbench' : ''}`} data-coach-side={splitReview ? coachSplitSide : undefined}>
     {host.versionTarget && visibleBoard && tab === 'semantic' && versionPicker && createPortal(versionPicker, host.versionTarget)}
     {host.actionsTarget && createPortal(<>
@@ -838,7 +870,7 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
           importing={host.importing} compact onLocate={locateConfirmations}
           reviewQuestions={reviewQuestions} questionTitles={questionTitles} onReviewQuestion={openQuestionReview}
           onReviewAsset={openAssetReview} confirmations={confirmations} onAnswer={answers => void answered(answers)}
-          onInspectChange={path => openEngineering(path, true)} onLocateChange={revealChange}
+          onInspectChange={path => openEngineering(path, true, true)} onLocateChange={revealChange}
           isUnseen={item => !!changeMark && markedKeys.has(changeKey(item)) && !isSeen(item)} onSeen={markSeen}
           publishSignal={publishSignal} reviewSignal={reviewDraftSignal} taskSignal={taskSignal} onSummary={setDraftSummary}
           onCanvasDraft={setCanvasDraft} undoRequest={undoRequest} beforePublish={canLeaveField}
@@ -860,14 +892,6 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
     <div className="mw-content">
     {error && <div role="alert" className="da-alert da-alert-error">{error}<button className="da-btn da-btn-sm" onClick={() => void refresh()}>刷新</button></div>}
     {screening !== null && !setupActive && tab !== 'engineering' && <FactQueryWindowSettings key={groupId} groupId={groupId} automatic initiallyReady={windowReadyRef.current} onReady={updateWindowReady} hideButton />}
-    {editingScreening && <div className="mw-field-overlay" role="dialog" aria-modal="true" aria-label="整理字段">
-      <div className="mw-field-editor">
-        <header><strong>整理字段</strong><button type="button" className="da-btn da-btn-sm" autoFocus={fieldEditor !== null} disabled={guidedScreening}
-          onClick={async () => { if (!setupLeaveGuard.current || await setupLeaveGuard.current()) setFieldEditor(null); }}>返回对话</button></header>
-        <FieldScreeningPanel groupId={groupId} mode="setup" datasetId={fieldEditor?.datasetId ?? (guidedScreening ? screening?.find(table => !table.confirmed)?.datasetId : undefined)}
-          pendingOnly={fieldEditor?.pendingOnly} leaveGuard={setupLeaveGuard} onDone={finishScreening} />
-      </div>
-    </div>}
     {adjusting && <dialog ref={adjustmentDialog} className="mo-form-dialog mo-field-adjust-dialog" aria-label="调整字段范围"
       onClose={() => setAdjusting(null)} onCancel={event => {
         event.preventDefault();
@@ -889,22 +913,23 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
       <div className="mw-main" hidden={!visibleBoard}>
       {tab === 'engineering' && <KnowledgeEngineeringPage key={groupId} groupId={groupId} canManage />}
       {tab === 'overview' && <ModelingMaterials key={groupId} groupId={groupId} tables={screening} idle={idle} paired={comparingResource}
+        caliberMode={group.mode === 'CALIBER'}
         onManageData={() => navigate(knowledgePath(groupId) + '?section=datasets')} onAdjust={setAdjusting} onDocumentsChanged={documentsChanged}
         onReference={(name, quote) => pairResource({ kind: 'document', name, quote })}
         onTable={table => pairResource({ kind: 'table', name: table.name })}
         onPublish={() => setReviewDraftSignal(n => n + 1)} />}
       {tab === 'semantic' && <section className="sm-pane">
         {visibleBoard && !comparingConversation && workbenchView === 'graph' && <header className="kbw-graph-heading">
-          <h2>关系图</h2>{snapshot && <p>{snapshot.models.length} 个模型 · {snapshot.relations.length} 条关系</p>}
+          <h2>关系图</h2>{snapshot && <p>{snapshot.models.length} 个模型 · {snapshot.relations.length} 条关系{version === 'draft' && confirmations.length > 0 ? ` · ${confirmations.length} 项待确认` : ''}</p>}
         </header>}
-        {!inChat && workbenchView === 'graph' && (!hasPublished || publishedVersion === 1 || draftSummary.publishing || draftSummary.publishedVersion) &&
-          <div className="mw-graph-next">{nextStep(true)}</div>}
         {!snapshot ? <GraphLoading /> : <SemanticWorkbench key={groupId} groupId={groupId} snapshot={snapshot}
           baseline={baseline} files={snapshotFiles} baselineFiles={baselineFiles} rulesReady={!!preview} compareWithBaseline={comparing} fieldEditGuard={fieldEditGuard}
           views={version === 'draft' ? (view?.views ?? []).map(v => ({ name: v.name, sql: v.sql, description: v.description })) : []}
           issues={version === 'draft' ? view?.issues ?? [] : []}
+          confirmations={version === 'draft' ? confirmations : []}
+          onAnswerConfirmation={answers => void answered(answers)}
           editable={version === 'draft'} blocked={!idle || serverModeling ? '建模助手正在运行，完成后才能在页面上修改。' : screening === null ? '正在读取字段状态…' : null}
-          view={workbenchView} onViewChange={setWorkbenchView} focusRelation={focusRelation} focusModel={selected} defaultRailOpen={false}
+          view={workbenchView} onViewChange={setWorkbenchView} focusRelation={focusRelation} focusModel={selected} defaultRailOpen={true}
           onChanged={turnDone} onAsk={askAssistant} checkTarget={checkTarget} fullscreenVersion={versionPicker} changes={version === 'draft' ? changeMark : null} onChanges={setChangeMark}
           marked={scopeItems} canvasDraft={canvasDraft} onUndoDraft={requestDraftUndo}
           isSeen={isSeen} onSeen={item => markSeen([item])} onReviewChanges={reviewChanges} reveal={reveal}
@@ -955,14 +980,15 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
           <button type="button" className="da-btn da-btn-sm" aria-label="关闭对话" onClick={closeComparison}><Icon name="close" size="sm" /></button>
         </header>}
         <ModelingChatPanel key={groupId} groupId={groupId} variant="dock" intro={preparation} assetChat={comparingAsset}
-          onClose={showBoard} composerLocked={setupActive || !windowReady} onCompose={setupActive ? setupCommand : undefined}
+          assetScopeName={comparingAsset ? resourceScope?.name : undefined}
+          onClose={showBoard} composerLocked={setupActive || !windowReady} hideComposer={setupActive} onCompose={setupActive ? setupCommand : undefined}
           composerFocus={composerFocus}
           composerHint={setupActive ? (setupFields ? '输入「查看字段」' : '输入「开始自动建模」')
             : coachScope ? '描述这道题要修改的口径或 SQL…'
             : resourceScope?.kind === 'document' ? '输入要从这份资料核对的业务口径…'
               : resourceScope || comparingAsset ? '描述要核对或调整的内容…' : undefined}
           composerSuggestion={setupActive && screening?.length ? (setupFields ? '查看字段' : '开始自动建模') : undefined}
-          composerNotice={idle && !setupActive && chatConfirmations.length > 0 ? <button type="button" className="mw-conversation-pending" onClick={() => {
+          composerNotice={idle && !setupActive && chatConfirmations.length > 0 && !confirmationVisible ? <button type="button" className="mw-conversation-pending" onClick={() => {
             const target = conversationConfirmation.current;
             target?.scrollIntoView({ block: 'start' });
             target?.focus({ preventScroll: true });

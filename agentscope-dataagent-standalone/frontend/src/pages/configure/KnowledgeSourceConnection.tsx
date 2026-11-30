@@ -40,6 +40,7 @@ export default function KnowledgeSourceConnection({ datasets, canManage, compact
     {canManage && <div className="kbw-page-actions">
       {sourceId && <button type="button" className="da-btn" disabled={checking} onClick={() => void check()}><Icon name="refresh" size="sm" />{checking ? '检测中…' : '检测连接'}</button>}
       {external.length > 0 && !compact && <button type="button" className="da-btn" onClick={onAssociate}>关联更多表</button>}
+      {external.length === 0 && <button type="button" className="da-btn" onClick={onAssociate}>去关联<Icon name="chevron" size="sm" /></button>}
     </div>}
   </section>;
 }

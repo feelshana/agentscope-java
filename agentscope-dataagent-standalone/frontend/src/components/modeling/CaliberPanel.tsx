@@ -38,6 +38,15 @@ export default function CaliberPanel({ groupId, assistantIdle, onDraft, onAsk, o
   const refresh = useCallback(async () => setTables(await getCalibers(groupId)), [groupId]);
   // A finished turn may have drafted or changed a list; reload when the assistant becomes idle.
   useEffect(() => { if (assistantIdle) void refresh().catch(e => setError(message(e))); }, [refresh, assistantIdle]);
+  useEffect(() => {
+    const onUpdated = (event: Event) => {
+      if ((event as CustomEvent<{ groupId: string }>).detail?.groupId === groupId) {
+        void refresh().catch(e => setError(message(e)));
+      }
+    };
+    window.addEventListener('modeling:updated', onUpdated);
+    return () => window.removeEventListener('modeling:updated', onUpdated);
+  }, [groupId, refresh]);
 
   const navigate = (next: { table?: string | null; step?: CaliberStep | null; item?: string | null; check?: boolean }) =>
     setParams(previous => {

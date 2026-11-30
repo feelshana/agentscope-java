@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { isSendKey, isNearBottom, splitFailedAnswer } from '../src/utils/chatInteraction.ts';
 import { friendlyError, redactError } from '../src/utils/friendlyError.ts';
 import ErrorNotice from '../src/components/ErrorNotice.tsx';
+import { humanizeOptionRule } from '../src/components/modeling/ConfirmationCards.tsx';
 
 test('Enter confirms IME candidates without submitting, including composition-end legacy events', () => {
   const enter = { key: 'Enter', shiftKey: false };
@@ -55,4 +56,16 @@ test('diagnostics redact quoted secrets, URL credentials, bearer and known form 
   assert.match(html, /<details>/);
   assert.doesNotMatch(html, /<details open/);
   assert.ok(!html.includes('fixture_bearer'));
+});
+
+test('402 insufficient balance errors get a clear summary and deduplicated details, and relation enums humanize cleanly', () => {
+  const raw = 'HTTP request failed with status 402 | {"error":{"code":"invalid_request_error","type":"insufficient_balance_error"}} | Response body: {"error":{"code":"invalid_request_error","type":"insufficient_balance_error"}}';
+  const parsed = friendlyError(raw, 'chat');
+  assert.equal(parsed.summary, '模型服务额度不足');
+  assert.ok(!parsed.detail.includes('Response body:'));
+
+  const rel = humanizeOptionRule('订单明细.product_id = 商品.product_id，join_type 为 MANY_TO_ONE', '订单明细.product_id = 商品.product_id，多对一');
+  assert.equal(rel.ratio, 'N : 1');
+  assert.ok(!rel.detail.includes('MANY_TO_ONE'));
+  assert.equal(rel.detail, '订单明细.product_id = 商品.product_id');
 });

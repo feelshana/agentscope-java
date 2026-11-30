@@ -7,7 +7,7 @@ import type { MdlIssue, MdlPublishResult } from '../../api/semanticModeling';
 import type { AssetReviewTarget, KnowledgeReleaseDecision, ReviewSection } from './releaseDecision';
 import type { KnowledgeReleaseData } from './useKnowledgeReleaseData';
 import DraftItemsList from './DraftItemsList';
-import { draftChangeGroups } from './draftChangeGroups';
+import { draftChangeGroups, splitScaffoldingChanges } from './draftChangeGroups';
 import ConfirmationCards from './ConfirmationCards';
 import IncompleteViewDialog from './IncompleteViewDialog';
 import Icon from '../Icon';
@@ -299,10 +299,14 @@ export default function DraftBar({ groupId, release, decision, assistantActive, 
   </>;
   const assetTaskCount = assetTasks.length + incompleteViews.length;
   const tasks = <>
-    {confirmations.length > 0 && onAnswer && <div className="modeling-center-confirmations">
+    {confirmations.length > 0 && (onAnswer ? <div className="modeling-center-confirmations">
       <p>口径确认后才会写入草稿。发布时可选择暂缓处理这些口径。</p>
       <ConfirmationCards key={confirmations.map(card => card.id).join(',')} questions={confirmations} onSubmit={onAnswer} />
-    </div>}
+    </div> : <section className="modeling-question-review" aria-label="待确认口径">
+      <strong>{confirmations.length} 项建模口径待确认</strong>
+      <p>确认后将写入当前草稿，发布时也可选择暂缓处理。</p>
+      <button type="button" className="da-btn da-btn-sm da-btn-primary" onClick={() => { dismiss(false); onLocate(); }}>前往建模对话确认</button>
+    </section>)}
     {assetTaskCount > 0 && <section className="modeling-question-review" aria-label="视图待处理">
       <strong>{assetTaskCount} 项视图待处理</strong>
       <ul>
@@ -398,7 +402,8 @@ export default function DraftBar({ groupId, release, decision, assistantActive, 
   const draftTitle = `相对${workflow && workflow.publishedVersion > 0 ? `线上 v${workflow.publishedVersion}` : '空白工程'}的修改`;
   const draftCounts = `业务文档 ${changes.filter(c => c.category === 'DOCUMENT').length} · 问答待发布 ${examples - removals.length}`
     + (removals.length ? ` · 待下架 ${removals.length}` : '');
-  const objectChanges = draftChangeGroups(changes, questionTitles);
+  const { semantic: semanticChanges, scaffolding: scaffoldingFiles } = splitScaffoldingChanges(changes);
+  const objectChanges = draftChangeGroups(semanticChanges, questionTitles);
   const itemsByPath = new Map<string, DraftItem[]>();
   for (const item of items) {
     const entries = itemsByPath.get(item.path);
@@ -407,7 +412,7 @@ export default function DraftBar({ groupId, release, decision, assistantActive, 
   }
   const matchedPaths = new Set(changes.map(change => change.path));
   const standaloneItems = items.filter(item => !matchedPaths.has(item.path));
-  const emptyDraft = !!review && !objectChanges.length && !standaloneItems.length;
+  const emptyDraft = !!review && !objectChanges.length && !standaloneItems.length && !scaffoldingFiles.length;
   const unseen = isUnseen ? items.filter(isUnseen) : [];
   const structuredItems = (entries: DraftItem[]) => <DraftItemsList groupId={groupId} items={entries}
     disabled={running || !!busy} onChanged={() => void load()} isUnseen={isUnseen} onSeen={item => onSeen?.([item])}
@@ -429,9 +434,9 @@ export default function DraftBar({ groupId, release, decision, assistantActive, 
     {unseen.length > 1 && <div className="modeling-change-file-actions modeling-change-mark">
       <button type="button" className="da-btn da-btn-sm" onClick={() => onSeen?.(unseen)}>全部标为已看（{unseen.length}）</button>
     </div>}
-    {objectChanges.map(object => {
+    {objectChanges.map((object, index) => {
       const unread = object.files.some(file => itemsByPath.get(file.path)?.some(item => isUnseen?.(item)));
-      return <details key={object.key} className="modeling-change-group">
+      return <details key={`${object.key}-${objectChanges.length <= 3 ? 'exp' : 'col'}`} className="modeling-change-group" open={index === 0 && objectChanges.length <= 3}>
         <summary><span className="modeling-change-category">{object.category}</span><strong>{object.title}</strong>
           {unread && <span className="modeling-change-unseen">未查看</span>}
           <small>{object.files.length} 个文件</small></summary>
@@ -440,7 +445,9 @@ export default function DraftBar({ groupId, release, decision, assistantActive, 
           const status = removalPaths.has(file.path) ? '待下架' : file.kind === 'ADDED' ? '新增' : file.kind === 'REMOVED' ? '删除' : '修改';
           return <li key={file.path}>
             <Icon name="file" size="sm" />
-            <div><strong>{file.path}</strong><small>{status} · {file.summary}</small>
+            <div className="modeling-draft-file-main">
+              <strong>{status} · {file.summary}</strong>
+              <small className="modeling-file-path" title={file.path}>{file.path}</small>
               {entries.length > 0 && structuredItems(entries)}
             </div>
             <div className="modeling-change-file-actions">
@@ -457,6 +464,26 @@ export default function DraftBar({ groupId, release, decision, assistantActive, 
       </details>;
     })}
     {standaloneItems.length > 0 && structuredItems(standaloneItems)}
+    {scaffoldingFiles.length > 0 && <details className="modeling-scaffolding-group">
+      <summary>
+        <span>底层工程与脚手架文件</span>
+        <small>{scaffoldingFiles.length} 个（不计入业务改动）</small>
+      </summary>
+      <ul className="modeling-draft-files">{scaffoldingFiles.map(file => {
+        const status = file.kind === 'ADDED' ? '新增' : file.kind === 'REMOVED' ? '删除' : '修改';
+        return <li key={file.path}>
+          <Icon name="file" size="sm" />
+          <div className="modeling-draft-file-main">
+            <strong>{status} · {file.summary}</strong>
+            <small className="modeling-file-path" title={file.path}>{file.path}</small>
+          </div>
+          <div className="modeling-change-file-actions">
+            {onInspectChange && <button type="button" className="da-btn da-btn-sm" aria-label={`查看差异 ${file.path}`}
+              onClick={() => { if (onInspectChange(file.path)) dismiss(false); }}>查看差异</button>}
+          </div>
+        </li>;
+      })}</ul>
+    </details>}
     {emptyDraft && <p className="modeling-draft-hint">没有待发布的文件改动。</p>}
   </>;
   if (compact && drawerLocked && !compactOpen && !changes.length && !republish && !reviewQuestions.length) return null;
@@ -465,7 +492,7 @@ export default function DraftBar({ groupId, release, decision, assistantActive, 
     <h3><Icon name="shield" size="sm" />发布检查</h3>
     <ul>
       <li><strong>模型检查</strong><span>{workflow?.engineeringStatus === 'PASSED' ? '最近一次工程检查通过' : workflow?.engineeringStatus === 'FAILED' ? '最近一次工程检查未通过' : '草稿待检查，发布时校验'}</span></li>
-      <li><strong>全库问答确认情况</strong><span>{workflow ? `已确认 ${workflow.questionSummary.confirmed} / ${workflow.questionSummary.total} 条` : '正在读取问答状态'}{reviewQuestions.length > 0 && ` · ${reviewQuestions.length} 条待复核`}</span></li>
+      <li><strong>全库问答确认情况</strong><span>{workflow ? `已确认 ${workflow.questionSummary.confirmed} / ${workflow.questionSummary.total} 条` : '正在读取问答状态'}{reviewQuestions.length > 0 && `（含 ${reviewQuestions.length} 条待复核）`}</span></li>
       <li><strong>阻断项</strong><span>{stateError ? '读取失败' : checksPending ? '正在读取阻断项' : releaseBlockers.size ? '处理后可继续' : '0 条'}</span>
         {!!releaseBlockers.size && <ul>{[...releaseBlockers].map(item => <li key={item}>{item}</li>)}</ul>}
         {blocker?.kind === 'engineering' && <button type="button" className="sm-text-link" disabled={!!busy}
@@ -489,7 +516,7 @@ export default function DraftBar({ groupId, release, decision, assistantActive, 
         {busy === 'publish' && <p role="status" className="modeling-draft-hint">正在校验并发布当前草稿…</p>}
         {!drawerLocked && tab === 'changes' && <div className="modeling-review-counts" aria-label="文件变更统计">
           {([['ADDED', '新增'], ['MODIFIED', '修改'], ['REMOVED', '删除']] as const).map(([kind, caption]) =>
-            <span key={kind}>{caption} <b>{changes.filter(change => change.kind === kind).length}</b></span>)}
+            <span key={kind}>{caption} <b>{semanticChanges.filter(change => change.kind === kind).length}</b></span>)}
         </div>}
         {!drawerLocked && (tab === 'changes' ? changeList : tasks)}
         {!drawerLocked && tab === 'changes' && blocked && !blocker && !waitingReason && reviewOnly &&
@@ -505,7 +532,7 @@ export default function DraftBar({ groupId, release, decision, assistantActive, 
         {!waitingReason && !blocker && pendingRelease && (pendingConfirmations > 0 || reviewQuestions.length > 0) &&
           <span className="kbw-release-deferrals">
             {[pendingConfirmations ? `${pendingConfirmations} 项口径待确认` : null,
-              reviewQuestions.length ? `${reviewQuestions.length} 条问答暂缓` : null].filter(Boolean).join(' · ')}
+              reviewQuestions.length ? `${reviewQuestions.length} 条待复核（暂缓发布）` : null].filter(Boolean).join(' · ')}
           </span>}
         {confirming !== 'pending' && confirming !== 'others' && nextAction}
       </div>
@@ -513,11 +540,12 @@ export default function DraftBar({ groupId, release, decision, assistantActive, 
   </>;
   return <div className={`modeling-draft-bar${compact ? ' modeling-draft-compact' : ''}`} aria-label="草稿栏" style={{ position: 'relative' }}>
     {compact && drawerLocked && (blocker ? nextAction : publishButton)}
-    {compactOpen && <dialog ref={draftWindow} className="modeling-draft-window" aria-label="变更与待办"
+    {compactOpen && <dialog ref={draftWindow} className="modeling-draft-window" aria-label="语义变更与发布审阅台"
+      onClick={event => { if (event.target === event.currentTarget && !busy) dismiss(); }}
       onCancel={event => { event.preventDefault(); if (!busy) dismiss(); }}>
       <header className="modeling-draft-window-head">
-        <div><h2>变更与待办</h2><p>{draftTitle}</p></div>
-        <button type="button" className="da-btn da-btn-sm" aria-label="关闭变更与待办" disabled={!!busy} onClick={() => dismiss()}><Icon name="close" size="sm" /></button>
+        <div><h2>语义变更与发布审阅台</h2><p>{draftTitle}</p></div>
+        <button type="button" className="da-btn da-btn-sm" aria-label="关闭语义变更与发布审阅台" disabled={!!busy} onClick={() => dismiss()}><Icon name="close" size="sm" /></button>
       </header>
       {reviewContent}
     </dialog>}

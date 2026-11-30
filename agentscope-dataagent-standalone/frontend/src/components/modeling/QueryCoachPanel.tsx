@@ -103,7 +103,7 @@ export function questionState(r: QuestionReview | undefined, cards: number, link
  * is executed. One question at a time on the right, publishing stays in the draft bar.
  */
 export default function QueryCoachPanel({ groupId, assistantIdle, available, onRequest, confirmations = [], onAnswer, onOpenDocuments, onCompare,
-  data, selection, onSelect, onRemove, compact, onPublish, initialLibrary, draftChanges, readyToAsk, preview, reviewActions }: {
+  data, selection, onSelect, onRemove, compact, onPublish, initialLibrary, readyToAsk, preview, reviewActions }: {
   groupId: string;
   assistantIdle: boolean;
   /** The knowledge base has been published once; the coach builds on the basic model. */
@@ -150,6 +150,7 @@ export default function QueryCoachPanel({ groupId, assistantIdle, available, onR
   const [exampleError, setExampleError] = useState('');
   const [libraryStatus, setLibraryStatus] = useState('');
   const [librarySource, setLibrarySource] = useState('');
+  const [librarySearch, setLibrarySearch] = useState('');
   const [edit, setEdit] = useState<{ id: string; revision: string; value: string }>();
   const helpDialog = useRef<HTMLDialogElement>(null);
   const exampleLeaveGuard = useRef<(() => boolean) | null>(null);
@@ -231,8 +232,6 @@ export default function QueryCoachPanel({ groupId, assistantIdle, available, onR
       .map(e => ({ id: e.id, title: e.question, source: e.source === 'liked' ? '问数点赞' : '建模确认',
         status: e.state === 'INVALID' ? '待检查' : e.source === 'liked' ? '已收录' : '草稿示例', example: e })),
   ];
-  const recentlySaved = [...library].sort((a, b) =>
-    (byId.get(b.id)?.validation?.confirmedAt ?? '').localeCompare(byId.get(a.id)?.validation?.confirmedAt ?? '')).slice(0, 3);
   const pending = questions.filter(q => states.get(q.id)?.group !== 'done')
     .sort((a, b) => queuePriority[states.get(a.id)!.group] - queuePriority[states.get(b.id)!.group]);
   const selectedReview = selection ? byId.get(selection) : undefined;
@@ -517,40 +516,55 @@ export default function QueryCoachPanel({ groupId, assistantIdle, available, onR
     const suggestionsToShow = inline ? realExamples : questionSuggestions;
     const fieldId = inline ? 'qc-intake-questions' : 'qc-dialog-questions';
     const hintId = fieldId + '-hint';
+    const libraryTerm = librarySearch.trim().toLowerCase();
+    const visibleLibrary = libraryTerm
+      ? library.filter(row => row.title.toLowerCase().includes(libraryTerm) || row.status.toLowerCase().includes(libraryTerm) || row.source.toLowerCase().includes(libraryTerm))
+      : library;
     const field = <>
       {inline ? <div className="qc-intake-field-head">
-        <label htmlFor={fieldId}>业务问题</label>
+        <label htmlFor={fieldId}>批量添加业务问题</label>
         <span id={hintId} className="da-small">每行一道，最多 {MAX_QUESTIONS} 道</span>
       </div> : <p id={hintId} className="da-small">每行一道，最多 {MAX_QUESTIONS} 道。助手按当前草稿分析，生成 SQL 后逐题核对。</p>}
-      <textarea id={fieldId} className="da-input" ref={inline ? undefined : intakeInput} rows={5} aria-label={inline ? undefined : '业务问题'}
+      <textarea id={fieldId} className="da-input" ref={inline ? undefined : intakeInput} rows={inline ? 3 : 5} aria-label={inline ? undefined : '业务问题'}
         aria-describedby={hintId}
         placeholder={intakePlaceholder} value={input}
         onChange={event => { setInput(event.target.value); setIntakeError(''); }} />
+      {inline && suggestionsToShow.length > 0 && <div className="qc-intake-inline-examples" role="group" aria-label="快捷示例问题">
+        <span>试试填入：</span>
+        {suggestionsToShow.slice(0, 3).map(title => {
+          const filled = enteredQuestions.includes(title);
+          return <button type="button" key={title} className="qc-chip" disabled={filled} aria-label={filled ? `已填入 ${title}` : `填入 ${title}`}
+            onClick={() => { setInput(previous => [previous.trim(), title].filter(Boolean).join('\n')); setIntakeError(''); document.getElementById(fieldId)?.focus(); }}>
+            <Icon name={filled ? 'check' : 'plus'} size="sm" />
+            <span>{title}</span>
+          </button>;
+        })}
+      </div>}
       {intakeError && <p role="alert" className="mo-error">{intakeError}</p>}
       {!readyToAsk && <p className="da-small qc-window-note">请先完成事实表时间配置 <Link className="da-btn da-btn-sm" to={knowledgePath(groupId) + '?section=settings#fact-window'}>去设置</Link></p>}
       {readyToAsk && !assistantIdle && <p className="da-small" role="status">助手正在处理其他问题，你可以先填写题目。</p>}
     </>;
     const suggestions = <div className="qc-intake-suggestions" role="group" aria-label="问题建议">
-      {(inline || suggestionsToShow.length > 0) && <div className="qc-intake-suggestion-head">
-        <strong>{inline ? '示例问题' : '问题建议'}</strong>
-        {suggestionsToShow.length > 0 && <span className="da-small">点击填入，可修改后再分析。</span>}
+      {suggestionsToShow.length > 0 && <div className="qc-intake-suggestion-head">
+        <strong>问题建议</strong>
+        <span className="da-small">点击填入，可修改后再分析。</span>
       </div>}
       {suggestionsToShow.length > 0 && <div className="qc-chips">{suggestionsToShow.map(title => {
         const filled = enteredQuestions.includes(title);
         return <button type="button" key={title} className="qc-chip" disabled={filled} aria-label={filled ? `已填入 ${title}` : `填入 ${title}`}
           onClick={() => { setInput(previous => [previous.trim(), title].filter(Boolean).join('\n')); setIntakeError(''); document.getElementById(fieldId)?.focus(); }}>
-          {inline ? <span className="qc-intake-suggestion-icon"><Icon name={filled ? 'check' : 'plus'} size="sm" /></span> : <Icon name={filled ? 'check' : 'plus'} size="sm" />}
+          <Icon name={filled ? 'check' : 'plus'} size="sm" />
           <span>{title}</span>
         </button>;
       })}</div>}
-      {inline && !realExamples.length && <p className="da-small">这个知识库还没有可用示例。</p>}
-      {!inline && <div className="qc-intake-links">
-        {suggestionStatus !== 'loaded' && <button type="button" className={inline ? 'da-btn da-btn-sm' : 'sm-text-link'} disabled={suggestionStatus === 'loading'}
+      <div className="qc-intake-links">
+        {suggestionStatus !== 'loaded' && <button type="button" className="sm-text-link" disabled={suggestionStatus === 'loading'}
           onClick={loadSuggestions}>{suggestionStatus === 'loading' ? '正在生成建议…' : suggestionStatus === 'error' ? '重新获取建议' : '更多问题建议'}</button>}
         {suggestionStatus === 'loaded' && !extraSuggestions.length && <span className="da-small" role="status">暂时没有更多建议。</span>}
-      </div>}
+      </div>
     </div>;
-    const submit = <button type="submit" className="da-btn da-btn-primary" disabled={!enteredQuestions.length || !readyToAsk || !assistantIdle || !!busy}>
+    const submit = <button type="submit" className={inline && !enteredQuestions.length ? 'da-btn' : 'da-btn da-btn-primary'}
+      disabled={!enteredQuestions.length || !readyToAsk || !assistantIdle || !!busy}>
       添加并分析{inline && <Icon name="chevron" size="sm" />}
     </button>;
     return <form className={inline ? 'qc-intake-form qc-intake-form-inline' : 'qc-intake-form'} onSubmit={event => { event.preventDefault(); analyse(); }}>
@@ -562,14 +576,35 @@ export default function QueryCoachPanel({ groupId, assistantIdle, available, onR
             {submit}
           </div>
         </div>{queue}</div>
-        <aside className="qc-intake-assist" aria-label="录入帮助">
-          {suggestions}
-          <section className="qc-recent-saved">
-            <h4>最近保存</h4>
-            {library.length ? <ul>{recentlySaved.map(row => <li key={row.id}><button type="button" className="sm-text-link"
-              onClick={() => { if (canSwitch()) { selectGroup('done'); select(row.id); } }}>{row.title}</button></li>)}</ul>
-              : <p className="da-small">还没有保存的问答示例。</p>}
-          </section>
+        <aside className="qc-intake-assist qc-library-pane" aria-label="问答示例库">
+          <header className="qc-library-head">
+            <h4>问答示例库 <small>{library.length}</small></h4>
+            {library.length > 0 && <button type="button" className="sm-text-link" onClick={() => selectGroup('done')}>全部详情</button>}
+          </header>
+          {library.length > 4 && <label className="qc-library-search">
+            <Icon name="search" size="sm" />
+            <input type="search" aria-label="搜索问答示例库" placeholder="搜索已确认的问答示例…" value={librarySearch}
+              onChange={event => setLibrarySearch(event.target.value)} />
+          </label>}
+          {visibleLibrary.length ? <ul className="qc-library-list">{visibleLibrary.map(row => {
+            const filled = enteredQuestions.includes(row.title);
+            return <li key={row.id}>
+              <button type="button" className="qc-library-item-open" onClick={() => { if (canSwitch()) { selectGroup('done'); select(row.id); } }}>
+                <strong title={row.title}>{row.title}</strong>
+                <span className="mo-item-meta">
+                  <span className={'qc-status-pill qc-status-' + (row.status === '已发布' ? 'done' : row.status === '待下架' ? 'removal' : row.status === '需复核' ? 'review' : 'sql')}>{row.status}</span>
+                  <span>{row.source}</span>
+                  {isRecommended(row.title) && <span className="sm-tag qc-recommend-tag">首页推荐</span>}
+                </span>
+              </button>
+              <button type="button" className="da-btn qc-library-item-fill" disabled={filled} title={filled ? '已填入左侧输入框' : '填入左侧输入框用于复测或微调'}
+                aria-label={filled ? `已填入 ${row.title}` : `填入 ${row.title}`}
+                onClick={() => { setInput(previous => [previous.trim(), row.title].filter(Boolean).join('\n')); setIntakeError(''); document.getElementById(fieldId)?.focus(); }}>
+                <Icon name={filled ? 'check' : 'plus'} size="sm" />
+              </button>
+            </li>;
+          })}</ul>
+            : <p className="qc-library-empty">{library.length ? '没有匹配的问答示例。' : '确认并保存业务问题后，问答示例会沉淀在这里，供线上问数参考。'}</p>}
         </aside>
       </> : <>
         <div className="mo-dialog-body qc-intake-body">{field}{suggestions}</div>
@@ -837,7 +872,7 @@ export default function QueryCoachPanel({ groupId, assistantIdle, available, onR
         </>}
       </WorkspaceBatchTools> : current && !inlineIntake ? objectActions(current) : activeGroup === 'done' && librarySelection?.example?.editable
         ? <div ref={setExampleTools} className="mo-work-object-slot" /> : null}>
-      {!inlineIntake && (activeGroup !== 'todo' || !current || batchActive) && <button type="button" className="da-btn da-btn-primary"
+      {!inlineIntake && (activeGroup !== 'todo' || !current || batchActive) && <button type="button" className="da-btn"
         disabled={!readyToAsk} onClick={() => { setIntakeError(''); setIntakeOpen(true); }}><Icon name="plus" size="sm" />添加业务问题</button>}
       {activeGroup === 'todo' && !inlineIntake && pending.length > 0 && <button type="button" className="da-btn" onClick={() => {
         if (!canSwitch()) return;
@@ -949,31 +984,27 @@ export default function QueryCoachPanel({ groupId, assistantIdle, available, onR
         </div>}
       </> : inlineIntake ? <div className="qc-intake-stage qc-intake-overview">
         <div className="qc-intake-start">
-          <ol className="qc-home-steps" aria-label="问数优化流程">{STEPS.map((step, index) =>
-            <li key={step} aria-current={index === 0 ? 'step' : undefined}><span>{index + 1}</span>{step}</li>)}</ol>
-          <header className="qc-intake-heading">
-            <h3>添加业务问题</h3>
-            <p>用常见问题验证当前模型草稿。生成 SQL 后，在「待处理」逐题核对。</p>
-          </header>
+          <div className="qc-intake-head-row">
+            <p className="qc-intake-lead">用业务常见问题验证模型草稿，生成 SQL 后逐题核对并沉淀为问答示例。</p>
+            <ol className="qc-home-steps" aria-label="问数优化流程">{STEPS.map((step, index) =>
+              <li key={step} aria-current={index === 0 ? 'step' : undefined}><span>{index + 1}</span>{step}</li>)}</ol>
+          </div>
           {questionForm(true, <section className="qc-home-pending" aria-label="待处理问题">
-            <header><h3>待处理 <small>{pending.length}</small></h3>
+            <header><h3>待处理队列 <small>{pending.length}</small></h3>
               <div className="qc-intake-links">
-              <button type="button" className="sm-text-link" onClick={() => selectGroup('done')}>示例库</button>
               {pending.length > 1 && <button type="button" className="da-btn da-btn-sm" onClick={() => { setBatch(true); }}>批量处理</button>}
               </div>
             </header>
             {pending.length ? <ul>{pending.map(q => <li key={q.id} data-attention={['sql', 'review', 'failed'].includes(states.get(q.id)!.group) || undefined}>
               <span className="qc-pending-title"><strong>{q.question}</strong><small className={'qc-status-pill qc-status-' + states.get(q.id)!.group}>{states.get(q.id)!.label}</small></span>
-              <button type="button" className="da-btn da-btn-primary qc-review-link" aria-label={`去核对 ${q.question}`} onClick={() => {
+              <button type="button" className="da-btn qc-review-link" aria-label={`去核对 ${q.question}`} onClick={() => {
                 if (!canSwitch()) return;
                 detailFocus.current = q.id; select(q.id);
               }}>去核对</button>
             </li>)}</ul> : <div className="qc-home-empty">
-              <p>写一道业务问题，分析后在这里核对。</p>
-              <p>也可以从右侧挑一个示例填入。</p>
-              <button type="button" className="da-btn da-btn-sm" onClick={() => selectGroup('done')}>查看问答示例库</button>
+              <p>在上方写一道业务问题，分析后在这里逐题核对 SQL。</p>
+              <p>也可以点击右侧「问答示例库」查看已确认示例或点「＋」填入复测。</p>
             </div>}
-            {draftChanges > 0 && <button type="button" className="da-btn da-btn-sm" disabled={!assistantIdle} onClick={onPublish}>检查并发布</button>}
           </section>)}
         </div>
       </div> : !pending.length ? <WorkspaceEmpty icon="check" title="当前没有待处理问题">

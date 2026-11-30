@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { MutableRefObject, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { sessionUserId } from '../../api/auth';
 import { editDraftItem, getDocumentContent, getDraftItems, listDocuments } from '../../api/draftReview';
-import type { BusinessDocument, DraftItem, DraftItemEdit } from '../../api/draftReview';
+import type { BusinessDocument, Confirmation, ConfirmationAnswer, DraftItem, DraftItemEdit } from '../../api/draftReview';
 import type { MdlIssue } from '../../api/semanticModeling';
 import type { CanvasDraft } from './DraftBar';
 import Icon from '../Icon';
@@ -14,7 +14,7 @@ import CanvasChanges from './CanvasChanges';
 import RulesWorkspace from './RulesWorkspace';
 import RuleInspector from './RuleInspector';
 import IncompleteViewDialog from './IncompleteViewDialog';
-import { joinLabel, modelTag, relationsOf, unrelatedModels } from './semanticSnapshot';
+import { ghostRelationsFromConfirmations, joinLabel, modelTag, modelTone, readableColumnType, relationsOf, unrelatedModels } from './semanticSnapshot';
 import type { SemanticColumn, SemanticModel, SemanticRelation, SemanticSnapshot } from './semanticSnapshot';
 import { NODE_GAP_Y, NODE_H, NODE_W, OVERVIEW_PAD, ROLE_HINT, ROLE_LABEL, focusOf, joinEnds, layoutOverview, roleOf } from './workbenchLayout';
 import type { FocusLink, Positions, Role } from './workbenchLayout';
@@ -116,7 +116,7 @@ function readStandaloneModels(key: string): Set<string> {
  * /draft/edit and lands in the same draft as conversation changes.
  */
 export default function SemanticWorkbench({
-  groupId, snapshot, baseline, files, baselineFiles, views, issues, editable, blocked, view, onViewChange,
+  groupId, snapshot, baseline, files, baselineFiles, views, issues, confirmations = [], onAnswerConfirmation, editable, blocked, view, onViewChange,
   focusRelation, focusModel, onChanged, onAsk, checkTarget, fullscreenVersion, changes, onChanges,
   marked, canvasDraft, onUndoDraft, isSeen, onSeen, onReviewChanges, onExpandBoard, onEngineering, onDocuments, onReviewAsset,
   reveal, showDetail = true, compareWithBaseline = false, fieldEditGuard, rulesReady = true, defaultRailOpen = true,
@@ -134,6 +134,8 @@ export default function SemanticWorkbench({
   defaultRailOpen?: boolean;
   views: { name: string; sql: string; description: string | null }[];
   issues: MdlIssue[];
+  confirmations?: Confirmation[];
+  onAnswerConfirmation?: (answers: ConfirmationAnswer[]) => void;
   editable: boolean;
   /** Why edits are paused right now (the assistant is running), or null. */
   blocked: string | null;
@@ -237,7 +239,19 @@ export default function SemanticWorkbench({
   useEffect(() => { if (focusModel) setSelection({ kind: 'model', model: focusModel }); }, [focusModel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [looseColumns, setLooseColumns] = useState(3);
+  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0, guideHeight: 0 });
+  const baseLayout = useMemo(() => layoutOverview(snapshot, {}, looseColumns), [snapshot, looseColumns]);
   const layout = useMemo(() => layoutOverview(snapshot, positions, looseColumns), [snapshot, positions, looseColumns]);
+  const fitW = canvasSize.width ? Math.max(0, Math.floor((canvasSize.width - 2) / zoom)) : 0;
+  const fitH = canvasSize.height ? Math.max(0, Math.floor((canvasSize.height - canvasSize.guideHeight - 2) / zoom)) : 0;
+  const padX = fitW ? Math.max(0, Math.floor((fitW - baseLayout.width) / 2)) : 0;
+  const padY = fitH ? Math.max(0, Math.floor((fitH - baseLayout.height) / 2)) : 0;
+  const minNodeX = layout.nodes.reduce((min, n) => Math.min(min, n.x), 0);
+  const minNodeY = layout.nodes.reduce((min, n) => Math.min(min, n.y), 0);
+  const shiftX = Math.max(padX, -minNodeX);
+  const shiftY = Math.max(padY, -minNodeY);
+  const worldWidth = Math.max(layout.width + shiftX, fitW || layout.width);
+  const worldHeight = Math.max(layout.height + shiftY, fitH || layout.height);
   const focused = useMemo(() => focus ? focusOf(snapshot, focus) : null, [snapshot, focus]);
   const independentModels = useMemo(() => unrelatedModels(snapshot), [snapshot]);
   const unrelated = useMemo(() => new Set(independentModels.map(model => model.name)), [independentModels]);
@@ -308,16 +322,25 @@ export default function SemanticWorkbench({
   useEffect(() => {
     const box = canvas.current;
     if (!box || view !== 'graph' || focus) return;
-    const observer = new ResizeObserver(() => {
-      if (snapshot.relations.length === 0 && box.clientWidth > 0) {
-        const available = box.clientWidth - 24 - 2 * OVERVIEW_PAD + NODE_GAP_Y;
+    const viewport = box.parentElement ?? box;
+    const syncSize = () => {
+      const guide = box.querySelector<HTMLElement>('.sw-relation-guide, .sw-standalone-summary');
+      const guideHeight = guide ? guide.offsetHeight + 20 : 0;
+      const width = viewport.clientWidth;
+      const height = viewport.clientHeight;
+      setCanvasSize(prev => prev.width === width && prev.height === height && prev.guideHeight === guideHeight
+        ? prev : { width, height, guideHeight });
+      if (snapshot.relations.length === 0 && width > 0) {
+        const available = width - 24 - 2 * OVERVIEW_PAD + NODE_GAP_Y;
         setLooseColumns(Math.max(1, Math.min(3, Math.floor(available / (NODE_W + NODE_GAP_Y)))));
       }
       if (autoFit.current) fit();
-    });
-    observer.observe(box);
+    };
+    const observer = new ResizeObserver(syncSize);
+    observer.observe(viewport);
+    syncSize();
     return () => observer.disconnect();
-  }, [view, focus, fit, snapshot.relations.length]);
+  }, [view, focus, fit, snapshot.relations.length, noticeDismissed]);
   const zoomBy = (amount: number) => {
     autoFit.current = false;
     setZoom(z => clampZoom(z + amount));
@@ -352,7 +375,7 @@ export default function SemanticWorkbench({
       if (!g.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
       g.moved = true;
       autoFit.current = false;
-      setPositions(p => ({ ...p, [g.model]: { x: Math.max(0, Math.round(g.ox + dx)), y: Math.max(0, Math.round(g.oy + dy)) } }));
+      setPositions(p => ({ ...p, [g.model]: { x: Math.max(-padX, Math.round(g.ox + dx)), y: Math.max(-padY, Math.round(g.oy + dy)) } }));
       return;
     }
     if (!pan.current) return;
@@ -373,8 +396,8 @@ export default function SemanticWorkbench({
     if (!card || !box) return;
     const world = box.querySelector('.sw-world')?.getBoundingClientRect();
     const viewport = box.getBoundingClientRect();
-    box.scrollTo({ left: Math.max(0, (world ? box.scrollLeft + world.left - viewport.left : 0) + card.x * zoom - 40),
-      top: Math.max(0, (world ? box.scrollTop + world.top - viewport.top : 0) + card.y * zoom - 40), behavior: 'smooth' });
+    box.scrollTo({ left: Math.max(0, (world ? box.scrollLeft + world.left - viewport.left : 0) + (card.x + shiftX) * zoom - 40),
+      top: Math.max(0, (world ? box.scrollTop + world.top - viewport.top : 0) + (card.y + shiftY) * zoom - 40), behavior: 'smooth' });
   };
   const search = () => {
     const keyword = query.trim().toLowerCase();
@@ -419,6 +442,32 @@ export default function SemanticWorkbench({
       && relationAdvice.slice(1).every(model => model.columns.some(candidate => !candidate.calculated && candidate.name === column.name)))
       .slice(0, 3).map(column => column.name)
     : [];
+
+  const ghostRelations = useMemo(
+    () => (editable ? ghostRelationsFromConfirmations(confirmations, snapshot.models, snapshot.relations) : []),
+    [editable, confirmations, snapshot.models, snapshot.relations],
+  );
+  const ghostEdges = useMemo(() => {
+    const byName = new Map(layout.nodes.map(node => [node.model.name, node]));
+    return ghostRelations.flatMap(ghost => {
+      const a = byName.get(ghost.left);
+      const b = byName.get(ghost.right);
+      if (!a || !b) return [];
+      const leftFirst = a.x <= b.x;
+      const from = leftFirst ? a : b;
+      const to = leftFirst ? b : a;
+      const x1 = from.x + NODE_W;
+      const y1 = from.y + NODE_H / 2;
+      const x2 = to.x;
+      const y2 = to.y + NODE_H / 2;
+      const dx = Math.max(44, Math.abs(x2 - x1) * 0.45);
+      return [{
+        ghost,
+        path: `M${x1} ${y1} C${x1 + dx} ${y1} ${x2 - dx} ${y2} ${x2} ${y2}`,
+        mid: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 },
+      }];
+    });
+  }, [ghostRelations, layout.nodes]);
 
   if (!snapshot.models.length && view === 'graph' && !problems.length) return <div className="sw"><div className="sw-empty-page">暂无模型，请先上传数据或关联数据表。</div></div>;
 
@@ -483,17 +532,30 @@ export default function SemanticWorkbench({
           value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') search(); }} />
       </div>
       <RailGroup label="模型" count={snapshot.models.length} />
-      {snapshot.models.map(m => <button key={m.name} type="button" className={`sw-node ${selectedModel?.name === m.name && view === 'graph' ? 'sw-node-on' : ''}`}
+      {snapshot.models.map(m => {
+        const badge = modelTone(m, snapshot.relations);
+        return <button key={m.name} type="button" className={`sw-node ${selectedModel?.name === m.name && view === 'graph' ? 'sw-node-on' : ''}`}
           onClick={() => { if (setSelection({ kind: 'model', model: m.name })) { onViewChange('graph'); if (focus) setFocus(m.name); else setTimeout(() => locate(m.name), 0); } }}
           onDoubleClick={() => { if (selection?.kind === 'model' && selection.model === m.name) setFocus(m.name); }}>
-          <span className={`sw-ico ${m.tableRole === 'FACT' ? 'sw-ico-fact' : m.derived ? 'sw-ico-sql' : 'sw-ico-dim'}`}>{m.tableRole === 'FACT' ? '事' : m.derived ? '算' : '维'}</span>
+          <span className={`sw-ico sw-ico-${badge.tone}`} title={badge.label}>{badge.glyph}</span>
           <span className="sw-node-name sw-model-name">
             <ModelName model={m} />
             <small>{m.columns.length} 列{associationLabel(m.name)}</small>
           </span>
           {changedModel(m) && <span className="sw-dot" title="草稿有改动" aria-label="草稿有改动" />}
-        </button>)}
+        </button>;
+      })}
       <RailGroup label="关系" count={snapshot.relations.length} action={canEdit && snapshot.models.length > 1 ? () => { if (setSelection({ kind: 'newRelation', left: selectedModel?.name ?? snapshot.models[0].name })) onViewChange('graph'); } : undefined} actionLabel="新增关系" />
+      {ghostRelations.length > 0 && <div className="sw-rail-ghost-list" aria-label="AI 关联建议">
+        {ghostRelations.map(ghost => <div key={ghost.id} className="sw-rail-ghost-card">
+          <strong title={`${ghost.left} → ${ghost.right}`}>{ghost.left} → {ghost.right}</strong>
+          <small>{ghost.leftCol} · {ghost.ratio}</small>
+          {canEdit && onAnswerConfirmation && <div className="sw-rail-ghost-acts">
+            <button type="button" className="da-btn da-btn-primary" onClick={() => onAnswerConfirmation([{ id: ghost.id, answer: ghost.acceptRule, dismissed: false }])}>✓ 采纳</button>
+            <button type="button" className="da-btn" onClick={() => onAnswerConfirmation([{ id: ghost.id, answer: null, dismissed: true }])}>忽略</button>
+          </div>}
+        </div>)}
+      </div>}
       {adviceInRail && <button type="button" className="sw-rail-advice" onClick={openAdvice}>
         <Icon name="graph" size="sm" />关联建议 <b>{relationAdvice.length || independentModels.length}</b>
       </button>}
@@ -533,7 +595,7 @@ export default function SemanticWorkbench({
             {sharedFields.length > 0 && <p>共同字段 {sharedFields.map(field => <code key={field}>{field}</code>)}<span>需核对含义、粒度和唯一性</span></p>}
           </div>
           {editable && <div className="sw-relation-guide-actions">
-            {onAsk && <button type="button" className="da-btn da-btn-primary da-btn-sm" disabled={!canEdit}
+            {onAsk && <button type="button" className="da-btn da-btn-sm sw-guide-action" disabled={!canEdit}
               onClick={() => onAsk(`请自动识别本知识库的候选关系。待评估模型：${relationAdvice.map(model => model.name).join('、')}。${sharedFields.length ? '共同字段：' + sharedFields.join('、') + '。' : ''}核对字段含义、表粒度、已声明主键和业务规则，给出候选关系的两侧字段、建议基数、依据及待验证项。没有足够依据时说明哪些模型应独立使用。只给建议，等我确认后再改草稿。`)}>自动识别候选关系</button>}
             <button type="button" className="da-btn da-btn-sm" disabled={!canEdit}
               onClick={() => setSelection({ kind: 'newRelation', left: relationAdvice.find(model => model.name === selectedModel?.name)?.name ?? relationAdvice[0].name, fromCheck: true })}>手动新建</button>
@@ -552,11 +614,26 @@ export default function SemanticWorkbench({
           </button>
           <button type="button" className="sw-notice-close" aria-label="收起关联提示" onClick={() => changeNotice(true)}><Icon name="close" size="sm" /></button>
         </div>}
-        <div className="sw-sizer" style={{ width: layout.width * zoom, height: layout.height * zoom }}>
-          <div className="sw-world" style={{ width: layout.width, height: layout.height, transform: `scale(${zoom})` }}>
+        <div className="sw-sizer" style={{ width: worldWidth * zoom, height: worldHeight * zoom }}>
+          <div className="sw-world" style={{ width: worldWidth, height: worldHeight, transform: `scale(${zoom})` }}>
+            <div style={{ position: 'absolute', left: shiftX, top: shiftY }}>
             <svg width={layout.width} height={layout.height} className="sw-edges" aria-hidden="true">
               {layout.edges.map(e => <path key={e.key} d={e.path} className={`sw-line ${hot(e.relation) ? 'sw-line-on' : markedRelation(e.relation) ? `sw-line-${markedRelation(e.relation)}` : ''}`} />)}
+              {ghostEdges.map(({ ghost, path }) => <path key={`ghost:${ghost.id}`} d={path} className="sw-line sw-line-ghost" />)}
             </svg>
+            {ghostEdges.map(({ ghost, mid }) => (
+              <div key={`ghost-pill:${ghost.id}`} className="sw-ghost-pill" style={{ left: mid.x, top: mid.y }}>
+                <span>{ghost.ratio} 建议</span>
+                {canEdit && onAnswerConfirmation && <>
+                  <button type="button" className="sw-ghost-accept" title={`采纳建议：${ghost.left}.${ghost.leftCol} = ${ghost.right}.${ghost.rightCol}`}
+                    aria-label={`采纳建议 ${ghost.left} 关联 ${ghost.right}`}
+                    onClick={() => onAnswerConfirmation([{ id: ghost.id, answer: ghost.acceptRule, dismissed: false }])}>✓</button>
+                  <button type="button" className="sw-ghost-dismiss" title="忽略此关联建议"
+                    aria-label={`忽略建议 ${ghost.left} 关联 ${ghost.right}`}
+                    onClick={() => onAnswerConfirmation([{ id: ghost.id, answer: null, dismissed: true }])}>✕</button>
+                </>}
+              </div>
+            ))}
             {layout.edges.map(e => {
               const [a, b] = joinEnds(e.relation.joinType);
               return <span key={`${e.key}:ends`}>
@@ -570,28 +647,49 @@ export default function SemanticWorkbench({
             {layout.nodes.map(node => {
               const m = node.model;
               const on = selectedModel?.name === m.name;
-              const tone = m.tableRole === 'FACT' ? 'fact' : m.derived ? 'sql' : 'dim';
+              const badge = modelTone(m, snapshot.relations);
               const calc = m.columns.filter(c => c.calculated).length;
+              const joinCols = new Set(snapshot.relations.flatMap(r => r.left === m.name ? r.sourceColumns : r.right === m.name ? r.targetColumns : []));
               const previewFields = [...new Map([
                 ...m.columns.filter(column => column.primaryKey),
+                ...m.columns.filter(column => joinCols.has(column.name)),
                 ...m.columns.filter(column => sharedFields.includes(column.name)),
                 ...m.columns,
               ].map(column => [column.name, column])).values()].slice(0, 3);
+              const previewRows = previewFields.map(column => {
+                const colRole = roleOf(m, column, snapshot.relations).role;
+                const roleTag = column.primaryKey ? { cls: 'is-pk', glyph: '主', title: '主键' }
+                  : joinCols.has(column.name) ? { cls: 'is-fk', glyph: '→', title: '关联键' }
+                    : colRole === 'TIME' ? { cls: 'is-time', glyph: '◷', title: '时间列' } : null;
+                return { column, roleTag };
+              });
+              const hasRoleTag = previewRows.some(row => row.roleTag !== null);
               const standalone = editable && unrelated.has(m.name) && standaloneModels.has(m.name);
               const unlinked = unrelated.has(m.name) && !standalone;
               return <div key={m.name} data-card-head={m.name} role="button" tabIndex={0} title={m.name} aria-label={m.name} aria-pressed={on}
-                className={`sw-onode sw-onode-${tone} ${on ? 'sw-onode-on' : markedModel(m) ? `sw-onode-${markedModel(m)}` : ''}`}
+                className={`sw-onode sw-onode-${badge.tone} ${on ? 'sw-onode-on' : markedModel(m) ? `sw-onode-${markedModel(m)}` : ''}`}
                 data-unlinked={unlinked || undefined} data-standalone={standalone || undefined} style={{ left: node.x, top: node.y, width: NODE_W, height: NODE_H }}
                 onClick={() => pick({ kind: 'model', model: m.name })} onDoubleClick={() => { if (selection?.kind === 'model' && selection.model === m.name) setFocus(m.name); }}
                 onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelection({ kind: 'model', model: m.name }); } }}>
-                <span className="sw-onode-header"><span className={`sw-ico sw-ico-${tone}`}>{tone === 'fact' ? '事' : tone === 'sql' ? '算' : '维'}</span>
+                <span className="sw-onode-header"><span className={`sw-ico sw-ico-${badge.tone}`} title={badge.label}>{badge.glyph}</span>
                   <span className="sw-onode-text"><strong title={m.name}>{modelTitle(m) || m.name}</strong></span></span>
-                <span className="sw-onode-fields">{previewFields.map(column => <span key={column.name}><code title={column.name}>{column.name}</code><small>{column.type}</small></span>)}</span>
+                <span className="sw-onode-fields">{previewRows.map(({ column, roleTag }) => (
+                  <span key={column.name}>
+                    <span className="sw-onode-col-main">
+                      {hasRoleTag && (roleTag
+                        ? <span className={`sw-col-role ${roleTag.cls}`} title={roleTag.title}>{roleTag.glyph}</span>
+                        : <span className="sw-col-role is-empty" aria-hidden="true" />)}
+                      <code title={column.name}>{column.name}</code>
+                    </span>
+                    <small title={column.type ?? undefined}>{readableColumnType(column.type)}</small>
+                  </span>
+                ))}</span>
                 <span className="sw-onode-foot" data-unlinked={unlinked || undefined}>{standalone ? <span>独立使用</span> : unlinked && <span>未关联</span>}{m.columns.length - calc} 列{calc ? ` · ${calc} 衍生` : ''}</span>
                 {markedModel(m) === 'red' && <span className="sw-badge-red" title="草稿改动未看">改</span>}
                 {markedModel(m) === 'added' && <span className="sw-badge-new">新</span>}
               </div>;
             })}
+            </div>
           </div>
         </div>
         </div>
@@ -768,14 +866,16 @@ function FocusView({ focus, snapshot, rules, selection, canEdit, changedColumn, 
   const ruleCount = rules.filter(r => ruleRefs(r.text, snapshot.models).some(ref => ref.startsWith(`${center.name}.`)) || r.text.includes(center.name)).length;
   const objects = new Set([...incoming, ...outgoing].map(l => l.model.name)).size;
   const label = (model: SemanticModel, names: string[]) => names.map(n => { const c = model.columns.find(x => x.name === n); return c ? columnLabel(c) : n; }).join('、') || '关联';
-  const tone = (m: SemanticModel) => m.tableRole === 'FACT' ? 'fact' : m.derived ? 'sql' : 'dim';
-  const sideCard = (link: FocusLink, x: number, y: number) => <div key={`${link.relation.name}:${x}`} className={`sw-fside ${markedModel(link.model) ? `sw-onode-${markedModel(link.model)}` : ''}`} style={{ left: x, top: y, width: FOCUS_SIDE_W, height: FOCUS_SIDE_H }}>
-    <button type="button" className="sw-fside-main" title="以它为中心查看" onClick={() => onFocus(link.model.name)}>
-      <span className={`sw-ico sw-ico-${tone(link.model)}`}>{tone(link.model) === 'fact' ? '事' : tone(link.model) === 'sql' ? '算' : '维'}</span>
-      <span className="sw-onode-text"><ModelName model={link.model} /><small>{modelTag(link.model, false).label} · {link.model.columns.length} 个字段</small></span>
-    </button>
-    {link.others > 0 && <span className="sw-fmore" title={`它还有 ${link.others} 条其他关系`} style={x < centerX ? { left: -38 } : { right: -38 }}>+{link.others}</span>}
-  </div>;
+  const sideCard = (link: FocusLink, x: number, y: number) => {
+    const badge = modelTone(link.model, snapshot.relations);
+    return <div key={`${link.relation.name}:${x}`} className={`sw-fside ${markedModel(link.model) ? `sw-onode-${markedModel(link.model)}` : ''}`} style={{ left: x, top: y, width: FOCUS_SIDE_W, height: FOCUS_SIDE_H }}>
+      <button type="button" className="sw-fside-main" title="以它为中心查看" onClick={() => onFocus(link.model.name)}>
+        <span className={`sw-ico sw-ico-${badge.tone}`} title={badge.label}>{badge.glyph}</span>
+        <span className="sw-onode-text"><ModelName model={link.model} /><small>{modelTag(link.model, false).label} · {link.model.columns.length} 个字段</small></span>
+      </button>
+      {link.others > 0 && <span className="sw-fmore" title={`它还有 ${link.others} 条其他关系`} style={x < centerX ? { left: -38 } : { right: -38 }}>+{link.others}</span>}
+    </div>;
+  };
   const edge = (link: FocusLink, incomingSide: boolean, i: number, n: number) => {
     const y = sideY(n, i) + FOCUS_SIDE_H / 2;
     const cy = rowY(link.centerColumns[0]);
@@ -796,11 +896,12 @@ function FocusView({ focus, snapshot, rules, selection, canEdit, changedColumn, 
         title={link.relation.condition} onClick={() => onSelect({ kind: 'relation', name: link.relation.name })}>{text}</button>
     </span>;
   };
+  const centerBadge = modelTone(center, snapshot.relations);
   return <div className="sw-focus">
     <div className="sw-focus-bar">
       <button type="button" className="sw-icon-btn" onClick={onBack}>‹ 全图</button>
       <span className="sw-focus-sep" />
-      <span className={`sw-ico sw-ico-${tone(center)}`}>{tone(center) === 'fact' ? '事' : tone(center) === 'sql' ? '算' : '维'}</span>
+      <span className={`sw-ico sw-ico-${centerBadge.tone}`} title={centerBadge.label}>{centerBadge.glyph}</span>
       <strong>{center.name}</strong>
       <span className="sw-muted sw-xs">直接关联 {incoming.length + outgoing.length} 条关系 · {objects} 个对象</span>
       <span className="sw-grow" />
@@ -815,9 +916,9 @@ function FocusView({ focus, snapshot, rules, selection, canEdit, changedColumn, 
         {incoming.map((l, i) => sideCard(l, leftX, sideY(incoming.length, i)))}
         {outgoing.map((l, i) => sideCard(l, rightX, sideY(outgoing.length, i)))}
         {!incoming.length && !outgoing.length && <div className="sw-focus-none" style={{ top: centerTop + centerH + 16, left: centerX, width: FOCUS_CENTER_W }}>没有关系。{canEdit ? '点右上角"新建关系"把它和其他模型关联起来。' : ''}</div>}
-        <div className={`sw-fcenter sw-fcenter-${tone(center)}`} style={{ left: centerX, top: centerTop, width: FOCUS_CENTER_W, height: centerH }}>
+        <div className={`sw-fcenter sw-fcenter-${centerBadge.tone}`} style={{ left: centerX, top: centerTop, width: FOCUS_CENTER_W, height: centerH }}>
           <button type="button" className="sw-fcenter-head" style={{ height: FOCUS_HEAD }} onClick={() => onSelect({ kind: 'model', model: center.name })}>
-            <span className={`sw-ico sw-ico-${tone(center)} sw-ico-lg`}>{tone(center) === 'fact' ? '事' : tone(center) === 'sql' ? '算' : '维'}</span>
+            <span className={`sw-ico sw-ico-${centerBadge.tone} sw-ico-lg`} title={centerBadge.label}>{centerBadge.glyph}</span>
             <span className="sw-onode-text"><ModelName model={center} /><small>{modelTag(center, false).label}{center.description ? ` · ${center.description}` : ''}</small></span>
           </button>
           {keys.map(k => <button key={k.column.name} type="button" style={{ height: FOCUS_ROW }}

@@ -189,7 +189,7 @@ export default function KnowledgeBaseMembersModal({ groupId, name, onClose, onCh
             </div>}</td>
         </tr>)}
         {!loading && (tab === 'members' ? memberTotal === 0 : !displayRows.length) && <tr className={inline ? 'kbw-members-empty' : undefined}>
-          <td colSpan={inline ? 4 : 3}>{tab === 'add' ? '没有匹配的用户' : '还没有其他成员。邀请同事一起使用或管理此库。'}</td>
+          <td colSpan={inline ? 4 : 3}>{tab === 'add' ? '没有匹配的用户' : <span className="kbw-members-empty-inline">还没有其他成员，邀请同事一起使用或管理此库。{inline && <button type="button" className="kbw-field-link" disabled={busy} onClick={() => selectTab('add')}>去邀请</button>}</span>}</td>
         </tr>}
       </tbody></table>
     </div>

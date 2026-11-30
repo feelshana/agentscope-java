@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import './ConversationPolish.css';
 import './modeling/modeling-chat.css';
 import type { CSSProperties, ReactNode } from 'react';
@@ -13,7 +13,7 @@ import ReadableCode from './ReadableCode';
 import { confirmModeling, currentSession, stream } from '../api/chat';
 import type { ChatEvent, HitlToolCall, TurnPurpose } from '../api/chat';
 import { messagePage } from '../api/sessions';
-import { confirmationReceipt, recentCoachTurns, restoreModelingHistory } from './modeling/modelingHistory';
+import { confirmationReceipt, recentCoachTurns, restoreModelingHistory, summarizePlatformPrompt } from './modeling/modelingHistory';
 import type { PanelMessage, PendingHitl, Segment, ToolFrame } from './modeling/modelingHistory';
 import type { CoachRequest } from './modeling/queryCoachScope';
 import type { CoachConversationTurn } from '../api/modelingQuestions';
@@ -164,10 +164,34 @@ const TOOL_KIND: Record<string, string> = {
  * spec092 §7: finished work steps fold into one line like a coding agent; a group with a running
  * step or a pending decision stays open, and failures are counted in the folded line.
  */
+/**
+ * Collapse consecutive completed steps with the same display label (e.g. repeated skill loads)
+ * into one scannable row while keeping every individual input/result inspectable on click.
+ */
+function collapseDuplicateFrames(frames: ToolFrame[]): { frame: ToolFrame; duplicates: ToolFrame[] }[] {
+  const groups: { frame: ToolFrame; duplicates: ToolFrame[] }[] = [];
+  for (const frame of frames) {
+    const label = taskLabel(frame.name, frame.input);
+    const prev = groups[groups.length - 1];
+    if (
+      prev &&
+      prev.frame.state === 'done' &&
+      frame.state === 'done' &&
+      taskLabel(prev.frame.name, prev.frame.input) === label
+    ) {
+      prev.duplicates.push(frame);
+    } else {
+      groups.push({ frame, duplicates: [frame] });
+    }
+  }
+  return groups;
+}
+
 function ToolGroup({ frames }: { frames: ToolFrame[] }) {
   const [open, setOpen] = useState(false);
-  if (frames.length <= 2 || frames.some(f => f.state === 'running' || f.state === 'waiting')) {
-    return <>{frames.map(f => <TaskRow key={f.id} frame={f} />)}</>;
+  const collapsed = collapseDuplicateFrames(frames);
+  if (collapsed.length <= 2 || frames.some(f => f.state === 'running' || f.state === 'waiting')) {
+    return <>{collapsed.map(g => <TaskRow key={g.frame.id} frame={g.frame} count={g.duplicates.length} />)}</>;
   }
   const counts = new Map<string, number>();
   frames.forEach(f => { const k = TOOL_KIND[f.name] ?? '其他'; counts.set(k, (counts.get(k) ?? 0) + 1); });
@@ -178,7 +202,7 @@ function ToolGroup({ frames }: { frames: ToolFrame[] }) {
       style={{ background: 'none', border: 'none', padding: '2px 0', cursor: 'pointer', fontSize: 12, color: 'var(--da-text-muted)' }}>
       {open ? '▾' : '▸'} 执行了 {frames.length} 步：{summary}{failed ? ` · ${failed} 步失败` : ''}
     </button>
-    {open && frames.map(f => <TaskRow key={f.id} frame={f} />)}
+    {open && collapsed.map(g => <TaskRow key={g.frame.id} frame={g.frame} count={g.duplicates.length} />)}
   </div>;
 }
 
@@ -187,7 +211,9 @@ function ToolGroup({ frames }: { frames: ToolFrame[] }) {
  * line with live counts (the latest step while running); the final text is shown in full. Steps
  * waiting for a decision stay visible.
  */
-function ReplyBody({ segments, pending, startedAt }: { segments: Segment[]; pending: boolean; startedAt?: string }) {
+function ReplyBody({ segments, pending, startedAt, onRetry }: {
+  segments: Segment[]; pending: boolean; startedAt?: string; onRetry?: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const parts = groupSegments(segments);
   let last = -1;
@@ -205,25 +231,25 @@ function ReplyBody({ segments, pending, startedAt }: { segments: Segment[]; pend
   frames.forEach(f => { const k = TOOL_KIND[f.name] ?? '其他'; counts.set(k, (counts.get(k) ?? 0) + 1); });
   const failed = frames.filter(f => f.state === 'failed').length;
   const running = [...frames].reverse().find(f => f.state === 'running');
-  const narration = [...process].reverse().find(p => p.kind === 'text' && p.text.trim());
+  const narration = [...process].reverse().find(p => p.kind === 'text' && p.text.trim() && !/技能挂载不可用/.test(p.text));
   // The step in progress (or the last one) reads better than the model's own narration.
   const lastFrame = running ?? frames[frames.length - 1];
   const latest = lastFrame ? taskLabel(lastFrame.name, lastFrame.input)
     : narration && narration.kind === 'text' ? narration.text.trim().split(/\r?\n/)[0].slice(0, 60) : '';
   const stats = [...counts].map(([k, n]) => `${k} ${n}`).join(' · ');
-  const hasProcess = process.some(p => p.kind === 'tools' || p.text.trim());
+  const hasProcess = process.some(p => p.kind === 'tools' || (p.text.trim() && !/技能挂载不可用/.test(p.text)));
   // Milestones read from the tool calls, so a minute of work shows where it is.
   const did = (names: string[]) => frames.some(f => names.includes(f.name));
   const command = (word: string) => frames.some(f => f.name === 'wren_cli' && (f.input ?? '').includes(word));
   const stages = [
-    { label: '读取资料', done: did(['read_file', 'load_skill_through_path', 'list_files', 'glob_files']) },
-    { label: '确定口径', done: did(['request_user_confirmation']) },
-    { label: '写入草稿', done: did(['write_file', 'edit_file']) },
-    { label: '校验编译', done: command('build') },
+    { label: '读取采样', done: did(['read_file', 'load_skill_through_path', 'list_files', 'glob_files', 'list_modeling_state']) },
+    { label: '推断结构', done: did(['request_user_confirmation', 'suggest_relations', 'wren_context_show', 'propose_modeling_change']) || did(['write_file', 'edit_file']) },
+    { label: '写入草稿', done: did(['write_file', 'edit_file', 'patch_file']) },
+    { label: '校验编译', done: command('build') || command('validate') || did(['validate_mdl']) },
   ];
   const reached = stages.reduce((n, stage, i) => stage.done ? i + 1 : n, 0);
   return <>
-    {pending && <ProgressCard stages={stages} reached={reached} latest={latest || '正在理解你的数据'} steps={frames.length} failed={failed} startedAt={startedAt} />}
+    {pending && <ProgressCard stages={stages} reached={reached} latest={latest || '正在理解你的数据'} steps={frames.length} startedAt={startedAt} />}
     {hasProcess && <div style={{ margin: '2px 0 6px' }}>
       <button type="button" aria-expanded={open} onClick={() => setOpen(v => !v)} className="mc-fold"
         style={{ display: 'flex', alignItems: 'center', gap: 6, width: '100%',
@@ -231,63 +257,65 @@ function ReplyBody({ segments, pending, startedAt }: { segments: Segment[]; pend
         <span>{open ? '▾' : '▸'}</span>
         <span style={{ whiteSpace: 'nowrap' }}>{pending ? (open ? '收起过程明细' : '查看过程明细') : '建模过程'}</span>
         {!pending && frames.length > 0 && <span style={{ whiteSpace: 'nowrap' }}>· {frames.length} 步{stats ? `（${stats}）` : ''}</span>}
-        {!pending && failed > 0 && <span style={{ color: 'var(--da-danger)', whiteSpace: 'nowrap' }}>· {failed} 步失败</span>}
+        {!pending && !!failure && failed > 0 && <span style={{ color: 'var(--da-danger)', whiteSpace: 'nowrap' }}>· {failed} 步失败</span>}
       </button>
       {open && <div style={{ borderLeft: '2px solid var(--da-border)', paddingLeft: 10, marginTop: 4 }}>
         {process.map((part, i) => part.kind === 'text'
-          ? (part.text.trim() ? <div key={i} style={{ fontSize: 12.5, color: 'var(--da-text-muted)' }}><Markdown fontSize={12.5}>{part.text}</Markdown></div> : null)
+          ? (part.text.trim() && !/技能挂载不可用/.test(part.text) ? <div key={i} style={{ fontSize: 12.5, color: 'var(--da-text-muted)' }}><Markdown fontSize={12.5}>{part.text}</Markdown></div> : null)
           : <ToolGroup key={part.frames[0].id} frames={part.frames} />)}
       </div>}
     </div>}
     {!open && waiting.map(f => <TaskRow key={f.id} frame={f} />)}
     {last >= 0 && parts[last].kind === 'text' && <div style={{ color: 'var(--da-text)' }}>
       {(!failure || failure.answer) && <Markdown fontSize={14}>{failure ? failure.answer : finalText}</Markdown>}
-      {failure && <ErrorNotice error={failure.error} context="chat" />}
+      {failure && <ErrorNotice error={failure.error} context="chat">
+        {onRetry && <button type="button" className="da-btn da-btn-primary da-btn-sm" onClick={onRetry}>重试</button>}
+      </ErrorNotice>}
       {!pending && !failure && <CopyAnswerButton text={finalText} />}
     </div>}
   </>;
 }
 
-/** spec092 §7: a running turn shows where modeling is and what it is doing now. */
-function ProgressCard({ stages, reached, latest, steps, failed, startedAt }: {
-  stages: { label: string; done: boolean }[]; reached: number; latest: string; steps: number; failed: number; startedAt?: string;
+/** spec092 §7: a running turn shows a 4-stage milestone rail and the current action. */
+function ProgressCard({ stages, reached, latest, steps, startedAt }: {
+  stages: { label: string; done: boolean }[]; reached: number; latest: string; steps: number; startedAt?: string;
 }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(t); }, []);
   const seconds = startedAt ? Math.max(0, Math.round((now - Date.parse(startedAt)) / 1000) - 2) : 0;
   const elapsed = seconds >= 60 ? `${Math.floor(seconds / 60)} 分 ${seconds % 60} 秒` : `${seconds} 秒`;
-  const current = Math.max(reached - 1, 0);
-  return <div aria-live="polite" style={{ margin: '0 0 10px', padding: '13px 14px 11px', borderRadius: 12, background: 'var(--da-surface-sunken)', border: '1px solid var(--da-border)' }}>
-    <ol style={{ display: 'flex', listStyle: 'none', margin: 0, padding: 0 }}>
+  const current = Math.min(Math.max(reached - 1, 0), stages.length - 1);
+  return <div aria-live="polite" style={{ margin: '0 0 10px', padding: '14px 16px', borderRadius: 12, background: 'var(--da-surface)', border: '1px solid color-mix(in srgb, var(--da-primary) 24%, var(--da-border))', boxShadow: '0 2px 8px rgba(15, 23, 42, .04)' }}>
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 11 }}>
+      <span style={{ fontSize: 13, fontWeight: 680, color: 'var(--da-primary)' }}>✦ 建模助手正在工作</span>
+      <span style={{ fontSize: 11.5, color: 'var(--da-text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+        已用 {elapsed}{steps ? ` · ${steps} 步` : ''}
+      </span>
+    </div>
+    <ol style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 8, listStyle: 'none', margin: 0, padding: 0 }}>
       {stages.map((stage, i) => {
         const state = i < current ? 'done' : i === current ? 'current' : 'todo';
-        const color = state === 'done' ? 'var(--da-success)' : state === 'current' ? 'var(--da-primary)' : 'var(--da-text-muted)';
-        return <li key={stage.label} style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 }}>
-          <div style={{ display: 'flex', alignItems: 'center' }}>
-            <span style={{ width: 22, height: 22, borderRadius: 11, flex: 'none', display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: 12, fontWeight: 600, boxSizing: 'border-box',
-              background: state === 'done' ? 'var(--da-success)' : state === 'current' ? 'var(--da-primary)' : 'var(--da-surface)',
-              color: state === 'todo' ? 'var(--da-text-muted)' : '#fff', border: state === 'todo' ? '1.5px solid var(--da-border)' : 'none',
-              boxShadow: state === 'current' ? '0 0 0 4px color-mix(in srgb, var(--da-primary) 18%, transparent)' : undefined }}>
-              {state === 'done' ? '✓' : i + 1}</span>
-            {i < stages.length - 1 && <span style={{ flex: 1, height: 2, margin: '0 8px', borderRadius: 1,
-              background: i < current ? 'var(--da-success)' : 'var(--da-border)' }} />}
-          </div>
-          <span style={{ fontSize: 12.5, color, fontWeight: state === 'current' ? 600 : 400 }}>{stage.label}</span>
+        return <li key={stage.label} style={{
+          padding: '7px 10px', borderRadius: 8, fontSize: 12, display: 'flex', alignItems: 'center', gap: 6, minWidth: 0,
+          background: state === 'done' ? '#ecfdf5' : state === 'current' ? 'var(--da-primary-subtle)' : 'var(--da-surface-sunken)',
+          color: state === 'done' ? '#15803d' : state === 'current' ? 'var(--da-primary)' : 'var(--da-text-muted)',
+          border: state === 'current' ? '1px solid color-mix(in srgb, var(--da-primary) 26%, transparent)' : '1px solid transparent',
+          fontWeight: state === 'todo' ? 450 : 620,
+        }}>
+          <span style={{ flex: 'none', fontSize: 11 }}>{state === 'done' ? '✓' : state === 'current' ? '◌' : `${i + 1}.`}</span>
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{stage.label}</span>
         </li>;
       })}
     </ol>
-    <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 13, padding: '10px 12px', borderRadius: 10,
-      background: 'var(--da-surface)', border: '1px solid var(--da-border)' }}>
+    <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginTop: 11, padding: '9px 12px', borderRadius: 9,
+      background: 'var(--da-surface-sunken)', border: '1px solid var(--da-border)' }}>
       <span className="da-spinner da-spinner-sm" style={{ flex: 'none', borderColor: 'var(--da-border)', borderTopColor: 'var(--da-primary)' }} />
-      <span style={{ flex: 1, minWidth: 0, fontSize: 14, fontWeight: 500, color: 'var(--da-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{latest}</span>
-      <span style={{ flex: 'none', fontSize: 12, color: 'var(--da-text-muted)' }}>
-        已用 {elapsed}{steps ? ` · ${steps} 步` : ''}{failed ? <span style={{ color: 'var(--da-danger)' }}> · {failed} 步失败</span> : null}</span>
+      <span style={{ flex: 1, minWidth: 0, fontSize: 13, fontWeight: 500, color: 'var(--da-text)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{latest}</span>
     </div>
   </div>;
 }
 
-function TaskRow({ frame }: { frame: ToolFrame }) {
+function TaskRow({ frame, count = 1 }: { frame: ToolFrame; count?: number }) {
   const [open, setOpen] = useState(false);
   const label = taskLabel(frame.name, frame.input);
   const input = parseToolInput(frame.input);
@@ -347,7 +375,7 @@ function TaskRow({ frame }: { frame: ToolFrame }) {
           )}
           <span>{statusText}</span>
         </span>
-        <span style={S.taskLabelText}>{label}</span>
+        <span style={S.taskLabelText}>{label}{count > 1 ? ` · ${count} 次` : ''}</span>
       </button>
       {open && (
         <div style={S.taskDetail}>
@@ -395,12 +423,14 @@ export default function ModelingChatPanel({
   onChooseCoachQuestion,
   intro,
   assetChat = false,
+  assetScopeName,
   quickPrompts,
   composerNotice,
   composerHint,
   composerFocus = 0,
   composerSuggestion,
   composerLocked = false,
+  hideComposer = false,
   onCompose,
   footer,
 }: {
@@ -434,18 +464,21 @@ export default function ModelingChatPanel({
   onChooseCoachQuestion?: () => void;
   intro?: ReactNode;
   assetChat?: boolean;
+  assetScopeName?: string;
   quickPrompts?: ModelingPrompt[];
   composerNotice?: ReactNode;
   composerHint?: string;
   composerFocus?: number;
   composerSuggestion?: string;
   composerLocked?: boolean;
+  hideComposer?: boolean;
   /** Handle a preparation command before sending anything to the agent. */
   onCompose?: (text: string) => boolean;
   /** spec092 §7: inline cards after the conversation, e.g. "需要你确定的部分". */
   footer?: ReactNode;
 }) {
   const [messages, setMessages] = useState<PanelMessage[]>([]);
+  const [showAllAssetHistory, setShowAllAssetHistory] = useState(false);
   const [input, setInput] = useState('');
   const [promptsOpen, setPromptsOpen] = useState(false);
   const [selectedPrompt, setSelectedPrompt] = useState<ModelingPrompt | null>(null);
@@ -709,8 +742,14 @@ export default function ModelingChatPanel({
     setBusy(true);
     pinned.current = true;
     turnCompleted.current = false;
-    const userMsg: PanelMessage = { id: nextId(), role: 'user', confirmation: purpose === 'confirm' ? confirmationReceipt(text) : undefined,
-      segments: [{ kind: 'text', text: label?.trim() || text }] };
+    const confirmation = purpose === 'confirm' ? confirmationReceipt(text) : undefined;
+    const summarized = confirmation ? { text } : summarizePlatformPrompt(text);
+    const displayLabel = label?.trim() || summarized.text;
+    const intent = summarized.intent ?? (label?.trim() && label.trim() !== text
+      ? { badge: purpose === 'auto' ? '自动建模' : purpose === 'document' ? '同步文档' : purpose === 'caliber' ? '口径起草' : purpose === 'asset' ? '公共视图' : '建模任务', summary: label.trim() }
+      : undefined);
+    const userMsg: PanelMessage = { id: nextId(), role: 'user', confirmation, intent, rawPrompt: text,
+      segments: [{ kind: 'text', text: displayLabel }] };
     const replyMsg: PanelMessage = {
       id: nextId(),
       role: 'assistant',
@@ -933,6 +972,34 @@ export default function ModelingChatPanel({
     }
   }
 
+  useEffect(() => {
+    setShowAllAssetHistory(false);
+  }, [assetChat, assetScopeName]);
+
+  const displayedMessages = useMemo(() => {
+    if (!assetChat || showAllAssetHistory) return messages;
+    const needle = assetScopeName?.trim().toLowerCase();
+    const out: PanelMessage[] = [];
+    let keepFollowingAssistant = false;
+    for (const m of messages) {
+      if (m.role === 'user') {
+        const hay = [
+          m.rawPrompt ?? '',
+          m.intent?.scope ?? '',
+          ...m.segments.map(seg => (seg.kind === 'text' ? seg.text : '')),
+        ].join(' ').toLowerCase();
+        const matches = !!needle && hay.includes(needle);
+        keepFollowingAssistant = matches;
+        if (matches) out.push(m);
+      } else {
+        if (keepFollowingAssistant || m.pending || !!m.hitl) out.push(m);
+        keepFollowingAssistant = false;
+      }
+    }
+    return out;
+  }, [assetChat, assetScopeName, messages, showAllAssetHistory]);
+  const hiddenAssetHistoryCount = assetChat && !showAllAssetHistory ? messages.length - displayedMessages.length : 0;
+
   return (
     <div
       style={
@@ -969,13 +1036,23 @@ export default function ModelingChatPanel({
         <div className="mc-thread" style={variant === 'dock' ? S.dockThread : S.thread} ref={threadRef}>
           {sessionError && <p role="alert" style={{ margin: '0 0 12px', padding: '10px 12px', borderRadius: 10, background: 'color-mix(in srgb, var(--da-danger) 5%, var(--da-surface))', border: '1px solid color-mix(in srgb, var(--da-danger) 22%, transparent)', color: 'var(--da-danger)', fontSize: 12.5, lineHeight: 1.6 }}>{sessionError}</p>}
           {historyError && <p role="status" className="da-small">最近的建模记录加载失败。刷新后可重试。</p>}
+          {assetChat && messages.length > 0 && (hiddenAssetHistoryCount > 0 || showAllAssetHistory) && (
+            <div className="mc-asset-history-bar" role="status">
+              <span>{showAllAssetHistory
+                ? `正在显示全部 ${messages.length} 条建模对话记录`
+                : `仅显示当前视图相关对话 · 已折叠 ${hiddenAssetHistoryCount} 条历史记录`}</span>
+              <button type="button" onClick={() => setShowAllAssetHistory(v => !v)}>
+                {showAllAssetHistory ? '仅看当前视图' : '查看全部历史'}
+              </button>
+            </div>
+          )}
           {intro}
-          {!intro && messages.length === 0 && (
+          {!intro && displayedMessages.length === 0 && (
             <div className="mc-welcome" style={S.welcome}>
               <div style={S.welcomeTitle}>
                 <ModelingAssistantIcon /> {assetChat ? '核对公共视图' : '建模助手'}
               </div>
-              <div style={S.welcomeDesc}>{assetChat ? '从一个问题开始，核对视图的使用范围。' : '告诉助手要完善的字段、关系或业务口径。你可以在模型中检查改动，准备好后发布。'}</div>
+              <div style={S.welcomeDesc}>{assetChat ? '从一个问题开始，核对视图的使用范围、粒度与口径。' : '告诉助手要完善的字段、关系或业务口径。你可以在模型中检查改动，准备好后发布。'}</div>
               {(!quickPrompts || assetChat) && <div className="mc-welcome-examples">{(assetChat ? [
                 ['能不能拆维度', '核对这张视图能按哪些维度拆分，哪些会改变统计粒度。'],
                 ['口径对不对', '对照来源检查指标、过滤条件和关联口径。'],
@@ -992,14 +1069,22 @@ export default function ModelingChatPanel({
               </button>)}</div>}
             </div>
           )}
-          {messages.map(m => (
+          {displayedMessages.map((m, messageIndex) => {
+            const previousUser = messageIndex > 0 && displayedMessages[messageIndex - 1]?.role === 'user' ? displayedMessages[messageIndex - 1] : undefined;
+            const canRetry = !busy && !awaitingDecision && messageIndex === displayedMessages.length - 1 && !!previousUser;
+            const retryTurn = canRetry && previousUser ? () => {
+              const raw = previousUser.rawPrompt || previousUser.segments.map(seg => (seg.kind === 'text' ? seg.text : '')).join('');
+              const lbl = previousUser.segments.map(seg => (seg.kind === 'text' ? seg.text : '')).join('');
+              if (raw.trim()) void sendText(raw, undefined, lbl !== raw ? lbl : undefined, m.questionId, true);
+            } : undefined;
+            return (
             <div key={m.id} className={m.role === 'assistant' && variant === 'dock' ? 'mc-assistant-row' : undefined} style={m.role === 'user' ? S.row : S.botRow}>
               {m.role === 'assistant' && variant !== 'dock' && <ModelingAssistantIcon message />}
-              <div className={m.role === 'user' ? 'mc-user-bubble' : 'mc-assistant-bubble'} style={m.role === 'user' ? S.userBubble : S.botBubble}>
+              <div className={m.role === 'user' ? (m.intent ? 'mc-user-bubble mc-intent-bubble' : 'mc-user-bubble') : 'mc-assistant-bubble'} style={m.role === 'user' ? S.userBubble : S.botBubble}>
                 {m.role === 'assistant' ? (
                   <>
                     {variant === 'dock' && <ModelingAssistantIcon message />}
-                    <ReplyBody segments={m.segments} pending={!!m.pending} startedAt={m.startedAt} />
+                    <ReplyBody segments={m.segments} pending={!!m.pending} startedAt={m.startedAt} onRetry={retryTurn} />
                     {m.hitl && m.hitl.toolCalls.length > 1 && <div style={{ marginTop: 10, padding: '13px 14px', border: '1px solid color-mix(in srgb, var(--da-primary) 16%, var(--da-border))', borderRadius: 12, background: 'var(--da-surface)' }}>
                       <strong style={{ fontSize: 13.5, fontWeight: 650 }}>本次工程变更：{m.hitl.toolCalls.length} 项</strong>
                       <p style={{ margin: '6px 0 10px', fontSize: 12.5, lineHeight: 1.75, color: 'var(--da-text-3)' }}>下面列出本次全部变更，可以一次授权。相同文件的多条变更会按列表顺序依次应用，全部授权会全部执行，不会自动在两条内容中择一；写入后助手继续官方检查，发布仍需单独操作。</p>
@@ -1038,6 +1123,20 @@ export default function ModelingChatPanel({
                     <summary>已确认 {m.confirmation.length} 项口径</summary>
                     <dl>{m.confirmation.map((decision, index) => <div key={index}><dt>{decision.question}</dt><dd>{decision.answer}</dd></div>)}</dl>
                   </details>
+                ) : m.intent ? (
+                  <div className="mc-intent-chip">
+                    <div className="mc-intent-head">
+                      <span className="mc-intent-badge">{m.intent.badge}</span>
+                      {m.intent.scope && <span className="mc-intent-scope">{m.intent.scope}</span>}
+                    </div>
+                    <div className="mc-intent-summary">{m.intent.summary}</div>
+                    {m.intent.details && m.intent.details.length > 0 && (
+                      <details className="mc-intent-details">
+                        <summary>查看明细（{m.intent.details.length} 项）</summary>
+                        <ul>{m.intent.details.map((item, idx) => <li key={idx}>{item}</li>)}</ul>
+                      </details>
+                    )}
+                  </div>
                 ) : (
                   <div style={{ whiteSpace: 'pre-wrap' }}>
                     {m.segments.map(seg => (seg.kind === 'text' ? seg.text : '')).join('')}
@@ -1045,7 +1144,8 @@ export default function ModelingChatPanel({
                 )}
               </div>
             </div>
-          ))}
+            );
+          })}
           {footer}
           {showPrompts && <section className="mc-quick-panel" ref={promptPanel} id={promptPanelId} aria-labelledby={`${promptPanelId}-title`}>
             <header className="mc-quick-header">
@@ -1078,7 +1178,7 @@ export default function ModelingChatPanel({
           </section>}
         </div>
 
-        <div className="mc-composer" style={S.composer}>
+        {!hideComposer && <div className="mc-composer" style={S.composer}>
           {composerNotice}
           {coachScope}
           {resolvingCoachAction && <div className="da-small" role="status">正在处理这条消息…</div>}
@@ -1122,7 +1222,7 @@ export default function ModelingChatPanel({
               </div>
             </div>
           </div>
-        </div>
+        </div>}
       </div>
     </div>
   );

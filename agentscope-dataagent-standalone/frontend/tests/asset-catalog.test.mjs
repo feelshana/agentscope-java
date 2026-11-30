@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assetDescription, assetRows, assetTask } from '../src/components/modeling/assetCatalog.ts';
+import { assetDescription, assetRows, assetTask, parseAssetBlocks } from '../src/components/modeling/assetCatalog.ts';
 
 test('an edited or removed draft retains the published version in the catalog', () => {
   const published = { kind: 'view', name: 'sales', status: 'PUBLISHED', hash: 'online' };
@@ -25,4 +25,15 @@ test('business headings keep continuation lines and preserve free-form descripti
   ]);
   assert.deepEqual(assetDescription('旧版自由格式说明').sections, [{ heading: '说明', text: '旧版自由格式说明' }]);
   assert.equal(assetDescription('用途：按月查看在订会员数，支持多个会员口径。').title, '按月查看在订会员数');
+});
+
+test('parseAssetBlocks turns raw bullet lines into structured list blocks', () => {
+  assert.deepEqual(parseAssetBlocks('口径重叠\n- 人数不可跨会员类型直接相加\n- 仅覆盖 2026 年以来数据\n补充说明'), [
+    { kind: 'paragraph', text: '口径重叠' },
+    { kind: 'list', items: ['人数不可跨会员类型直接相加', '仅覆盖 2026 年以来数据'] },
+    { kind: 'paragraph', text: '补充说明' },
+  ]);
+  assert.deepEqual(parseAssetBlocks('1. 按月去重\n2. 排除测试账号'), [
+    { kind: 'list', items: ['按月去重', '排除测试账号'] },
+  ]);
 });

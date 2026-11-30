@@ -39,6 +39,13 @@ export interface PendingHitl {
   toolCalls: HitlToolCall[];
 }
 
+export interface IntentSummary {
+  badge: string;
+  summary: string;
+  scope?: string;
+  details?: string[];
+}
+
 export interface PanelMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -48,6 +55,92 @@ export interface PanelMessage {
   startedAt?: string;
   confirmation?: ConfirmationDecision[];
   questionId?: string;
+  intent?: IntentSummary;
+  /** Original payload sent to the agent when a turn needs retry. */
+  rawPrompt?: string;
+}
+
+function extractNumberedItems(text: string): string[] {
+  const items: string[] = [];
+  for (const match of text.matchAll(/(?:^|\n)\d+\.\s*(?:\[ID:\s*[^\]]+\]\s*)?([^\n]+)/g)) {
+    const line = match[1].trim();
+    if (line) items.push(line);
+  }
+  return items;
+}
+
+/**
+ * Translates platform-generated orchestrator prompts into concise human-readable intent chips so
+ * internal tool instructions (read_file, wren_cli dry-plan, knowledge/questions/<ID>.yml, etc.)
+ * never render verbatim as user chat bubbles.
+ */
+export function summarizePlatformPrompt(content: string): { text: string; intent?: IntentSummary; questionId?: string } {
+  const trimmed = content.trim();
+  const coach = coachReceipt(trimmed);
+  if (coach) {
+    return {
+      text: coach.label,
+      questionId: coach.id,
+      intent: { badge: '问数优化', summary: coach.label },
+    };
+  }
+  if (trimmed.startsWith('请加载官方 Wren 技能，按官方 Auto-pilot')) {
+    return { text: '开始自动建模', intent: { badge: '自动建模', summary: '开始自动建模' } };
+  }
+  if (trimmed.includes('请以"问数优化"的方式分析以下常用问题') || trimmed.startsWith('请为以下业务问题逐题生成 SQL 并写入试问文件')) {
+    const questions = extractNumberedItems(trimmed);
+    const summary = questions.length === 1
+      ? `分析业务问题：${questions[0]}`
+      : questions.length > 1
+        ? `分析 ${questions.length} 道业务问题`
+        : '分析业务问题并检查口径与 SQL';
+    return {
+      text: summary,
+      intent: { badge: '问数优化', summary, details: questions.length > 1 ? questions : undefined },
+    };
+  }
+  if (trimmed.startsWith('请按以下已批准的建模方案写入草稿')) {
+    const items = extractNumberedItems(trimmed);
+    const summary = items.length ? `应用已批准的建模方案（${items.length} 项）` : '应用已批准的建模方案';
+    return {
+      text: summary,
+      intent: { badge: '应用方案', summary, details: items.length ? items : undefined },
+    };
+  }
+  if (trimmed.startsWith('业务文档有变化：')) {
+    const body = trimmed.slice('业务文档有变化：'.length).split(/。文档位于\s*raw\/docs\//)[0].trim();
+    const summary = body ? `同步业务文档变更：${body}` : '同步业务文档变更到模型';
+    return { text: summary, intent: { badge: '同步文档', summary } };
+  }
+  if (trimmed.startsWith('建模人员调整了表 ')) {
+    const head = trimmed.split('草稿模型已按此更新')[0].trim().replace(/[；;。]+$/, '');
+    const summary = head || '按新字段重新建模';
+    return { text: summary, intent: { badge: '字段调整', summary } };
+  }
+  const scoped = /^当前(公共视图|业务文档|数据表)：([^\n]+)[\s\S]*?\n用户要求：([\s\S]+)$/.exec(trimmed);
+  if (scoped) {
+    const kind = scoped[1];
+    let name = scoped[2].trim();
+    try { const parsed: unknown = JSON.parse(name); if (typeof parsed === 'string') name = parsed; } catch { /* keep raw */ }
+    const userAsk = scoped[3].trim();
+    return {
+      text: userAsk,
+      intent: { badge: `${kind}核对`, scope: `${kind} · ${name}`, summary: userAsk },
+    };
+  }
+  if (trimmed.startsWith('请建设语义资产。需求或已有 SQL 如下：\n')) {
+    const need = trimmed.slice('请建设语义资产。需求或已有 SQL 如下：\n'.length).trim();
+    const first = need.split(/\r?\n/)[0].slice(0, 80);
+    const summary = first ? `起草公共视图：${first}` : '起草公共视图';
+    return { text: summary, intent: { badge: '起草视图', summary } };
+  }
+  const caliber = /^请按业务文档(.+?)(?:更新模型|为模型)\s+([^\s]+)\s+/.exec(trimmed);
+  if (caliber) {
+    const updating = trimmed.includes('更新模型');
+    const summary = updating ? `按文档更新 ${caliber[2]} 的口径清单` : `为 ${caliber[2]} 起草口径清单`;
+    return { text: summary, intent: { badge: '口径起草', summary } };
+  }
+  return { text: content };
 }
 
 export function recentCoachTurns(messages: PanelMessage[], questionId: string): CoachConversationTurn[] {
@@ -76,8 +169,18 @@ export function restoreModelingHistory(entries: TurnEntry[], hitl?: PendingHitl)
       reply = undefined;
       calls = [];
       const content = entry.content ?? '';
-      if (content.trim()) messages.push({ id: entry.id, role: 'user', confirmation: confirmationReceipt(content), segments: [{ kind: 'text',
-        text: coachReceipt(content)?.label ?? (content.startsWith('请加载官方 Wren 技能，按官方 Auto-pilot') ? '开始自动建模' : content) }] });
+      if (content.trim()) {
+        const confirmation = confirmationReceipt(content);
+        const summarized = confirmation ? { text: content } : summarizePlatformPrompt(content);
+        messages.push({
+          id: entry.id,
+          role: 'user',
+          confirmation,
+          intent: summarized.intent,
+          rawPrompt: content,
+          segments: [{ kind: 'text', text: summarized.text }],
+        });
+      }
       continue;
     }
     const narration = entry.role === 'ASSISTANT' ? entry.content : null;

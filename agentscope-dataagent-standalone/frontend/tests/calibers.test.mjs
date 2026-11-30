@@ -177,3 +177,37 @@ test('the publish check blocks unfinished lists and only hints at missing values
   assert.match(overlap.hints[0].title, /选表目录重叠：咪咕视频 × 会员/);
   assert.ok(!overlap.ready.some(i => i.title === '选表目录无重叠'));
 });
+
+test('visual caliber table binding injects 适用模型 header only when absent', async () => {
+  const { ensureCaliberModelHeader } = await import('../src/components/modeling/caliberPresentation.ts');
+  assert.equal(ensureCaliberModelHeader('# 用户口径\n内容', '用户'), '适用模型：`用户`\n\n# 用户口径\n内容');
+  assert.equal(ensureCaliberModelHeader('适用模型：`用户`\n\n# 用户口径', '视频'), '适用模型：`用户`\n\n# 用户口径');
+  assert.equal(ensureCaliberModelHeader('适用表: 用户\n内容', '用户'), '适用表: 用户\n内容');
+  assert.equal(ensureCaliberModelHeader('# 通用文档', ''), '# 通用文档');
+});
+
+test('document provenance highlights the matching caliber line and WHERE splits top-level AND clauses', async () => {
+  const { findDocumentExcerpt, formatWhereConditions } = await import('../src/components/modeling/caliberPresentation.ts');
+  const doc = '适用模型：`用户`\n\n| 口径名 | 条件 |\n| 活跃用户 | status = active |\n| 会员用户 | vip = 1 |';
+  const hit = findDocumentExcerpt(doc, ['会员用户', 'vip']);
+  assert.equal(hit.firstMatchLine, 4);
+  assert.equal(hit.matchedTerm, '会员用户');
+  assert.deepEqual(hit.matchIndices, [4]);
+  const fallback = findDocumentExcerpt(doc, ['不存在的口径', 'status = active']);
+  assert.equal(fallback.firstMatchLine, 3);
+  assert.equal(fallback.matchedTerm, 'status = active');
+
+  assert.deepEqual(
+    formatWhereConditions("WHERE company_name = 'A AND B'\n  AND (vip_type = '钻石' OR vip_type = '黄金')\n  AND status = 'active'"),
+    ["company_name = 'A AND B'", "(vip_type = '钻石' OR vip_type = '黄金')", "status = 'active'"],
+  );
+  assert.deepEqual(formatWhereConditions(null), []);
+});
+
+test('isRedundantConditionText suppresses duplicate free-text condition summaries', async () => {
+  const { isRedundantConditionText } = await import('../src/components/modeling/caliberPresentation.ts');
+  const lines = conditionLines({ where: { vip_type: ['无'], device: ['不限'] } });
+  assert.equal(isRedundantConditionText('vip_type=无', lines), true);
+  assert.equal(isRedundantConditionText("vip_type = '无'", lines), true);
+  assert.equal(isRedundantConditionText('未开通 VIP 的普通注册用户', lines), false);
+});

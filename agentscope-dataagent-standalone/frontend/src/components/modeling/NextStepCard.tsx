@@ -2,7 +2,7 @@ import type { DraftSummary } from './DraftBar';
 import Icon from '../Icon';
 
 /** The next publish or query action in the modeling workspace. */
-export default function NextStepCard({ summary, nextVersion, firstPublishedVersion, preparing, onView, onPublish, onQuery, queryHeldHint, publishLabel }: {
+export default function NextStepCard({ summary, nextVersion, firstPublishedVersion, preparing, onView, onPublish, onQuery, queryHeldHint, publishLabel, quietCta = false }: {
   summary: DraftSummary;
   nextVersion: number;
   firstPublishedVersion: number | null;
@@ -11,6 +11,8 @@ export default function NextStepCard({ summary, nextVersion, firstPublishedVersi
   onPublish: () => void;
   onQuery?: () => void;
   publishLabel?: string;
+  /** Keep the inline CTA outlined when the workspace header already owns the solid primary button. */
+  quietCta?: boolean;
   /** Set while the guided tour will take the user to the query page itself. */
   queryHeldHint?: string;
 }) {
@@ -27,6 +29,7 @@ export default function NextStepCard({ summary, nextVersion, firstPublishedVersi
   const detail = summary.publishing ? '正在校验草稿并生成线上版本…'
     : progressing ? `${preparing ?? '正在确认问数服务是否就绪'}…`
       : complete ? queryHeldHint ?? '现在可以用这个知识库问数。' : draftDetail;
+  const ctaClass = quietCta ? 'da-btn' : 'da-btn da-btn-primary';
 
   return <section className={`mw-publish-card${complete ? ' is-published' : ''}`} aria-label="模型发布下一步">
     <span className="mw-publish-card-icon">
@@ -39,9 +42,9 @@ export default function NextStepCard({ summary, nextVersion, firstPublishedVersi
     <div className="mw-publish-card-actions">
       {onView && <button type="button" className="da-btn" onClick={onView}>查看模型</button>}
       {complete
-        ? <button type="button" className="da-btn da-btn-primary" disabled={!!queryHeldHint} title={queryHeldHint}
+        ? <button type="button" className={ctaClass} disabled={!!queryHeldHint} title={queryHeldHint}
             onClick={onQuery}>去问数<Icon name="chevron" size="sm" /></button>
-        : !released && <button type="button" className={`da-btn da-btn-primary${progressing ? ' mw-publication-in-progress' : ''}`}
+        : !released && <button type="button" className={`${ctaClass}${progressing ? ' mw-publication-in-progress' : ''}`}
             disabled={progressing || !!summary.blocked} title={progressing ? undefined : summary.blocked ?? undefined} onClick={onPublish}>
             {publishLabel ?? (firstRelease ? '发布模型' : '检查并发布')}{progressing ? <span className="da-spinner da-spinner-sm mw-publication-spinner" aria-hidden="true" /> : <Icon name="arrowUp" size="sm" />}
           </button>}
