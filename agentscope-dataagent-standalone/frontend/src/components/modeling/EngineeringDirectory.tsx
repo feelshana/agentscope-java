@@ -68,9 +68,14 @@ export default function EngineeringDirectory({ paths, current, onSelect, labels,
         <span><strong>{labels.get(path) ?? path}</strong></span>{statuses?.get(path) && <b className="eng-status">{statuses.get(path)}</b>}
       </button>;
     }
+    const group = engineeringGroupOf(path);
     const { primary, secondary } = engineeringEntryDisplay(path);
+    const redundant = !!group.prefix && secondary === `${group.prefix}${primary}`;
+    const compactSecondary = redundant ? '' : (group.prefix && secondary.startsWith(`${group.prefix}${primary}/`)
+      ? secondary.slice(group.prefix.length + primary.length + 1)
+      : secondary);
     return <button key={path} type="button" aria-current={current === path} title={path} onClick={() => onSelect(path)}>
-      <span><strong>{primary}</strong><small>{secondary}</small></span>{statuses?.get(path) && <b className="eng-status">{statuses.get(path)}</b>}
+      <span><strong>{primary}</strong>{compactSecondary && <small>{compactSecondary}</small>}</span>{statuses?.get(path) && <b className="eng-status">{statuses.get(path)}</b>}
     </button>;
   };
 

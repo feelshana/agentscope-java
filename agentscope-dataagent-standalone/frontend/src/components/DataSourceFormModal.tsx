@@ -108,7 +108,7 @@ export default function DataSourceFormModal({ source, onClose, onSaved }: {
           <label className="ds-field">用户名<input disabled={source?.targetLocked} value={form.username} aria-label="用户名" placeholder="例如：demo_reader" autoComplete="off" aria-describedby={`${id}-reader-hint`} onChange={e => update({ username: e.target.value })} /><small id={`${id}-reader-hint`}>建议使用仅有业务表读取权限的账号。</small></label>
           <label className="ds-field">密码<input type="password" value={form.password} autoComplete="new-password" placeholder={source ? '留空保留原密码' : '请输入数据库密码'} onChange={e => update({ password: e.target.value })} /></label>
           </div></section>
-          <details className="ds-advanced ds-full"><summary>更多连接选项<span>连接加密与数据采样</span></summary><div className="ds-fields">
+          <details className="ds-advanced ds-full"><summary><Icon name="chevron" size="sm" className="ds-advanced-caret" />更多连接选项<span>连接加密与数据采样</span></summary><div className="ds-fields">
           <label className="ds-field ds-full">连接加密<select value={form.sslMode} onChange={e => update({ sslMode: e.target.value })}>
             {(form.kind === 'mysql'
               ? [['REQUIRED', '要求加密'], ['VERIFY_IDENTITY', '加密并校验身份'], ['VERIFY_CA', '加密并校验证书'], ['PREFERRED', '优先加密'], ['DISABLED', '不加密']]

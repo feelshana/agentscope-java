@@ -172,7 +172,8 @@ export default function KnowledgeWorkspaceOverview({ detail, decision, releaseSt
             <tbody>{datasets.slice(0, 5).map(table => {
               const described = describedColumns(table);
               const missing = table.columns.length - described;
-              return <tr key={table.id}><td><button title={table.name} type="button" onClick={() => onDataset(table.id)}><Icon name="table" size="sm" />{table.name}</button></td>
+              const desc = table.description?.trim();
+              return <tr key={table.id}><td><button className="kbw-ov-table-btn" title={desc ? `${table.name} · ${desc}` : table.name} type="button" onClick={() => onDataset(table.id)}><Icon name="table" size="sm" /><span className="kbw-ov-table-copy"><strong>{table.name}</strong>{desc && <small>{desc}</small>}</span></button></td>
                 <td>{table.columns.length}</td><td>{missing ? <button type="button" className="kbw-field-count" data-missing title={`缺 ${missing} 个字段的说明`}
                   onClick={() => onDataset(table.id, 'fields')}>{described}/{table.columns.length} · 缺 {missing}</button> : <span className="kbw-field-covered">已覆盖</span>}</td>
                 <td><button className="kbw-field-link" type="button" aria-label={`查看 ${table.name}`} onClick={() => onDataset(table.id)}>查看<Icon name="chevron" size="sm" /></button></td></tr>;
@@ -182,7 +183,7 @@ export default function KnowledgeWorkspaceOverview({ detail, decision, releaseSt
         {hasNormalDraftFeed && <section className="kbw-card kbw-overview-drafts" aria-label="当前草稿变更">
           <div className="kbw-card-head">
             <h2>当前草稿变更</h2>
-            <small>{draftObjects.length ? `${draftObjects.length} 处未发布 · 已过滤工程脚手架` : '待处理事项'}</small>
+            <small>{draftObjects.length ? `${draftObjects.length} 处待发布变更` : '待处理事项'}</small>
             {onReview && <button className="da-btn" type="button" onClick={onReview}>审阅草稿<Icon name="chevron" size="sm" /></button>}
           </div>
           <ul className="kbw-draft-feed">
@@ -231,10 +232,10 @@ export default function KnowledgeWorkspaceOverview({ detail, decision, releaseSt
         {count > 0 && <section className="kbw-card kbw-card-pad">
           <h2><Icon name="file" size="sm" />{isCaliber ? '口径发布门禁' : '发布'}</h2>
           <p>{releaseText}</p>
-          <button type="button" className="da-btn" onClick={isCaliber ? openCaliberGate : (onReview ?? (() => onGo('graph')))}>
+          <button type="button" className="da-btn" onClick={isCaliber ? openCaliberGate : (hasNormalDraftFeed ? () => onGo('engineering') : (onReview ?? (() => onGo('graph'))))}>
             {isCaliber
               ? (caliberBlocking > 0 ? `发布检查（${caliberBlocking} 项阻断）` : caliberHints > 0 ? `发布检查（${caliberHints} 条提示）` : '发布检查')
-              : onReview ? '审阅草稿' : '查看模型'}<Icon name="chevron" size="sm" />
+              : hasNormalDraftFeed ? '查看工程快照' : onReview ? '审阅草稿' : '查看模型'}<Icon name="chevron" size="sm" />
           </button>
         </section>}
         <section className="kbw-card kbw-card-pad">

@@ -3,9 +3,16 @@ import { createPortal } from 'react-dom';
 import { AdminDirectoryUser, historyDirectory, historyUsers, HistoryQuery } from '../../api/adminHistory';
 import Icon from '../../components/Icon';
 
-const text = (u: AdminDirectoryUser | null) => u ? (u.displayName ? `${u.displayName} · ${u.username}` : u.username) : '';
+const text = (u: AdminDirectoryUser | null) => {
+  if (!u) return '';
+  const display = u.displayName?.trim();
+  return display && display !== u.username ? `${display} · ${u.username}` : u.username;
+};
+const initial = (u: AdminDirectoryUser) => (u.displayName?.trim() || u.username || '?').slice(0, 1).toUpperCase();
 export function HistoryUserButton({ user, onClick }: { user: AdminDirectoryUser; onClick: () => void }) {
-  return <button type="button" className="ah-user" onClick={onClick} title={`筛选 ${text(user)} 的会话`}><span className="ah-avatar">{(user.displayName || user.username).slice(0, 1)}</span><span><strong>{user.displayName || user.username}</strong><small>{user.username}</small></span></button>;
+  const primary = user.displayName?.trim() || user.username;
+  const showUsername = Boolean(user.username && user.username !== primary);
+  return <button type="button" className="ah-user" onClick={onClick} title={`筛选 ${text(user)} 的会话`}><span className="ah-avatar">{initial(user)}</span><span><strong>{primary}</strong>{showUsername && <small>{user.username}</small>}</span></button>;
 }
 export default function HistoryUserPicker({ user, select, from, to, assistantType }: { user: AdminDirectoryUser | null; select: (u: AdminDirectoryUser | null) => void; from: string; to: string; assistantType: HistoryQuery['assistantType'] }) {
   const [draft, setDraft] = useState(text(user));
@@ -64,7 +71,11 @@ export default function HistoryUserPicker({ user, select, from, to, assistantTyp
     <button type="button" className="ah-icon ah-drop" aria-label="展开用户列表" onClick={() => { if (open) { setOpen(false); setDraft(text(user)); } else show(); }}><Icon name="chevron" size="sm" /></button>
     {open && createPortal(<div ref={popup} role="listbox" id={id} className="ah-user-options" aria-label="用户搜索结果" style={position}>
       <button id={`${id}-0`} className={active === 0 ? 'active' : ''} role="option" aria-selected={!user} onClick={() => pick(null)}>全部用户</button>
-      {loading ? <p role="status">{term.trim() ? '搜索用户中…' : '加载本时段用户…'}</p> : error ? <p role="alert">{error}</p> : options.length ? options.map((u, i) => <button id={`${id}-${i + 1}`} key={u.userId} role="option" aria-selected={user?.userId === u.userId} className={active === i + 1 ? 'active' : ''} onMouseEnter={() => setActive(i + 1)} onClick={() => pick(u)}><span className="ah-avatar">{(u.displayName || u.username).slice(0, 1)}</span><span><strong>{u.displayName || u.username}</strong><small>{u.username}{u.department ? ' · ' + u.department : ''}</small></span></button>) : <p>{term.trim() ? '没有匹配用户，请尝试姓名或账号' : '该时段暂无会话用户，可输入姓名或账号搜索全部用户'}</p>}
+      {loading ? <p role="status">{term.trim() ? '搜索用户中…' : '加载本时段用户…'}</p> : error ? <p role="alert">{error}</p> : options.length ? options.map((u, i) => {
+        const primary = u.displayName?.trim() || u.username;
+        const sub = [u.username !== primary ? u.username : '', u.department || ''].filter(Boolean).join(' · ');
+        return <button id={`${id}-${i + 1}`} key={u.userId} role="option" aria-selected={user?.userId === u.userId} className={active === i + 1 ? 'active' : ''} onMouseEnter={() => setActive(i + 1)} onClick={() => pick(u)}><span className="ah-avatar">{initial(u)}</span><span><strong>{primary}</strong>{sub && <small>{sub}</small>}</span></button>;
+      }) : <p>{term.trim() ? '没有匹配用户，请尝试姓名或账号' : '该时段暂无会话用户，可输入姓名或账号搜索全部用户'}</p>}
       {!loading && !error && <small className="ah-picker-note">{term.trim() ? (hasMore ? '先显示 20 位用户，请输入更完整的姓名或账号缩小范围' : '按姓名或账号搜索全部用户') : (hasMore ? '先显示本时段的 20 位用户；输入姓名或账号可搜索全部用户' : '展示所选时间内有会话的用户；输入姓名或账号可搜索全部用户')}</small>}
     </div>, document.body)}
   </div>;

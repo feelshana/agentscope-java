@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { createDashboard, Dashboard, listDashboards } from '../api/dashboards';
 import { getToken } from '../api/auth';
@@ -16,6 +16,62 @@ import { dashboardThumbnail } from './dashboardThumbnails';
 import Icon from './Icon';
 
 const filters = [['all', '全部'], ['mine', '我创建的'], ['manage', '可管理'], ['use', '可使用']] as const;
+const sortOptions: readonly [DashboardSort, string][] = [['updated', '最近更新'], ['created', '最近创建'], ['name', '名称排序']];
+
+function DashboardSelectMenu<T extends string>({ label, value, options, onChange }: {
+  label: string;
+  value: T;
+  options: readonly (readonly [T, string])[];
+  onChange: (next: T) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const current = options.find(([v]) => v === value)?.[1] ?? options[0]?.[1] ?? '';
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  return <div ref={rootRef} className="dashboard-select">
+    <button
+      type="button"
+      className="dashboard-select-trigger"
+      aria-label={label}
+      aria-haspopup="listbox"
+      aria-expanded={open}
+      onClick={() => setOpen(v => !v)}
+    >
+      <span>{current}</span>
+      <Icon name="chevron" size="sm" />
+    </button>
+    {open && <div className="dashboard-select-menu" role="listbox" aria-label={label}>
+      {options.map(([optValue, optLabel]) => (
+        <button
+          key={optValue}
+          type="button"
+          role="option"
+          aria-selected={optValue === value}
+          onClick={() => { onChange(optValue); setOpen(false); }}
+        >
+          <span>{optLabel}</span>
+          {optValue === value && <Icon name="check" size="sm" />}
+        </button>
+      ))}
+    </div>}
+  </div>;
+}
 function updated(value: string) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? '更新时间暂不可用' : `更新于 ${date.toLocaleString('zh-CN', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
@@ -27,14 +83,15 @@ function DashboardCard({ item, group, onPermissions, onDelete, onEdit, onKnowled
   const image = !item.deletionPending && (publishedImage || (item.canEdit ? dashboardThumbnail(item.id, item.revision) : undefined));
   const path = `/dashboards/${item.id}`;
   const viewing = item.publishedRevision ? `${path}?view=published` : path;
+  const hasCreatedAt = Boolean(item.createdAt && Number.isFinite(Date.parse(item.createdAt)));
   return <article className="dashboard-library-item">
-    <Link className="dashboard-cover" to={viewing} aria-disabled={item.deletionPending || undefined} onClick={event => { if (item.deletionPending) event.preventDefault(); }} aria-label={`${item.publishedRevision ? '查看' : '预览草稿'}：${item.title}`}>
+    <Link className={`dashboard-cover${image ? '' : ' is-empty'}`} to={viewing} aria-disabled={item.deletionPending || undefined} onClick={event => { if (item.deletionPending) event.preventDefault(); }} aria-label={`${item.publishedRevision ? '查看' : '预览草稿'}：${item.title}`}>
       {image ? <><img src={image} alt={`${item.title}的图表预览`} /><span className="dashboard-cover-caption">{publishedImage ? '最近查看的图表' : '最近查看的草稿图表'}</span></>
         : <div className="dashboard-cover-empty"><span className="dashboard-feature-icon"><Icon name="chart" /></span><strong>{item.publishedRevision ? '业务全景，一目了然' : '从一个想法开始'}</strong><span>{item.publishedRevision ? '打开看板，查看完整图表' : '继续对话，完善第一版看板'}</span></div>}
     </Link>
     <div className="dashboard-card-body"><div className="dashboard-card-heading"><h3 title={item.title}>{item.title}</h3><WorkspaceMenu label={`${item.title}的操作`} items={[...(item.canEdit && !item.deletionPending ? [{ label: '编辑基本信息', icon: 'edit' as const, onClick: onEdit }] : []), { label: '访问权限', icon: 'shield', onClick: onPermissions }, ...(item.canEdit ? [{ label: item.deletionPending ? '重试清理' : '删除看板', icon: 'trash' as const, danger: true, onClick: onDelete }] : [])]} /></div><div className="dashboard-card-badges"><span className={`dashboard-badge ${status.kind}`}>{status.label}</span><span className="dashboard-access-badge">{item.canPublish ? '可管理' : '可使用'}</span></div>
       {item.description?.trim() && <p className="dashboard-card-description" title={item.description}>{item.description}</p>}
-      <div className="dashboard-card-meta"><div className="dashboard-card-provenance"><button type="button" className="dashboard-card-source" disabled={!group?.canQuery || group.deletionPending} title={group?.name ? `查看知识库资料：${group.name}` : '知识库暂不可用'} aria-label={`查看知识库资料：${group?.name || '知识库暂不可用'}`} onClick={onKnowledge}><Icon name="book" size="sm" /><span className="dashboard-card-source-name">{group?.name || '知识库暂不可用'}</span><Icon name="chevron" size="sm" /></button><span className="dashboard-card-creator" title={`创建人：${item.creatorName || '暂不可用'}`}><Icon name="user" size="sm" /><span>{item.creatorName || '创建人暂不可用'}</span></span></div><div className="dashboard-card-dates"><span className="dashboard-card-updated" title={item.updatedAt}>{updated(item.updatedAt)}</span><span className="dashboard-card-created">{item.createdAt && Number.isFinite(Date.parse(item.createdAt)) ? `创建于 ${new Date(item.createdAt).toLocaleDateString('zh-CN')}` : '创建时间未记录'}</span></div></div>
+      <div className="dashboard-card-meta"><div className="dashboard-card-provenance"><button type="button" className="dashboard-card-source" disabled={!group?.canQuery || group.deletionPending} title={group?.name ? `查看知识库资料：${group.name}` : '知识库暂不可用'} aria-label={`查看知识库资料：${group?.name || '知识库暂不可用'}`} onClick={onKnowledge}><Icon name="book" size="sm" /><span className="dashboard-card-source-name">{group?.name || '知识库暂不可用'}</span><Icon name="chevron" size="sm" /></button><span className="dashboard-card-creator" title={`创建人：${item.creatorName || '暂不可用'}`}><Icon name="user" size="sm" /><span>{item.creatorName || '创建人暂不可用'}</span></span></div><div className="dashboard-card-dates"><span className="dashboard-card-updated" title={item.updatedAt}>{updated(item.updatedAt)}</span>{hasCreatedAt && <span className="dashboard-card-created">{`创建于 ${new Date(item.createdAt!).toLocaleDateString('zh-CN')}`}</span>}</div></div>
     </div>
     <footer className="dashboard-card-bottom">{item.deletionPending ? <button onClick={onDelete}>重试清理</button> : <><Link to={viewing}><Icon name="chart" size="sm" />{item.publishedRevision ? '查看看板' : '预览草稿'}</Link>{item.canEdit && <Link to={path}><Icon name="edit" size="sm" />继续编辑</Link>}</>}</footer>
   </article>;
@@ -107,8 +164,18 @@ export default function DashboardLibrary() {
       <label className="dashboard-search"><Icon name="search" size="sm" /><input type="search" aria-label="搜索看板" placeholder="搜索看板名称、描述或知识库…" maxLength={160} value={query} onChange={e => setQuery(e.target.value)} /></label>
       <div className="dashboard-segment" role="group" aria-label="看板范围">{filters.map(([value, label]) => <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}</div>
       <div className="dashboard-toolbar-end">
-        <label className="dashboard-select"><select aria-label="按看板状态筛选" value={status} onChange={e => setStatus(e.target.value)}><option value="all">状态 · 全部</option>{dashboardStatuses.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select><Icon name="chevron" size="sm" /></label>
-        <label className="dashboard-select"><select aria-label="看板排序" value={sort} onChange={e => setSort(e.target.value as DashboardSort)}><option value="updated">最近更新</option><option value="created">最近创建</option><option value="name">名称排序</option></select><Icon name="chevron" size="sm" /></label>
+        <DashboardSelectMenu
+          label="按看板状态筛选"
+          value={status}
+          options={[['all', '状态 · 全部'] as const, ...dashboardStatuses.filter(([value]) => value !== 'deleting' || items.some(item => item.deletionPending))]}
+          onChange={setStatus}
+        />
+        <DashboardSelectMenu
+          label="看板排序"
+          value={sort}
+          options={sortOptions}
+          onChange={setSort}
+        />
         <div className="dashboard-segment dashboard-view-toggle" role="group" aria-label="看板视图"><button type="button" aria-label="卡片视图" aria-pressed={view === 'grid'} onClick={() => changeView('grid')}><Icon name="table" size="sm" /></button><button type="button" aria-label="列表视图" aria-pressed={view === 'rows'} onClick={() => changeView('rows')}><Icon name="list" size="sm" /></button></div>
       </div>
     </div>

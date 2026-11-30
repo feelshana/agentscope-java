@@ -170,11 +170,14 @@ export default function KnowledgeBaseMembersModal({ groupId, name, onClose, onCh
     </>}
     <div className="kw-tablewrap" style={{ minHeight: inline ? 0 : 140, maxHeight: inline ? undefined : '36vh', overflow: inline ? 'visible' : 'auto' }} aria-busy={loading}>
       <table className="kw-table"><thead><tr><th>{inline ? '成员' : '用户名'}</th><th>权限</th>{inline && <th>来源</th>}<th style={inline ? undefined : { width: 180 }}>操作</th></tr></thead><tbody>
-        {loading ? <tr><td colSpan={inline ? 4 : 3}>加载中…</td></tr> : displayRows.map(member => <tr key={member.userId}>
+        {loading ? <tr><td colSpan={inline ? 4 : 3}>加载中…</td></tr> : displayRows.map(member => {
+          const primaryName = member.displayName?.trim() || member.username;
+          const subParts = [primaryName !== member.username ? member.username : '', member.company, member.department].filter(Boolean);
+          return <tr key={member.userId}>
           <td><div className={inline ? 'kbw-member-identity' : undefined}>
             {tab === 'add' && !member.owner && !member.admin && <input type="checkbox" aria-label={`选择${member.username}`} disabled={busy} checked={selected.has(member.userId)} onChange={e => setSelected(previous => { const next = new Set(previous); if (e.target.checked) next.add(member.userId); else next.delete(member.userId); return next; })} />}
-            {inline && <span className="kbw-member-avatar" aria-hidden="true">{(member.displayName || member.username).slice(0, 1).toUpperCase()}</span>}
-            <span><strong>{member.displayName || member.username}</strong><small className="da-small">{[member.username, member.company, member.department].filter(Boolean).join(' · ')}</small></span>
+            {inline && <span className="kbw-member-avatar" aria-hidden="true">{primaryName.slice(0, 1).toUpperCase()}</span>}
+            <span><strong>{primaryName}</strong>{subParts.length > 0 && <small className="da-small">{subParts.join(' · ')}</small>}</span>
           </div></td>
           <td>{inline ? <span className="kbw-role-pill" data-manage={member.owner || member.admin || member.role === 'MANAGE' || undefined}>{member.owner || member.admin ? '管理' : roleLabel(member.role)}</span> : member.owner ? '创建者 · 管理' : member.admin ? '全局管理员 · 管理' : roleLabel(member.role)}</td>
           {inline && <td>{member.owner ? '创建者' : member.admin ? '全局管理' : member.role ? '单独授权' : '—'}</td>}
@@ -187,7 +190,7 @@ export default function KnowledgeBaseMembersModal({ groupId, name, onClose, onCh
               <select className="kw-select" aria-label={`${member.username}的权限`} disabled={busy} value={member.role ?? 'QUERY'} onChange={event => void change(member, event.target.value as KnowledgeBaseRole)}><option value="QUERY">使用</option><option value="MANAGE">管理</option></select>
               <button className="da-btn da-btn-sm" disabled={busy} onClick={() => void change(member, null)}>撤销</button>
             </div>}</td>
-        </tr>)}
+        </tr>; })}
         {!loading && (tab === 'members' ? memberTotal === 0 : !displayRows.length) && <tr className={inline ? 'kbw-members-empty' : undefined}>
           <td colSpan={inline ? 4 : 3}>{tab === 'add' ? '没有匹配的用户' : <span className="kbw-members-empty-inline">还没有其他成员，邀请同事一起使用或管理此库。{inline && <button type="button" className="kbw-field-link" disabled={busy} onClick={() => selectTab('add')}>去邀请</button>}</span>}</td>
         </tr>}
@@ -201,7 +204,7 @@ export default function KnowledgeBaseMembersModal({ groupId, name, onClose, onCh
   if (inline) return <div className="kbw-page kbw-members"><div className="kbw-members-frame">
     <header className="kbw-page-heading"><div><h1>成员与权限</h1><p>查看谁可以使用这个知识库，以及谁能管理数据和模型。</p></div>
       <div className="kbw-page-actions">{tab === 'members'
-        ? <button type="button" className="da-btn da-btn-primary" disabled={busy} onClick={() => selectTab('add')}><Icon name="plus" size="sm" />邀请成员</button>
+        ? <button type="button" className="da-btn" disabled={busy} onClick={() => selectTab('add')}><Icon name="plus" size="sm" />邀请成员</button>
         : <button type="button" className="da-btn" disabled={busy} onClick={() => selectTab('members')}>返回成员</button>}</div>
     </header>
     <div className="kbw-members-layout">

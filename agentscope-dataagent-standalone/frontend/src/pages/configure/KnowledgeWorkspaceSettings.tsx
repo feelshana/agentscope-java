@@ -98,19 +98,23 @@ export default function KnowledgeWorkspaceSettings({ detail, version, draftObjec
   const renderWindowRow = (table: GroupDetail['datasets'][number]) => {
     const policy = windowByDataset.get(table.id);
     const isFileUpload = table.origin !== 'datasource';
+    const noTimeWindow = !isFileUpload && !policy && !!policies;
     const status = isFileUpload ? '文件导入 · 不适用'
       : policy?.tableRole === 'UNKNOWN' ? '待确认表角色'
       : policy?.mode === 'LIMITED' ? `已设 ${policy.windowDays} 天`
       : policy?.mode === 'UNLIMITED' ? '不限制' : policy ? '未设置' : policies ? '暂无适用的时间范围' : policyError ? '暂未读到配置' : '读取中';
+    const subHint = policy?.timeColumn
+      ? `时间字段 ${policy.timeColumn}`
+      : table.description?.trim() || '';
     return <div className="kbw-policy" key={table.id}>
-      <div className="kbw-policy-name"><strong title={table.name}>{table.name}</strong>{policy?.timeColumn && <small title={policy.timeColumn}>时间字段 {policy.timeColumn}</small>}</div>
+      <div className="kbw-policy-name"><strong title={table.name}>{table.name}</strong>{subHint && <small title={subHint}>{subHint}</small>}</div>
       <span className="kbw-policy-status" data-configured={!!policy?.mode || undefined}>{status}</span>
-      {isFileUpload ? <span className="kbw-policy-muted" title="文件导入表无需配置查询时间范围">—</span> : <button type="button" className="kbw-field-link" aria-label={`设置范围 ${table.name}`}
+      {isFileUpload ? <span className="kbw-policy-muted" title="文件导入表无需配置查询时间范围">—</span> : <button type="button" className={`kbw-field-link${noTimeWindow ? ' is-muted' : ''}`} aria-label={noTimeWindow ? `查看说明 ${table.name}` : `设置范围 ${table.name}`}
         disabled={table.origin === 'datasource' && !policies && !policyError}
         onClick={() => {
           if (policy) setScopeRequest(previous => ({ id: table.id, signal: (previous?.signal ?? 0) + 1 }));
           else setUnsupportedId(table.id);
-        }}>设置范围</button>}
+        }}>{noTimeWindow ? '查看说明' : '设置范围'}</button>}
     </div>;
   };
   return <div className="kbw-page kbw-settings-page" data-fact-anchor={factAnchor || undefined}><div className="kbw-settings-column">

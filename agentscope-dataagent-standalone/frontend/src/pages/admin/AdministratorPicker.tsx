@@ -42,9 +42,13 @@ export default function AdministratorPicker({ admins, close, grant }: {
       onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)}
       onChange={e => { setTerm(e.target.value); setSelected(null); setError(''); }} /></label>
     <div className="am-picker-results" aria-label="搜索结果">
-      {loading ? <p className="am-feedback" role="status">正在搜索用户…</p> : candidates.length ? <fieldset disabled={busy}><legend className="am-sr-only">选择一位管理员</legend>{candidates.map(user => <label key={user.userId} className={`am-candidate${selected?.userId === user.userId ? ' selected' : ''}`}>
-        <span className="am-avatar">{(user.displayName || user.username).slice(0, 1)}</span><span className="am-identity"><strong>{user.displayName || user.username}</strong><small>{user.username}{user.department ? ` · ${user.department}` : ''}</small></span>
-        <input type="radio" name="administrator" value={user.userId} checked={selected?.userId === user.userId} onChange={() => setSelected(user)} aria-label={`选择 ${user.displayName || user.username}（${user.username}）`} /></label>)}</fieldset>
+      {loading ? <p className="am-feedback" role="status">正在搜索用户…</p> : candidates.length ? <fieldset disabled={busy}><legend className="am-sr-only">选择一位管理员</legend>{candidates.map(user => {
+        const primary = user.displayName?.trim() || user.username;
+        const sub = [user.username !== primary ? user.username : '', user.department || ''].filter(Boolean).join(' · ');
+        return <label key={user.userId} className={`am-candidate${selected?.userId === user.userId ? ' selected' : ''}`}>
+        <span className="am-avatar">{primary.slice(0, 1).toUpperCase()}</span><span className="am-identity"><strong>{primary}</strong>{sub && <small>{sub}</small>}</span>
+        <input type="radio" name="administrator" value={user.userId} checked={selected?.userId === user.userId} onChange={() => setSelected(user)} aria-label={`选择 ${primary}（${user.username}）`} /></label>;
+      })}</fieldset>
         : <p className="am-feedback">{!term.trim() ? '输入姓名或账号，搜索结果会自动显示。' : items.length ? '匹配用户已拥有全局管理员权限。' : error ? '搜索未完成，请重试。' : '没有找到匹配用户，请尝试完整账号。'}</p>}
     </div>
     <div className="am-grant-note"><Icon name="shield" /><span>{selected ? `将授予 ${selected.displayName || selected.username}（${selected.username}）全局管理权限。` : '添加前请确认对方职责范围。'} 管理员可管理全部知识库、维护权限并查看用户对话历史。</span></div>

@@ -1,26 +1,177 @@
-import React, { useEffect, useState } from 'react';
+import React, { Fragment, useEffect, useState } from 'react';
 import { KnowledgeBreadcrumb } from '../components/KnowledgeWorkspace';
+import Icon from '../components/Icon';
 import { knowledgeRequest } from '../api/knowledgeWorkspace';
+import '../admin-help.css';
+import './PublicKnowledgeBasesPage.css';
+
 interface Item { id: string; name: string; publishedVersion: number; publicQuery: boolean }
 interface Page { items: Item[]; total: number; page: number }
+
 export default function PublicKnowledgeBasesPage() {
-  const [data, setData] = useState<Page | null>(null); const [search, setSearch] = useState(''); const [page, setPage] = useState(0);
-  const [error, setError] = useState(''); const [busy, setBusy] = useState(false); const [revision, setRevision] = useState(0);
-  useEffect(() => { const abort = new AbortController(); setData(null); const timer = setTimeout(() => {
-    void knowledgeRequest<Page>(`/api/admin/public-knowledge-bases?${new URLSearchParams({ search, page: String(page) })}`, { signal: abort.signal })
-      .then(value => { if (!abort.signal.aborted) setData(value); }).catch(e => { if (!abort.signal.aborted) setError(e.message); }); }, 200);
-    return () => { clearTimeout(timer); abort.abort(); }; }, [search, page, revision]);
-  async function change(item: Item) {
-    if (!window.confirm(`${item.publicQuery ? '取消' : '启用'}“${item.name}”的全员使用？取消后仍保留单独授予的成员权限。`)) return;
-    setBusy(true); setError(''); try { await knowledgeRequest<void>(`/api/admin/public-knowledge-bases/${encodeURIComponent(item.id)}`, { method: 'PUT', body: JSON.stringify({ publicQuery: !item.publicQuery }) }); setRevision(n => n + 1); }
-    catch (e) { setError(e instanceof Error ? e.message : String(e)); } finally { setBusy(false); }
+  const [data, setData] = useState<Page | null>(null);
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(0);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState<Item | null>(null);
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    const abort = new AbortController();
+    setData(null);
+    const timer = setTimeout(() => {
+      void knowledgeRequest<Page>(`/api/admin/public-knowledge-bases?${new URLSearchParams({ search, page: String(page) })}`, { signal: abort.signal })
+        .then(value => { if (!abort.signal.aborted) { setData(value); setError(''); } })
+        .catch(e => { if (!abort.signal.aborted) setError(e instanceof Error ? e.message : String(e)); });
+    }, 180);
+    return () => { clearTimeout(timer); abort.abort(); };
+  }, [search, page, revision]);
+
+  async function applyChange(item: Item) {
+    setBusy(true); setError(''); setNotice('');
+    try {
+      await knowledgeRequest<void>(`/api/admin/public-knowledge-bases/${encodeURIComponent(item.id)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ publicQuery: !item.publicQuery }),
+      });
+      setConfirming(null);
+      setNotice(item.publicQuery ? `已取消「${item.name}」的全员使用权限。` : `已将「${item.name}」设为全员可使用。`);
+      setRevision(n => n + 1);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
   }
-  return <div className="kw-page"><KnowledgeBreadcrumb items={[{ label: '系统管理', to: '/more' }, { label: '公共知识库' }]} /><div className="kw-scroll"><div className="kw-content">
-    <div className="kw-pagehead"><div className="kw-heading"><h1>公共知识库</h1><p>全局管理员配置 · 全体已登录用户可使用，包括未来新增用户。</p></div></div>
-    <p>仅开放使用与只读浏览，不开放管理。请使用脱敏或合成样例；私人会话与分析文件仍归本人。</p>
-    <input className="da-input" style={{ marginBottom: 16 }} aria-label="搜索知识库" placeholder="搜索知识库" value={search} onChange={e => { setSearch(e.target.value); setPage(0); setError(''); }} />
-    {error && <div className="kw-alert" role="alert">{error}<button onClick={() => setRevision(n => n + 1)}>重试</button></div>}
-    <div className="kw-tablewrap" style={{ overflowX: 'auto' }}><table className="kw-table"><thead><tr><th>知识库</th><th>已发布版本</th><th>开放范围</th><th>操作</th></tr></thead><tbody>{data?.items.map(item => <tr key={item.id}><td>{item.name}</td><td>{item.publishedVersion || '未发布'}</td><td>{item.publicQuery ? '全员可使用' : '按成员授权'}</td><td><button className="da-btn" disabled={busy || (!item.publicQuery && !item.publishedVersion)} onClick={() => void change(item)}>{item.publicQuery ? '取消全员使用' : '设为全员使用'}</button></td></tr>)}</tbody></table>{!data && !error && <p role="status">加载中…</p>}{data && !data.items.length && <p>没有匹配的知识库。</p>}</div>
-    <div className="kw-pagination"><span>共 {data?.total ?? 0} 个知识库</span><button className="da-btn da-btn-sm" disabled={busy || page === 0} onClick={() => setPage(p => p - 1)}>上一页</button><span>{page + 1}</span><button className="da-btn da-btn-sm" disabled={busy || !data || (page + 1) * 20 >= data.total} onClick={() => setPage(p => p + 1)}>下一页</button></div>
-  </div></div></div>;
+
+  const total = data?.total ?? 0;
+  const pages = Math.max(1, Math.ceil(total / 20));
+  const loading = !data && !error;
+
+  return <div className="kw-page am-page pkb-page">
+    <KnowledgeBreadcrumb items={[{ label: '更多', to: '/more' }, { label: '公共知识库' }]} />
+    <div className="kw-scroll"><div className="am-content">
+      <header className="am-page-head">
+        <div>
+          <h1>公共知识库</h1>
+          <p>设置全体已登录用户（包括未来新增用户）默认可使用的知识库。</p>
+        </div>
+      </header>
+      {error && <p className="am-error" role="alert">{error} <button type="button" className="am-text" onClick={() => setRevision(n => n + 1)}>重试</button></p>}
+      {notice && <p className="am-notice" role="status">{notice}</p>}
+      <section className="am-card am-list-card" aria-label="公共知识库列表" aria-busy={loading}>
+        <div className="am-list-toolbar">
+          <label className="am-search">
+            <Icon name="search" size="sm" />
+            <input
+              type="search"
+              aria-label="搜索知识库"
+              placeholder="搜索知识库名称"
+              disabled={busy}
+              value={search}
+              onChange={e => { setSearch(e.target.value); setPage(0); setConfirming(null); setError(''); }}
+            />
+          </label>
+          <span className="am-count">{data ? `共 ${total} 个知识库` : '—'}</span>
+          <button
+            type="button"
+            className="am-close"
+            disabled={loading || busy}
+            aria-label="刷新知识库列表"
+            title="刷新知识库列表"
+            onClick={() => setRevision(n => n + 1)}
+          >
+            <Icon name="refresh" size="sm" />
+          </button>
+        </div>
+        <div className="am-table-scroll">
+          <table className="am-table pkb-table">
+            <thead>
+              <tr>
+                <th>知识库</th>
+                <th>已发布版本</th>
+                <th>开放范围</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data?.items.map(item => {
+                const isConfirming = confirming?.id === item.id;
+                return <Fragment key={item.id}>
+                  <tr className={isConfirming ? 'open' : undefined}>
+                    <td>
+                      <div className="pkb-name">
+                        <span className="pkb-icon"><Icon name="book" size="sm" /></span>
+                        <strong title={item.name}>{item.name}</strong>
+                      </div>
+                    </td>
+                    <td>
+                      {item.publishedVersion > 0
+                        ? <span className="pkb-pill is-version">v{item.publishedVersion}</span>
+                        : <span className="pkb-pill is-muted">未发布</span>}
+                    </td>
+                    <td>
+                      <span className={`pkb-pill${item.publicQuery ? ' is-public' : ''}`}>
+                        {item.publicQuery ? '全员可使用' : '按成员授权'}
+                      </span>
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        className="am-btn small"
+                        disabled={busy || (!item.publicQuery && !item.publishedVersion)}
+                        title={!item.publicQuery && !item.publishedVersion ? '需先发布知识库后再开放全员使用' : undefined}
+                        onClick={() => { setError(''); setNotice(''); setConfirming(isConfirming ? null : item); }}
+                      >
+                        {item.publicQuery ? '取消全员使用' : '设为全员使用'}
+                      </button>
+                    </td>
+                  </tr>
+                  {isConfirming && <tr className="am-confirm-row">
+                    <td colSpan={4}>
+                      <div className={`am-inline-confirm${item.publicQuery ? '' : ' pkb-inline-confirm'}`}>
+                        <span className={item.publicQuery ? 'am-danger-icon' : 'pkb-confirm-icon'}>
+                          <Icon name="book" size="sm" />
+                        </span>
+                        <div>
+                          <strong>{item.publicQuery ? `取消「${item.name}」的全员使用？` : `启用「${item.name}」的全员使用？`}</strong>
+                          <p>{item.publicQuery ? '取消后仍保留单独授予的成员权限，历史对话不受影响。' : '启用后全体已登录用户可基于此库问数与只读浏览，不开放管理权限。'}</p>
+                        </div>
+                        <div className="am-confirm-actions">
+                          <button type="button" className="am-btn small" disabled={busy} onClick={() => setConfirming(null)}>取消</button>
+                          <button
+                            type="button"
+                            className={`am-btn small ${item.publicQuery ? 'danger' : 'primary'}`}
+                            disabled={busy}
+                            onClick={() => void applyChange(item)}
+                          >
+                            {busy ? '处理中…' : item.publicQuery ? '确认取消' : '确认启用'}
+                          </button>
+                        </div>
+                      </div>
+                    </td>
+                  </tr>}
+                </Fragment>;
+              })}
+            </tbody>
+          </table>
+        </div>
+        {loading && <div className="am-feedback" role="status">正在加载知识库…</div>}
+        {data && !data.items.length && <div className="am-feedback" role="status">{search.trim() ? '没有匹配的知识库，试试其他关键词。' : '暂无可配置的知识库。'}</div>}
+        <footer className="am-list-foot pkb-foot">
+          <span className="pkb-foot-note">
+            <Icon name="info" size="sm" />
+            <span>仅开放使用与只读浏览，不开放管理。请使用脱敏或合成样例；私人会话与分析文件仍归本人。</span>
+          </span>
+          {(pages > 1 || page > 0) && <div className="pkb-pager">
+            <button type="button" className="am-btn small" disabled={busy || page === 0} onClick={() => setPage(p => p - 1)}>上一页</button>
+            <span>{page + 1} / {pages}</span>
+            <button type="button" className="am-btn small" disabled={busy || (page + 1) * 20 >= total} onClick={() => setPage(p => p + 1)}>下一页</button>
+          </div>}
+        </footer>
+      </section>
+    </div></div>
+  </div>;
 }

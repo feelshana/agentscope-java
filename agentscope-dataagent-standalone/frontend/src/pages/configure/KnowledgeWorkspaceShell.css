@@ -238,10 +238,24 @@
 .kbw-overview-table th:first-child { width: 50%; }
 .kbw-overview-table th:last-child { width: 15%; }
 .kbw-overview-table button { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; color: var(--kbw-ink); }
+.kbw-overview-table button.kbw-ov-table-btn {
+  display: flex; align-items: center; gap: 7px; white-space: normal;
+}
+.kbw-overview-table button.kbw-ov-table-btn svg { flex: none; margin-right: 0; vertical-align: 0; }
+.kbw-ov-table-copy { display: grid; gap: 1px; min-width: 0; }
+.kbw-ov-table-copy strong {
+  font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.kbw-ov-table-copy small {
+  font-size: 11px; color: var(--kbw-muted); font-weight: 400;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .kbw-overview-table button.kbw-field-link {
   display: inline-flex; align-items: center; gap: 2px; width: auto;
   color: var(--kbw-violet); font-weight: 550;
 }
+.kbw-field-link.is-muted { color: var(--kbw-muted); font-weight: 500; }
+.kbw-field-link.is-muted:hover { color: var(--kbw-violet); }
 .kbw-overview-table button.kbw-field-link svg { width: 12px; height: 12px; margin: 0; color: currentColor; opacity: .75; }
 .kbw-overview-table button:hover, .kbw-field-link:hover { color: var(--kbw-violet); text-decoration: underline; }
 .kbw-overview-table button svg { color: var(--kbw-violet); vertical-align: -3px; margin-right: 6px; }
