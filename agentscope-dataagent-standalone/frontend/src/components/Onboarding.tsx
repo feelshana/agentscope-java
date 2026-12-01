@@ -154,19 +154,17 @@ const STARTER_FILLERS: { title: string; desc: string; path: string; icon: 'uploa
 ];
 
 /** Recommended questions of published knowledge bases the user may query; independent of the checklist. */
-export function StarterQuestions({ starters, onPick, lockedGroupName }: {
+export function StarterQuestions({ starters, onPick }: {
   starters: OnboardingStatus['starters'];
   onPick: (starter: OnboardingStatus['starters'][number]) => void;
-  lockedGroupName?: string | null;
 }) {
   const navigate = useNavigate();
   if (starters.length === 0) return null;
-  // Fewer than three questions: the remaining slots point to adding data when browsing all KBs.
-  const fillers = lockedGroupName ? [] : STARTER_FILLERS.slice(0, Math.max(0, 3 - starters.length));
-  return <section aria-label={lockedGroupName ? `${lockedGroupName}推荐问题` : '从这些问题开始'} className="da-ob-section">
+  const fillers = STARTER_FILLERS.slice(0, Math.max(0, 3 - starters.length));
+  return <section aria-label="从这些问题开始" className="da-ob-section">
     <div className="da-ob-section-head">
-      <h2>{lockedGroupName ? `推荐问题 · ${lockedGroupName}` : '从这些问题开始'}</h2>
-      <span>{lockedGroupName ? '当前已锁定此知识库，点一下直接填入问题' : '来自你能使用的知识库，点一下即选中知识库并填入问题'}</span>
+      <h2>从这些问题开始</h2>
+      <span>来自你能使用的知识库，点一下即选中知识库并填入问题</span>
     </div>
     <div className="da-ob-grid">
       {starters.map((s, idx) => <button key={`${s.groupId}-${idx}`} type="button" className="da-ob-starter" onClick={() => onPick(s)}>

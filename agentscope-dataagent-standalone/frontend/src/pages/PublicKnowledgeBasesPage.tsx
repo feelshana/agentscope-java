@@ -50,7 +50,7 @@ export default function PublicKnowledgeBasesPage() {
       } else if (field === 'example') {
         setNotice(item.example ? `已取消「${item.name}」的示例标记。` : `已将「${item.name}」标为示例库。`);
       } else {
-        setNotice(item.pinned ? `已取消「${item.name}」的置顶。` : `已将「${item.name}」置顶到管理员问数下拉。`);
+        setNotice(item.pinned ? `已取消「${item.name}」的置顶。` : `已置顶「${item.name}」，有问数权限的用户新建对话时会优先选中它。`);
       }
       setRevision(n => n + 1);
     } catch (e) {
@@ -71,7 +71,7 @@ export default function PublicKnowledgeBasesPage() {
         <div>
           <h1>公共知识库</h1>
           <p>设置全体已登录用户（包括未来新增用户）默认可使用的知识库。</p>
-          <p>示例库默认从管理员的问数选库和知识库列表隐藏。问数下拉可置顶一个已发布、可用的非示例库。</p>
+          <p>示例库默认从管理员的问数选库和知识库列表隐藏。可置顶一个已发布、可用的非示例库。有问数权限的用户新建对话时优先选中它，管理员的问数下拉将它排在首位。</p>
         </div>
       </header>
       {error && <p className="am-error" role="alert">{error} <button type="button" className="am-text" onClick={() => setRevision(n => n + 1)}>重试</button></p>}

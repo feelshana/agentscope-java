@@ -8,7 +8,7 @@ import { singleKnowledgeSelection, SINGLE_KNOWLEDGE_NOTICE } from '../utils/sing
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useSearchParams } from 'react-router-dom';
-import { scopedStarterQuestions } from '../utils/chatProvenance';
+import { uniqueStarterQuestions } from '../utils/chatProvenance';
 import { analysisCapabilities, ANALYSIS_NAMES, chatOptions, currentSession, recommendedQuestion, stream } from '../api/chat';
 import type { AnalysisCapabilities, AnalysisMethod, KnowledgeScope } from '../api/chat';
 import { AnalysisFollowUps, AnalysisMenu, AnalysisParamsCard, METHOD_PLACEHOLDERS } from './AnalysisPanel';
@@ -482,6 +482,7 @@ export default function ChatPanel({
   const allSelectionByConversation = useRef(new Map<string, boolean>());
   const [scopeRestoring, setScopeRestoring] = useState(false);
   const [groupPickerOpen, setGroupPickerOpen] = useState(false);
+  const [highlightedGroupId, setHighlightedGroupId] = useState<string | null>(null);
   const [ontologies, setOntologies] = useState<OntologyEntry[]>([]);
   const [selectedOntology, setSelectedOntology] = useState<string | null>(null);
   const [ontologyPickerOpen, setOntologyPickerOpen] = useState(false);
@@ -692,6 +693,7 @@ export default function ChatPanel({
   const automaticGroupId = automaticSelection?.key === newChatKey ? automaticSelection.groupId : null;
 
   function chooseGroup(groupIds: string[]) {
+    setHighlightedGroupId(null);
     manualChoiceKey.current = newChatKey;
     setSettledNewChatKey(newChatKey);
     setAutomaticSelection(null);
@@ -902,27 +904,24 @@ export default function ChatPanel({
 
   // spec103: a new conversation on one knowledge base starts with its recommended question in the
   // input. Only an empty input (or the previous recommendation) is replaced; typing wins.
-  const prefilled = useRef<string | null>(null);
-  const [recommended, setRecommended] = useState<{ groupId: string; question: string } | null>(null);
+  const prefilled = useRef<{ groupId: string; question: string } | null>(null);
   const freshConversation = messages.length === 0;
   useEffect(() => {
     if (!analysisGroup || !freshConversation || restoring || defaultGroupPending || automaticGroupId === analysisGroup) return;
     const ac = new AbortController();
     recommendedQuestion(analysisGroup, ac.signal).then(question => {
       if (!question || ac.signal.aborted) return;
-      setRecommended({ groupId: analysisGroup, question });
       setInput(current => {
-        if (current.trim() !== '' && current !== prefilled.current) return current;
-        prefilled.current = question;
+        if (current.trim() !== '' && (current !== prefilled.current?.question || prefilled.current.groupId === analysisGroup)) return current;
+        prefilled.current = { groupId: analysisGroup, question };
         return question;
       });
     }).catch(() => undefined);
     return () => ac.abort();
   }, [analysisGroup, freshConversation, restoring, defaultGroupPending, automaticGroupId]);
-  const showingRecommendation = freshConversation && !!input && input === prefilled.current;
+  const showingRecommendation = freshConversation && !!input && input === prefilled.current?.question;
 
-  // spec104: the home page shows the new-user checklist and starter questions from the user's own
-  // knowledge bases; picking one selects its knowledge base and fills its question.
+  // spec104: starter questions come from queryable knowledge bases regardless of selection.
   const onboarding = useOnboarding();
   // Milestones are recorded server-side when a turn starts; re-read once the turn has finished.
   const wasBusy = useRef(false);
@@ -932,8 +931,9 @@ export default function ChatPanel({
   }, [busy]);
   const pickStarter = (starter: OnboardingStatus['starters'][number]) => {
     chooseGroup([starter.groupId]);
+    if (browseGroupId && browseGroupId !== starter.groupId) setHighlightedGroupId(starter.groupId);
     setGroupNames(prev => ({ ...prev, [starter.groupId]: starter.groupName }));
-    prefilled.current = starter.question;
+    prefilled.current = { groupId: starter.groupId, question: starter.question };
     setInput(starter.question);
     inputRef.current?.focus();
   };
@@ -1353,7 +1353,15 @@ export default function ChatPanel({
       <div className="da-chat-composer-bar" style={S.composerBar}>
         <div ref={groupPickerRef} style={{ position: 'relative' }}>
           <div className={browseGroupId && onBrowseKnowledge ? 'da-kb-combo' : undefined}>
-          {browseGroupId && onBrowseKnowledge && <button type="button" className="da-kb-view" title="查看此知识库的数据" aria-label="查看此知识库的数据" aria-expanded={browsingKnowledgeId === browseGroupId} aria-controls="chat-knowledge-data" onClick={() => { setGroupPickerOpen(false); onBrowseKnowledge(browsingKnowledgeId === browseGroupId ? null : browseGroupId); }}><Icon name="book" size="sm" /></button>}
+          {browseGroupId && highlightedGroupId === browseGroupId && (
+            <span
+              key={browseGroupId}
+              aria-hidden="true"
+              className="da-kb-switch-highlight"
+              onAnimationEnd={() => setHighlightedGroupId(null)}
+            />
+          )}
+          {browseGroupId && onBrowseKnowledge && <button type="button" className="da-kb-view" data-tooltip="查看知识库详情" aria-label="查看知识库详情" aria-expanded={browsingKnowledgeId === browseGroupId} aria-controls="chat-knowledge-data" onClick={() => { setGroupPickerOpen(false); onBrowseKnowledge(browsingKnowledgeId === browseGroupId ? null : browseGroupId); }}><Icon name="book" size="sm" /></button>}
           <button
             type="button"
             className={`da-kb-select${!kbFrozen && (selectedGroups.length || selectAllGroups || selectedOntology) ? ' is-selected' : ''}${groupPickerOpen ? ' is-open' : ''}`}
@@ -1465,19 +1473,7 @@ export default function ChatPanel({
     </>
   );
 
-  const lockedGroupId = agentId === 'data-agent' && !kbFrozen && analysisGroup
-    && (Boolean(urlGroups) || automaticGroupId !== analysisGroup)
-    ? analysisGroup : null;
-  const lockedGroupName = lockedGroupId
-    ? (groupNames[lockedGroupId] || suggestionModel?.name || '当前知识库')
-    : null;
-  const scopedStarters = useMemo(() => scopedStarterQuestions({
-    allStarters: onboarding?.starters ?? [],
-    groupId: lockedGroupId,
-    groupName: lockedGroupName,
-    recommended: lockedGroupId && recommended?.groupId === lockedGroupId ? recommended.question : null,
-    browse: suggestionModel,
-  }), [onboarding?.starters, lockedGroupId, lockedGroupName, recommended, suggestionModel]);
+  const starters = useMemo(() => uniqueStarterQuestions(onboarding?.starters ?? []), [onboarding?.starters]);
 
   if (isLanding) {
     return (
@@ -1489,7 +1485,9 @@ export default function ChatPanel({
               <span className="da-landing-brand-caption">你的大数据智囊团</span>
             </div>
             <h1 className="da-landing-title">{landingGreeting(greetingProfile?.token === token ? greetingProfile.displayName : undefined)}</h1>
-            <p>选择知识库，用自然语言查询数据、分析变化或生成报告</p>
+            <p aria-live="polite">{browseGroupId
+              ? groupNames[browseGroupId] ? `今天想了解「${groupNames[browseGroupId]}」里的什么数据？` : '今天想了解当前知识库里的什么数据？'
+              : '选择知识库，用自然语言查询数据、分析变化或生成报告'}</p>
           </div>
           <div className="da-composer-glow">
             <div className="da-composer-shell da-composer">
@@ -1498,9 +1496,9 @@ export default function ChatPanel({
           </div>
           {agentId === 'data-agent' ? onboarding && <>
             {onboarding.stage === 'full' && <OnboardingChecklist status={onboarding}
-              onAsk={scopedStarters.items.length ? () => pickStarter(scopedStarters.items[0]) : onboarding.starters.length ? () => pickStarter(onboarding.starters[0]) : () => inputRef.current?.focus()} />}
-            {onboarding.queryable || scopedStarters.items.length > 0
-              ? <StarterQuestions starters={scopedStarters.items} onPick={pickStarter} lockedGroupName={scopedStarters.locked ? lockedGroupName : null} />
+              onAsk={starters.length ? () => pickStarter(starters[0]) : () => inputRef.current?.focus()} />}
+            {onboarding.queryable || starters.length > 0
+              ? <StarterQuestions starters={starters} onPick={pickStarter} />
               : onboarding.stage !== 'full' && <NoKnowledgeBaseNotice unpublished={onboarding.unpublished} />}
           </> : <LandingExamples />}
         </div>

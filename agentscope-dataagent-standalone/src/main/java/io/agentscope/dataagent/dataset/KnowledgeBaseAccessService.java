@@ -144,7 +144,7 @@ public class KnowledgeBaseAccessService {
         return groups.findAccessible(userId, admin, manageOnly, normalizedSearch, false, paging);
     }
 
-    /** Published candidates for new chat, independent from dropdown pinning. */
+    /** The default for new chat prefers the pin within the caller's queryable candidates. */
     public Page<DatasetGroupEntity> publishedPage(String userId, int page) {
         requireUser(userId);
         boolean admin = isAdmin(userId);
@@ -156,7 +156,10 @@ public class KnowledgeBaseAccessService {
                 true,
                 false,
                 admin,
-                PageRequest.of(page, 20, Sort.by("updatedAt").descending().and(Sort.by("id"))));
+                PageRequest.of(
+                        page,
+                        20,
+                        Sort.by("adminQueryPin", "updatedAt").descending().and(Sort.by("id"))));
     }
 
     public List<DatasetGroupEntity> visible(String userId, List<String> selected) {

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { groupTraceNodes, summarizeTrace } from '../src/utils/chatTrace.ts';
-import { scopedStarterQuestions } from '../src/utils/chatProvenance.ts';
+import { uniqueStarterQuestions } from '../src/utils/chatProvenance.ts';
 import TaskTrace from '../src/components/TaskTrace.tsx';
 import ToolCallBlock, { ToolRetryGroup } from '../src/components/ToolCallBlock.tsx';
 
@@ -100,17 +100,14 @@ test('ToolCallBlock and ToolRetryGroup render muted recovered badges instead of 
   assert.match(recoveredGroup, /已重试 2 次/);
 });
 
-test('scopedStarterQuestions deduplicates identical questions across knowledge bases', () => {
-  const res = scopedStarterQuestions({
-    allStarters: [
-      { groupId: 'g1', groupName: '库A', question: '2026-05-01 至 2026-10-31 每天的净销售额', shared: false },
-      { groupId: 'g2', groupName: '库B', question: '2026-05-01 至 2026-10-31 每天的净销售额', shared: false },
-      { groupId: 'g3', groupName: '库C', question: '2025-01-01 至 2025-09-28 每天的订单数量', shared: false },
-    ],
-    groupId: null,
-  });
-  assert.equal(res.locked, false);
-  assert.equal(res.items.length, 2);
-  assert.equal(res.items[0].groupName, '库A');
-  assert.equal(res.items[1].groupName, '库C');
+test('starter questions keep their source knowledge bases and deduplicate identical questions', () => {
+  const starters = uniqueStarterQuestions([
+    { groupId: 'g1', groupName: '库A', question: '2026-05-01 至 2026-10-31 每天的净销售额', shared: false },
+    { groupId: 'g2', groupName: '库B', question: '2026-05-01 至 2026-10-31 每天的净销售额', shared: false },
+    { groupId: 'g3', groupName: '库C', question: '2025-01-01 至 2025-09-28 每天的订单数量', shared: false },
+  ]);
+  assert.deepEqual(starters.map(({ groupId, groupName }) => [groupId, groupName]), [
+    ['g1', '库A'],
+    ['g3', '库C'],
+  ]);
 });
