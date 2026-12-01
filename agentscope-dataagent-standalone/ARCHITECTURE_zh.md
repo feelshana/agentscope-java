@@ -742,7 +742,7 @@ manifest 尚不存在时（首次升级到该策略）执行一次性「采纳�
 
 spec137：`ChatPanel`将已选库的查看与切换按钮分开，`ChatPage`懒加载`KnowledgeDataPanel`并与工具详情互斥；宽容器并排、窄容器覆盖，浏览不改对话/选库或触发Agent。面板仅调用现有`getGroupDetail/getPreview`（QUERY），库详情按需取一次，样例只在进入指定数据集时取20行；字段复用详情，不预查其他表。切库/关闭取消请求并丢弃面板缓存，管理员也只有只读操作。`DatasetReadOnlyTables`与原数据集详情共用表格，编辑行为仅由原详情页显式注入；未新增后端接口、存储或权限。
 
-登录后或点击「新建对话」进入未指定库的空白问数页时，`ChatPanel` 触发一次默认选库，`ChatOptionsController#options` 按更新时间选择已发布且当前可查的最新库。问数选库下拉也按更新时间倒序，全局管理员的下拉可额外置顶一个库，默认选库独立于置顶。全局管理员问数入口隐藏示例库，知识库列表可开启「显示示例库」（spec154）。指定库入口和历史会话按原范围处理，自动选库不预填推荐问题。`ChatPanel#handleSend` 按发送时的联网开关状态提交请求，开关在当前问数页面保持用户选择。网页来源仅显示本轮工具返回且正文引用的链接（spec120）。
+登录后或点击「新建对话」进入未指定库的空白问数页时，`ChatPanel` 触发一次默认选库，`ChatOptionsController#options` 优先选择用户已获查询权限且就绪的置顶库，回退到最近更新的可问数库。问数选库下拉按更新时间倒序，全局管理员的下拉可额外置顶一个库。全局管理员问数入口隐藏示例库，知识库列表可开启「显示示例库」（spec154）。指定库入口和历史会话按原范围处理，自动选库不预填推荐问题。`ChatPanel#handleSend` 按发送时的联网开关状态提交请求，开关在当前问数页面保持用户选择。网页来源仅显示本轮工具返回且正文引用的链接（spec120）。
 
 `DatasetsPage` 的知识库列表采用浅灰渐变背景、白色卡片及按内容宽度适配的四/三/二/一列布局。卡片汇总数据集数量、创建者账号和创建日期。「全部」卡片视图在结果末尾提供虚线创建入口，与顶部按钮共用创建表单。搜索和排序继续使用服务端接口，`listGroups` 分批取得完整的授权结果，页面先按状态、权限筛选和计数，再分页展示。详情、管理菜单和提问沿用原接口与单库路由，提问可用性仍由 `canQuery` 决定，删除待完成时沿用重试入口。样式由 `DatasetsPage.css` 管理。
 
@@ -795,7 +795,7 @@ React 18 + TypeScript + Vite SPA（`frontend/`），构建产物进 `classpath:/
 
 首次进入和重置后均显示四项新手任务：准备数据、完成建模并发布、问第一个问题、用"继续分析"完成一次分析。`OnboardingService#status` 按当前用户自有的知识库判定前两项，公共和共享知识库仍可用于问数和起步问题；后两项是 `ChatController#recordOnboarding` 在带知识库的问数请求、已确认参数的分析请求开始时于 boundedElastic 上记录的里程碑，失败不影响对话。状态存于 `dataagent_user` 的 `onboarding_*` 列：首次读取时记开始时间；按 Asia/Shanghai 自然日，当天为 `full`，次日起 `collapsed`，满 7 天或"不再显示"后 `hidden`；首次全部完成时记 `onboarding_completed_at`，当天保持 `full` 显示完成卡片，次日起 `hidden`；"重新打开"清除关闭标记并重计 7 天，保留首次完成时间和里程碑；已完成用户重开当天可见完成卡、次日隐藏。`OnboardingController`（`/api/onboarding`）只读写当前登录用户自己的状态，一次性提示 id 仅限 `follow_ups`、`analysis_params`。
 
-前端 `api/onboarding.ts` 仅为同一登录令牌复用在途请求，按请求修订忽略迟到响应，以登录令牌为键缓存一份状态，供 `ChatPanel` 首页的清单与起步问题（可查询的已发布知识库的 spec103 推荐问题，最多 3 个，点击即选库并填入问题，不足 3 个时用上传数据、关联外部表入口卡补足；没有可查询知识库时显示空状态）、`SessionsSidebar` 底部折叠入口、`AppShell` 挂载的 `HelpPanel`（现有更多页中的"帮助与引导"入口）以及回答下方的 `OnboardingTip` 共用。清单第 1 步并列"上传文件"和"新建数据源"，分别深链到 `/configure/datasets?create=1`、`/configure/datasources?create=1`；数据源连接测试失败时提示可先上传文件。
+前端 `api/onboarding.ts` 仅为同一登录令牌复用在途请求，按请求修订忽略迟到响应，以登录令牌为键缓存一份状态，供 `ChatPanel` 首页的清单与起步问题（可查询的已发布知识库的 spec103 推荐问题，最多 3 个，列表独立于当前选库，点击即选中题目所属知识库并填入问题，不足 3 个时用上传数据、关联外部表入口卡补足；没有可查询知识库时显示空状态）、`SessionsSidebar` 底部折叠入口、`AppShell` 挂载的 `HelpPanel`（现有更多页中的"帮助与引导"入口）以及回答下方的 `OnboardingTip` 共用。清单第 1 步并列"上传文件"和"新建数据源"，分别深链到 `/configure/datasets?create=1`、`/configure/datasources?create=1`；数据源连接测试失败时提示可先上传文件。
 
 ### 页面逐步指引与内置示例数据（spec105、ADR0122）
 

@@ -180,7 +180,9 @@ class DatasetGroupMdlBackfillTest {
     @Test
     void administratorDiscoveryFiltersExamplesAndAppliesPinBeforePaginationOnlyInChat() {
         saveCandidate("pin", "reader", 4, 1, true).setUpdatedAt(Instant.ofEpochSecond(1));
-        saveCandidate("recent", "reader", 1, 1, true).setUpdatedAt(Instant.ofEpochSecond(3));
+        var recent = saveCandidate("recent", "reader", 1, 1, true);
+        recent.setUpdatedAt(Instant.ofEpochSecond(3));
+        recent.setPublicQuery(true);
         saveCandidate("example", "reader", 2, 1, true).setUpdatedAt(Instant.ofEpochSecond(4));
         saveCandidate("draft", "reader", 3, 0, false).setUpdatedAt(Instant.ofEpochSecond(2));
         repository.flush();
@@ -253,10 +255,27 @@ class DatasetGroupMdlBackfillTest {
                 .isEmpty();
         assertThat(access.publishedPage("admin", 0).getContent())
                 .extracting(DatasetGroupEntity::getId)
-                .containsExactly("recent", "pin");
+                .containsExactly("pin", "recent");
         assertThat(access.publishedPage("reader", 0).getContent())
                 .extracting(DatasetGroupEntity::getId)
-                .containsExactly("example", "recent", "pin");
+                .containsExactly("pin", "example", "recent");
+        when(users.findById("viewer"))
+                .thenReturn(
+                        Optional.of(
+                                new UserStore.UserRecord("viewer", "viewer", "", List.of("user"))));
+        assertThat(access.publishedPage("viewer", 0).getContent())
+                .extracting(DatasetGroupEntity::getId)
+                .containsExactly("recent");
+        var grant = new KnowledgeBaseGrantEntity("pin", "viewer");
+        grant.grant("QUERY", "reader");
+        grants.save(grant);
+        assertThat(access.publishedPage("viewer", 0).getContent())
+                .extracting(DatasetGroupEntity::getId)
+                .containsExactly("pin", "recent");
+        grants.delete(grant);
+        assertThat(access.publishedPage("viewer", 0).getContent())
+                .extracting(DatasetGroupEntity::getId)
+                .containsExactly("recent");
         assertThat(
                         access.page("reader", 0, 20, "", "date", false, false, Listing.CHAT, false)
                                 .getContent())

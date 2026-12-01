@@ -37,7 +37,7 @@ export default function PublicKnowledgeBasesPage() {
   return <div className="kw-page"><KnowledgeBreadcrumb items={[{ label: '系统管理', to: '/more' }, { label: '公共知识库' }]} /><div className="kw-scroll"><div className="kw-content">
     <div className="kw-pagehead"><div className="kw-heading"><h1>公共知识库</h1><p>全局管理员配置 · 全体已登录用户可使用，包括未来新增用户。</p></div></div>
     <p>仅开放使用与只读浏览，不开放管理。请使用脱敏或合成样例；私人会话与分析文件仍归本人。</p>
-    <p>示例库默认从管理员的问数选库和知识库列表隐藏。问数下拉可置顶一个已发布、可用的非示例库。</p>
+    <p>示例库默认从管理员的问数选库和知识库列表隐藏。可置顶一个已发布、可用的非示例库。有问数权限的用户新建对话时优先选中它，管理员的问数下拉将它排在首位。</p>
     <input className="da-input" style={{ marginBottom: 16 }} aria-label="搜索知识库" placeholder="搜索知识库" value={search} onChange={e => { setSearch(e.target.value); setPage(0); setError(''); }} />
     {error && <div className="kw-alert" role="alert">{error}<button onClick={() => setRevision(n => n + 1)}>重试</button></div>}
     <div className="kw-tablewrap" style={{ overflowX: 'auto' }}>
