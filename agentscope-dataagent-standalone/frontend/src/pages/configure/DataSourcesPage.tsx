@@ -63,7 +63,7 @@ export default function DataSourcesPage() {
     <div className="kw-scroll"><div className="kw-content">
       <div className="kw-pagehead"><div className="kw-heading"><Link className="ds-back-link" to="/configure/datasets"><Icon name="chevron" size="sm" />返回知识库</Link><h1>数据源管理</h1><p>维护业务连接，安全地共享给需要的同事。</p></div><div className="kw-actions"><button className="da-btn da-btn-primary" onClick={() => setEditor({ source: null })}><Icon name="plus" size="sm" />添加数据源</button></div></div>
       <div className="ds-list-toolbar"><label className="kw-search"><Icon name="search" size="sm" /><input aria-label="搜索数据源" placeholder="搜索名称、创建人或账号" value={query} onChange={e => setQuery(e.target.value)} /></label>
-        <div className="kw-tabs ds-source-filters" role="group" aria-label="数据源范围">{([['all', '全部'], ['mine', '我创建的'], ['shared', '共享给我的']] as const).map(([value, label]) => <button key={value} className={filter === value ? 'active' : ''} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}<span>{scopeCount(value)}</span></button>)}</div>
+        <div className="ds-source-filters" role="group" aria-label="数据源范围">{([['all', '全部'], ['mine', '我创建的'], ['shared', '共享给我的']] as const).map(([value, label]) => <button key={value} className={filter === value ? 'active' : ''} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}<span>{scopeCount(value)}</span></button>)}</div>
         <button type="button" className="da-btn ds-refresh" aria-label="刷新数据源列表" disabled={loading} onClick={() => void refresh()}><Icon name="refresh" size="sm" /></button>
       </div>
       {error && <ErrorNotice error={error} context="datasource"><button className="da-btn da-btn-sm" onClick={() => void refresh()}>重试</button></ErrorNotice>}

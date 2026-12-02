@@ -1,6 +1,6 @@
 import { tourActive, tourSignal } from '../../state/guidedTour';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useHref, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { KnowledgeBreadcrumb, WorkspaceMenu } from '../../components/KnowledgeWorkspace';
 import KnowledgeBaseMembersModal from '../../components/KnowledgeBaseMembersModal';
 import EmptyIllustration from '../../components/EmptyIllustration';
@@ -9,7 +9,7 @@ import { toast } from '../../components/Toast';
 import { isAdmin } from '../../api/auth';
 import { createGroup, DatasetGroup, deleteGroup, KnowledgeMode, listGroups, updateGroup } from '../../api/datasets';
 import { listModelingHubSummaries, type ModelingHubSummary } from '../../api/semanticModeling';
-import { knowledgePath, modelingPath } from './knowledgeWorkspaceRoutes';
+import { knowledgePath, modelingPath, openKnowledgeWorkspace } from './knowledgeWorkspaceRoutes';
 import './DatasetsPage.css';
 
 const NAME_RE = /^[一-龥A-Za-z0-9_-]{1,100}$/;
@@ -115,7 +115,6 @@ function groupStatus(group: DatasetGroup): GroupStatus {
 export default function DatasetsPage() {
   const navigate = useNavigate();
   const admin = isAdmin();
-  const libraryUrl = useHref('/configure/datasets');
   const [groups, setGroups] = useState<DatasetGroup[]>([]);
   const [error, setError] = useState<string | null>(null);
   const creating = useRef(false);
@@ -317,15 +316,8 @@ export default function DatasetsPage() {
   };
   const openCard = (group: DatasetGroup, section?: 'datasets') => {
     if (group.deletionPending) return;
-    const suffix = section ? '?section=datasets' : '';
-    // The initial same-origin page inherits tab-scoped authentication. Detach it before loading the workspace.
-    const tab = window.open('about:blank', '_blank');
-    if (!tab) {
-      navigate(knowledgePath(group.id) + suffix);
-      return;
-    }
-    tab.opener = null;
-    tab.location.replace(`${libraryUrl}/${encodeURIComponent(group.id)}${suffix}`);
+    const path = knowledgePath(group.id) + (section ? '?section=datasets' : '');
+    if (!openKnowledgeWorkspace(path)) navigate(path);
   };
   return (
     <div className="kw-page workspace-overview kb-library">

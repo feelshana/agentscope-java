@@ -2,6 +2,7 @@ import type { MutableRefObject } from 'react';
 import type { KnowledgeReleaseData } from '../../components/modeling/useKnowledgeReleaseData';
 import type { KnowledgeReleaseDecision } from '../../components/modeling/releaseDecision';
 import type { QueryCoachData } from '../../components/modeling/useQueryCoachData';
+import { appPath } from '../../api/paths';
 
 export type ModelingSection = 'graph' | 'rules' | 'coach' | 'calibers' | 'assets' | 'materials' | 'engineering';
 export type KnowledgeSection = 'overview' | 'datasets' | 'members' | 'settings' | ModelingSection;
@@ -11,6 +12,15 @@ export const datasetPath = (groupId: string, datasetId: string) => `${knowledgeP
 export const modelingPath = (groupId: string) => `${knowledgePath(groupId)}/modeling`;
 export const modelingReviewPath = (groupId: string) => modelingPath(groupId) + '?asset=semantic&view=graph&review=1&mode=board';
 export const modelingPreparationPath = (groupId: string) => modelingPath(groupId) + '?asset=modeling&start=1';
+
+export function openKnowledgeWorkspace(path: string): boolean {
+  // The initial same-origin page inherits tab-scoped authentication.
+  const tab = window.open('about:blank', '_blank');
+  if (!tab) return false;
+  tab.opener = null;
+  tab.location.replace(appPath(path));
+  return true;
+}
 
 export function modelingSection(params: URLSearchParams): ModelingSection {
   const asset = params.get('asset');

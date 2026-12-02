@@ -4,8 +4,10 @@ import { ACTIVE_AGENT_ID } from '../api/activeAgent';
 import ChatHeader from '../components/ChatHeader';
 import ChatPanel from '../components/ChatPanel';
 import ToolInspector from '../components/ToolInspector';
+import { toast } from '../components/Toast';
 import { ToolInspectPayload } from '../components/ToolCallBlock';
 import { ShellOutletContext } from '../components/EditTierGate';
+import { knowledgePath, openKnowledgeWorkspace } from './configure/knowledgeWorkspaceRoutes';
 import '../components/KnowledgeDataPanel.css';
 
 const KnowledgeDataPanel = lazy(() => import('../components/KnowledgeDataPanel'));
@@ -64,6 +66,12 @@ export default function ChatPage() {
     requestAnimationFrame(() => document.querySelector<HTMLButtonElement>('.da-kb-view')?.focus({ preventScroll: true }));
   }, []);
 
+  const openKnowledgeDatasets = (groupId: string) => {
+    if (!openKnowledgeWorkspace(`${knowledgePath(groupId)}?section=datasets`)) {
+      toast('浏览器未能打开新标签页，请允许弹出窗口后重试。');
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       <ChatHeader title={title} />
@@ -80,7 +88,14 @@ export default function ChatPage() {
             browsingKnowledgeId={knowledgeId}
           />
         </div>
-        {knowledgeId && <div className="da-knowledge-panel-host"><Suspense fallback={<div className="kdp-state" role="status">加载知识库面板…</div>}><KnowledgeDataPanel key={knowledgeId} groupId={knowledgeId} onClose={closeKnowledge} /></Suspense></div>}
+        {knowledgeId && (
+          <div className="da-knowledge-panel-host">
+            <Suspense fallback={<div className="kdp-state" role="status">加载知识库面板…</div>}>
+              <KnowledgeDataPanel key={knowledgeId} groupId={knowledgeId} onClose={closeKnowledge}
+                onOpenDatasets={() => openKnowledgeDatasets(knowledgeId)} />
+            </Suspense>
+          </div>
+        )}
         {inspectorPayload && (
           <>
             <div

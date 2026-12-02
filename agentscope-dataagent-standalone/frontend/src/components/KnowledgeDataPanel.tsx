@@ -55,7 +55,11 @@ function DatasetContent({ dataset, onBack }: { dataset: Dataset; onBack: () => v
 }
 
 /** Ephemeral read-only browser: no mutation callbacks, persisted cache or background prefetch. */
-export default function KnowledgeDataPanel({ groupId, onClose }: { groupId: string; onClose: () => void }) {
+export default function KnowledgeDataPanel({ groupId, onClose, onOpenDatasets }: {
+  groupId: string;
+  onClose: () => void;
+  onOpenDatasets?: () => void;
+}) {
   const [detail, setDetail] = useState<GroupDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -85,7 +89,22 @@ export default function KnowledgeDataPanel({ groupId, onClose }: { groupId: stri
     if (document.getElementById('kd-field-help')) return;
     if (e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); onClose(); }
   }}>
-    <header className="kdp-header"><div className="kdp-library"><Icon name="book" size="sm" /><h2 id={headingId} title={detail?.group.name}>{detail?.group.name || '查看知识库数据'}</h2><span className="kdp-readonly">只读</span></div><button ref={closeRef} type="button" className="kdp-icon-button" aria-label="关闭知识库数据" title="关闭（Esc）" onClick={onClose}><Icon name="close" size="sm" /></button></header>
+    <header className="kdp-header">
+      <div className="kdp-library">
+        <Icon name="book" size="sm" />
+        <h2 id={headingId} title={detail?.group.name}>{detail?.group.name || '查看知识库数据'}</h2>
+        <span className="kdp-readonly">只读</span>
+      </div>
+      <div className="kdp-header-actions">
+        {onOpenDatasets && detail && !detail.group.deletionPending && (
+          <button type="button" className="da-btn da-btn-sm kdp-open-datasets" title="在新标签页打开"
+            aria-label="查看数据集（在新标签页打开）" onClick={onOpenDatasets}>
+            查看数据集<span aria-hidden="true">↗</span>
+          </button>
+        )}
+        <button ref={closeRef} type="button" className="kdp-icon-button" aria-label="关闭知识库数据" title="关闭（Esc）" onClick={onClose}><Icon name="close" size="sm" /></button>
+      </div>
+    </header>
     <div className={`kdp-body${dataset ? ' has-dataset' : ''}`} ref={scrollRef}>
       {loading ? <div className="kdp-state" role="status"><span className="da-spinner da-spinner-sm" />加载知识库资料…</div> : error ? <div className="kdp-state" role="alert"><Icon name="info" /><h3>暂时无法查看知识库</h3><p>{error}</p><button className="da-btn" onClick={() => setRetry(n => n + 1)}>重新加载资料</button></div> : detail && (dataset ?
         <DatasetContent key={dataset.id} dataset={dataset} onBack={back} />
