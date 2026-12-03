@@ -5,7 +5,7 @@ import type { CaliberStep } from './caliberPresentation';
 
 /** spec153: the table being worked on and where it stands in draft → review → verify → publish. */
 export default function CaliberStepper({ table, step, onBack, onCheck, onPublish, onStep, extraAction }: {
-  table: CaliberTable; step: CaliberStep; onBack: () => void; onCheck: () => void; onPublish: () => void;
+  table: CaliberTable; step: CaliberStep; onBack: () => void; onCheck: () => void; onPublish?: () => void;
   onStep?: (next: CaliberStep) => void;
   extraAction?: ReactNode;
 }) {
@@ -41,7 +41,7 @@ export default function CaliberStepper({ table, step, onBack, onCheck, onPublish
       })}
     </ol>
     {extraAction}
-    {stage === 'ready' && table.published !== 'CURRENT'
+    {stage === 'ready' && table.published !== 'CURRENT' && onPublish
       ? <button type="button" className="da-btn da-btn-sm da-btn-primary" onClick={onPublish}>去发布</button>
       : <button type="button" className="da-btn da-btn-sm" onClick={onCheck}>发布检查</button>}
   </header>;

@@ -76,6 +76,8 @@ const TC_TOOL_LABELS: Record<string, string> = {
   run_python: '沙箱中执行 Python',
   web_search: '联网搜索',
   propose_analysis: '确认分析参数',
+  suggest_dashboard: '生成仪表盘创建卡片',
+  suggest_modeling_update: '生成口径维护引导',
 };
 
 const TC_TOOL_ICONS: Record<string, IconName> = {
@@ -99,6 +101,8 @@ const TC_TOOL_ICONS: Record<string, IconName> = {
   run_python: 'code',
   web_search: 'search',
   propose_analysis: 'chart',
+  suggest_dashboard: 'chart',
+  suggest_modeling_update: 'model',
 };
 
 function toolLabel(name: string): string {

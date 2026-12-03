@@ -12,16 +12,18 @@ const draftOf = factWindowDraft;
 const message = (e: unknown) => e instanceof Error ? e.message : '准备信息保存失败';
 
 /** The preparation checklist reuses existing policies and persists defaults before starting. */
-export default function ModelingPreparation({ groupId, mode = 'NORMAL', tables, onEditFields, onReady, onStart, onDocumentsChanged, confirmWindow = false, startSignal = 0 }: {
+export default function ModelingPreparation({ groupId, mode = 'NORMAL', tables, onEditFields, onReady, onStart, onDocumentsChanged, confirmWindow = false, startSignal = 0, manualCaliberDraft = false, startBlockedReason }: {
   groupId: string;
   mode?: 'NORMAL' | 'CALIBER';
   tables: ScreeningStatus[];
   onEditFields: () => void;
   onReady: (ready: boolean) => void;
-  onStart: () => void;
+  onStart: () => void | Promise<void>;
   onDocumentsChanged: (summary: string) => void;
   confirmWindow?: boolean;
   startSignal?: number;
+  manualCaliberDraft?: boolean;
+  startBlockedReason?: string;
 }) {
   const isCaliber = mode === 'CALIBER';
   const [candidates, setCandidates] = useState<FactQueryWindowCandidate[]>([]);
@@ -29,7 +31,6 @@ export default function ModelingPreparation({ groupId, mode = 'NORMAL', tables, 
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [startHint, setStartHint] = useState(false);
   const [documentsReady, setDocumentsReady] = useState(false);
   const active = useRef(true);
   const generation = useRef(0);
@@ -91,16 +92,20 @@ export default function ModelingPreparation({ groupId, mode = 'NORMAL', tables, 
       }
       setCandidates(previous => previous.map(table => savedPolicies.get(table.datasetId) ?? table));
       readyCallback.current(true);
-      if (startModeling) onStart();
+      if (startModeling) await onStart();
     } catch (e) { if (active.current) { readyCallback.current(false); setError(message(e)); } }
     finally { operation.current = false; if (active.current) setBusy(false); }
   }
 
-  const startDisabled = loading || busy || !tables.length || !documentsReady || setup.unknown.length > 0 || (error !== '' && candidates.length === 0);
+  const preparationBlock = busy ? '正在保存准备信息…'
+    : loading ? '正在读取查询时间范围…'
+    : !tables.length ? '请先关联数据表。'
+    : setup.unknown.length > 0 ? '请先确认上方待处理数据表的类型。'
+    : error && candidates.length === 0 ? '请重新读取查询时间范围。'
+    : !documentsReady ? '请等业务文档加载或保存完成。如有错误，可在上方重试。'
+    : startBlockedReason;
   const start = () => {
-    if (startDisabled) { setStartHint(true); return; }
-    setStartHint(false);
-    void proceed(true);
+    if (!preparationBlock) void proceed(true);
   };
   const startRef = useRef(start); startRef.current = start;
   const handledSignal = useRef(startSignal);
@@ -146,11 +151,12 @@ export default function ModelingPreparation({ groupId, mode = 'NORMAL', tables, 
     </div>}
     <BusinessDocumentsPanel groupId={groupId} variant="setup" caliberMode={isCaliber} tableNames={tables.map(t => t.name)} onChanged={onDocumentsChanged} onReadyChange={setDocumentsReady} />
     {error && <div className="mp-error" role="alert">{error} <button type="button" className="mp-text-button" disabled={busy} onClick={() => void load()}>重新读取</button></div>}
-    {startHint && startDisabled && !busy && <div className="mp-error" role="status">请先完成准备清单中的事项，再开始建模。</div>}
-    <footer className="mp-footer"><p>{isCaliber
+    <footer className="mp-footer"><p id="modeling-start-description" role="status">{preparationBlock || (manualCaliberDraft
+      ? '自动建模会补充新表和字段说明。完成后可到口径页按业务文档逐表起草。'
+      : isCaliber
       ? <><strong>开始后会自动建模并起草口径清单</strong>。已绑定文档的表将直接进入核对阶段，未传文档的表稍后也可在「资料」页补充。</>
-      : <><strong>不传文档也能开始</strong>。助手会读取资料、建模、写草稿并校验。</>}</p>
-      <button type="button" className="mp-button mp-primary" data-tour="model-start" disabled={startDisabled} onClick={start}>{busy ? '正在保存准备信息…' : '开始自动建模'}</button>
+      : <><strong>不传文档也能开始</strong>。助手会读取资料、建模、写草稿并校验。</>)}</p>
+      <button type="button" className="mp-button mp-primary" data-tour="model-start" aria-describedby="modeling-start-description" disabled={!!preparationBlock} onClick={start}>{busy ? '正在保存…' : '开始自动建模'}</button>
     </footer>
   </section></div>;
 }

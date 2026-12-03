@@ -477,7 +477,14 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
 
   const visibleDatasets = detail?.datasets.filter(d => `${d.name} ${d.sourceFileName ?? ''} ${d.description ?? ''}`.toLowerCase().includes(query.trim().toLowerCase())) ?? [];
   const hasUncountedExternalTables = detail?.datasets.some(d => d.origin === 'datasource' && d.rowCount == null);
-  const importing = !!association && association.phase !== 'done' || uploadStatuses.some(item => ACTIVE_UPLOAD.includes(item.status));
+  const importing = association?.phase === 'sampling' || association?.phase === 'publishing'
+    || uploadStatuses.some(item => ACTIVE_UPLOAD.includes(item.status));
+  const currentDatasetIds = new Set(detail?.datasets.map(dataset => dataset.id));
+  const pendingFields = release.screening?.filter(table => !table.confirmed && currentDatasetIds.has(table.datasetId)).length ?? 0;
+  const linkedTables = association?.phase === 'done'
+    ? association.tables.filter(table => table.status === 'done' && table.datasetId && currentDatasetIds.has(table.datasetId)).length : 0;
+  const continueCaliberSetup = canManage && publishedVersion > 0 && detail?.group.mode === 'CALIBER'
+    && !importing && association?.phase !== 'failed' && (pendingFields > 0 || linkedTables > 0);
   useEffect(() => {
     if (importing) setImportHistoryOpen(true);
   }, [importing]);
@@ -619,6 +626,14 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
     <KnowledgeWorkspaceShell detail={detail} current={current} datasetId={datasetId} setupActive={activity?.setup}
       version={publishedVersion} draftCount={releaseStatus === 'ready' ? decision.objectCount : undefined}
       caliberBlockingCount={releaseStatus === 'ready' ? caliberBlockingCount : undefined}
+      modelingAction={!modelRoute && canManage && fileCount > 0 && (
+        <button type="button" className="da-btn da-btn-sm mw-view-switch"
+          aria-label="建模对话" title={release.review?.assistantRunning ? '建模助手正在处理' : '打开建模对话'}
+          onClick={() => void go(`${modelPath}?asset=${detail?.group.mode === 'CALIBER' ? 'calibers' : 'semantic'}&mode=chat`)}>
+          <Icon name="chat" size="sm" /><span>建模对话</span>
+          {release.review?.assistantRunning && <i className="mw-dot" aria-label="建模助手正在处理" />}
+        </button>
+      )}
       statusAction={hasStatusAction ? <button type="button" className="da-btn da-btn-primary kbw-flow-action"
         data-tone={statusAction.tone} onClick={statusAction.action}>{statusAction.label}</button> : statusAction}
       queryAction={canAsk && <button type="button" className={`da-btn kbw-query-action${hasStatusAction ? '' : ' da-btn-primary'}`} onClick={ask}>
@@ -705,6 +720,14 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
           ]} />}
         </WorkspaceHeading>
         {error && <div className="kw-alert" role="alert">{error}</div>}
+        {continueCaliberSetup && <section className="kbw-card kbw-data-next" aria-label="新增数据表下一步">
+          <span className="kbw-empty-icon"><Icon name="model" size="sm" /></span>
+          <div><h2>{linkedTables ? `已关联 ${linkedTables} 张数据表` : `${pendingFields} 张数据表待确认字段`}</h2>
+            <p>核对新增表的字段、查询范围和业务文档。准备完成后，在口径页逐表起草、核对和验证。</p></div>
+          <button type="button" className="da-btn da-btn-primary" onClick={() => void go(modelingPreparationPath(groupId))}>
+            {pendingFields ? '去确认字段' : '继续准备'}<Icon name="chevron" size="sm" />
+          </button>
+        </section>}
         {canManage && fileCount > 0 && !publishedVersion && !importing && <section className="kbw-card kbw-data-next" aria-label="首次建模下一步">
           <span className="kbw-empty-icon"><Icon name="model" size="sm" /></span>
           <div><h2>接下来完成首次建模</h2><p>在建模对话中确认字段、完善模型并发布。发布后即可基于此库问数。</p></div>

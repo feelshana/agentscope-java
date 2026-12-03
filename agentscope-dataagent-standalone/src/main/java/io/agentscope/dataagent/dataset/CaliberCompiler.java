@@ -404,6 +404,8 @@ public final class CaliberCompiler {
                         + "（来源列 "
                         + d.column()
                         + "）"
+                        + (d.description() == null ? "" : "：" + d.description())
+                        + (d.synonyms().isEmpty() ? "" : "。常见说法：" + String.join("、", d.synonyms()))
                         + (d.total() == null ? "" : "；" + d.total() + " 为汇总行，与明细行同时存在，不能相加")
                         + "。查询时必须在 filters 中指定（如 "
                         + d.name()
@@ -653,8 +655,29 @@ public final class CaliberCompiler {
                     .append(" |\n");
             StringBuilder note =
                     new StringBuilder("- ").append(list.cubeName()).append("：").append(s.subject());
+            if (s.description() != null) note.append("；").append(s.description());
             if (!s.useFor().isEmpty()) note.append("；适用于").append(String.join("、", s.useFor()));
             if (!s.notFor().isEmpty()) note.append("；不适用于").append(String.join("、", s.notFor()));
+            List<String> scopeNotes =
+                    s.scope().stream()
+                            .filter(x -> x.description() != null || !x.synonyms().isEmpty())
+                            .map(
+                                    x ->
+                                            label(x)
+                                                    + "（"
+                                                    + x.name()
+                                                    + "）"
+                                                    + (x.description() == null
+                                                            ? ""
+                                                            : "：" + x.description())
+                                                    + (x.synonyms().isEmpty()
+                                                            ? ""
+                                                            : (x.description() == null ? "：" : "，")
+                                                                    + "常见说法："
+                                                                    + String.join(
+                                                                            "、", x.synonyms())))
+                            .toList();
+            if (!scopeNotes.isEmpty()) note.append("；范围说明 ").append(String.join("；", scopeNotes));
             // spec149 P7-4: how month-to-date measures are read, and the units to answer with.
             List<String> monthToDate =
                     s.measures().stream()

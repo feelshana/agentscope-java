@@ -55,10 +55,11 @@ function DatasetContent({ dataset, onBack }: { dataset: Dataset; onBack: () => v
 }
 
 /** Ephemeral read-only browser: no mutation callbacks, persisted cache or background prefetch. */
-export default function KnowledgeDataPanel({ groupId, onClose, onOpenDatasets }: {
+export default function KnowledgeDataPanel({ groupId, onClose, onOpenDatasets, onOpenModeling }: {
   groupId: string;
   onClose: () => void;
   onOpenDatasets?: () => void;
+  onOpenModeling?: (mode?: 'CALIBER' | 'NORMAL') => void;
 }) {
   const [detail, setDetail] = useState<GroupDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -96,6 +97,13 @@ export default function KnowledgeDataPanel({ groupId, onClose, onOpenDatasets }:
         <span className="kdp-readonly">只读</span>
       </div>
       <div className="kdp-header-actions">
+        {onOpenModeling && detail && detail.group.canManage && !detail.group.deletionPending && (
+          <button type="button" className="da-btn da-btn-sm kdp-open-datasets" title="在新标签页打开"
+            aria-label={`${detail.group.mode === 'CALIBER' ? '管理口径' : '去建模'}（在新标签页打开）`}
+            onClick={() => onOpenModeling(detail.group.mode)}>
+            {detail.group.mode === 'CALIBER' ? '管理口径' : '去建模'}<span aria-hidden="true">↗</span>
+          </button>
+        )}
         {onOpenDatasets && detail && !detail.group.deletionPending && (
           <button type="button" className="da-btn da-btn-sm kdp-open-datasets" title="在新标签页打开"
             aria-label="查看数据集（在新标签页打开）" onClick={onOpenDatasets}>

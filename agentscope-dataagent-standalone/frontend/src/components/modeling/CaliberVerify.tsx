@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { judgeCalibers, verifyCalibers } from '../../api/calibers';
 import type { CaliberCheck, CaliberTable } from '../../api/calibers';
 import Icon from '../Icon';
@@ -19,8 +19,10 @@ const STATE: Record<CaseState, { mark: string; label: string }> = {
  * database without running it (ADR0132). The person compares the conditions and judges each one;
  * "does not match" sends the caliber back to review.
  */
-export default function CaliberVerify({ groupId, table, item, onItem, onReplace, onBack, onReview, onCheck, onPublish }: {
-  onPublish: () => void;
+export default function CaliberVerify({ groupId, table, item, onItem, onReplace, onBack, onReview, onCheck, onPublish, completionAction, completionMessage }: {
+  onPublish?: () => void;
+  completionAction: ReactNode;
+  completionMessage: string;
   groupId: string;
   table: CaliberTable;
   item: string | null;
@@ -151,6 +153,12 @@ export default function CaliberVerify({ groupId, table, item, onItem, onReplace,
       <main className="cw-detail">
         <div className="cw-detail-body">
           {!current ? <p className="da-small">没有可验证的口径。</p>
+          : busy === 'verify' && !check ? <div className="cw-verify-wait" role="status">
+              <span className="cw-verify-wait-icon" aria-hidden="true"><span className="da-spinner" /></span>
+              <h2>正在准备验证问题</h2>
+              <p>系统正在按已核对的口径生成问题，并展开、校验 SQL。口径较多时，准备可能需要一点时间。</p>
+              <p>准备好后，问题会自动显示。届时可逐题对照取数条件，判定是否符合口径。</p>
+            </div>
           : stateOf(current) === 'pass' && !check ? <div className="cw-row">
               <div className="cw-row-title"><h2>{current}</h2><span className="mo-pill mo-green">已判定符合</span></div>
               <div className="cw-verify-passed-box">
@@ -167,7 +175,7 @@ export default function CaliberVerify({ groupId, table, item, onItem, onReplace,
                 </div>)}</dl>
               </section>}
             </div>
-          : !check ? <p className="da-small">{busy === 'verify' ? '正在生成验证问题并展开查询（仅语法编译，不执行查询）…' : '点「展开全部 SQL」为口径生成验证问题。'}</p>
+          : !check ? <p className="da-small">点「展开全部 SQL」为口径生成验证问题。</p>
           : <div className="cw-row">
             <div className="da-small">验证口径「{check.caliber}」· 仅展开并经数据库语法校验，不执行查询</div>
             <div className="cw-row-title"><h2>{check.question}</h2>
@@ -201,7 +209,7 @@ export default function CaliberVerify({ groupId, table, item, onItem, onReplace,
           </div>}
           {finished && <div className="cw-done" role="status">
             这张表的口径都已判定{counts.fail ? `，${counts.fail} 个不符合，已退回核对，修改后重新核对和验证。` : '，全部符合。'}
-            {!counts.fail && (table.published === 'CURRENT' ? '已发布，问数严格按这些口径精准取数。' : '下一步是发布知识库，发布后问数才按这些口径取数。')}</div>}
+            {!counts.fail && completionMessage}</div>}
         </div>
         <footer className="cw-actions">
           {judging ? <>
@@ -217,10 +225,7 @@ export default function CaliberVerify({ groupId, table, item, onItem, onReplace,
             {current && check && !check.error && stateOf(current) !== 'todo' &&
               <button type="button" className="da-btn" onClick={() => setRejudge(current)}>重新判定</button>}
             {finished && counts.fail > 0 && <button type="button" className="da-btn da-btn-primary" onClick={() => onReview(null)}>去修改</button>}
-            {finished && counts.fail === 0 && table.published !== 'CURRENT' &&
-              <button type="button" className="da-btn da-btn-primary" onClick={onPublish}>去发布</button>}
-            {finished && counts.fail === 0 && table.published === 'CURRENT' &&
-              <button type="button" className="da-btn" onClick={onBack}>回到口径总览</button>}
+            {finished && counts.fail === 0 && completionAction}
           </>}
         </footer>
       </main>

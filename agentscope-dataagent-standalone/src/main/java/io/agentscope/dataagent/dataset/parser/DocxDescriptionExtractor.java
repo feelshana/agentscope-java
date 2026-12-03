@@ -29,6 +29,11 @@ public final class DocxDescriptionExtractor {
     private DocxDescriptionExtractor() {}
 
     public static String extract(InputStream input, int maxChars) throws IOException {
+        String out = extract(input);
+        return out.length() <= maxChars ? out : out.substring(0, maxChars);
+    }
+
+    public static String extract(InputStream input) throws IOException {
         StringBuilder sb = new StringBuilder();
         try (XWPFDocument doc = new XWPFDocument(input)) {
             for (XWPFParagraph p : doc.getParagraphs()) {
@@ -41,7 +46,6 @@ public final class DocxDescriptionExtractor {
                 }
             }
         }
-        String out = sb.toString().trim();
-        return out.length() <= maxChars ? out : out.substring(0, maxChars);
+        return sb.toString().trim();
     }
 }

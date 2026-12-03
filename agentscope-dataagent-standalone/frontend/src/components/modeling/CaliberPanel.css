@@ -146,6 +146,18 @@
   font-size: 11.5px; font-weight: 600; white-space: nowrap;
 }
 .cw-verify-shield svg { width: 13px; height: 13px; flex: none; }
+.cw-verify-wait {
+  align-self: center; width: min(100%, 400px); margin: auto; padding: 20px 0;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center;
+}
+.cw-verify-wait-icon {
+  display: grid; place-items: center; width: 44px; height: 44px; margin-bottom: 4px; border-radius: 12px;
+  background: var(--da-primary-soft);
+}
+.cw-verify-wait-icon .da-spinner { width: 21px; height: 21px; border-color: var(--da-primary-line); border-top-color: var(--da-primary); }
+.cw-verify-wait h2 { margin: 0; font-size: 17px; line-height: 1.4; }
+.cw-verify-wait p { margin: 0; font-size: 13px; line-height: 1.6; color: var(--da-text-muted); }
+@media (prefers-reduced-motion: reduce) { .cw-verify-wait-icon .da-spinner { animation: none; } }
 .cw-verify-passed-box {
   display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
   padding: 12px 14px; border-radius: 10px; border: 1px solid var(--da-border);

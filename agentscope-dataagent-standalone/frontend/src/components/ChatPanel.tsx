@@ -39,6 +39,8 @@ import { pythonImageResolver } from './PythonCodeBlock';
 import AnswerFeedback from './AnswerFeedback';
 import CopyAnswerButton from './CopyAnswerButton';
 import ErrorNotice from './ErrorNotice';
+import QueryGuidanceCard from './QueryGuidanceCard';
+import { parseGuidancePayload } from '../utils/queryGuidance';
 import { isNearBottom, isSendKey, splitFailedAnswer } from '../utils/chatInteraction';
 import { inspectResult, tableData } from '../utils/toolInspectorPresentation';
 import { extractVegaSpec } from '../utils/charts';
@@ -242,6 +244,7 @@ function AnswerChart({ payload, tool, tools, onInspect }: {
 function splitToolRender(
   m: Message,
   onInspect?: (t: ToolInspectPayload) => void,
+  userQuestion?: string,
 ): { trace: React.ReactNode[]; answer: React.ReactNode[]; charts: Map<string, React.ReactNode>; summary: TraceSummary } {
   const trace: React.ReactNode[] = [];
   const answer: React.ReactNode[] = [];
@@ -318,7 +321,11 @@ function splitToolRender(
         />,
       );
     }
-    if (!chartPayload && !ontologyPayload && spec) answer.push(<ChartBlock key={`${key}-spec`} spec={spec} onInspect={onInspect ? () => onInspect(t) : undefined} />);
+    const guidancePayload = parseGuidancePayload(t.name, t.result);
+    if (guidancePayload) {
+      answer.push(<QueryGuidanceCard key={`${key}-guidance`} payload={guidancePayload} userQuestion={userQuestion} />);
+    }
+    if (!chartPayload && !ontologyPayload && !guidancePayload && spec) answer.push(<ChartBlock key={`${key}-spec`} spec={spec} onInspect={onInspect ? () => onInspect(t) : undefined} />);
   }
   return { trace, answer, charts, summary };
 }
@@ -1537,8 +1544,11 @@ export default function ChatPanel({
             caption="开始一段新对话；输入 /reset 可清空当前会话"
           />
         )}
-        {messages.map(m => {
-          const { trace, answer: visuals, charts, summary } = splitToolRender(m, onInspect);
+        {messages.map((m, idx) => {
+          const prevUserQuestion = m.role === 'assistant'
+            ? [...messages.slice(0, idx)].reverse().find(prev => prev.role === 'user')?.text
+            : undefined;
+          const { trace, answer: visuals, charts, summary } = splitToolRender(m, onInspect, prevUserQuestion);
           const failure = m.failed ? splitFailedAnswer(m.text) : null;
           const answerText = failure ? failure.answer : m.text;
           const webSources = m.pending || m.failed ? [] : citedWebSources(answerText, m.tools);
@@ -1629,7 +1639,7 @@ export default function ChatPanel({
                     })()}
                     {!m.pending && !m.failed && answerText.trim() && (
                       agentId === 'data-agent' && curKey && m.text.trim()
-                        && !m.tools.some(t => t.name === 'propose_analysis' && t.result && !t.result.startsWith('error:'))
+                        && !m.tools.some(t => (t.name === 'propose_analysis' || t.name === 'suggest_dashboard' || t.name === 'suggest_modeling_update') && t.result && !t.result.startsWith('error:'))
                         ? <AnswerFeedback agentId={agentId} session={curKey} answerId={m.answerId} text={m.text}
                             analysis={m.tools.some(t => t.result?.includes('"queryType":"ANALYSIS"') === true)}
                             copyAction={<CopyAnswerButton text={answerText} />} />

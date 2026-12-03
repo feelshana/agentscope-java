@@ -9,15 +9,15 @@ export type KnowledgeReleaseDecision = ReturnType<typeof releaseDecision>;
 
 function releaseBlocker(workflow: ModelingWorkflow | null, assets: readonly AssetReviewTarget[], incompleteViews: readonly string[],
   publicationFailure?: MdlIssue, caliber?: string | null) {
+  const blocker = workflow?.blockers.find(item => item.code !== 'ENGINEERING_REQUIRED');
+  if (blocker?.code === 'DATA_REQUIRED') return { kind: 'data' as const, message: blocker.message };
+  if (blocker?.code === 'MODEL_REQUIRED') return { kind: 'model' as const, message: blocker.message };
   if (incompleteViews.length) return { kind: 'incomplete' as const, name: incompleteViews[0] };
   if (assets.length) return { kind: 'asset' as const, target: assets[0] };
   // spec153: an unfinished caliber list blocks the release (spec149 P6); the caliber page lists why.
   if (caliber) return { kind: 'caliber' as const, message: caliber };
   if (publicationFailure?.incompleteView) return { kind: 'incomplete' as const, name: publicationFailure.incompleteView };
   if (publicationFailure?.assetReview) return { kind: 'asset' as const, target: publicationFailure.assetReview };
-  const blocker = workflow?.blockers.find(item => item.code !== 'ENGINEERING_REQUIRED');
-  if (blocker?.code === 'DATA_REQUIRED') return { kind: 'data' as const, message: blocker.message };
-  if (blocker?.code === 'MODEL_REQUIRED') return { kind: 'model' as const, message: blocker.message };
   if (blocker || publicationFailure || workflow?.engineeringStatus === 'FAILED') {
     return { kind: 'engineering' as const, message: publicationFailure?.message ?? blocker?.message ?? '模型结构校验未通过，请修正后重新校验' };
   }

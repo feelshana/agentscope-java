@@ -7,7 +7,7 @@ import ToolInspector from '../components/ToolInspector';
 import { toast } from '../components/Toast';
 import { ToolInspectPayload } from '../components/ToolCallBlock';
 import { ShellOutletContext } from '../components/EditTierGate';
-import { knowledgePath, openKnowledgeWorkspace } from './configure/knowledgeWorkspaceRoutes';
+import { knowledgePath, modelingPath, openKnowledgeWorkspace } from './configure/knowledgeWorkspaceRoutes';
 import '../components/KnowledgeDataPanel.css';
 
 const KnowledgeDataPanel = lazy(() => import('../components/KnowledgeDataPanel'));
@@ -72,6 +72,13 @@ export default function ChatPage() {
     }
   };
 
+  const openKnowledgeModeling = (groupId: string, mode?: 'CALIBER' | 'NORMAL') => {
+    const asset = mode === 'CALIBER' ? 'calibers' : 'semantic';
+    if (!openKnowledgeWorkspace(`${modelingPath(groupId)}?asset=${asset}&mode=board`)) {
+      toast('浏览器未能打开新标签页，请允许弹出窗口后重试。');
+    }
+  };
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 }}>
       <ChatHeader title={title} />
@@ -92,7 +99,8 @@ export default function ChatPage() {
           <div className="da-knowledge-panel-host">
             <Suspense fallback={<div className="kdp-state" role="status">加载知识库面板…</div>}>
               <KnowledgeDataPanel key={knowledgeId} groupId={knowledgeId} onClose={closeKnowledge}
-                onOpenDatasets={() => openKnowledgeDatasets(knowledgeId)} />
+                onOpenDatasets={() => openKnowledgeDatasets(knowledgeId)}
+                onOpenModeling={mode => openKnowledgeModeling(knowledgeId, mode)} />
             </Suspense>
           </div>
         )}

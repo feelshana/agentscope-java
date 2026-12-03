@@ -211,8 +211,8 @@ function ToolGroup({ frames }: { frames: ToolFrame[] }) {
  * line with live counts (the latest step while running); the final text is shown in full. Steps
  * waiting for a decision stay visible.
  */
-function ReplyBody({ segments, pending, startedAt, onRetry }: {
-  segments: Segment[]; pending: boolean; startedAt?: string; onRetry?: () => void;
+function ReplyBody({ segments, pending, startedAt, onRetry, retryLabel = '重试', afterAnswer }: {
+  segments: Segment[]; pending: boolean; startedAt?: string; onRetry?: () => void; retryLabel?: string; afterAnswer?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const parts = groupSegments(segments);
@@ -269,10 +269,11 @@ function ReplyBody({ segments, pending, startedAt, onRetry }: {
     {last >= 0 && parts[last].kind === 'text' && <div style={{ color: 'var(--da-text)' }}>
       {(!failure || failure.answer) && <Markdown fontSize={14}>{failure ? failure.answer : finalText}</Markdown>}
       {failure && <ErrorNotice error={failure.error} context="chat">
-        {onRetry && <button type="button" className="da-btn da-btn-primary da-btn-sm" onClick={onRetry}>重试</button>}
+        {onRetry && <button type="button" className="da-btn da-btn-primary da-btn-sm" onClick={onRetry}>{retryLabel}</button>}
       </ErrorNotice>}
       {!pending && !failure && <CopyAnswerButton text={finalText} />}
     </div>}
+    {!pending && !failure && afterAnswer}
   </>;
 }
 
@@ -417,6 +418,7 @@ export default function ModelingChatPanel({
   onActivityChange,
   renderTurnResult,
   renderQuestionResult,
+  renderCaliberNext,
   resolveCoachRequest,
   resolveCoachAction,
   coachScope,
@@ -447,7 +449,7 @@ export default function ModelingChatPanel({
   onDraftSubmitted?: () => void;
   /** spec090: fired when a modeling turn finishes; `awaitingConfirmation` is true while a
    *  confirmation card from that turn is still undecided. */
-  onTurnDone?: (awaitingConfirmation: boolean) => void;
+  onTurnDone?: (completedPurpose: TurnPurpose | undefined) => void;
   /** Sent with the draft so the server can label and gate the turn (spec092). */
   draftPurpose?: TurnPurpose;
   draftQuestionId?: string;
@@ -458,6 +460,7 @@ export default function ModelingChatPanel({
   /** spec092 §7: "AI 建模结果" under a finished reply, given the turn's start time. */
   renderTurnResult?: (startedAt: string) => ReactNode;
   renderQuestionResult?: (id: string) => ReactNode;
+  renderCaliberNext?: (model: string) => ReactNode;
   resolveCoachRequest?: (text: string) => CoachRequest | 'handled' | null | undefined;
   resolveCoachAction?: (id: string, text: string, recentTurns: CoachConversationTurn[]) => Promise<string | null>;
   coachScope?: ReactNode;
@@ -569,9 +572,11 @@ export default function ModelingChatPanel({
   // confirmation cards load asynchronously after a turn, so DOM changes (not only new messages)
   // keep the view pinned; scrolling up to read stops the following until the user returns.
   const pinned = useRef(true);
+  const preparing = !!intro;
   useEffect(() => {
     const thread = threadRef.current;
     if (!thread) return;
+    if (preparing) { thread.scrollTop = 0; return; }
     const follow = () => { if (pinned.current && thread.clientHeight > 0) thread.scrollTo({ top: thread.scrollHeight }); };
     const onScroll = () => { pinned.current = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 80; };
     const observer = new MutationObserver(follow);
@@ -581,10 +586,10 @@ export default function ModelingChatPanel({
     thread.addEventListener('scroll', onScroll, { passive: true });
     follow();
     return () => { observer.disconnect(); resize.disconnect(); thread.removeEventListener('scroll', onScroll); };
-  }, []);
+  }, [preparing]);
   useEffect(() => {
-    if (pinned.current) threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight });
-  }, [messages]);
+    if (!preparing && pinned.current) threadRef.current?.scrollTo({ top: threadRef.current.scrollHeight });
+  }, [messages, preparing]);
 
   // specs/036: a decide card arrives after the model just refreshed relation candidates — the
   // overview snapshot from mount time does not contain those new rows yet, so the card would
@@ -726,9 +731,9 @@ export default function ModelingChatPanel({
    * Reports a finished turn only after the stream ended and the server-side pending state was
    * reconciled: a batch decision may emit {@code done} before the remaining cards are restored.
    */
-  async function finishTurn(messageId: string) {
-    const pending = await restorePendingProposal(messageId);
-    if (turnCompleted.current) turnDone.current?.(pending);
+  async function finishTurn(messageId: string, purpose?: TurnPurpose) {
+    await restorePendingProposal(messageId);
+    if (turnCompleted.current) turnDone.current?.(purpose);
   }
 
   /** Sends a user message and reconciles persisted native confirmation state. */
@@ -748,7 +753,8 @@ export default function ModelingChatPanel({
     const intent = summarized.intent ?? (label?.trim() && label.trim() !== text
       ? { badge: purpose === 'auto' ? '自动建模' : purpose === 'document' ? '同步文档' : purpose === 'caliber' ? '口径起草' : purpose === 'asset' ? '公共视图' : '建模任务', summary: label.trim() }
       : undefined);
-    const userMsg: PanelMessage = { id: nextId(), role: 'user', confirmation, intent, rawPrompt: text,
+    const userMsg: PanelMessage = { id: nextId(), role: 'user', confirmation, intent, purpose, rawPrompt: text,
+      caliberModel: summarized.caliberModel,
       segments: [{ kind: 'text', text: displayLabel }] };
     const replyMsg: PanelMessage = {
       id: nextId(),
@@ -771,7 +777,7 @@ export default function ModelingChatPanel({
           notifyUpdated();
         }
       }
-      await finishTurn(replyMsg.id);
+      await finishTurn(replyMsg.id, purpose);
     } catch (e) {
       if (questionId) {
         if (!fromQueue) setInput(previous => previous || label || '');
@@ -1069,13 +1075,14 @@ export default function ModelingChatPanel({
               </button>)}</div>}
             </div>
           )}
-          {displayedMessages.map((m, messageIndex) => {
+          {!intro && displayedMessages.map((m, messageIndex) => {
             const previousUser = messageIndex > 0 && displayedMessages[messageIndex - 1]?.role === 'user' ? displayedMessages[messageIndex - 1] : undefined;
-            const canRetry = !busy && !awaitingDecision && messageIndex === displayedMessages.length - 1 && !!previousUser;
-            const retryTurn = canRetry && previousUser ? () => {
+            const canActOnLatestReply = sessionReady && !composerLocked && !submitDraft && !busy && !awaitingDecision
+              && messageIndex === displayedMessages.length - 1 && !!previousUser;
+            const retryTurn = canActOnLatestReply && previousUser ? () => {
               const raw = previousUser.rawPrompt || previousUser.segments.map(seg => (seg.kind === 'text' ? seg.text : '')).join('');
               const lbl = previousUser.segments.map(seg => (seg.kind === 'text' ? seg.text : '')).join('');
-              if (raw.trim()) void sendText(raw, undefined, lbl !== raw ? lbl : undefined, m.questionId, true);
+              if (raw.trim()) void sendText(raw, previousUser.purpose, lbl !== raw ? lbl : undefined, m.questionId, true);
             } : undefined;
             return (
             <div key={m.id} className={m.role === 'assistant' && variant === 'dock' ? 'mc-assistant-row' : undefined} style={m.role === 'user' ? S.row : S.botRow}>
@@ -1084,7 +1091,10 @@ export default function ModelingChatPanel({
                 {m.role === 'assistant' ? (
                   <>
                     {variant === 'dock' && <ModelingAssistantIcon message />}
-                    <ReplyBody segments={m.segments} pending={!!m.pending} startedAt={m.startedAt} onRetry={retryTurn} />
+                    <ReplyBody segments={m.segments} pending={!!m.pending} startedAt={m.startedAt} onRetry={retryTurn}
+                      retryLabel={previousUser?.purpose === 'caliber' ? '重试本表起草' : undefined}
+                      afterAnswer={canActOnLatestReply && !m.hitl && m === messages[messages.length - 1] && previousUser?.caliberModel
+                        ? renderCaliberNext?.(previousUser.caliberModel) : undefined} />
                     {m.hitl && m.hitl.toolCalls.length > 1 && <div style={{ marginTop: 10, padding: '13px 14px', border: '1px solid color-mix(in srgb, var(--da-primary) 16%, var(--da-border))', borderRadius: 12, background: 'var(--da-surface)' }}>
                       <strong style={{ fontSize: 13.5, fontWeight: 650 }}>本次工程变更：{m.hitl.toolCalls.length} 项</strong>
                       <p style={{ margin: '6px 0 10px', fontSize: 12.5, lineHeight: 1.75, color: 'var(--da-text-3)' }}>下面列出本次全部变更，可以一次授权。相同文件的多条变更会按列表顺序依次应用，全部授权会全部执行，不会自动在两条内容中择一；写入后助手继续官方检查，发布仍需单独操作。</p>

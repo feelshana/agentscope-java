@@ -15,6 +15,7 @@ public class ModelingWorkflowService {
     private final MdlQuestionStore questions;
     private final ModelingWorkflowStore checks;
     private final MdlWorkspaceService workspace;
+    private final MdlSeeder seeder;
 
     public ModelingWorkflowService(
             DatasetGroupService groups,
@@ -22,13 +23,15 @@ public class ModelingWorkflowService {
             MdlCatalog catalog,
             MdlQuestionStore questions,
             ModelingWorkflowStore checks,
-            MdlWorkspaceService workspace) {
+            MdlWorkspaceService workspace,
+            MdlSeeder seeder) {
         this.groups = groups;
         this.publisher = publisher;
         this.catalog = catalog;
         this.questions = questions;
         this.checks = checks;
         this.workspace = workspace;
+        this.seeder = seeder;
     }
 
     public record Action(String type, String label, String message) {}
@@ -71,7 +74,9 @@ public class ModelingWorkflowService {
 
     private Workflow derive(DatasetScope scope, String groupId) {
         var group = groups.getGroup(scope.ownerId(), groupId);
-        boolean hasData = !groups.listDatasets(scope.ownerId(), groupId).isEmpty();
+        var datasets = groups.listDatasets(scope.ownerId(), groupId);
+        boolean hasData = !datasets.isEmpty();
+        boolean hasBaseline = hasData && seeder.hasBaselineModels(groupId, datasets);
         var preview = publisher.preview(groupId);
         boolean available =
                 hasData
@@ -123,9 +128,9 @@ public class ModelingWorkflowService {
                         ? (!preview.changed() && available ? "PASSED" : "NOT_CHECKED")
                         : check.ok() ? "PASSED" : "FAILED";
         if (!hasData) blockers.add(0, new Blocker("DATA_REQUIRED", null, "请先选择数据表或上传数据文件"));
-        else if (preview.files().isEmpty())
-            blockers.add(0, new Blocker("MODEL_REQUIRED", null, "基础模型尚未生成，请初始化或重试"));
-        if (hasData && !"PASSED".equals(engineering)) {
+        else if (!hasBaseline)
+            blockers.add(0, new Blocker("MODEL_REQUIRED", null, "数据表已关联，仍有表的基础模型待生成。请继续建模准备。"));
+        if (hasBaseline && !"PASSED".equals(engineering)) {
             if (check != null && !check.ok()) {
                 blockers.add(new Blocker("ENGINEERING_FAILED", null, "模型结构校验未通过，请修正后重新校验"));
                 check.issues().stream()
@@ -145,9 +150,9 @@ public class ModelingWorkflowService {
         if (!hasData) {
             stage = "DATA_PREPARATION";
             action = new Action("PREPARE_DATA", "选择表或上传数据", "采样后进入语义建模，完成并发布后才能问数。");
-        } else if (preview.files().isEmpty()) {
+        } else if (!hasBaseline) {
             stage = "DATA_PREPARATION";
-            action = new Action("INITIALIZE", "生成或重试基础模型", "基础模型尚不可查询，请先完成初始化；已有草稿问题可能需要先处理。");
+            action = new Action("INITIALIZE", "继续建模准备", "系统会为已关联的表补齐基础模型。");
         } else if (!available) {
             stage = "PASSED".equals(engineering) ? "PUBLICATION" : "VALIDATION";
             action = new Action("MODEL", "完成基础语义建模", "可上传业务文档并与助手完善模型，检查并显式发布后开放问数。");
@@ -183,7 +188,7 @@ public class ModelingWorkflowService {
                 changes,
                 blockers,
                 action,
-                hasData && !preview.files().isEmpty() && blockers.isEmpty(),
+                hasBaseline && blockers.isEmpty(),
                 affected);
     }
 

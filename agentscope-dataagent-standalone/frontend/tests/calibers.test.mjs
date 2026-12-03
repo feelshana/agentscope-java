@@ -139,6 +139,22 @@ test('each table is in exactly one stage and a wrong verdict sends it back to re
   assert.deepEqual(stageCounts([table({}), listed({ rows: [row('b', 'VERIFY_PENDING')] }), listed({ rows: [] })]), { draft: 1, review: 0, verify: 1, ready: 1 });
 });
 
+test('completed tables lead to the next verifiable table or to review while the knowledge base is blocked', async () => {
+  const { nextCaliberTable } = await import('../src/components/modeling/caliberPresentation.ts');
+  const done = listed({ model: 'done', rows: [row('a', 'PASSED')], ruleWarnings: ['非阻断提示'] });
+  const review = listed({ model: 'review', rows: [row('a', 'REVIEW_PENDING'), row('b', 'VERIFY_PENDING')] });
+  const verify = listed({ model: 'verify', rows: [row('a', 'VERIFY_PENDING')] });
+  const draft = listed({ model: 'draft', status: 'OUTDATED', rows: [row('a', 'VERIFY_PENDING')] });
+  assert.deepEqual(nextCaliberTable([done, review, draft, verify], done.model), {
+    next: { table: verify, step: 'verify' }, remaining: 3, blocked: true,
+  });
+  assert.deepEqual(nextCaliberTable([done, draft, review], done.model), {
+    next: { table: review, step: 'review' }, remaining: 2, blocked: true,
+  });
+  assert.deepEqual(nextCaliberTable([done, draft], done.model), { next: null, remaining: 1, blocked: true });
+  assert.deepEqual(nextCaliberTable([done], done.model), { next: null, remaining: 0, blocked: false });
+});
+
 test('the review queue puts the table description first and moves to the next item to do (spec153)', async () => {
   const { reviewQueue, nextTodo, stepProgress, SCENARIO_ITEM } = await import('../src/components/modeling/caliberPresentation.ts');
   const t = listed({ scenario: scenario(), scenarioReviewed: false, conflicts: [{ caliber: 'c' }],

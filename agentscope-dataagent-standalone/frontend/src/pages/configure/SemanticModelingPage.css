@@ -657,6 +657,10 @@
   width: var(--modeling-thread-width); max-width: 100%;
 }
 .mw-conversation-pane .mc-assistant-row { position: relative; }
+.mc-caliber-next { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--da-border); }
+.mc-caliber-next p { margin: 0 0 8px; color: var(--da-text-2); font-size: 13px; }
+.mc-caliber-next-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.mc-caliber-next-actions .da-btn { white-space: nowrap; }
 .mw-conversation-pane .mc-assistant-row .modeling-ai-icon-message { display: flex; margin: 0 0 8px; }
 @container modeling-conversation (min-width: 890px) {
   .mw-conversation-pane .mc-assistant-row .modeling-ai-icon-message {

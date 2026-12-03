@@ -221,6 +221,46 @@ class CaliberCompilerTest {
                 .contains("SELECT 1");
     }
 
+    @Test
+    void scopeDescriptionsAndSynonymsFlowIntoCubeAndRulesWithoutBreakingLegacyScenarioHash()
+            throws Exception {
+        String baseYaml =
+                """
+                model: vip_m
+                name: vip_scope
+                scenario:
+                  subject: 咪咕视频会员规模
+                  description: 按渠道与省份维度预聚合
+                  measures:
+                    - {column: cnt_zd, name: members, label: 会员数, default: true}
+                  scope:
+                    - {column: channel_type, name: channel, label: 渠道, total: 全部, default: 全部, values: [全部, 公网, 省侧渠道]}
+                calibers:
+                  - {name: 足球通, where: {vip_type_6: 足球通会员}}
+                """;
+        CaliberList legacy = CaliberList.parse("calibers/vip_m.yml", baseYaml).list();
+        assertThat(legacy).isNotNull();
+        // Empty scope description/synonyms must not introduce new keys into scenarioHash.
+        String enrichedYaml =
+                baseYaml.replace(
+                        "values: [全部, 公网, 省侧渠道]}",
+                        "values: [全部, 公网, 省侧渠道], description: 省侧发展指渠道取值为省侧渠道而非按省份拆分, synonyms:"
+                                + " [发展渠道, 省侧发展]}");
+        CaliberList enriched = CaliberList.parse("calibers/vip_m.yml", enrichedYaml).list();
+        assertThat(enriched).isNotNull();
+        assertThat(CaliberReviews.scenarioHash(enriched))
+                .isNotEqualTo(CaliberReviews.scenarioHash(legacy));
+
+        write("calibers/vip_m.yml", enrichedYaml);
+        assertThat(CaliberCompiler.sync(root)).isEmpty();
+        assertThat(Files.readString(root.resolve("cubes/vip_scope_metrics/metadata.yml")))
+                .contains("省侧发展指渠道取值为省侧渠道而非按省份拆分")
+                .contains("常见说法：发展渠道、省侧发展");
+        assertThat(Files.readString(root.resolve(CaliberCompiler.RULES_FILE)))
+                .contains("按渠道与省份维度预聚合")
+                .contains("范围说明 渠道（channel）：省侧发展指渠道取值为省侧渠道而非按省份拆分，常见说法：发展渠道、省侧发展");
+    }
+
     private void write(String relative, String content) throws Exception {
         Path file = root.resolve(relative);
         Files.createDirectories(file.getParent());

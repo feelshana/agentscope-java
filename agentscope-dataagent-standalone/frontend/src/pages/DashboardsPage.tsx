@@ -156,6 +156,19 @@ function DashboardWorkbench({ id }: { id: string }) {
   const operationPending = checking || busyElsewhere || syncingDraft || publishing || undoing || generationLoading || !!pollError;
   const composerDisabled = busy || restoring || operationPending || !dashboard?.canEdit;
   useEffect(() => {
+    const prefill = search.get('prompt')?.trim();
+    if (!prefill || published) return;
+    setInput(prev => prev || prefill.slice(0, MAX_COMPOSER_LENGTH));
+    setCollapsed(false);
+    setMobilePanel('chat');
+    setSearch(previous => {
+      const next = new URLSearchParams(previous);
+      next.delete('prompt');
+      return next;
+    }, { replace: true });
+    requestAnimationFrame(() => composerInput.current?.focus());
+  }, [published, search, setSearch]);
+  useEffect(() => {
     setPromptPicker(null);
   }, [composerDisabled, dashboard?.revision, selected?.id]);
   useEffect(() => {

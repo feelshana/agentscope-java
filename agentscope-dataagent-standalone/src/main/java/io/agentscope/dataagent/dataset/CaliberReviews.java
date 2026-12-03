@@ -125,6 +125,14 @@ public final class CaliberReviews {
         if (scenario.business() == null) shape.remove("business");
         if (scenario.audience() == null) shape.remove("audience");
         if (scenario.scope().isEmpty()) shape.remove("scope");
+        else if (shape.get("scope") instanceof List<?> scopes)
+            for (Object scope : scopes)
+                if (scope instanceof Map<?, ?> s) {
+                    Map<String, Object> sm = (Map<String, Object>) s;
+                    if (sm.get("description") == null) sm.remove("description");
+                    if (sm.get("synonyms") instanceof List<?> l && l.isEmpty())
+                        sm.remove("synonyms");
+                }
         if (shape.get("measures") instanceof List<?> measures)
             for (Object measure : measures)
                 if (measure instanceof Map<?, ?> m) {

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { createDashboard, Dashboard, listDashboards } from '../api/dashboards';
+import { parseDashboardCreateSearch } from '../utils/queryGuidance';
 import { getToken } from '../api/auth';
 import DashboardMetadataDialog from './DashboardMetadataDialog';
 import DashboardKnowledgePicker from './DashboardKnowledgePicker';
@@ -99,11 +100,14 @@ function DashboardCard({ item, group, onPermissions, onDelete, onEdit, onKnowled
 
 export default function DashboardLibrary() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [items, setItems] = useState<Dashboard[]>([]);
   const [groups, setGroups] = useState<DatasetGroup[]>([]);
   const [group, setGroup] = useState('');
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
+  const [initialPrompt, setInitialPrompt] = useState('');
+  const [sourceUnavailable, setSourceUnavailable] = useState(false);
   const [fillNotice, setFillNotice] = useState('');
   const [permissions, setPermissions] = useState<Dashboard | null>(null);
   const [removing, setRemoving] = useState<Dashboard | null>(null);
@@ -125,11 +129,10 @@ export default function DashboardLibrary() {
     Promise.all([listDashboards(), listGroups()]).then(([dashboards, knowledge]) => {
       if (disposed) return;
       setItems(dashboards); setGroups(knowledge);
-      setGroup(knowledge.find(g => g.canQuery && (g.publishedVersion ?? 0) > 0 && !g.deletionPending)?.id || '');
     }).catch(e => { if (!disposed) setError(dashboardErrorText(e)); }).finally(() => { if (!disposed) setLoading(false); });
     return () => { disposed = true; };
   }, []);
-  const sources = groups.filter(g => g.canQuery && (g.publishedVersion ?? 0) > 0 && !g.deletionPending);
+  const sources = useMemo(() => groups.filter(g => g.canQuery && (g.publishedVersion ?? 0) > 0 && !g.deletionPending), [groups]);
   const groupMap = useMemo(() => new Map(groups.map(g => [g.id, g])), [groups]);
   const visible = useMemo(() => selectDashboards(items, groupMap, filter, query, status, sort), [items, groupMap, filter, query, status, sort]);
   const filtered = filter !== 'all' || Boolean(query.trim()) || status !== 'all';
@@ -141,7 +144,29 @@ export default function DashboardLibrary() {
   };
   const selectedSource = sources.find(source => source.id === group);
   const duplicateName = Boolean(title.trim()) && items.some(item => item.title.trim() === title.trim());
-  const open = () => { setTitle(''); setDescription(''); setFillNotice(''); setFormError(''); if (!selectedSource) setGroup(sources[0]?.id || ''); setFormOpen(true); };
+  useEffect(() => {
+    if (loading) return;
+    const prefill = parseDashboardCreateSearch(searchParams);
+    if (!prefill.open) return;
+    const targetSource = prefill.groupId ? sources.find(source => source.id === prefill.groupId) : sources[0];
+    setGroup(targetSource?.id ?? '');
+    setSourceUnavailable(Boolean(prefill.groupId && !targetSource));
+    setTitle(prefill.title || (targetSource ? dashboardNameFromKnowledgeBase(targetSource.name) : ''));
+    setDescription('');
+    setInitialPrompt(prefill.prompt);
+    setFillNotice('');
+    setFormError('');
+    setFormOpen(true);
+    setSearchParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.delete('create');
+      next.delete('groupId');
+      next.delete('title');
+      next.delete('prompt');
+      return next;
+    }, { replace: true });
+  }, [loading, searchParams, setSearchParams, sources]);
+  const open = () => { setTitle(''); setDescription(''); setInitialPrompt(''); setSourceUnavailable(false); setFillNotice(''); setFormError(''); if (!selectedSource) setGroup(sources[0]?.id || ''); setFormOpen(true); };
   const useSourceName = () => {
     if (!selectedSource) return;
     setTitle(dashboardNameFromKnowledgeBase(selectedSource.name));
@@ -152,7 +177,10 @@ export default function DashboardLibrary() {
     setCreating(true); setFormError('');
     try {
       const dashboard = await createDashboard(group, title, description);
-      navigate(`/dashboards/${dashboard.id}`);
+      const nextUrl = initialPrompt
+        ? `/dashboards/${dashboard.id}?prompt=${encodeURIComponent(initialPrompt)}`
+        : `/dashboards/${dashboard.id}`;
+      navigate(nextUrl);
     } catch (e) { setFormError(dashboardErrorText(e)); setCreating(false); }
   };
   return <div className="dashboard-library kw-page workspace-overview">
@@ -190,7 +218,8 @@ export default function DashboardLibrary() {
     {formOpen && <DataSourceDialog className="dashboard-dialog" title="新建看板" description="选择知识库并命名，也可以补充用途说明。进入创作页后再聊聊你的需求。" busy={creating} onClose={() => setFormOpen(false)}>
       <form onSubmit={create}><div className="dashboard-dialog-body">{formError && <p className="dashboard-notice error" role="alert">{formError}</p>}
         <div className="dashboard-field"><label id="dashboard-group-label" htmlFor="dashboard-group">知识库 <span className="dashboard-required" aria-hidden="true">*</span></label>
-          <DashboardKnowledgePicker id="dashboard-group" sources={sources} value={group} disabled={creating} onChange={value => { setGroup(value); setFillNotice(''); }} />
+          <DashboardKnowledgePicker id="dashboard-group" sources={sources} value={group} disabled={creating} onChange={value => { setGroup(value); setSourceUnavailable(false); setFillNotice(''); }} />
+          {sourceUnavailable && <p className="dashboard-notice error" role="alert">问答使用的知识库当前不可用。请重新选择看板的数据来源。</p>}
           <small>{sources.length ? '仅使用你有查询权限的已发布知识库' : <>还没有可用的已发布知识库。<Link to="/configure/datasets">前往知识库完成建模并发布</Link></>}</small>
         </div>
         <div className="dashboard-field"><div className="dashboard-field-heading"><label htmlFor="dashboard-title">看板名称 <span className="dashboard-required" aria-hidden="true">*</span></label><button type="button" className="dashboard-use-source-name" disabled={creating || !selectedSource} title="用所选知识库名称替换当前名称，填入后可自行修改" onClick={useSourceName}><Icon name="copy" size="sm" />使用知识库名称</button></div>

@@ -268,6 +268,18 @@ export function publishCheck(tables: CaliberTable[]): { blocking: CheckItem[]; h
   return { blocking, hints, ready };
 }
 
+/** Prefer a table that can already be verified, then one that is ready for review. */
+export function nextCaliberTable(tables: CaliberTable[], currentModel: string) {
+  const blocking = publishCheck(tables).blocking;
+  const blockedModels = new Set(blocking.map(item => item.model));
+  const remaining = tables.filter(table => table.model !== currentModel && blockedModels.has(table.model));
+  const verify = remaining.find(table => caliberStage(table) === 'verify');
+  const review = remaining.find(table => caliberStage(table) === 'review');
+  const next = verify ? { table: verify, step: 'verify' as const }
+    : review ? { table: review, step: 'review' as const } : null;
+  return { next, remaining: remaining.length, blocked: blocking.length > 0 };
+}
+
 // spec153 P1.5: editing one caliber on the review page.
 
 /** The form's starting values: the row as shown, condition order kept. */

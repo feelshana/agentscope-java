@@ -11,9 +11,10 @@ const STAGES: { id: CaliberStage; label: string; hint: string }[] = [
 const ORDER: Record<CaliberStage, number> = { draft: 0, review: 1, verify: 2, ready: 3 };
 
 /** spec153 overview: one card per table with its four steps and a single next action. */
-export default function CaliberOverview({ tables, assistantIdle, onGo, onCheck, onPublish }: {
+export default function CaliberOverview({ tables, assistantIdle, manualDraft, onGo, onCheck, onPublish }: {
   tables: CaliberTable[];
   assistantIdle: boolean;
+  manualDraft: boolean;
   onGo: (model: string, step: Exclude<CaliberAction, 'publish'>) => void;
   onCheck: () => void;
   onPublish: () => void;
@@ -34,7 +35,7 @@ export default function CaliberOverview({ tables, assistantIdle, onGo, onCheck, 
     </header>
     {tables.length === 0 ? <div className="da-card cw-empty-card">
       <strong>还没有绑定业务口径文档的数据表</strong>
-      <p className="da-small">前往「资料 → 业务文档」选择适用数据表并上传口径文档，助手会自动为您起草口径清单。</p>
+      <p className="da-small">前往「资料 → 业务文档」选择适用数据表并上传口径文档，{manualDraft ? '再回到这里逐表起草口径清单。' : '助手会自动起草口径清单。'}</p>
       <button type="button" className="da-btn da-btn-primary" onClick={() => onGo('', 'document')}>去资料绑定文档</button>
     </div> : <>
       <div className="cw-stats-bar" aria-label="进度汇总">
@@ -47,8 +48,8 @@ export default function CaliberOverview({ tables, assistantIdle, onGo, onCheck, 
       <div className="cw-overview-body">
         <section className="cw-cards" aria-label="口径清单">
           {[...tables].sort((a, b) => ORDER[caliberStage(a)] - ORDER[caliberStage(b)]).map(t => <TableCard key={t.model} table={t} assistantIdle={assistantIdle}
-            onGo={(model, step) => step === 'publish' ? (blocking ? onCheck() : onPublish()) : onGo(model, step)} />)}
-          <p className="da-small cw-foot">在「资料」页绑定适用表并上传口径文档后，系统会自动匹配对应数据表并排队起草清单。</p>
+            releaseBlocked={blocking > 0} onGo={(model, step) => step === 'publish' ? onPublish() : onGo(model, step)} />)}
+          <p className="da-small cw-foot">在「资料」页绑定适用表并上传口径文档后，{manualDraft ? '可为对应表起草或更新清单。' : '系统会自动匹配对应数据表并排队起草清单。'}</p>
         </section>
         <aside className="cw-directory" aria-label="选表目录">
           <h3>选表目录</h3>
@@ -71,11 +72,12 @@ export default function CaliberOverview({ tables, assistantIdle, onGo, onCheck, 
   </div>;
 }
 
-function TableCard({ table: t, assistantIdle, onGo }: {
-  table: CaliberTable; assistantIdle: boolean; onGo: (model: string, step: CaliberAction) => void;
+function TableCard({ table: t, assistantIdle, releaseBlocked, onGo }: {
+  table: CaliberTable; assistantIdle: boolean; releaseBlocked: boolean; onGo: (model: string, step: CaliberAction) => void;
 }) {
   const stage = caliberStage(t);
-  const next = nextStep(t);
+  const action = nextStep(t);
+  const next = releaseBlocked && action.step === 'publish' ? { step: 'review' as const, label: '查看口径' } : action;
   const p = stepProgress(t);
   const s = t.scenario;
   const showModelChip = !!t.subject && t.subject !== t.model && s?.audience?.name !== t.model && s?.business?.name !== t.model;
@@ -83,7 +85,7 @@ function TableCard({ table: t, assistantIdle, onGo }: {
     { id: 'draft', name: '起草', detail: t.status === 'NO_DOCUMENT' ? '缺业务文档' : !t.listPath ? '还没有清单' : t.status === 'OUTDATED' ? '文档有更新' : t.errors.length ? '清单有错误' : `${t.rows.length} 个口径` },
     { id: 'review', name: '核对', detail: `${p.reviewed} / ${p.reviewTotal} 已核对${t.scenario ? '（含表说明）' : ''}` },
     { id: 'verify', name: '验证', detail: p.problems ? `${p.passed} 符合 · ${p.problems} 不符合` : `${p.passed} / ${p.verifyTotal} 符合` },
-    { id: 'ready', name: '发布', detail: stage === 'ready' ? (t.published === 'CURRENT' ? '已发布' : '可发布') : '未就绪' },
+    { id: 'ready', name: '发布', detail: stage === 'ready' ? (t.published === 'CURRENT' ? '已发布' : releaseBlocked ? '待统一发布' : '可发布') : '未就绪' },
   ];
   const tone = (id: CaliberStage) => ORDER[id] < ORDER[stage] || stage === 'ready' ? 'cw-step-done' : id === stage ? 'cw-step-now' : '';
   return <article className={`cw-card cw-card-${stage}`}>

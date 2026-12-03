@@ -40,7 +40,7 @@ const CALIBER_PRIMARY_SECTIONS = new Set<KnowledgeSection>(['calibers', 'materia
 const CALIBER_AUX_SECTIONS = new Set<KnowledgeSection>(['graph', 'rules', 'coach', 'assets']);
 
 export default function KnowledgeWorkspaceShell({ detail, version, draftCount, caliberBlockingCount, current, datasetId, setupActive,
-  statusAction, queryAction, onSelect, onDataset, onLibrary, versionRef, actionsRef, children }: {
+  modelingAction, statusAction, queryAction, onSelect, onDataset, onLibrary, versionRef, actionsRef, children }: {
   detail: GroupDetail | null;
   version: number;
   draftCount?: number;
@@ -48,6 +48,7 @@ export default function KnowledgeWorkspaceShell({ detail, version, draftCount, c
   current: KnowledgeSection;
   datasetId?: string;
   setupActive?: boolean;
+  modelingAction?: ReactNode;
   statusAction?: ReactNode;
   queryAction?: ReactNode;
   onSelect: (section: KnowledgeSection) => void;
@@ -121,6 +122,7 @@ export default function KnowledgeWorkspaceShell({ detail, version, draftCount, c
       </div>
       <div className="kbw-header-actions">
         <div className="kbw-model-actions mw-actions" ref={actionsRef} />
+        {modelingAction}
         {statusAction}
         {queryAction}
       </div>

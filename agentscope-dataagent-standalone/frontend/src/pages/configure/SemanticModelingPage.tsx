@@ -37,7 +37,7 @@ import type { CoachReviewActions } from '../../components/modeling/QueryCoachPan
 import { coachIntent, coachQuestionRequest, isScopedQuestion, newCoachQuestion, resolveCoachTarget } from '../../components/modeling/queryCoachScope';
 import type { CoachQuestion } from '../../components/modeling/queryCoachScope';
 import type { DatasetGroup } from '../../api/datasets';
-import { getKnowledgeBaseBrowse, getMdlView, getMdlPreview } from '../../api/semanticModeling';
+import { getKnowledgeBaseBrowse, getMdlView, getMdlPreview, initializeMdl } from '../../api/semanticModeling';
 import type { KnowledgeBaseBrowse, MdlView, MdlPreview, MdlIssue } from '../../api/semanticModeling';
 import type { AssetKind, SemanticAsset } from '../../api/semanticAssets';
 import { resolveConfirmations } from '../../api/draftReview';
@@ -48,7 +48,7 @@ import { useQueryReadiness } from '../../components/useQueryReadiness';
 import SemanticAssetsPanel from '../../components/modeling/SemanticAssetsPanel';
 import CaliberPanel from '../../components/modeling/CaliberPanel';
 import { getCalibers } from '../../api/calibers';
-import { autoDraftable, caliberLabel, caliberRequest } from '../../components/modeling/caliberPresentation';
+import { autoDraftable, caliberLabel, caliberRequest, caliberStage } from '../../components/modeling/caliberPresentation';
 import { knowledgePath, modelingParams, type KnowledgeModelingHost, type ModelingSection } from './knowledgeWorkspaceRoutes';
 import './SemanticModelingPage.css';
 import '../../components/modeling/ModelingSetup.css';
@@ -149,6 +149,8 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
   const [fieldEditor, setFieldEditor] = useState<ScreeningSelection | null>(null);
   const [confirmingScreening, setConfirmingScreening] = useState(false);
   const [firstBuildRequested, setFirstBuildRequested] = useState(false);
+  const initializingBaseline = useRef(false);
+  const [caliberPreparationDone, setCaliberPreparationDone] = useState(false);
   const [startSignal, setStartSignal] = useState(0);
   const setupFields = explicitTab !== 'engineering' && (((params.get('mode') !== 'board' || setupPhase !== null) && screeningPending) || (screening === null && setupPhase !== null) || setupPhase === 'fields' || fieldEditor !== null);
   const setupActive = setupFields || setupPhase !== null;
@@ -178,6 +180,12 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
   const publishedVersion = workflow?.publishedVersion ?? group.publishedVersion ?? 0;
   // spec149 P7-2 (ADR0156): caliber lists, their page and auto-drafting belong to caliber knowledge bases.
   const caliberKb = group.mode === 'CALIBER';
+  const hasPublished = publishedVersion > 0;
+  const manualCaliberDraft = caliberKb && hasPublished;
+  const serverModeling = review?.assistantRunning === true;
+  const baselinePending = workflow?.blockers.some(item => item.code === 'MODEL_REQUIRED') === true;
+  const startBlockedReason = assistantState === 'awaiting' ? '请先处理建模对话中的待确认项。'
+    : assistantState === 'running' || serverModeling ? '建模助手正在处理其他任务，完成后即可开始。' : undefined;
   // An ordinary knowledge base has no caliber page, even from an old link.
   const tab: Tab = explicitTab === 'calibers' && !caliberKb ? 'semantic' : explicitTab ?? 'semantic';
   const mode = params.get('mode');
@@ -290,6 +298,7 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
   const refresh = async () => { await Promise.all([refreshGraph(), reloadRelease()]); };
   useEffect(() => {
     setReadyGroup(null); windowReadyRef.current = false;
+    setFirstBuildRequested(false); setCaliberPreparationDone(false);
     setView(null); setPreview(null); setAdjusting(null);
     setPrefill(null); setFocusRelation(null); setChangeMark(null); setMarked([]); setReveal(null);
     setCanvasDraft(undefined); setUndoRequest(null);
@@ -331,8 +340,28 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
     const timer = window.setTimeout(() => tourSignal('model-idle', { groupId }), 4000);
     return () => window.clearTimeout(timer);
   }, [tourStep, idle, confirmationsReady, confirmations.length, workflow?.engineeringStatus, workflow?.queryAvailable, hasModelingChanges, groupId]);
-  const startModeling = () => {
-    if (!idle || screeningPending || !request(AUTO_MODELING_REQUEST, 'auto', '开始自动建模')) return;
+  const startModeling = async () => {
+    if (initializingBaseline.current) return;
+    if (startBlockedReason || screeningPending || screening === null) {
+      setError(startBlockedReason ?? '请先确认新增数据表的建模字段。');
+      return;
+    }
+    setError('');
+    if (baselinePending || !workflow) {
+      initializingBaseline.current = true;
+      try {
+        await initializeMdl(groupId);
+        if (activeGroup.current !== groupId) return;
+        await refresh();
+      } catch (e) {
+        if (activeGroup.current === groupId) setError(message(e));
+        return;
+      } finally {
+        initializingBaseline.current = false;
+      }
+    }
+    if (activeGroup.current !== groupId || !request(AUTO_MODELING_REQUEST, 'auto', '开始自动建模')) return;
+    setCaliberPreparationDone(false);
     setFirstBuildRequested(true);
     tourSignal('model-started', { groupId });
     setSetupPhase(null);
@@ -341,7 +370,6 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
   };
 
   const selected = params.get('selected');
-  const hasPublished = publishedVersion > 0;
   const reviewQuestions = useMemo(() => coachData.reviews
     .filter(review => review.status === 'REVIEW')
     .map(review => ({ id: review.question.id, question: review.question.question, reasons: review.reviewReasons })), [coachData.reviews]);
@@ -504,10 +532,7 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
     return () => window.clearTimeout(timer);
   }, [tourStep, preparing, groupId]);
   // Any turn may rewrite drafts or trial questions; every panel listening for updates reloads.
-  // The purpose of the platform request the chat last submitted; a typed message has none.
-  const submittedPurpose = useRef<TurnPurpose | undefined>(undefined);
-  // spec149 P6: after a document or modeling turn, tables a document declares get their caliber
-  // turn queued, one per table; review, verdicts and publishing stay with the person.
+  // Initial setup still queues document-backed drafts in the original order.
   const queueCaliberDrafts = async () => {
     try {
       const tables = autoDraftable(await getCalibers(groupId));
@@ -521,16 +546,36 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
       });
     } catch (e) { if (activeGroup.current === groupId) setError(message(e)); }
   };
-  const turnDone = () => {
+  const turnDone = (finished?: TurnPurpose) => {
     window.dispatchEvent(new CustomEvent('modeling:updated', { detail: { groupId } }));
-    const finished = submittedPurpose.current;
-    submittedPurpose.current = undefined;
-    if (caliberKb && (finished === 'auto' || finished === 'document')) void queueCaliberDrafts();
+    if (manualCaliberDraft && firstBuildRequested && finished === 'auto') setCaliberPreparationDone(true);
+    if (caliberKb && !hasPublished && (finished === 'auto' || finished === 'document')) void queueCaliberDrafts();
+  };
+  const renderCaliberNext = (model: string) => {
+    const { calibers, loading } = host.release;
+    if (serverModeling || loading || !calibers) return null;
+    const table = calibers.find(item => item.model === model);
+    if (!table) return null;
+    const step = caliberStage(table);
+    if (step !== 'review' && step !== 'verify') return null;
+    const otherDrafts = autoDraftable(calibers).some(item => item.model !== model);
+    const board = modelingParams('calibers');
+    return <div className="mc-caliber-next" role="group" aria-label="本表口径下一步">
+      <p>{step === 'review' ? '核对表说明和口径条件后，再验证取数逻辑。' : '本表已核对，可以开始验证取数逻辑。'}</p>
+      <div className="mc-caliber-next-actions">
+        <button type="button" className="da-btn da-btn-primary da-btn-sm"
+          onClick={() => { if (canLeaveField()) setParams({ ...board, table: model, step }); }}>
+          {step === 'review' ? '核对本表' : '验证本表'}<Icon name="chevron" size="sm" />
+        </button>
+        {otherDrafts && <button type="button" className="da-btn da-btn-sm"
+          onClick={() => { if (canLeaveField()) setParams(board); }}>继续起草其他表</button>}
+      </div>
+    </div>;
   };
   const locateConfirmations = () => { if (canLeaveField()) setTaskSignal(n => n + 1); };
 
   const exitSetup = async () => {
-    if (confirmingScreening) return false;
+    if (confirmingScreening || initializingBaseline.current) return false;
     if (setupLeaveGuard.current && !await setupLeaveGuard.current()) return false;
     try { sessionStorage.setItem(preparationKey, '1'); } catch { /* Resume is optional. */ }
     return true;
@@ -701,7 +746,7 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
         <span>{setupFields ? '1' : <Icon name="check" size="sm" />}</span>整理字段
       </li>
       <li aria-current={setupFields ? undefined : 'step'}><span>2</span>准备</li>
-      <li><span>3</span>{caliberKb ? '自动建模与起草口径' : '自动建模'}</li>
+      <li><span>3</span>{caliberKb && !manualCaliberDraft ? '自动建模与起草口径' : '自动建模'}</li>
     </ol>
     <div key={editingScreening ? 'field-editor' : setupFields ? 'field-review' : 'model-preparation'} className="mw-setup-stage">
       {editingScreening ? <div className="mw-field-inline-editor">
@@ -717,6 +762,7 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
       </div> : setupFields ? <FieldScreeningReview groupId={groupId} tables={screening} editorOpen={editingScreening}
         onOpen={setFieldEditor} onStatus={setScreening} onBusy={setConfirmingScreening} onDone={finishScreening} />
         : screening === null ? <GraphLoading /> : <ModelingPreparation groupId={groupId} mode={group.mode} tables={screening} startSignal={startSignal} onReady={updateWindowReady}
+          manualCaliberDraft={manualCaliberDraft} startBlockedReason={startBlockedReason}
           onEditFields={() => { setSetupPhase('fields'); setFieldEditor({}); }} onDocumentsChanged={documentsChanged}
           onStart={startModeling} confirmWindow={tourStep === 'window' && !tour?.paused} />}
     </div>
@@ -771,7 +817,6 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
       return next;
     }, { replace: true });
   };
-  const serverModeling = review?.assistantRunning === true;
   const headerAssistant = idle ? 'idle' : assistantState === 'awaiting' ? 'awaiting' : 'running';
   useLayoutEffect(() => {
     onActivity({ setup: setupActive, assistant: headerAssistant, publishing: draftSummary.publishing });
@@ -810,7 +855,12 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
 
   const firstRelease = !hasPublished && !draftSummary.publishedVersion;
   const firstStep = (() => {
-    if (!firstRelease || draftSummary.publishing || setupActive) return null;
+    if (draftSummary.publishing || setupActive) return null;
+    if (baselinePending && idle && !serverModeling && screening !== null && !screeningPending) return {
+      title: '数据表已关联，基础模型待准备', detail: '继续建模时会补齐已关联表的基础模型。',
+      label: '继续建模准备', action: openFirstBuild,
+    };
+    if (!firstRelease) return null;
     if (assistantState === 'awaiting' || (idle && !serverModeling && confirmationsReady && confirmations.length > 0)) {
       return {
         title: '还有口径待确认', detail: '到建模对话确认关系或业务口径，助手会继续完善草稿。',
@@ -855,8 +905,8 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
     {firstStep.label && <div className="mw-publish-card-actions">
       <button type="button" className="da-btn da-btn-primary" onClick={firstStep.action}>{firstStep.label}<Icon name="chevron" size="sm" /></button>
     </div>}
-  </section> : (!firstRelease || draftSummary.publishing || (workflow?.canPublish && confirmationsReady
-    && screening !== null && !screeningPending && idle && !serverModeling)) && <NextStepCard summary={draftSummary}
+  </section> : (!baselinePending && (!firstRelease || draftSummary.publishing || (workflow?.canPublish && confirmationsReady
+    && screening !== null && !screeningPending && idle && !serverModeling))) && <NextStepCard summary={draftSummary}
     nextVersion={publishedVersion + 1} firstPublishedVersion={workflow?.publishedVersion === 1 && !workflow.draftChanged ? 1 : null}
     preparing={preparing} onView={onBoard ? undefined : showBoard} onPublish={tourStep === 'publish' ? publishDraft : goToRelease}
     publishLabel={tourStep === 'publish' ? undefined : '审阅并发布'} quietCta onQuery={toQuery} queryHeldHint={queryHeld ? TOUR_QUERY_HINT : undefined} />;
@@ -880,8 +930,8 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
           onCalibers={() => { if (!canLeaveField()) return false; setParams({ asset: 'calibers', mode: 'board', check: '1' }); return true; }}
           onRetryState={() => { void reloadRelease(); coachData.reload(); }} />
         <button type="button" className="da-btn da-btn-sm mw-view-switch" onClick={comparingConversation ? closeComparison : inChat ? showBoard : tab === 'engineering' ? () => setParams({ asset: 'semantic', mode: 'chat' }) : openAssistant}
-          aria-label={inChat ? '查看模型' : '建模对话'} title={inChat ? '查看模型' : assistantLabel}>
-          <Icon name={inChat ? 'model' : 'chat'} size="sm" /><span>{inChat ? tab === 'coach' ? '问数优化' : '查看模型' : '建模对话'}</span>
+          aria-label={inChat ? tab === 'calibers' ? '返回口径' : '查看模型' : '建模对话'} title={inChat ? tab === 'calibers' ? '返回口径' : '查看模型' : assistantLabel}>
+          <Icon name={inChat ? 'model' : 'chat'} size="sm" /><span>{inChat ? tab === 'calibers' ? '返回口径' : tab === 'coach' ? '问数优化' : '查看模型' : '建模对话'}</span>
           {!idle && !inChat && <i className="mw-dot" aria-label={assistantLabel} />}
         </button>
       </>}
@@ -937,7 +987,7 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
           onReviewAsset={openAssetReview} onDocuments={() => selectTab('overview')}
           showDetail={!comparingConversation} onExpandBoard={showBoard} />}
       </section>}
-      {tab === 'calibers' && <CaliberPanel key={groupId} groupId={groupId} assistantIdle={idle}
+      {tab === 'calibers' && <CaliberPanel key={groupId} groupId={groupId} assistantIdle={idle && !serverModeling} manualDraft={manualCaliberDraft}
         onDraft={(text, label) => {
           const sent = request(text, 'caliber', label);
           if (sent) setParams({ asset: 'calibers', mode: 'chat' });
@@ -998,6 +1048,7 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
           resolveCoachRequest={quickPrompts || resourceScope ? resolveCoachRequest : undefined}
           resolveCoachAction={resolveCoachAction}
           renderQuestionResult={renderCoachResult}
+          renderCaliberNext={tab === 'calibers' && inChat ? renderCaliberNext : undefined}
           coachScope={coachScope && quickPrompts ? <div className="qc-composer-scope">
             <Icon name="file" size="sm" /><span>问数优化 · {coachScope.question}</span>
             <button type="button" aria-label="移除题目范围" onClick={() => setCoachScope(undefined)}><Icon name="close" size="sm" /></button>
@@ -1010,11 +1061,17 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
             </details>}
           </div> : undefined}
           draftPrompt={head?.text ?? prefill?.text} draftPromptId={head?.id ?? prefill?.id} submitDraft={!!head}
-          onDraftSubmitted={() => { submittedPurpose.current = head?.purpose; setQueue(previous => ({ groupId, items: previous.items.slice(1) })); }}
+          onDraftSubmitted={() => setQueue(previous => ({ groupId, items: previous.items.slice(1) }))}
           onTurnDone={turnDone} draftPurpose={head?.purpose} draftLabel={head?.label} draftQuestionId={head?.questionId} onActivityChange={setAssistantState}
           renderTurnResult={((hasPublished && draftSummary.changes > 0) || tourStep === 'review') ? since => <TurnResultCard groupId={groupId} since={since} disabled={!idle}
             onView={turn => inspectTurn(turn)} onCompare={turn => inspectTurn(turn, true)} /> : undefined}
           footer={setupActive || (!idle && assistantState !== 'awaiting') ? null : <>
+            {caliberPreparationDone && tab === 'semantic' && !comparingConversation && <section className="mw-publish-card" aria-label="口径起草下一步">
+              <span className="mw-publish-card-icon"><Icon name="model" /></span>
+              <div className="mw-publish-card-copy"><h2>新表建模已完成</h2><p>到口径页逐张起草清单，再核对和验证。</p></div>
+              <div className="mw-publish-card-actions"><button type="button" className="da-btn da-btn-primary"
+                onClick={() => { setCaliberPreparationDone(false); setParams(modelingParams('calibers')); }}>去口径页<Icon name="chevron" size="sm" /></button></div>
+            </section>}
             <AssetProposalCards groupId={groupId} disabled={!idle} refreshKey={assistantState}
               onDraft={(text, label) => request(text, 'asset', label)} />
             {chatConfirmations.length ? <div ref={conversationConfirmation} className="mw-conversation-confirmation" data-tour="confirm-cards" tabIndex={-1}>

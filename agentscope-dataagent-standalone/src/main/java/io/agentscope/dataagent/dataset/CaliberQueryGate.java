@@ -99,7 +99,8 @@ public final class CaliberQueryGate {
                 + String.join("、", unknown)
                 + "。"
                 + String.join("；", hints)
-                + "。筛选必须使用口径名原文；用户的说法可能对应多个口径或对不上任何口径时，先向用户确认是哪个口径，不要自行选择。";
+                + "。筛选必须使用口径名原文；用户的说法可能对应多个口径或对不上任何口径时，先向用户确认是哪个口径，不要自行选择；确认知识库缺少该口径或登记名有误需补充时，调用"
+                + " suggest_modeling_update 展示维护引导卡片，不要编造页面菜单路径。";
     }
 
     /**
@@ -151,7 +152,8 @@ public final class CaliberQueryGate {
                             + (near.isEmpty()
                                     ? "可选取值：" + String.join("、", d.values())
                                     : "可能对应：" + String.join("、", near))
-                            + "。请用取值原文；对应不上时先向用户确认。";
+                            + "。请用取值原文；对应不上时先向用户确认，确认需在知识库补充该取值或修正错别字时调用"
+                            + " suggest_modeling_update，不要编造页面菜单路径。";
                 }
         }
         if (missing.isEmpty()) return null;

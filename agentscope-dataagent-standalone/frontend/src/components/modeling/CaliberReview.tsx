@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { reviewCalibers } from '../../api/calibers';
 import type { CaliberRow, CaliberTable } from '../../api/calibers';
 import { getDocumentContent } from '../../api/draftReview';
@@ -22,8 +22,9 @@ const typing = (target: EventTarget | null) => target instanceof HTMLElement
  * spec153 review: one caliber (or the table description) at a time. Passing binds to the content as
  * shown, so the person reads every condition before the click; J/K move, A passes and moves on.
  */
-export default function CaliberReview({ groupId, table, item, assistantIdle, onItem, onReplace, onBack, onVerify, onAsk, onDraft, onCheck, onPublish }: {
-  onPublish: () => void;
+export default function CaliberReview({ groupId, table, item, assistantIdle, onItem, onReplace, onBack, onVerify, onAsk, onDraft, onCheck, onPublish, completionAction }: {
+  onPublish?: () => void;
+  completionAction: ReactNode;
   groupId: string;
   table: CaliberTable;
   item: string | null;
@@ -198,7 +199,7 @@ export default function CaliberReview({ groupId, table, item, assistantIdle, onI
             title={conflict ? '先选择保留哪个版本' : !assistantIdle ? '助手正在工作，完成后再编辑' : undefined}
             onClick={() => setEditing(row.name)}>编辑</button>}
           {reviewedAll && current?.state === 'done' && progress.passed === progress.verifyTotal
-            ? table.published !== 'CURRENT' && <button type="button" className="da-btn da-btn-primary" onClick={onPublish}>去发布</button>
+            ? completionAction
             : reviewedAll && current?.state === 'done'
             ? <button type="button" className="da-btn da-btn-primary" onClick={onVerify}>去验证</button>
             : <button type="button" className="da-btn da-btn-primary" disabled={!canPass || busy}

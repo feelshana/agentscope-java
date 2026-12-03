@@ -1,12 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { confirmationRequest, recentCoachTurns, restoreModelingHistory } from '../src/components/modeling/modelingHistory.ts';
+import { caliberRequest } from '../src/components/modeling/caliberPresentation.ts';
 import { coachIntent, coachQuestionRequest, findCoachQuestions, isScopedQuestion, resolveCoachTarget } from '../src/components/modeling/queryCoachScope.ts';
 
 const time = Date.parse('2026-11-20T08:00:00Z');
 const entry = (id, role, content, extra) => ({ id, role, content, timestampMs: time, ...extra });
 const text = (id, content) => entry(id, 'ASSISTANT', content);
 const tool = (id, call, fields) => entry(id, 'TOOL', null, { toolName: 'wren_cli', toolCallId: call, ...fields });
+
+test('restores the original table and turn purpose for a single-table caliber retry', () => {
+  for (const listPath of [null, 'calibers/monthly_kpi.yml']) {
+    const request = caliberRequest({ model: 'monthly_kpi', listPath, documents: ['kpi.md'] });
+    const [user] = restoreModelingHistory([entry('request', 'USER', request), text('error', '请求失败。')]);
+    assert.equal(user.purpose, 'caliber');
+    assert.equal(user.caliberModel, 'monthly_kpi');
+    assert.equal(user.rawPrompt, request);
+    assert.match(user.segments[0].text, /monthly_kpi/);
+  }
+});
 
 test('a scoped request restores its user-facing label and real question link after reload', () => {
   const request = coachQuestionRequest({ id: 'q-coach-1', question: '每天的净销售额是多少？' },

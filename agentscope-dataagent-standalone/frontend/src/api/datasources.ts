@@ -1,4 +1,5 @@
 import { apiFetch, getToken } from './auth';
+import type { Dataset } from './datasets';
 
 export interface ExternalDataSource {
   id: string;
@@ -194,7 +195,7 @@ export async function listColumns(
 export async function associateTables(
   groupId: string,
   payload: { dataSourceId: string; schema: string; tables: string[]; sampling?: boolean; publish?: boolean },
-): Promise<unknown[]> {
+): Promise<Dataset[]> {
   const res = await apiFetch(`/api/dataset-groups/${encodeURIComponent(groupId)}/associate`, {
     method: 'POST',
     headers: jsonHeaders(),
