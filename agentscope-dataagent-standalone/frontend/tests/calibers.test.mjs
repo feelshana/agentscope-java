@@ -177,3 +177,20 @@ test('the publish check blocks unfinished lists and only hints at missing values
   assert.match(overlap.hints[0].title, /选表目录重叠：咪咕视频 × 会员/);
   assert.ok(!overlap.ready.some(i => i.title === '选表目录无重叠'));
 });
+
+test('question routes read in business words and their conflicts block publishing (spec154)', async () => {
+  const { publishCheck, routeText } = await import('../src/components/modeling/caliberPresentation.ts');
+  const measures = [
+    { column: 'cnt_zd', name: 'members', label: '主动订购数', isDefault: true, synonyms: [] },
+    { column: 'cnt_zd_qcj', name: 'order_count_all_scene', label: null, isDefault: false, synonyms: [] },
+  ];
+  assert.equal(routeText({ ask: ['会员活跃', '会员入端'], measures: ['members', 'order_count_all_scene'], calibers: [], note: '并列展示，不相加' }, measures),
+    '问“会员活跃”“会员入端”时：主动订购数（members，默认）、cnt_zd_qcj（order_count_all_scene） · 并列展示，不相加');
+  assert.equal(routeText({ ask: ['NBA会员'], measures: [], calibers: ['NBA球队通', 'NBA联盟通'], note: null }, measures),
+    '问“NBA会员”时：按问题选指标；口径 NBA球队通、NBA联盟通');
+  const done = listed({ model: 'vip', subject: '会员规模', scenario: scenario(), rows: [row('x', 'PASSED')],
+    routeIssues: ['问法「会员入端」同时路由到多张表（会员规模、活跃用户），问数无法确定查哪张；请只保留在一张表'] });
+  const check = publishCheck([done]);
+  assert.deepEqual(check.blocking.map(i => [i.title, i.step]), [['会员规模：问题路由冲突', 'review']]);
+  assert.match(check.blocking[0].detail, /同时路由到多张表/);
+});

@@ -49,6 +49,9 @@ public final class CaliberDocumentCheck {
             for (String w : c.synonyms())
                 if (!text.contains(w)) invented.add("口径「" + c.name() + "」的说法「" + w + "」");
         }
+        // spec154: a drafted route copies the document's wording; chat routes are not checked here.
+        for (CaliberList.Route r : s.routes())
+            for (String w : r.ask()) if (!text.contains(w)) invented.add("问题路由的问法「" + w + "」");
         if (!invented.isEmpty())
             out.add(
                     "以下内容在业务文档中找不到，口径清单只照抄文档："

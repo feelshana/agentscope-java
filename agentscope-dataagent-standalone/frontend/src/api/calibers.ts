@@ -53,6 +53,16 @@ export interface CaliberScenario {
   business: CaliberKey | null;
   audience: CaliberKey | null;
   scope: CaliberScope[];
+  /** spec154: question routes, shown first in the selection rules. */
+  routes?: CaliberRoute[];
+}
+
+/** spec154: "when the user asks …, read these measures of this table". */
+export interface CaliberRoute {
+  ask: string[];
+  measures: string[];
+  calibers: string[];
+  note: string | null;
 }
 
 export type CaliberPublishedState = 'NONE' | 'CURRENT' | 'OLDER';
@@ -86,6 +96,8 @@ export interface CaliberTable {
   scopeIssues: CaliberValueIssue[];
   /** spec153 P1.5: columns the list uses, for the row edit form. */
   columns: CaliberColumn[];
+  /** spec154: question-route conflicts; they block publishing. */
+  routeIssues?: string[];
 }
 
 export async function getCalibers(groupId: string): Promise<CaliberTable[]> {

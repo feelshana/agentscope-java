@@ -84,8 +84,8 @@ class CaliberQueryGateTest {
         assertThat(Files.readString(rules))
                 .contains(
                         "## Canonical tables",
-                        "| 未写 | 会员规模 | vip_metrics |",
-                        "- vip_metrics：会员规模；适用于会员数；不适用于收入。",
+                        "| 未写 | 未写 | 会员规模 | vip_metrics |",
+                        "| 收入 |",
                         "先向用户确认");
         assertThat(CaliberCompiler.check(published)).isEmpty();
         Files.writeString(rules, "改过了");

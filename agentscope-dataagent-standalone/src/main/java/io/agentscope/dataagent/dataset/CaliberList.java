@@ -89,6 +89,15 @@ public record CaliberList(
 
     public record Time(String column, String grain, String format) {}
 
+    /**
+     * spec154: a question route of the table. When the user's question uses one of {@code ask},
+     * the selection rules send it to this table, reading {@code measures} (measure names, shown
+     * side by side) and, when given, {@code calibers}. Written from documents or from the user's
+     * own words in chat; the platform renders it, it never routes a query itself.
+     */
+    public record Route(
+            List<String> ask, List<String> measures, List<String> calibers, String note) {}
+
     public record Scenario(
             String subject,
             String description,
@@ -99,7 +108,34 @@ public record CaliberList(
             List<String> notFor,
             Key business,
             Key audience,
-            List<Scope> scope) {
+            List<Scope> scope,
+            // spec154: question routes, rendered first in the selection rules.
+            List<Route> routes) {
+        public Scenario(
+                String subject,
+                String description,
+                Time time,
+                List<Measure> measures,
+                Map<String, String> fixedScope,
+                List<String> useFor,
+                List<String> notFor,
+                Key business,
+                Key audience,
+                List<Scope> scope) {
+            this(
+                    subject,
+                    description,
+                    time,
+                    measures,
+                    fixedScope,
+                    useFor,
+                    notFor,
+                    business,
+                    audience,
+                    scope,
+                    List.of());
+        }
+
         public Measure defaultMeasure() {
             return measures.stream().filter(Measure::isDefault).findFirst().orElse(null);
         }
@@ -197,6 +233,9 @@ public record CaliberList(
             }
         }
 
+        if (scenario != null && !scenario.routes().isEmpty())
+            scenario = withRoutes(scenario, routes(scenario, calibers, errors));
+
         Map<String, String> documents = new LinkedHashMap<>();
         Map<String, Object> docs = map(root.get("documents"));
         if (docs != null) docs.forEach((k, v) -> documents.put(k, text(v)));
@@ -280,6 +319,7 @@ public record CaliberList(
         if (measures.stream().filter(Measure::isDefault).count() > 1)
             errors.add("scenario.measures 中只能有一个 default: true 的默认指标");
         List<Scope> scope = scope(m.get("scope"), fixedScope, measures, errors);
+        List<Route> routes = rawRoutes(m.get("routes"), errors);
         return new Scenario(
                 subject,
                 text(m.get("description")),
@@ -290,7 +330,108 @@ public record CaliberList(
                 texts(m.get("not_for")),
                 key(m.get("business"), "scenario.business", errors),
                 key(m.get("audience"), "scenario.audience", errors),
-                scope);
+                scope,
+                routes);
+    }
+
+    private static final List<String> ROUTE_KEYS = List.of("ask", "measures", "calibers", "note");
+
+    /** Routes as written; names are resolved once the calibers are parsed. */
+    private static List<Route> rawRoutes(Object value, List<String> errors) {
+        if (value == null) return List.of();
+        if (!(value instanceof List<?> rows)) {
+            errors.add("scenario.routes 写成列表，每项包含 ask（用户问法）、measures（指标名）、calibers（口径名）、note（说明）");
+            return List.of();
+        }
+        List<Route> out = new ArrayList<>();
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, Object> r = map(rows.get(i));
+            String where = "scenario.routes 第 " + (i + 1) + " 项";
+            if (r == null) {
+                errors.add(where + " 要写成对象，包含 ask、measures、calibers、note");
+                continue;
+            }
+            unknown(r, ROUTE_KEYS, where, errors);
+            List<String> ask = texts(r.get("ask"));
+            if (ask.isEmpty()) {
+                errors.add(where + " 缺少 ask（用户问法原话，可写多个）");
+                continue;
+            }
+            out.add(
+                    new Route(
+                            ask,
+                            texts(r.get("measures")),
+                            texts(r.get("calibers")),
+                            text(r.get("note"))));
+        }
+        return List.copyOf(out);
+    }
+
+    /**
+     * Resolves route references: a measure by name or column, a caliber by name or wording. An
+     * unknown name is an error listing the names the list has, never dropped.
+     */
+    private static List<Route> routes(Scenario s, List<Caliber> calibers, List<String> errors) {
+        List<Route> out = new ArrayList<>();
+        for (int i = 0; i < s.routes().size(); i++) {
+            Route r = s.routes().get(i);
+            String where = "scenario.routes 第 " + (i + 1) + " 项（" + String.join("、", r.ask()) + "）";
+            List<String> measures = new ArrayList<>();
+            for (String name : r.measures()) {
+                Measure m =
+                        s.measures().stream()
+                                .filter(
+                                        x ->
+                                                x.name().equalsIgnoreCase(name)
+                                                        || x.column().equalsIgnoreCase(name))
+                                .findFirst()
+                                .orElse(null);
+                if (m == null)
+                    errors.add(
+                            where
+                                    + " 的指标「"
+                                    + name
+                                    + "」不在本清单的 measures 中；可用指标："
+                                    + String.join(
+                                            "、", s.measures().stream().map(Measure::name).toList())
+                                    + "。“默认指标”要写成具体的指标名，没有默认指标时先问用户");
+                else if (!measures.contains(m.name())) measures.add(m.name());
+            }
+            List<String> named = new ArrayList<>();
+            for (String name : r.calibers()) {
+                Caliber c =
+                        calibers.stream()
+                                .filter(x -> x.name().equals(name) || x.synonyms().contains(name))
+                                .findFirst()
+                                .orElse(null);
+                if (c == null)
+                    errors.add(
+                            where
+                                    + " 的口径「"
+                                    + name
+                                    + "」不在本清单的 calibers 中；可用口径："
+                                    + String.join(
+                                            "、", calibers.stream().map(Caliber::name).toList()));
+                else if (!named.contains(c.name())) named.add(c.name());
+            }
+            out.add(new Route(r.ask(), List.copyOf(measures), List.copyOf(named), r.note()));
+        }
+        return List.copyOf(out);
+    }
+
+    private static Scenario withRoutes(Scenario s, List<Route> routes) {
+        return new Scenario(
+                s.subject(),
+                s.description(),
+                s.time(),
+                s.measures(),
+                s.fixedScope(),
+                s.useFor(),
+                s.notFor(),
+                s.business(),
+                s.audience(),
+                s.scope(),
+                routes);
     }
 
     /** Names the generated View and Cube already use; scope dimensions must not take them. */
@@ -444,7 +585,8 @@ public record CaliberList(
                     "scope",
                     "fixed_scope",
                     "use_for",
-                    "not_for");
+                    "not_for",
+                    "routes");
     private static final List<String> TIME_KEYS = List.of("column", "grain", "format");
     private static final List<String> MEASURE_KEYS =
             List.of(

@@ -1,4 +1,4 @@
-import type { CaliberColumn, CaliberKey, CaliberRow, CaliberRowEdit, CaliberScope, CaliberTable } from '../../api/calibers';
+import type { CaliberColumn, CaliberKey, CaliberMeasure, CaliberRoute, CaliberRow, CaliberRowEdit, CaliberScope, CaliberTable } from '../../api/calibers';
 
 const SOURCE: Record<string, string> = { document: '文档', chat: '对话', edit: '手工编辑' };
 
@@ -221,6 +221,7 @@ export function publishCheck(tables: CaliberTable[]): { blocking: CheckItem[]; h
     }
     if (t.status === 'OUTDATED') blocking.push({ title: `${name}：文档有更新`,
       detail: `文档${t.changedDocuments.map(d => `《${d}》`).join('、')}在上次起草后有变化，需按文档更新。`, model: t.model, step: 'draft' });
+    for (const issue of t.routeIssues ?? []) blocking.push({ title: `${name}：问题路由冲突`, detail: issue, model: t.model, step: 'review' });
     if (t.errors.length) blocking.push({ title: `${name}：清单有错误`, detail: t.errors.join('；'), model: t.model, step: 'review' });
     if (t.conflicts.length) blocking.push({ title: `${name}：${t.conflicts.length} 个口径有冲突`,
       detail: `文档版本与人改过的版本不同：${t.conflicts.map(c => c.caliber).join('、')}。`, model: t.model, step: 'review' });
@@ -249,6 +250,17 @@ export function publishCheck(tables: CaliberTable[]): { blocking: CheckItem[]; h
   }
   if (seen.size && !overlap) ready.push({ title: '选表目录无重叠', detail: '每个“业务 × 统计对象”只对应一张表。' });
   return { blocking, hints, ready };
+}
+
+/** spec154: one route in business words, e.g. "问“会员活跃”时：订购数（cnt_zd）、全场景… · 并列展示". */
+export function routeText(route: CaliberRoute, measures: CaliberMeasure[]): string {
+  const named = route.measures.map(n => {
+    const m = measures.find(x => x.name === n);
+    return m ? `${m.label ?? m.column}（${m.name}${m.isDefault ? '，默认' : ''}）` : n;
+  });
+  const what = named.length ? named.join('、') : '按问题选指标';
+  const calibers = route.calibers.length ? `；口径 ${route.calibers.join('、')}` : '';
+  return `问“${route.ask.join('”“')}”时：${what}${calibers}${route.note ? ` · ${route.note}` : ''}`;
 }
 
 // spec153 P1.5: editing one caliber on the review page.

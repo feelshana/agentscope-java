@@ -468,6 +468,17 @@ public final class CaliberCompiler {
                     .append("（")
                     .append(primary.label() == null ? primary.column() : primary.label())
                     .append("）。");
+        for (CaliberList.Route r : s.routes())
+            d.append("问题路由：用户说“")
+                    .append(String.join("”“", r.ask()))
+                    .append("”时")
+                    .append(
+                            r.measures().isEmpty()
+                                    ? "用本表"
+                                    : "一次查询并列展示 " + String.join("、", r.measures()))
+                    .append(r.calibers().isEmpty() ? "" : "，口径 " + String.join("、", r.calibers()))
+                    .append(r.note() == null ? "" : "；" + r.note())
+                    .append("。");
         d.append("每个口径每个")
                 .append(s.time() == null ? "统计单元" : "month".equals(s.time().grain()) ? "月" : "日")
                 .append("一行；查询时必须按 caliber 筛选单个口径或按 caliber 分组，不同口径之间可能互相包含，不能相加。");
@@ -597,106 +608,144 @@ public final class CaliberCompiler {
     public static final String RULES_FILE = "knowledge/rules/calibers.md";
 
     /**
-     * spec149 P5: the selection index over every compiling list. A table is chosen by business x
-     * audience, then a caliber by name; each row names the Cube, its default measure and default
-     * scope. Returns null when there is no list.
+     * spec149 P5 / spec154: the selection index over every compiling list, read first through the
+     * official instructions. It answers only "which table": question routes, then one row per
+     * table with what tells tables apart (business, audience, measure and caliber wordings, what
+     * it does not answer). How to query a chosen table (measure meanings, scope defaults, period
+     * values) stays in its Cube, which the query gate enforces. Returns null when there is no list.
      */
     static String rules(Path root) {
         List<CaliberList> lists = compiledLists(root);
         if (lists.isEmpty()) return null;
         StringBuilder out =
                 new StringBuilder("# 口径指标\n\n")
-                        .append("<!-- 由 calibers/ 下的口径清单生成，请修改口径清单而不是本文件。 -->\n\n")
-                        .append("## Canonical tables\n\n")
-                        .append("先按“业务 × 统计对象”确定用哪个指标（Cube），再按口径名取数：\n\n")
-                        .append("| 业务 | 统计对象 | 指标 | 默认指标 | 时间 | 范围（用户没说时） | 口径 |\n")
-                        .append("|---|---|---|---|---|---|---|\n");
-        List<String> notes = new ArrayList<>();
+                        .append("<!-- 由 calibers/ 下的口径清单生成，请修改口径清单而不是本文件。 -->\n\n");
+        List<String> routes = new ArrayList<>();
+        for (CaliberList list : lists)
+            for (CaliberList.Route r : list.scenario().routes())
+                routes.add(
+                        "| "
+                                + cell(String.join("、", r.ask()))
+                                + " | "
+                                + cell(list.scenario().subject())
+                                + "（"
+                                + list.cubeName()
+                                + "） | "
+                                + cell(routeMeasures(list, r))
+                                + " | "
+                                + cell(
+                                        r.calibers().isEmpty()
+                                                ? "按用户说的口径"
+                                                : String.join("、", r.calibers()))
+                                + " | "
+                                + cell(r.note() == null ? "" : r.note())
+                                + " |");
+        if (!routes.isEmpty())
+            out.append("## 问题路由\n\n")
+                    .append("用户的问题用到下列说法时，按该行选表、取指标（多个指标一次查询、并列展示），优先于下方总表：\n\n")
+                    .append("| 用户问法 | 查哪张表 | 指标 | 口径 | 说明 |\n")
+                    .append("|---|---|---|---|---|\n")
+                    .append(String.join("\n", routes))
+                    .append("\n\n");
+        out.append("## Canonical tables\n\n")
+                .append("没有命中问题路由时，按“业务 × 统计对象”和指标、口径的说法选表；选中后按该指标（Cube）的说明取数：\n\n")
+                .append("| 业务 | 统计对象 | 表 | 指标（Cube） | 粒度 | 指标及说法 | 默认指标 | 口径及说法 | 不适用 |\n")
+                .append("|---|---|---|---|---|---|---|---|---|\n");
         Set<String> models = new java.util.LinkedHashSet<>();
         for (CaliberList list : lists) {
             CaliberList.Scenario s = list.scenario();
             models.add(list.model());
             models.add(list.viewName());
             CaliberList.Measure primary = s.defaultMeasure();
-            List<String> scope = new ArrayList<>();
-            s.fixedScope().forEach((k, v) -> scope.add(k + "=" + v + "（固定）"));
-            s.scope().forEach(x -> scope.add(x.name() + ":eq:" + x.defaultValue()));
             out.append("| ")
                     .append(cell(s.business() == null ? "未写" : keyText(s.business())))
                     .append(" | ")
-                    .append(cell(s.audience() == null ? s.subject() : keyText(s.audience())))
+                    .append(cell(s.audience() == null ? "未写" : keyText(s.audience())))
+                    .append(" | ")
+                    .append(cell(s.subject()))
                     .append(" | ")
                     .append(list.cubeName())
                     .append(" | ")
-                    .append(
-                            primary == null
-                                    ? "无，先问"
-                                    : primary.name()
-                                            + "（"
-                                            + cell(
-                                                    primary.label() == null
-                                                            ? primary.column()
-                                                            : primary.label())
-                                            + "）")
-                    .append(" | ")
                     .append(s.time() == null ? "—" : "month".equals(s.time().grain()) ? "月" : "日")
                     .append(" | ")
-                    .append(scope.isEmpty() ? "—" : cell(String.join("；", scope)))
+                    .append(cell(measureWords(s)))
                     .append(" | ")
-                    .append(
-                            cell(
-                                    String.join(
-                                            "、",
-                                            list.calibers().stream()
-                                                    .map(CaliberList.Caliber::name)
-                                                    .toList())))
+                    .append(primary == null ? "无，先问" : cell(measureText(primary)))
+                    .append(" | ")
+                    .append(cell(caliberWords(list)))
+                    .append(" | ")
+                    .append(s.notFor().isEmpty() ? "—" : cell(String.join("；", s.notFor())))
                     .append(" |\n");
-            StringBuilder note =
-                    new StringBuilder("- ").append(list.cubeName()).append("：").append(s.subject());
-            if (!s.useFor().isEmpty()) note.append("；适用于").append(String.join("、", s.useFor()));
-            if (!s.notFor().isEmpty()) note.append("；不适用于").append(String.join("、", s.notFor()));
-            // spec149 P7-4: how month-to-date measures are read, and the units to answer with.
-            List<String> monthToDate =
-                    s.measures().stream()
-                            .filter(x -> CaliberList.Measure.MONTH_TO_DATE.equals(x.period()))
-                            .map(
-                                    x ->
-                                            x.name()
-                                                    + "（"
-                                                    + (x.label() == null ? x.column() : x.label())
-                                                    + "）")
-                            .toList();
-            if (!monthToDate.isEmpty())
-                note.append("；月累计指标 ")
-                        .append(String.join("、", monthToDate))
-                        .append(" 按月问时按日查询该月、取返回的最后一天，最后一天不是月末时注明截至该日");
-            List<String> units =
-                    s.measures().stream()
-                            .filter(x -> x.unit() != null)
-                            .map(x -> (x.label() == null ? x.column() : x.label()) + "：" + x.unit())
-                            .toList();
-            if (!units.isEmpty()) note.append("；单位 ").append(String.join("，", units));
-            notes.add(note.append("。").toString());
         }
-        out.append("\n").append(String.join("\n", notes)).append("\n");
-        out.append(
-                        "- 先定业务和统计对象：用户没说业务或统计对象、且对应多个指标时（例如只说“用户数”），先问是哪一个；问到上表没有的业务或统计对象时，说明当前没有这类数据，不用其他表凑数。\n")
-                .append("- 再定指标：用户只说统计对象、没说具体指标时用“默认指标”；默认指标为“无，先问”时先问。\n")
+        out.append("\n## 通用规则\n\n")
+                .append("- 先看“问题路由”：用户的说法命中时按该行选表和指标；命中多行、或与问题明显不符时，先向用户确认。\n")
                 .append(
-                        "- 再定口径：按口径名筛选（filters: caliber:in:口径名）或按 caliber"
-                            + " 分组，不同口径之间可能互相包含，不能相加；用户的说法可能对应多个口径或对不上任何口径名时，先向用户确认是哪个口径，不要自行选择。用户要求把几个口径加起来（合计、一共）时，分别列出各口径的数值并说明不能相加，不给出合计。\n")
-                .append("- 范围：上表“范围”列出的每个维度都要写进 filters（用户没说时用所列默认值），或按它分组；汇总值与明细值同时存在，不能相加。\n")
-                .append(
-                        "- 时间：每行是预先算好的统计结果，时间是普通维度 period，按表里的原值筛选（取值格式见各指标的 period 说明，如月表"
-                            + " 202610、日表 20261001），不用 time_dimension。问一段时间（如最近一周）就在 dimensions 中加入"
-                            + " period 逐天或逐月列出，不能把多天、多月的值相加或平均；表里没有周、月去重数时如实说明，不把每天的值相加当作周活、月活。\n")
-                .append("- 以上指标覆盖的问题只用 query_cube 取数，不要自己拼取数条件，也不要对这些指标的原表或生成的口径视图（")
-                .append(String.join("、", models))
+                        "- 没有命中时按总表选表：业务、统计对象、指标说法、口径说法共同确定一张表；对应多张表时先问是哪一个；总表里没有这类业务、统计对象或指标时，说明当前没有这类数据，不用其他表凑数，也不用“不适用”所列的表回答。\n")
+                .append("- 指标：用户只说统计对象、没说具体指标时用默认指标；默认指标为“无，先问”时先问；指标标注“待业务确认”时，回答中如实说明含义未确认。\n")
+                .append("- 选中表后按该指标（Cube）的说明取数：口径、范围、时间的写法以 Cube 说明为准，平台会检查并在写错时给出正确写法。\n")
+                .append("- 不同口径之间可能互相包含，多天、多月的结果也不能相加或平均；用户要合计、一共时，分别列出各项数值并说明不能相加，不给出合计。\n")
                 .append(
                         allModelsCovered(root, lists)
-                                ? "）用 run_sql；本知识库每张表都按口径取数，任何问题都只用 query_cube，不用 run_sql。\n"
-                                : "）用 run_sql；其他问题照常用 run_sql。\n");
+                                ? "- 本知识库每张表都按口径取数，任何问题都只用 query_cube，不用 run_sql。\n"
+                                : "- 以上指标覆盖的问题只用 query_cube，不要对这些表或生成的口径视图（"
+                                        + String.join("、", models)
+                                        + "）用 run_sql；其他问题照常用 run_sql。\n");
         return out.toString();
+    }
+
+    /** "order_count（cnt_zd，默认）、…" for a route; an empty list falls back to the table's own. */
+    private static String routeMeasures(CaliberList list, CaliberList.Route r) {
+        if (r.measures().isEmpty()) {
+            CaliberList.Measure primary = list.scenario().defaultMeasure();
+            return primary == null ? "按问题选指标，对应多个时先问" : measureText(primary) + "（默认指标）";
+        }
+        List<String> out = new ArrayList<>();
+        for (String name : r.measures())
+            list.scenario().measures().stream()
+                    .filter(m -> m.name().equals(name))
+                    .findFirst()
+                    .ifPresent(
+                            m ->
+                                    out.add(
+                                            m.name()
+                                                    + "（"
+                                                    + (m.label() == null ? m.column() : m.label())
+                                                    + (m.isDefault() ? "，默认" : "")
+                                                    + "）"));
+        return String.join("、", out);
+    }
+
+    /** "order_count（cnt_zd）" or "dau（活跃用户数）": the Cube name the query uses, then its label. */
+    private static String measureText(CaliberList.Measure m) {
+        return m.name() + "（" + (m.label() == null ? m.column() : m.label()) + "）";
+    }
+
+    /** Every measure with its wordings, marking ones whose meaning awaits the business. */
+    private static String measureWords(CaliberList.Scenario s) {
+        List<String> out = new ArrayList<>();
+        for (CaliberList.Measure m : s.measures()) {
+            StringBuilder t = new StringBuilder(measureText(m));
+            if (!m.synonyms().isEmpty()) t.append("：").append(String.join("、", m.synonyms()));
+            if (m.description() != null && m.description().contains("待业务确认")) t.append("（含义待确认）");
+            out.add(t.toString());
+        }
+        return String.join("；", out);
+    }
+
+    /** Caliber names with their wordings, grouped by system when a list has several. */
+    private static String caliberWords(CaliberList list) {
+        Map<String, List<String>> groups = new LinkedHashMap<>();
+        for (CaliberList.Caliber c : list.calibers())
+            groups.computeIfAbsent(c.group() == null ? "" : c.group(), k -> new ArrayList<>())
+                    .add(
+                            c.synonyms().isEmpty()
+                                    ? c.name()
+                                    : c.name() + "（也叫" + String.join("、", c.synonyms()) + "）");
+        if (groups.size() == 1) return String.join("、", groups.values().iterator().next());
+        List<String> out = new ArrayList<>();
+        groups.forEach(
+                (g, names) -> out.add((g.isEmpty() ? "其他" : g) + "：" + String.join("、", names)));
+        return String.join("；", out);
     }
 
     /**
@@ -802,6 +851,58 @@ public final class CaliberCompiler {
         return issues;
     }
 
+    /**
+     * spec154: a question route is the platform's own answer to "which table", so a wording routed
+     * to two tables, twice in one table, or to a table that lists it as not answered would make
+     * the answer a guess. Problems are keyed by list path; publishing is blocked by {@link #check}.
+     */
+    public static Map<String, List<String>> routeConflicts(Path root) {
+        Map<String, List<String>> out = new TreeMap<>();
+        Map<String, List<String>> owners = new LinkedHashMap<>();
+        Map<String, CaliberList> byPath = new LinkedHashMap<>();
+        for (Map.Entry<String, String> entry : lists(root).entrySet()) {
+            Compiled compiled = compile(root, entry.getKey(), entry.getValue());
+            if (compiled.ok()) byPath.put(entry.getKey(), compiled.list());
+        }
+        for (Map.Entry<String, CaliberList> e : byPath.entrySet()) {
+            CaliberList.Scenario s = e.getValue().scenario();
+            Set<String> seen = new java.util.HashSet<>();
+            for (CaliberList.Route r : s.routes())
+                for (String ask : r.ask()) {
+                    String key = ask.strip().toLowerCase(Locale.ROOT);
+                    if (!seen.add(key))
+                        out.computeIfAbsent(e.getKey(), k -> new ArrayList<>())
+                                .add("问法「" + ask + "」在本表的问题路由里写了不止一次，请合并为一条");
+                    owners.computeIfAbsent(key, k -> new ArrayList<>()).add(e.getKey());
+                    for (String not : s.notFor())
+                        if (not.contains(ask.strip()))
+                            out.computeIfAbsent(e.getKey(), k -> new ArrayList<>())
+                                    .add("问法「" + ask + "」路由到本表，但本表“不适用”写着“" + not + "”；请确认后删改其中一处");
+                }
+        }
+        for (Map.Entry<String, List<String>> o : owners.entrySet()) {
+            List<String> paths = o.getValue().stream().distinct().toList();
+            if (paths.size() < 2) continue;
+            for (String path : paths)
+                out.computeIfAbsent(path, k -> new ArrayList<>())
+                        .add(
+                                "问法「"
+                                        + o.getKey()
+                                        + "」同时路由到多张表（"
+                                        + String.join(
+                                                "、",
+                                                paths.stream()
+                                                        .map(
+                                                                x ->
+                                                                        byPath.get(x)
+                                                                                .scenario()
+                                                                                .subject())
+                                                        .toList())
+                                        + "），问数无法确定查哪张；请只保留在一张表");
+        }
+        return out;
+    }
+
     private static boolean overlaps(CaliberList.Key a, CaliberList.Key b) {
         if (a == null || b == null) return false;
         for (String x : a.all()) for (String y : b.all()) if (x.equalsIgnoreCase(y)) return true;
@@ -833,6 +934,16 @@ public final class CaliberCompiler {
     /** Publish gate: every list compiles and its generated files are exactly what it produces. */
     public static List<MdlIssue> check(Path root) {
         List<MdlIssue> issues = new ArrayList<>();
+        routeConflicts(root)
+                .forEach(
+                        (path, problems) ->
+                                problems.forEach(
+                                        p ->
+                                                issues.add(
+                                                        new MdlIssue(
+                                                                "error",
+                                                                path + "：" + p,
+                                                                "calibers"))));
         Map<String, String> generated = generated(root);
         Map<String, String> owners = new LinkedHashMap<>();
         for (Map.Entry<String, String> list : lists(root).entrySet()) {

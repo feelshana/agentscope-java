@@ -126,7 +126,9 @@ public class CaliberService {
             CaliberList.Scenario scenario,
             List<ValueIssue> scopeIssues,
             // spec153 P1.5: the columns the list uses, for the row edit form.
-            List<Column> columns) {}
+            List<Column> columns,
+            // spec154: question-route conflicts; they block publishing.
+            List<String> routeIssues) {}
 
     /**
      * A column a list uses: its display name from the model and the values the platform counted
@@ -172,6 +174,7 @@ public class CaliberService {
             Map<String, CaliberValues> cachedValues,
             Map<String, CaliberReviews.ListReview> reviews,
             Map<String, List<String>> ruleWarnings,
+            Map<String, List<String>> routeIssues,
             Map<String, String> draftLists,
             Map<String, String> publishedLists) {}
 
@@ -220,6 +223,7 @@ public class CaliberService {
                 readValues(root),
                 CaliberReviews.read(root),
                 ruleWarnings(root),
+                CaliberCompiler.routeConflicts(root),
                 CaliberCompiler.lists(root),
                 CaliberCompiler.lists(root.getParent().resolve("published")));
     }
@@ -293,6 +297,7 @@ public class CaliberService {
                     List.of(),
                     null,
                     List.of(),
+                    List.of(),
                     List.of());
         Map<String, String> drafted = s.sources().documents().getOrDefault(listPath, Map.of());
         List<String> changed = new ArrayList<>();
@@ -351,7 +356,8 @@ public class CaliberService {
                 s.ruleWarnings().getOrDefault(listPath, List.of()),
                 list == null ? null : list.scenario(),
                 list == null ? List.of() : scopeIssues(list, values),
-                list == null ? List.of() : columns(s.root(), list, values));
+                list == null ? List.of() : columns(s.root(), list, values),
+                s.routeIssues().getOrDefault(listPath, List.of()));
     }
 
     /** Columns the list uses, in list order, with display names and counted values. */

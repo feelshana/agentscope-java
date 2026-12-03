@@ -134,13 +134,16 @@ class CaliberSelectionTest {
         write("calibers/active.yml", ACTIVE);
         assertThat(CaliberCompiler.sync(root)).isEmpty();
         String rules = Files.readString(root.resolve(CaliberCompiler.RULES_FILE));
+        // spec154: the index tells tables apart; how to query one stays in its Cube.
         assertThat(rules)
-                .contains("| 咪咕视频（视频） | 会员（会员数、订购用户） | vip_metrics | members（主动订购数） | 月 |")
-                .contains("pay_type1=全部（固定）；province:eq:全国；channel:eq:全部")
-                .contains("| 咪咕视频 | 活跃用户（日活） | active_metrics | dau_total（日活跃用户数） | 日 |")
-                .contains("例如只说“用户数”），先问是哪一个", "说明当前没有这类数据", "分别列出各口径的数值并说明不能相加，不给出合计")
-                .contains("不要对这些指标的原表或生成的口径视图（active_d、active_caliber、vip_m、vip_caliber）用 run_sql")
-                .contains("- vip_metrics：咪咕视频会员规模；适用于会员数；不适用于活跃用户。");
+                .contains(
+                        "| 咪咕视频（视频） | 会员（会员数、订购用户） | 咪咕视频会员规模 | vip_metrics | 月 |"
+                                + " members（主动订购数）：会员数、用户数；new_members（新增数） |"
+                                + " members（主动订购数） | 篮球通、足球通 | 活跃用户 |")
+                .contains("| 咪咕视频 | 活跃用户（日活） | 咪咕视频活跃用户 | active_metrics | 日 |")
+                .contains("对应多张表时先问是哪一个", "说明当前没有这类数据", "分别列出各项数值并说明不能相加，不给出合计")
+                .contains("任何问题都只用 query_cube，不用 run_sql")
+                .doesNotContain("province:eq:全国", "time_dimension", "## 问题路由");
         assertThat(CaliberCompiler.check(root)).isEmpty();
         assertThat(CaliberCompiler.indexWarnings(root)).isEmpty();
     }
@@ -255,8 +258,10 @@ class CaliberSelectionTest {
         assertThat(compiled.view()).contains("单位：人");
         write("calibers/active.yml", mtd);
         CaliberCompiler.sync(root);
+        // spec154: month-to-date reading and units live in the Cube, not in the selection index.
         assertThat(CaliberCompiler.rules(root))
-                .contains("月累计指标 mau_total（月累计活跃） 按月问时按日查询该月", "单位 日活跃用户数：人");
+                .contains("mau_total（月累计活跃）")
+                .doesNotContain("按月问时按日查询该月");
 
         // A month table has no days to read the month from.
         assertThat(
@@ -403,7 +408,11 @@ class CaliberSelectionTest {
                                 root, other, "{\"columns\":[\"dau_total\"],\"rows\":[[null]]}"))
                 .isNull();
         assertThat(CaliberCompiler.rules(root))
-                .contains("时间是普通维度 period，按表里的原值筛选", "不把每天的值相加当作周活、月活");
+                .contains("多天、多月的结果也不能相加或平均")
+                .doesNotContain("time_dimension");
+        // spec154: how the period is written stays in the Cube.
+        assertThat(CaliberCompiler.compile(root, "calibers/active.yml", ACTIVE).cube())
+                .contains("period:eq:20261001");
     }
 
     @Test

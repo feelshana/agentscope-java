@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { reviewCalibers } from '../../api/calibers';
 import type { CaliberRow, CaliberTable } from '../../api/calibers';
-import { conditionLines, keyText, nextTodo, reviewQueue, scopeText, SCENARIO_ITEM, stepProgress } from './caliberPresentation';
+import { conditionLines, keyText, nextTodo, reviewQueue, routeText, scopeText, SCENARIO_ITEM, stepProgress } from './caliberPresentation';
 import type { QueueFilter, QueueState } from './caliberPresentation';
 import CaliberRowForm from './CaliberRowForm';
 import CaliberStepper from './CaliberStepper';
@@ -208,7 +208,11 @@ function ScenarioDetail({ table, state }: { table: CaliberTable; state: QueueSta
       {fixed.length > 0 && <><dt>固定范围</dt><dd>{fixed.map(([k, v]) => `${k}=${v}`).join('；')}</dd></>}
       {s.useFor.length > 0 && <><dt>适用</dt><dd>{s.useFor.join('；')}</dd></>}
       {s.notFor.length > 0 && <><dt>不适用</dt><dd>{s.notFor.join('；')}</dd></>}
+      {(s.routes?.length ?? 0) > 0 && <><dt>问题路由</dt><dd><ul>{s.routes!.map(r => <li key={r.ask.join('|')}>{routeText(r, s.measures)}</li>)}</ul>
+        <p className="da-small">问数时最先读到：用户用到这些说法就查本表的这些指标。</p></dd></>}
     </dl>
+    {(table.routeIssues?.length ?? 0) > 0 && <div role="alert" className="da-alert da-alert-error" aria-label="问题路由冲突">
+      问题路由冲突，处理后才能发布：{table.routeIssues!.join('；')}</div>}
     {table.scopeIssues.length > 0 && <p className="cw-hint" aria-label="范围取值检查">
       范围取值检查（只提示）：{table.scopeIssues.map(i => `${i.column}=${i.value}`).join('、')} 在当前数据中没有找到，以文档为准。</p>}
   </article>;

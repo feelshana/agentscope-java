@@ -950,3 +950,8 @@ Codex 实施对象「更多」单条移除与目录「批量处理」。目录�
 ## 2026-11-28 Asia/Shanghai · 口径账期按原值筛选
 
 用户发现会员表 `period_id` 被生成视图转成日期，问数筛选用不上索引。改为视图原样输出账期列、Cube `period` 作普通维度按原值筛选，`CaliberQueryGate` 相应改写时间检查，验证查询按 `caliber,period` 分组。用 Wren `cube query --sql-only` 与 `dry-plan` 展开、本机 MySQL 8.4 临时库加索引对比执行计划：旧写法全表扫描，新写法 `Index lookup using idx_period`。口径相关 66 项测试通过。用户重新发布后实测问数一次调用 `period:eq:202610`，结果 187,657,138，查询 301ms。
+
+## 2026-12-03 Asia/Shanghai · 口径问题路由（spec154）
+
+实测问数确认 LLM 看不到清单文件，但清单业务内容经 `wren://mdl`（系统上下文，约 2.1 万字符/表）与 `get_instructions` 全部可见。实测建模对话“问会员活跃时同时展示默认指标和 cnt_zd_qcj”只能写进表说明和指标说明，选表规则未变。按用户要求写 spec154 并实现：清单 `scenario.routes`、选表规则重构为“问题路由、总表、通用规则”（表内细节只在 Cube）、路由冲突阻断发布、照抄校验与核查摘要纳入路由、轮次规则更新、口径页展示与发布检查。口径相关后端测试 + CaliberRoutesTest 通过，DataAgentConfigTest 加本机 loopback 参数后通过，前端 17 项、tsc、构建通过。真实验收待用户。
+
