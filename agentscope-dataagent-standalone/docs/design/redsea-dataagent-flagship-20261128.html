@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>红海 DataAgent · 世界级双模式数据智能体产品设计稿 · 2026.11.28</title>
+<title>红海 DataAgent · 全产品旗舰设计定版与 20 屏交互原型 · 2026.11.30</title>
 <style>
 :root {
   /* Core Neutrals - Apple HIG / Linear crispness */
@@ -493,27 +493,27 @@ pre.handoff .c { color: #94A3B8; }
       <div class="nav-links">
         <a href="#s0">00 实测诊断与对标</a>
         <a href="#s1">01 五大旗舰设计原则</a>
-        <a href="#s2">02 14 屏交互式原型</a>
+        <a href="#s2">02 20 屏全产品原型</a>
         <a href="#s3">03 设计系统与视觉语言</a>
         <a href="#s4">04 发布状态机模拟器</a>
-        <a href="#s5">05 前端落地图谱 (F01–F36)</a>
+        <a href="#s5">05 全产品落地图谱 (专题一至八)</a>
       </div>
-      <span class="nav-badge">实测日期 2026.11.28 · 双模式全链路</span>
+      <span class="nav-badge">定版日期 2026.11.30 · 8 专题全量实机验收</span>
     </div>
   </nav>
 
   <!-- Hero -->
   <header class="hero">
-    <span class="hero-kicker">✦ 真实浏览器双模式走查 + 源码级审计 + 世界级 Agent 产品重设计</span>
-    <h1>让 <span class="hl-indigo">探索式语义建模</span> 与 <span class="hl-teal">强管控口径工坊</span><br>拥有各自最顺手的形态</h1>
+    <span class="hero-kicker">✦ 专题一至专题八全产品落地定版 · 209 项回归通过 · 1920×1080 逐页验收</span>
+    <h1>让 <span class="hl-indigo">普通问数建模与分析</span>、<span class="hl-teal">口径问数工坊</span><br>与全站工作台拥有统一旗舰质感</h1>
     <p class="hero-lede">
-      这份设计稿不是在上一版参考稿（<code>kb-workspace-20261127-full.html</code>）上做局部修补，而是基于我刚才在 <code>localhost:5173</code> 真实操控浏览器、用电商测试数据走通<strong>普通问数（NORMAL）</strong>、<strong>口径问数（CALIBER）</strong>与<strong>端到端问数对话（Chat）</strong>全链路，并结合前端源码深度审计后，从「世界顶级 Agent 产品」视角重构的全新设计方案。下方内嵌 <strong>14 屏可点击交互原型</strong>，可随时切换双模式与各中间态体验。
+      本设计定版稿已与红海 DataAgent 最终落地前端保持 1:1 同步，覆盖从<strong>首页新手引导、对话过程与工具详情、知识库双模式（普通问数 / 口径问数）、仪表盘、数据源管理、例行任务</strong>到<strong>「更多」与平台管理中心</strong>的完整 8 大专题。下方内嵌 <strong>20 屏可点击全产品交互原型</strong>，可随时切换双模式与各业务子状态体验最终落地的界面与交互秩序。
     </p>
     <div class="hero-stats">
-      <div class="stat-card"><b>12 项核心根因</b><span>实测暴露的 Agent 泄漏、Git 噪音与双门禁问题</span></div>
-      <div class="stat-card"><b>5 大旗舰跃迁</b><span>超越传统 SaaS 改样式，重构人机协同范式</span></div>
-      <div class="stat-card"><b>14 屏可交互</b><span>覆盖列表→创建→建模→口径→审阅→问数闭环</span></div>
-      <div class="stat-card"><b>36 条派工单</b><span>F01–F36 精确映射现有前端组件与验收红线</span></div>
+      <div class="stat-card"><b>8 大全链路专题</b><span>从知识库建模扩展至首页、仪表盘、例行任务与管理中心</span></div>
+      <div class="stat-card"><b>20 屏全产品交互</b><span>完整覆盖双模式工作台、问数消费与平台治理</span></div>
+      <div class="stat-card"><b>209 项回归测试</b><span>双部署路径（/ 与 /dify/dataagent/）全绿构建</span></div>
+      <div class="stat-card"><b>零工程黑话暴露</b><span>统一「普通问数 / 口径问数」人话表达，严守单一主按钮</span></div>
     </div>
   </header>
 
@@ -639,10 +639,10 @@ pre.handoff .c { color: #94A3B8; }
           <td><span class="sev upgrade">升级</span> 核对页内嵌可折叠「文档原文高亮溯源」侧栏 + 取值异常内联提示；验证页双栏条件对照 + 键盘流 <code>J/K/A</code>。</td>
         </tr>
         <tr>
-          <td><b>建模 → 问数闭环</b></td>
+          <td><b>建模 → 问数闭环与全站体验</b></td>
           <td><span style="color:var(--muted)">未覆盖</span> — 停在「去问数」按钮为止。</td>
-          <td>未打通端到端问数信任感，也未解决跨库推荐劫持和溯源回流问题。</td>
-          <td><span class="sev new">闭环设计</span> 锁定当前库推荐问题、回答底部展示「语义/口径溯源条」+ 管理员一键「调优此题」回流建模。</td>
+          <td>未打通问数消费、工具详情、仪表盘、数据源与平台管理中心的跨页一致性。</td>
+          <td><span class="sev new">全站拉齐</span> 锁定本库推荐题、重试折叠过程轨、净化工具详情抽屉（刻意不堆砌冗余溯源条），并统一全站管理中心画布与自绘控件。</td>
         </tr>
       </tbody>
     </table>
@@ -665,12 +665,12 @@ pre.handoff .c { color: #94A3B8; }
       <div class="pillar">
         <div class="p-no">PILLAR 01 · DUAL-MODE NATIVE</div>
         <h3>双模式原生形态，而非「一套壳子打补丁」</h3>
-        <p><b>普通问数（探索分析）</b>以靛蓝为识别色，围绕「关系图谱 + 业务规则 + 问数优化」运转；<b>口径问数（强管控）</b>以矿石青为识别色，围绕「文档绑定 + 口径四步流水线 + 选表目录 + 门禁发布」运转。顶栏、侧栏、概览、首次准备与发布台全部随模式原生变形。</p>
+        <p><b>普通问数</b>以靛蓝为识别色，围绕「关系图谱 + 业务规则 + 问数优化」运转；<b>口径问数</b>以矿石青为识别色，围绕「文档绑定 + 口径四步流水线 + 选表目录 + 门禁发布」运转。全界面统一业务人话，零 SQL / Cube 底层黑话暴露。</p>
       </div>
       <div class="pillar teal">
         <div class="p-no">PILLAR 02 · CO-PILOT TRANSPARENCY</div>
         <h3>Agent 是透明协作者，不是黑盒也不是杂乱终端</h3>
-        <p>彻底禁止将内部编排 Prompt 渲染为用户气泡；将平台触发动作抽象为结构化<b>意图卡片</b>；将 20+ 工具调用折叠为 4 阶段里程碑；HITL 确认卡用人话和可视化结构表达（<code>N ── 1</code>），并在画布上以<b>幽灵连线（Ghost Edge）</b>直接呈现草稿提议，做到 Cursor 级别的就地审阅。</p>
+        <p>彻底禁止将内部编排 Prompt 渲染为用户气泡或泄漏至工具详情；将平台触发动作抽象为结构化<b>意图卡片</b>；将多次重试折叠为「已重试」徽标与里程碑耗时摘要；HITL 确认卡用人话和可视化结构表达（<code>N ── 1</code>），在画布上以<b>幽灵连线（Ghost Edge）</b>就地审阅。</p>
       </div>
       <div class="pillar ink">
         <div class="p-no">PILLAR 03 · SEMANTIC-FIRST GOVERNANCE</div>
@@ -681,28 +681,28 @@ pre.handoff .c { color: #94A3B8; }
     <div class="grid-2">
       <div class="pillar">
         <div class="p-no">PILLAR 04 · ZERO-FRICTION FLOWS</div>
-        <h3>消除伪对话、弹窗套向导与竞争主按钮</h3>
-        <p>首次建模用纯结构化分步工作区（内联 Master-Detail 选字段 + 模式自适应准备清单），砍掉底部尴尬的命令输入框；任何屏幕永远只有 <b>1 个实心主按钮</b>，禁用态必带可点击修复原因；状态全部用 <code>6px 状态点 + 轻文字</code>，根治黄块泛滥。</p>
+        <h3>消除伪对话、原生黑三角与竞争主按钮</h3>
+        <p>首次建模用纯结构化分步工作区，砍掉底部禁用聊天框；工具栏筛选与排序全部改用自绘下拉菜单，消除 Chromium 原生双箭头与错位；任何屏幕严格 ≤ <b>1 个实心主按钮</b>，确认操作尽量行内完成（告别 <code>window.confirm</code>）。</p>
       </div>
       <div class="pillar teal">
-        <div class="p-no">PILLAR 05 · EVIDENCE &amp; CLOSED LOOP</div>
-        <h3>每条口径可溯源原文，每次问数可回流调优</h3>
-        <p>在口径核对页，右侧直接高亮《业务口径手册》原文段落，告别切屏对照；在端到端问数页，每条回答自带「已命中口径 / 引用规则 / 引擎路径」可信溯源条，管理员一键点击即可回流「问数优化」或「修正口径」，形成越用越准的飞轮。</p>
+        <div class="p-no">PILLAR 05 · UNIFIED PLATFORM CRAFT</div>
+        <h3>从首页问数到平台管理中心的端到端一致质感</h3>
+        <p>全站统一浅灰渐变画布、柔和白卡阴影与 `1280px` 左基线阅读秩序；侧栏导航、登录页、帮助抽屉、仪表盘、数据源、例行任务与五大管理中心子页共享同一套图标、胶囊状态色、头像大写去重与返回面包屑规范。</p>
       </div>
     </div>
   </section>
 
   <!-- =========================================================
-       SECTION 02: INTERACTIVE 14-SCREEN PROTOTYPE STUDIO
+       SECTION 02: INTERACTIVE 20-SCREEN FULL-PRODUCT PROTOTYPE STUDIO
        ========================================================= -->
   <section class="sec" id="s2">
     <div class="sec-head">
       <span class="sec-num">02</span>
       <div>
-        <h2>全链路 14 屏交互式高保真原型（可切换双模式与各状态）</h2>
-        <p>点击顶部深色工具条切换「普通问数 / 口径问数」以及 14 个核心场景，点击蓝色条右侧子状态按钮可体验空态、运行态、确认态、阻断态等</p>
+        <h2>全产品 20 屏交互式高保真原型（覆盖专题一至专题八）</h2>
+        <p>点击顶部深色工具条切换「普通问数 / 口径问数」以及 20 个全站核心场景；点击蓝色条右侧子状态按钮可体验新手引导、工具详情、行内确认、只读回看等全部落地态</p>
       </div>
-      <span class="sec-meta">LIVE INTERACTIVE SIMULATOR</span>
+      <span class="sec-meta">20 SCREENS · LIVE SIMULATOR</span>
     </div>
 
     <div class="studio-shell" id="studio" data-mode="NORMAL">
@@ -711,10 +711,10 @@ pre.handoff .c { color: #94A3B8; }
         <div class="studio-dots"><span></span><span></span><span></span></div>
         <div class="mode-switch" role="group" aria-label="切换问数模式">
           <button type="button" class="mode-btn active" data-mode="NORMAL" onclick="setMode('NORMAL')">
-            <span class="dot" style="background:#818CF8"></span>普通问数 · NORMAL（探索分析）
+            <span class="dot" style="background:#818CF8"></span>普通问数（自由分析）
           </button>
           <button type="button" class="mode-btn" data-mode="CALIBER" onclick="setMode('CALIBER')">
-            <span class="dot" style="background:#5EEAD4"></span>口径问数 · CALIBER（强管控）
+            <span class="dot" style="background:#5EEAD4"></span>口径问数（认证口径）
           </button>
         </div>
         <div class="studio-url" id="studioUrl">localhost:5173/configure/datasets</div>
@@ -841,110 +841,121 @@ pre.handoff .c { color: #94A3B8; }
   </section>
 
   <!-- =========================================================
-       SECTION 05: ENGINEERING HANDOFF ROADMAP
+       SECTION 05: FULL-PRODUCT DELIVERY LEDGER (TOPICS 1-8)
        ========================================================= -->
   <section class="sec" id="s5">
     <div class="sec-head">
       <span class="sec-num">05</span>
       <div>
-        <h2>前端工程落地图谱（F01–F36，直接对应仓库文件）</h2>
-        <p>按「止血（P0）→ 架构重塑（P1）→ 体验打磨（P2）」分 6 批派工，保留已落地的工程整页与事实表时间范围能力</p>
+        <h2>全产品工程落地验收图谱（专题一至专题八 · 全部验收通过）</h2>
+        <p>覆盖知识库双模式（F01–F35，F36 刻意不引入）以及问数消费、侧栏登录帮助、仪表盘与数据源、例行任务、平台管理中心全量落地源码</p>
       </div>
-      <span class="sec-meta">6 WAVES · 36 TICKETS</span>
+      <span class="sec-meta">8 TOPICS · 209 TESTS PASS</span>
     </div>
 
     <table class="spec-table" style="margin-bottom:20px;">
       <thead>
         <tr>
-          <th style="width:11%">批次</th>
-          <th style="width:11%">编号</th>
-          <th style="width:32%">核心改造内容</th>
-          <th style="width:24%">涉及源码文件</th>
-          <th style="width:22%">可量化验收标准</th>
+          <th style="width:13%">专题 / 状态</th>
+          <th style="width:13%">范围</th>
+          <th style="width:32%">核心落地改造</th>
+          <th style="width:22%">核心源码文件</th>
+          <th style="width:20%">实机验收结果</th>
         </tr>
       </thead>
       <tbody>
         <tr>
-          <td><span class="sev p0">Wave 1 · P0</span><br><small>Agent 止血</small></td>
-          <td><code>F01–F06</code></td>
+          <td><span class="sev adopt">✓ 专题一</span><br><small>知识库目录与双模式</small></td>
+          <td>目录 / 创建 / 概览</td>
           <td>
-            • 编排 Prompt 彻底改为 <b>Intent Chip</b> 展示，禁止渲染原始指令气泡<br>
-            • 过滤 <code>.gitignore / .gitkeep / AGENTS.md</code> 不计入语义草稿数，折叠至工程尾栏<br>
-            • 确认卡枚举转人话（<code>多对一</code>+图示），隐藏冗余琥珀提醒条<br>
-            • 402/异常卡增加内联「重试」并折叠原始 JSON；修复 Chat 过程前言顺序
+            • 知识库列表 3 列宽卡 + 问数方式筛选；创建弹窗 760px 不可逆提示与左右双模式对比<br>
+            • 顶栏常驻模式徽标（<code>普通问数</code> / <code>口径问数</code>）；双模式原生概览与设置模式说明
           </td>
-          <td><code>ModelingChatPanel.tsx</code><br><code>DraftBar.tsx</code><br><code>draftChangeGroups.ts</code><br><code>ConfirmationCards.tsx</code><br><code>ChatPanel.tsx</code></td>
-          <td>边聊边核对中 <code>read_file</code> 出现次数 = 0；顶栏/画布/审阅单草稿数完全一致；错误卡 1 步可重试。</td>
+          <td><code>DatasetsPage.tsx</code><br><code>KnowledgeWorkspaceShell.tsx</code><br><code>KnowledgeWorkspaceOverview.tsx</code></td>
+          <td>零截断、零 SQL/Cube 黑话、双模式概览清晰分流。</td>
         </tr>
         <tr>
-          <td><span class="sev p0">Wave 2 · P0</span><br><small>双模式骨架</small></td>
-          <td><code>F07–F13</code></td>
+          <td><span class="sev adopt">✓ 专题二</span><br><small>语义建模工作台</small></td>
+          <td>首次建模 / 图谱 / 规则 / 视图</td>
           <td>
-            • 知识库工作台顶栏常驻模式徽标（<code>探索分析</code> vs <code>口径管控</code>），设置页只读展示模式<br>
-            • 侧栏按模式分组：CALIBER 主组「口径工坊」，辅助组折叠<br>
-            • 概览页双模式原生视图（CALIBER 展示口径进度与选表目录）<br>
-            • 合并口径双门禁为单一 Release Sheet，修复 <code>DraftBar.blocked</code>
+            • 彻底消除 Prompt 气泡泄漏（Intent Chip）与 <code>.gitkeep</code> 污染；确认卡人话化（多对一）<br>
+            • 取消首次建模弹窗套向导与底部禁用聊天框；关系图去大黄块、修复 <code>事实</code> 标签与 Ghost Edge；业务规则 6 分组双栏；公共视图抽屉锁定正文 ≥640px
           </td>
-          <td><code>KnowledgeWorkspaceShell.tsx</code><br><code>KnowledgeWorkspaceOverview.tsx</code><br><code>KnowledgeWorkspaceSettings.tsx</code><br><code>releaseDecision.ts</code></td>
-          <td>CALIBER 概览直接展示口径表进度；点「发布检查」不再弹窗套抽屉；<code>DraftBar</code> 正确读取 <code>workflow.blockers</code>。</td>
+          <td><code>ModelingChatPanel.tsx</code><br><code>DraftBar.tsx</code> / <code>SemanticWorkbench.tsx</code><br><code>RulesWorkspace.tsx</code> / <code>QueryCoachPanel.tsx</code></td>
+          <td>边聊核对 <code>read_file</code>=0；顶栏/画布/审阅单草稿数完全一致；同屏唯一主按钮。</td>
         </tr>
         <tr>
-          <td><span class="sev p1">Wave 3 · P1</span><br><small>入口与引导</small></td>
-          <td><code>F14–F19</code></td>
+          <td><span class="sev adopt">✓ 专题三</span><br><small>口径问数工坊</small></td>
+          <td>总览 / 核对 / 验证 / 门禁</td>
           <td>
-            • 创建弹窗加宽至 760px：顶部不可逆提示条 + 左右结构化对比卡 + 底部上下文按钮 + Esc 关闭<br>
-            • 列表页 3 列等宽卡片、新增「问数方式」筛选、合并状态行、「查看数据」直达 <code>datasets</code><br>
-            • 首次建模取消「弹窗套向导」与底部伪聊天框；Step 2 按模式差异化（口径库支持可视化文档绑定表）
+            • 口径总览单行汇总 + 4 段进度轨 + 唯一主按钮；资料页支持可视化文档绑定表<br>
+            • 核对页内嵌业务文档原文高亮溯源；验证页双栏条件对照；合并口径双门禁为统一发布检查台
           </td>
-          <td><code>DatasetsPage.tsx</code><br><code>DatasetGroupPage.tsx</code><br><code>FieldScreeningReview.tsx</code><br><code>ModelingPreparation.tsx</code><br><code>SemanticModelingPage.tsx</code></td>
-          <td>1440 下卡片标题零截断；首次建模步骤中底部无禁用聊天框；口径文档可通过 UI 选择适用表。</td>
+          <td><code>CaliberOverview.tsx</code><br><code>CaliberReview.tsx</code> / <code>CaliberVerify.tsx</code><br><code>CaliberPublishDrawer.tsx</code></td>
+          <td>零双重弹窗跳转；文档绑定零手写魔法文本；<code>J/K/A</code> 键盘流全程可用。</td>
         </tr>
         <tr>
-          <td><span class="sev p1">Wave 4 · P1</span><br><small>语义建模工作台</small></td>
-          <td><code>F20–F26</code></td>
+          <td><span class="sev adopt">✓ 专题四</span><br><small>问数消费与数据资产</small></td>
+          <td>Chat / 过程轨 / 预览</td>
           <td>
-            • 关系图删除中央黄卡与底黄条，对象目录默认展开 240px，支持画布幽灵连线就地采纳，修复 <code>FACT</code> 表标「维」与 <code>VARCHAR(1024)</code> 显示<br>
-            • 业务规则满态改「左分组清单 + 右原文详情」，去除截断与内部路线图措辞<br>
-            • 问数优化等高两栏，去除重复入口；公共视图抽屉锁 360px 且正文 ≥640px
+            • 过程轨自动折叠连续重试并展示步数/耗时/柔和琥珀色「已重试」；统一数据下载与 Python 产物条；Chat 选库显示翠绿「口径」徽标；锁定本库去重推荐题<br>
+            • 数据集固定 5 列表格 + 业务说明副标题 + 中文语义类型；数据预览默认 50 行（20/50/100 切换）+ 默认隐藏系统主键 <code>id</code>
           </td>
-          <td><code>SemanticWorkbench.tsx</code><br><code>RelationsPanel.tsx</code><br><code>RulesWorkspace.tsx</code><br><code>QueryCoachPanel.tsx</code><br><code>SemanticAssetsPanel.tsx</code></td>
-          <td>整屏实心主按钮 = 1；大面积黄底 = 0；<code>订单</code>正确标为「事实」；抽屉展开时正文实测 ≥640px。</td>
+          <td><code>chatTrace.ts</code> / <code>TaskTrace.tsx</code><br><code>ToolCallBlock.tsx</code> / <code>ChatPanel.tsx</code><br><code>DatasetDetailPage.tsx</code></td>
+          <td>执行过程无噪音、下载条整齐；<code>F36</code> 经评审刻意不引入以保持回答纯净。</td>
         </tr>
         <tr>
-          <td><span class="sev p1">Wave 5 · P1</span><br><small>口径工坊升级</small></td>
-          <td><code>F27–F31</code></td>
+          <td><span class="sev adopt">✓ 专题五</span><br><small>侧栏、登录、帮助与工具详情</small></td>
+          <td>Shell / Auth / Help / Inspector</td>
           <td>
-            • 口径总览：4 统计卡压成单行进度条、4 步画成连贯进度轨、全页唯一主按钮、去除表名重复两行与 <code>ds_</code> 提示<br>
-            • 口径核对：右侧增加可折叠「业务文档原文高亮溯源」抽屉 + 取值检查内联提示<br>
-            • 口径验证：双栏对比「口径要求 vs 编译 WHERE 条件」，隐藏 <code>caliber_name</code> 标签噪音
+            • 历史会话标题搜索 + 右对齐相对时间 + 精简批量删除；用户菜单结构化去重 + 60px 折叠轨头像；帮助抽屉支持章节锚点直达并补全「口径问数」「仪表盘与例行任务」<br>
+            • 工具详情 <code>parseUserToolNote()</code> 彻底清洗后端泄漏的 LLM 提示词（含 Markdown 加粗），美化下载按钮与右对齐数值表
           </td>
-          <td><code>CaliberOverview.tsx</code><br><code>CaliberReview.tsx</code><br><code>CaliberVerify.tsx</code><br><code>CaliberPublishDrawer.tsx</code></td>
-          <td>核对页无需切 tab 即可看到文档出处；验证页单屏完成条件对比与判定；键盘 <code>J/K/A</code> 全程可用。</td>
+          <td><code>SessionsSidebar.tsx</code> / <code>LoginPage.tsx</code><br><code>HelpPanel.tsx</code> / <code>ToolInspector.tsx</code><br><code>KnowledgeDataPanel.tsx</code></td>
+          <td>工具详情零提示词泄漏；侧栏「更多」子路由高亮完整；帮助锚点直达高亮。</td>
         </tr>
         <tr>
-          <td><span class="sev p2">Wave 6 · P2</span><br><small>阅读器与问数闭环</small></td>
-          <td><code>F32–F36</code></td>
+          <td><span class="sev adopt">✓ 专题六</span><br><small>仪表盘、数据源与长尾页</small></td>
+          <td>Dashboards / DS / KB 长尾</td>
           <td>
-            • 工程文件列表「路径为主、文件名为次」；数据集预览列分组 + 横向滚动提示<br>
-            • 成员页空态容器收紧 ≤180px；设置页对「不适用」表置灰移除「设置范围」链接<br>
-            • Chat 问数：指定库进入时锁定本库推荐问题；回答底部新增「语义/口径溯源条」+ 管理员「调优此题」回流入口
+            • 仪表盘工具栏替换为自绘 <code>DashboardSelectMenu</code>（彻底消除双箭头）、无图封面收紧至 <code>164px</code>、已发布查看态隐藏底部自检条并放宽至 <code>1760px</code><br>
+            • 数据源补齐「‹ 返回知识库」、创建人去重、旋转箭头；知识库概览去三处重复「审阅草稿」、工程树去重复前缀、成员页降级次按钮、设置页柔化「查看说明」
           </td>
-          <td><code>KnowledgeEngineeringPage.tsx</code><br><code>DatasetDetailPage.tsx</code><br><code>ChatPage.tsx</code><br><code>ChatPanel.tsx</code></td>
-          <td>工程列表不再 8 行全叫 <code>metadata.yml</code>；从指定库进入问数 100% 展示该库推荐题；问数可一键跳转问数优化/口径。</td>
+          <td><code>DashboardLibrary.tsx</code> / <code>DashboardPreview.tsx</code><br><code>DataSourcesPage.tsx</code> / <code>EngineeringDirectory.tsx</code><br><code>KnowledgeBaseMembersModal.tsx</code></td>
+          <td>1080p 首屏可见两行看板；数据源与知识库长尾页零双箭头、零 <code>bob / bob</code>。</td>
+        </tr>
+        <tr>
+          <td><span class="sev adopt">✓ 专题七</span><br><small>例行任务</small></td>
+          <td>Scheduled Tasks</td>
+          <td>
+            • 收紧预告态空卡高度比例，补充 3 项规划能力标签（定时取数与日报 / 指标异动关注 / 按周月复盘），左基线与全站管理页对齐
+          </td>
+          <td><code>ScheduledTasksPage.tsx</code><br><code>ScheduledTasksPage.css</code></td>
+          <td>视觉重心扎实，不虚构未上线按钮，主次 CTA 清晰。</td>
+        </tr>
+        <tr>
+          <td><span class="sev adopt">✓ 专题八</span><br><small>「更多」与平台管理中心</small></td>
+          <td>More / Sync / Models / PKB / History / Admins</td>
+          <td>
+            • 统一全站管理中心浅灰渐变画布、柔和白卡阴影、<code>1280px</code> 左基线与 <code>更多 &gt; …</code> 顶部面包屑<br>
+            • 重构公共知识库（行内确认替代 <code>window.confirm</code> + 版本/开放范围胶囊）；修复 BI 按钮下划线、模型表头对齐与删除危险态；对话历史替换为自绘 <code>HistorySelectMenu</code> 并收口少行白板；全站用户头像大写去重
+          </td>
+          <td><code>MorePage.tsx</code> / <code>PublicKnowledgeBasesPage.tsx</code><br><code>TableSyncPage.tsx</code> / <code>ModelServicesPage.tsx</code><br><code>AdminConversationHistoryPage.tsx</code> / <code>GlobalAdministratorsPage.tsx</code></td>
+          <td>5 大管理子页风格 100% 统一；零原生黑三角、零 <code>admin / admin</code>、零控制台报错。</td>
         </tr>
       </tbody>
     </table>
 
-    <h3 class="sub-title">给研发/编码 Agent 的执行指令摘要</h3>
-    <pre class="handoff"><span class="c"># 执行红海 DataAgent 旗舰界面重构（F01–F36）</span>
-<span class="k">优先级顺序</span>：Wave 1 (Agent止血与Git噪音过滤) → Wave 2 (双模式顶栏/侧栏/概览/统一发布台) → Wave 3 (创建决策卡/列表/结构化首次建模) → Wave 4 (关系图/规则/问数优化/公共视图) → Wave 5 (口径溯源核对与验证) → Wave 6 (工程/详情/问数闭环)
+    <h3 class="sub-title">已固化至代码与回归测试的五条产品铁律</h3>
+    <pre class="handoff"><span class="c"># 红海 DataAgent 全产品体验验收标准（209/209 回归 + 1920×1080 逐页实机验收）</span>
+<span class="k">交付批次</span>：专题一(目录/双模式) → 专题二(语义建模) → 专题三(口径工坊) → 专题四(问数与资产) → 专题五(侧栏/登录/帮助/工具详情) → 专题六(仪表盘/数据源/长尾) → 专题七(例行任务) → 专题八(更多与平台管理中心)
 
 <span class="t">五条铁律（验收零容忍）</span>：
-1. 严禁将平台拼接的 orchestrator prompt 渲染为用户气泡（统一用 Intent Chip + label）。
-2. 严禁将 .gitkeep / .gitignore / AGENTS.md 计入业务草稿徽标或置顶于审阅清单。
-3. 严禁同屏出现超过 1 个实心主按钮，严禁使用大面积黄底作为状态提示卡。
-4. 严禁在首次建模的表单向导底部保留假聊天输入框或用弹窗嵌套在整页向导上。
-5. 保留已落地的工程整页与事实表时间范围能力，不重复造轮子；不单独新建「草稿与发布」一级菜单。</pre>
+1. 严禁将平台编排 Prompt 渲染为用户气泡，或将内部提示词/原始调用 ID 泄漏至用户工具详情主视图。
+2. 严禁将 .gitkeep / .gitignore / AGENTS.md 计入业务草稿徽标；全界面严禁向业务用户暴露 SQL / Cube 底层术语。
+3. 严禁同屏出现超过 1 个实心主按钮，严禁使用大面积黄底作为状态提示卡，严禁出现浏览器原生 window.confirm。
+4. 工具栏筛选与排序统一使用自绘下拉菜单（DashboardSelectMenu / HistorySelectMenu），彻底杜绝 Chromium 双箭头与偏移。
+5. 全站二级与管理页统一浅灰画布、1280px 左基线、顶部返回面包屑、头像首字母大写及同账号去重。</pre>
   </section>
 </div>
 
@@ -953,10 +964,16 @@ const state = {
   mode: 'NORMAL',
   screen: 'list',
   sub: {
-    chat: 'hitl',       // running | hitl | error | done
-    rules: 'populated', // empty | populated
-    caliber: 'review',  // overview | review | verify
-    review: 'normal',   // clean vs raw comparison
+    empty: 'list',          // empty | list | preview
+    chat: 'hitl',           // running | hitl | error | done
+    rules: 'populated',     // empty | populated
+    caliber: 'review',      // overview | review | verify
+    ask: 'conversation',    // home | conversation | inspector
+    dashboards: 'library',  // library | published
+    datasources: 'list',    // list | modal
+    kbLongTail: 'engineering', // engineering | members | settings
+    more: 'hub',            // hub | publicKb | sync | models
+    audit: 'history',       // history | replay | admins
   },
   smIndex: 3,
   caliberAuxOpen: false,
@@ -966,40 +983,57 @@ const state = {
 };
 
 const SCREENS = [
-  { id: 'list',      no: '01', name: '知识库列表',       url: '/configure/datasets' },
-  { id: 'create',    no: '02', name: '创建决策台',       url: '/configure/datasets?create=1' },
-  { id: 'overview',  no: '03', name: '工作台概览',       url: '/configure/datasets/{id}' },
-  { id: 'empty',     no: '04', name: '空库数据接入',     url: '/configure/datasets/{id}?section=datasets' },
-  { id: 'fields',    no: '05', name: '首次建模·整理字段', url: '/configure/datasets/{id}/modeling?step=fields' },
-  { id: 'prepare',   no: '06', name: '首次建模·准备清单', url: '/configure/datasets/{id}/modeling?step=prepare' },
-  { id: 'chat',      no: '07', name: '对话建模·Agent',   url: '/configure/datasets/{id}/modeling?mode=chat' },
-  { id: 'graph',     no: '08', name: '关系图画布',       url: '/configure/datasets/{id}/modeling?view=graph' },
-  { id: 'rules',     no: '09', name: '业务规则',         url: '/configure/datasets/{id}/modeling?view=rules' },
-  { id: 'coach',     no: '10', name: '问数优化',         url: '/configure/datasets/{id}/modeling?asset=coach' },
-  { id: 'views',     no: '11', name: '公共视图·边聊核对', url: '/configure/datasets/{id}/modeling?asset=assets' },
-  { id: 'caliber',   no: '12', name: '口径工坊',         url: '/configure/datasets/{id}/modeling?asset=calibers' },
-  { id: 'review',    no: '13', name: '统一审阅发布台',   url: '/configure/datasets/{id}/modeling?review=1' },
-  { id: 'ask',       no: '14', name: '问数溯源闭环',     url: '/chat?groups={id}' },
+  { id: 'list',        no: '01', name: '知识库列表',         url: '/configure/datasets' },
+  { id: 'create',      no: '02', name: '创建决策台',         url: '/configure/datasets?create=1' },
+  { id: 'overview',    no: '03', name: '工作台概览',         url: '/configure/datasets/{id}' },
+  { id: 'empty',       no: '04', name: '数据集与预览',       url: '/configure/datasets/{id}?section=datasets' },
+  { id: 'fields',      no: '05', name: '首次建模·整理字段',   url: '/configure/datasets/{id}/modeling?step=fields' },
+  { id: 'prepare',     no: '06', name: '首次建模·准备清单',   url: '/configure/datasets/{id}/modeling?step=prepare' },
+  { id: 'chat',        no: '07', name: '对话建模·Agent',     url: '/configure/datasets/{id}/modeling?mode=chat' },
+  { id: 'graph',       no: '08', name: '关系图画布',         url: '/configure/datasets/{id}/modeling?view=graph' },
+  { id: 'rules',       no: '09', name: '业务规则',           url: '/configure/datasets/{id}/modeling?view=rules' },
+  { id: 'coach',       no: '10', name: '问数优化',           url: '/configure/datasets/{id}/modeling?asset=coach' },
+  { id: 'views',       no: '11', name: '公共视图·边聊核对',   url: '/configure/datasets/{id}/modeling?asset=assets' },
+  { id: 'caliber',     no: '12', name: '口径工坊',           url: '/configure/datasets/{id}/modeling?asset=calibers' },
+  { id: 'review',      no: '13', name: '统一审阅发布台',     url: '/configure/datasets/{id}/modeling?review=1' },
+  { id: 'ask',         no: '14', name: '问数对话与工具详情', url: '/chat?groups={id}' },
+  { id: 'dashboards',  no: '15', name: '仪表盘与发布查看',   url: '/dashboards' },
+  { id: 'datasources', no: '16', name: '数据源管理',         url: '/configure/datasources' },
+  { id: 'kbLongTail',  no: '17', name: '知识库长尾页',       url: '/configure/datasets/{id}?section=settings' },
+  { id: 'scheduled',   no: '18', name: '例行任务',           url: '/configure/scheduled-tasks' },
+  { id: 'more',        no: '19', name: '「更多」与管理中心', url: '/more' },
+  { id: 'audit',       no: '20', name: '对话审计与管理员',   url: '/admin/conversation-history' },
 ];
 
 const NOTES = {
-  list: '3 列宽卡彻底消除标题截断；工具条一行收齐并新增「问数方式」筛选；每卡 ≤ 1 个模式徽标；「查看数据」直达数据集页；虚线创建卡一眼区分。',
-  create: '760px 决策弹窗：不可逆提示前置顶部；左右对比卡加入可视化引擎示意与 3 条硬边界；底部明确提示「将以 XX 模式创建」；支持 Esc 关闭。',
-  overview: '双模式原生概览！切换上方「普通问数 / 口径问数」可看到：口径模式直接呈现「口径四步总进度 + 选表目录」，彻底消除概览失忆。',
-  empty: '收拢 5 个竞争入口为「左侧大拖放区 + 右侧双通道卡片」，数据源连接状态压为顶部一行；导入历史按需展开。',
-  fields: '彻底取消「弹窗套向导」和底部伪聊天框！整页内联 Master-Detail：左表进度，右字段语义类型（文本/整数/日期）、事实/维度角色与 AI 推荐理由。',
-  prepare: '双模式自适应 Step 2！普通模式突出事实表时间窗口 + 可选文档；口径模式将「业务文档上传 + 可视化绑定适用表」升为核心引擎，告别手写「适用模型：xx」。',
-  chat: '世界级 Agent 协作体验：里程碑过程轨 + 意图胶囊（零 Prompt 泄漏）+ 人话版 N──1 确认卡 + 402 优雅内联重试 + 完成态直连画布 Diff。',
-  graph: '干掉画布中央大黄卡与卡片底黄条！对象目录默认展开（关联建议收进左栏）；候选关系以「幽灵虚线」直接画在画布上就地采纳；订单正确标为「事实」。',
-  rules: '空态教写法并折叠代码骨架；满态改「左 6 小节分组清单 + 右原文与影响详情」，修复截断与内部引擎路线图措辞。',
-  coach: '铺满主区的等高双栏工作区：左列「批量提问 → 优先级待处理队列 → SQL Dry-Plan 核对」，右列去重后的「问答示例库与首页推荐」。',
-  views: '正文锁定 ≥640px 清晰阅读，右侧 360px 独立上下文抽屉：仅加载本视图相关对话，平台动作渲染为意图胶囊，引用原文紧贴输入框。',
-  caliber: '口径工坊核心升级：总览改单行汇总 + 4 段进度轨 + 唯一主按钮；核对页新增右侧「文档原文高亮溯源」；验证页双栏对比「口径要求 vs 编译 WHERE」。',
-  review: '语义对象优先：彻底隐藏 .gitignore / .gitkeep / AGENTS.md 至工程尾栏；顶栏/画布/审阅单计数统一；口径模式合并为单一发布门禁台，零双重跳转！',
-  ask: '端到端问数闭环：从指定库进入锁定本库推荐问题；修复过程前言顺序；回答底部新增「语义/口径溯源条」+ 管理员一键「调优此题」回流建模。',
+  list: '专题一：3 列宽卡彻底消除标题截断；工具条一行收齐「问数方式」筛选；每卡 ≤ 1 个模式徽标（仅普通问数 / 口径问数）；左侧全站导航含搜索、相对时间与大写头像去重。',
+  create: '专题一：760px 决策弹窗：不可逆提示前置顶部；左右对比卡清晰说明普通问数与口径问数边界（零 SQL/Cube 底层黑话）；支持 Esc 关闭。',
+  overview: '专题一 & 六：双模式原生概览！普通模式展示数据集业务说明副标题 + 「待发布变更」动态，右侧发布卡为「查看工程快照」消除三处重复「审阅草稿」；口径模式呈现口径四步进度与选表目录。',
+  empty: '专题四：可切换空库接入 / 固定 5 列数据集表（带业务说明副标题）/ 数据预览（默认 50 行、20/50/100 切换、语义中文列类型与默认隐藏系统主键 id）。',
+  fields: '专题二：彻底取消「弹窗套向导」和底部伪聊天框！整页内联 Master-Detail：左表进度，右字段语义类型（文本/整数/日期）、事实/维度角色与 AI 推荐理由。',
+  prepare: '专题二 & 三：双模式自适应 Step 2！普通模式突出事实表时间窗口 + 可选文档；口径模式将「业务文档上传 + 可视化绑定适用表」升为核心引擎，告别手写「适用模型：xx」。',
+  chat: '专题二：世界级 Agent 协作体验：里程碑过程轨 + 意图胶囊（零 Prompt 泄漏）+ 人话版 N──1 确认卡 + 402 优雅内联重试 + 完成态直连画布 Diff。',
+  graph: '专题二：干掉画布中央大黄卡与卡片底黄条！对象目录默认展开；候选关系以「幽灵虚线」直接画在画布上就地采纳；订单正确标为「事实」。',
+  rules: '专题二：空态教写法并折叠代码骨架；满态改「左 6 小节分组清单 + 右原文与影响详情」，修复截断与内部路线图措辞。',
+  coach: '专题二：铺满主区的等高双栏工作区：左列「批量提问 → 优先级待处理队列 → 执行计划核对」，右列去重后的「问答示例库与首页推荐」。',
+  views: '专题二：正文锁定 ≥640px 清晰阅读，右侧 360px 独立上下文抽屉：仅加载本视图相关对话，平台动作渲染为意图胶囊，引用原文紧贴输入框。',
+  caliber: '专题三：口径工坊核心升级：总览改单行汇总 + 4 段进度轨 + 唯一主按钮；核对页新增右侧「文档原文高亮溯源」；验证页双栏对比「口径要求 vs 实际筛选条件」。',
+  review: '专题二 & 三：语义对象优先：彻底隐藏 .gitignore / .gitkeep / AGENTS.md 至工程尾栏；顶栏/画布/审阅单计数统一；口径模式合并为单一发布门禁台，零双重跳转！',
+  ask: '专题四 & 五：覆盖首页新手引导、对话执行过程（折叠重试 + 柔和琥珀「已重试」+ 统一下载与 Python 产物条）与净化后的工具详情抽屉（彻底剥离内部 LLM 提示词；按决策不堆砌 F36）。',
+  dashboards: '专题六：自绘 DashboardSelectMenu 彻底消除 Chromium 双箭头与偏移；无图封面收紧至 164px（1080p 首屏可见两行）；已发布查看页隐藏底部面板自检条并放宽至 1760px。',
+  datasources: '专题六：补齐桌面端「‹ 返回知识库」回退链路；创建人同账号去重；行操作统一文字风格；添加连接弹窗「更多连接选项」替换为旋转 SVG 箭头。',
+  kbLongTail: '专题六：工程目录去除重复分组前缀（保留 title 完整路径）；成员页去重并降级「+ 邀请成员」为次按钮；设置页事实表时间范围为无时间表补充中文说明与柔化「查看说明」。',
+  scheduled: '专题七：收紧预告态卡片高度与留白比例，新增 3 项轻量能力预告标签（定时取数与日报 / 指标异动关注 / 按周月复盘），左基线与全站管理页对齐。',
+  more: '专题八：统一浅灰渐变画布、1280px 左基线与「更多 > …」对齐面包屑；重构公共知识库（行内确认替代 window.confirm + 版本/范围胶囊）；修复 BI 按钮下划线、模型表头对齐与红色删除态。',
+  audit: '专题八：用户对话历史替换为自绘 HistorySelectMenu（36px 精准对齐、零原生黑三角）、少行贴合内容高度；全站对话审计与全局管理员统一大写头像 A 并去重 admin / admin。',
 };
 
 const SUB_CONFIG = {
+  empty: [
+    { k: 'list',    label: '数据集列表（5列）' },
+    { k: 'preview', label: '数据预览（50行+隐藏id）' },
+    { k: 'empty',   label: '空库数据接入' },
+  ],
   chat: [
     { k: 'running', label: '① 运行中·过程轨' },
     { k: 'hitl',    label: '② HITL 关系确认卡' },
@@ -1013,7 +1047,36 @@ const SUB_CONFIG = {
   caliber: [
     { k: 'overview', label: '总览·进度轨' },
     { k: 'review',   label: '核对·原文溯源' },
-    { k: 'verify',   label: '验证·WHERE对照' },
+    { k: 'verify',   label: '验证·条件对照' },
+  ],
+  ask: [
+    { k: 'home',         label: '① 首页·新手引导' },
+    { k: 'conversation', label: '② 对话过程与图表' },
+    { k: 'inspector',    label: '③ 工具详情抽屉' },
+  ],
+  dashboards: [
+    { k: 'library',   label: '看板列表（自绘筛选）' },
+    { k: 'published', label: '已发布宽屏查看页' },
+  ],
+  datasources: [
+    { k: 'list',  label: '数据源列表' },
+    { k: 'modal', label: '添加连接弹窗' },
+  ],
+  kbLongTail: [
+    { k: 'engineering', label: '工程与快照' },
+    { k: 'members',     label: '成员与权限' },
+    { k: 'settings',    label: '设置与时间范围' },
+  ],
+  more: [
+    { k: 'hub',      label: '更多总览' },
+    { k: 'publicKb', label: '公共知识库（行内确认）' },
+    { k: 'sync',     label: '数据同步 / BI 监控' },
+    { k: 'models',   label: '大模型服务' },
+  ],
+  audit: [
+    { k: 'history', label: '用户对话历史' },
+    { k: 'replay',  label: '只读回看抽屉' },
+    { k: 'admins',  label: '全局管理员' },
   ],
 };
 
@@ -1035,15 +1098,53 @@ function setSub(group, val) {
 }
 
 function kbName() {
-  return state.mode === 'NORMAL' ? '电商销售分析 · 演练库' : '视频业务口径 · 管控库';
+  return state.mode === 'NORMAL' ? '总部常规分析-本地复刻' : 'UI走查-口径问数';
+}
+
+function renderGlobalShell(activeNav, mainHtml) {
+  const nav = (key, label, icon, screenId) => `
+    <button class="sb-item ${activeNav === key ? 'active' : ''}" onclick="setScreen('${screenId}')">
+      <span style="width:16px;text-align:center;opacity:${activeNav === key ? 1 : .7}">${icon}</span>
+      <span>${label}</span>
+    </button>`;
+  return `
+    <div class="app-body" style="grid-template-columns:214px minmax(0,1fr)">
+      <aside class="app-sidebar" style="background:#F5F6FA;display:flex;flex-direction:column;">
+        <div style="padding:4px 8px 12px;display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;">
+          <span style="width:24px;height:24px;border-radius:7px;background:var(--indigo);color:#fff;display:grid;place-items:center;font-size:12px;">红</span>红海 DataAgent
+        </div>
+        <button class="ui-btn" style="width:100%;justify-content:flex-start;margin-bottom:8px;background:#fff;" onclick="setSub('ask','home');setScreen('ask')">✎ 新建对话</button>
+        ${nav('kb', '知识库', '▦', 'list')}
+        ${nav('dashboards', '仪表盘', '◔', 'dashboards')}
+        ${nav('scheduled', '例行任务', '◷', 'scheduled')}
+        ${nav('more', '更多', '⋯', 'more')}
+        <div class="sb-group" style="margin-top:12px;"><span>历史会话</span><span style="font-size:11px;opacity:.6;">⌕  ⋯</span></div>
+        <div style="font-size:10.5px;color:var(--faint);padding:2px 8px;">今天</div>
+        <button class="sb-item dim" onclick="setSub('ask','conversation');setScreen('ask')" style="justify-content:space-between;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">2026-05 至 10 月净销售额</span><span style="font-size:10.5px;color:var(--faint);flex:none;">8时前</span></button>
+        <div style="font-size:10.5px;color:var(--faint);padding:6px 8px 2px;">更早</div>
+        <button class="sb-item dim" onclick="setSub('ask','conversation');setScreen('ask')" style="justify-content:space-between;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">2025年各省订单数量</span><span style="font-size:10.5px;color:var(--faint);flex:none;">11/28</span></button>
+        <button class="sb-item dim" onclick="setSub('ask','inspector');setScreen('ask')" style="justify-content:space-between;"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">视频播放量按品类拆分</span><span style="font-size:10.5px;color:var(--faint);flex:none;">11/26</span></button>
+        <div style="margin-top:auto;padding-top:10px;border-top:1px solid var(--border);display:flex;align-items:center;gap:8px;padding-left:6px;">
+          <span style="width:28px;height:28px;border-radius:50%;background:#EEF0F8;color:var(--indigo);font-weight:700;font-size:12px;display:grid;place-items:center;">A</span>
+          <div style="min-width:0;flex:1;line-height:1.3;">
+            <div style="font-size:12px;font-weight:650;color:var(--ink);">admin</div>
+            <div style="font-size:10.5px;color:var(--muted);">全局管理员</div>
+          </div>
+          <span style="width:24px;height:24px;border-radius:50%;background:#fff;border:1px solid var(--border);display:grid;place-items:center;font-size:11px;color:var(--muted);">‹</span>
+        </div>
+      </aside>
+      <div class="app-main" style="background:linear-gradient(180deg,#F2F2F7 0%,#F5F6FA 100%);">
+        ${mainHtml}
+      </div>
+    </div>`;
 }
 
 function renderTopbar(activeKey) {
   const isCal = state.mode === 'CALIBER';
-  const draftCount = isCal ? 2 : 5;
+  const draftCount = isCal ? 2 : 1;
   const verHtml = isCal
     ? `<span class="ver-chip"><i class="dot-sm dot-warn"></i>尚未发布 · 2 项阻断</span>`
-    : `<span class="ver-chip"><i class="dot-sm dot-ok"></i>线上 v16</span>`;
+    : `<span class="ver-chip"><i class="dot-sm dot-ok"></i>已发布 v16</span>`;
 
   let rightActs = '';
   if (activeKey === 'fields' || activeKey === 'prepare') {
@@ -1057,7 +1158,7 @@ function renderTopbar(activeKey) {
       ${!isCal ? `<button class="ui-btn sm" onclick="setScreen('review')"><i class="dot-sm dot-ok"></i>模型检查</button>` : ''}
       <button class="ui-btn sm" onclick="setScreen('chat')">✦ 建模对话</button>
       <button class="ui-btn pri sm" onclick="setScreen('review')">${isCal ? '发布检查 · 2 阻断' : '审阅草稿 · ' + draftCount + ' 项'}</button>
-      ${!isCal ? `<button class="ui-btn sm" onclick="setScreen('ask')">去问数 →</button>` : ''}`;
+      ${!isCal ? `<button class="ui-btn sm" onclick="setSub('ask','conversation');setScreen('ask')">去问数 →</button>` : ''}`;
   }
 
   return `
@@ -1066,7 +1167,7 @@ function renderTopbar(activeKey) {
         <button class="ui-btn ghost sm" style="padding:0 6px" onclick="setScreen('list')">‹ 知识库</button>
         <span style="opacity:.4">/</span>
         <b>${kbName()}</b>
-        <span class="mode-chip"><i class="dot-sm dot-pri"></i>${isCal ? '口径管控 · Cube' : '探索分析 · SQL'}</span>
+        <span class="mode-chip"><i class="dot-sm dot-pri"></i>${isCal ? '口径问数' : '普通问数'}</span>
         ${verHtml}
       </div>
       <div class="topbar-right">${rightActs}</div>
@@ -1086,7 +1187,7 @@ function renderSidebar(activeKey) {
     <div class="sb-group"><span>口径工坊</span><span class="sb-draft-tag">2 阻断</span></div>
     ${item('caliber', '口径清单与验证', '☑', '2 表')}
     ${item('prepare', '文档与表绑定', '◫', '1 篇')}
-    ${item('review', '工程与快照', '⟨⟩')}
+    <button class="sb-item ${activeKey === 'engineering' ? 'active' : ''}" onclick="setSub('kbLongTail','engineering');setScreen('kbLongTail')"><span style="width:16px;text-align:center;opacity:.65">⟨⟩</span><span>工程</span></button>
     <button class="sb-fold-btn" onclick="state.caliberAuxOpen=!state.caliberAuxOpen;render()">
       <span>模型辅助（低频）</span><span>${state.caliberAuxOpen ? '▾' : '▸'}</span>
     </button>
@@ -1097,13 +1198,13 @@ function renderSidebar(activeKey) {
       ${item('views', '公共视图', '◩', '0', true)}
     ` : ''}
   ` : `
-    <div class="sb-group"><span>语义模型</span><span class="sb-draft-tag">5 处草稿</span></div>
-    ${item('graph', '关系图', '☍', '4')}
+    <div class="sb-group"><span>语义模型</span><span class="sb-draft-tag">1 处草稿</span></div>
+    ${item('graph', '关系图', '☍', '5')}
     ${item('rules', '业务规则', '☰', '33')}
-    ${item('coach', '问数优化', '◈', '2 待办')}
-    ${item('views', '公共视图', '◩', '3')}
-    ${item('prepare', '业务资料', '◫', '1')}
-    ${item('review', '工程与快照', '⟨⟩')}
+    ${item('coach', '问数优化', '◈', '2 待复核')}
+    ${item('views', '公共视图', '◩', '2')}
+    ${item('prepare', '资料', '◫', '1')}
+    <button class="sb-item ${activeKey === 'engineering' ? 'active' : ''}" onclick="setSub('kbLongTail','engineering');setScreen('kbLongTail')"><span style="width:16px;text-align:center;opacity:.65">⟨⟩</span><span>工程</span></button>
   `;
 
   return `
@@ -1111,11 +1212,11 @@ function renderSidebar(activeKey) {
       <div class="sb-group"><span>工作区</span></div>
       ${item('overview', '概览', '◰')}
       <div class="sb-group"><span>数据</span></div>
-      ${item('empty', '数据集', '▦', isCal ? '2' : '4')}
+      ${item('empty', '数据集', '▦', isCal ? '2' : '5')}
       ${semanticSection}
       <div class="sb-group"><span>协作与管理</span></div>
-      <button class="sb-item" onclick="setScreen('overview')"><span style="width:16px;text-align:center;opacity:.65">⚿</span><span>成员与权限</span><span class="cnt">3</span></button>
-      <button class="sb-item" onclick="setScreen('create')"><span style="width:16px;text-align:center;opacity:.65">⚙</span><span>设置 · 模式说明</span></button>
+      <button class="sb-item ${activeKey === 'members' ? 'active' : ''}" onclick="setSub('kbLongTail','members');setScreen('kbLongTail')"><span style="width:16px;text-align:center;opacity:.65">⚿</span><span>成员与权限</span><span class="cnt">1</span></button>
+      <button class="sb-item ${activeKey === 'settings' ? 'active' : ''}" onclick="setSub('kbLongTail','settings');setScreen('kbLongTail')"><span style="width:16px;text-align:center;opacity:.65">⚙</span><span>设置</span></button>
     </aside>`;
 }
 
@@ -1127,33 +1228,16 @@ function renderScreen() {
   if (s === 'list') {
     const cards = [
       { name: '总部常规分析-本地复刻', mode: 'NORMAL', desc: '线上总部常规分析已发布 v15 的本地演练，含收入、会员与渠道 5 张核心表。', status: '已发布 v16 · 可管理', ok: true, meta: '5 个数据集 · bob · 11月22日', cta: '开始提问', target: 'ask' },
-      { name: '电商销售分析 · 演练库', mode: 'NORMAL', desc: '订单、订单明细、商品、客户四表星型模型，含 GMV、客单价、复购率规则。', status: '已发布 v7 · 5 处草稿', ok: true, meta: '4 个数据集 · admin · 11月28日', cta: '开始提问', target: 'ask' },
-      { name: '视频业务口径 · 管控库', mode: 'CALIBER', desc: '基于《视频口径手册.md》逐条审核的预聚合结果表，仅按核查口径取数。', status: '尚未发布 · 2 项阻断', ok: false, meta: '2 个数据集 · bob · 11月27日', cta: '继续完成口径', target: 'caliber' },
+      { name: '端到端验证-电商-1130-2', mode: 'NORMAL', desc: '订单、订单明细、商品、客户四表星型模型，含 GMV、客单价、复购率规则。', status: '已发布 v1 · 可管理', ok: true, meta: '4 个数据集 · admin · 11月30日', cta: '开始提问', target: 'ask' },
+      { name: 'UI走查-口径问数', mode: 'CALIBER', desc: '基于《视频口径手册.md》逐条审核的预聚合结果表，严格按认证口径取数。', status: '已发布 v1 · 可管理', ok: true, meta: '2 个数据集 · bob · 11月27日', cta: '进入口径工坊', target: 'caliber' },
       { name: '曜境零售-全渠道经营样板', mode: 'NORMAL', desc: '合成演示数据：覆盖收入、毛利、目标、区域、渠道与商品的经营看板。', status: '已发布 v1 · 可管理', ok: true, meta: '4 个数据集 · bob · 11月16日', cta: '开始提问', target: 'ask' },
-      { name: '财务月报口径 · 审计专库', mode: 'CALIBER', desc: '财报预统计汇总宽表，严格按审计口径清单经双人核对与验证后发布。', status: '已发布 v3 · 全部就绪', ok: true, meta: '3 个数据集 · bob · 11月20日', cta: '开始提问', target: 'ask' },
+      { name: '财务月报口径 · 审计专库', mode: 'CALIBER', desc: '财报预统计汇总宽表，严格按审计口径清单经核对与验证后发布。', status: '尚未发布 · 2 项阻断', ok: false, meta: '3 个数据集 · bob · 11月20日', cta: '继续完成口径', target: 'caliber' },
     ];
-    return `
-      <div class="app-body" style="grid-template-columns:206px minmax(0,1fr)">
-        <aside class="app-sidebar" style="background:#F5F6FA;">
-          <div style="padding:4px 8px 14px;display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;">
-            <span style="width:24px;height:24px;border-radius:7px;background:var(--indigo);color:#fff;display:grid;place-items:center;font-size:12px;">红</span>红海 DataAgent
-          </div>
-          <button class="ui-btn" style="width:100%;justify-content:flex-start;margin-bottom:10px;" onclick="setScreen('ask')">✎ 新建对话</button>
-          <button class="sb-item active" onclick="setScreen('list')">▦ 知识库</button>
-          <button class="sb-item" onclick="setScreen('ask')">◔ 仪表盘</button>
-          <button class="sb-item" onclick="setScreen('empty')">◷ 例行任务</button>
-          <div style="margin:10px 8px;padding:8px 10px;border-radius:8px;background:#EEF2FF;font-size:11.5px;color:#4338CA;line-height:1.5;">
-            <b>IA 收敛：</b>移除全局冗余「语义模型」一级入口，建模统一归属知识库内。
-          </div>
-          <div class="sb-group"><span>最近会话</span></div>
-          <button class="sb-item dim" onclick="setScreen('ask')">2026-05 至 10 月净销售额</button>
-          <button class="sb-item dim" onclick="setScreen('ask')">各省咪咕视频会员排名</button>
-        </aside>
-        <div class="app-main">
+    return renderGlobalShell('kb', `
           <div class="pg-head">
             <div><h1>知识库</h1><p>管理业务数据与语义口径，选择知识库开始问数</p></div>
             <div class="pg-acts">
-              <button class="ui-btn">数据源管理</button>
+              <button class="ui-btn" onclick="setScreen('datasources')">数据源管理</button>
               <button class="ui-btn pri" onclick="setScreen('create')">＋ 创建知识库</button>
             </div>
           </div>
@@ -1165,9 +1249,9 @@ function renderScreen() {
               <span style="padding:4px 10px;color:var(--faint);">仅使用 0</span>
             </div>
             <div style="margin-left:auto;display:flex;gap:6px;">
-              <button class="ui-btn sm">方式 · 全部 ▾</button>
-              <button class="ui-btn sm">状态 · 全部 ▾</button>
-              <button class="ui-btn sm">最近创建 ▾</button>
+              <button class="ui-btn sm">方式 · 全部 ⌄</button>
+              <button class="ui-btn sm">状态 · 全部 ⌄</button>
+              <button class="ui-btn sm">最近创建 ⌄</button>
             </div>
           </div>
           <div style="padding:4px 24px 24px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;">
@@ -1186,7 +1270,7 @@ function renderScreen() {
                 <div style="font-size:12.5px;color:var(--ink-2);line-height:1.6;flex:1;">${c.desc}</div>
                 <div style="font-size:11.5px;color:var(--faint);">${c.meta}</div>
                 <div style="display:flex;align-items:center;justify-content:space-between;padding-top:10px;border-top:1px solid var(--border);">
-                  <button class="ui-btn ghost sm" onclick="event.stopPropagation();setMode('${c.mode}');setScreen('empty')">查看数据集 ›</button>
+                  <button class="ui-btn ghost sm" onclick="event.stopPropagation();setMode('${c.mode}');setSub('empty','list');setScreen('empty')">查看数据集 ›</button>
                   <button class="ui-btn sm" style="color:${c.mode==='CALIBER'?'var(--teal)':'var(--indigo)'};border-color:${c.mode==='CALIBER'?'var(--teal-line)':'var(--indigo-line)'}" onclick="event.stopPropagation();setMode('${c.mode}');setScreen('${c.target}')">${c.cta}</button>
                 </div>
               </div>
@@ -1197,8 +1281,7 @@ function renderScreen() {
               <span style="font-size:12px;">上传 Excel / CSV 或关联数据库</span>
             </button>
           </div>
-        </div>
-      </div>`;
+    `);
   }
 
   // 02: CREATE DECISION MODAL
@@ -1238,15 +1321,15 @@ function renderScreen() {
                     <!-- NORMAL card -->
                     <div onclick="setMode('NORMAL')" style="cursor:pointer;border:${!isCal?'1.5px solid var(--indigo)':'1px solid var(--border-strong)'};background:${!isCal?'#F8F9FF':'#fff'};border-radius:12px;padding:15px;box-shadow:${!isCal?'inset 3.5px 0 0 var(--indigo)':'none'};">
                       <div style="display:flex;align-items:center;justify-content:space-between;">
-                        <b style="font-size:14.5px;color:${!isCal?'var(--indigo)':'var(--ink)'}">☍ 普通问数（探索分析）</b>
+                        <b style="font-size:14.5px;color:${!isCal?'var(--indigo)':'var(--ink)'}">☍ 普通问数</b>
                         <span style="width:18px;height:18px;border-radius:50%;border:1.5px solid ${!isCal?'var(--indigo)':'var(--border-strong)'};background:${!isCal?'var(--indigo)':'transparent'};color:#fff;display:grid;place-items:center;font-size:11px;">${!isCal?'✓':''}</span>
                       </div>
                       <div style="margin:10px 0;padding:8px 10px;border-radius:8px;background:#fff;border:1px solid var(--border);font:500 11px/1.5 var(--mono);color:var(--indigo);display:flex;align-items:center;justify-content:space-between;">
-                        <span>订单 ── 客户 / 商品</span><span>→ 灵活 SQL</span>
+                        <span>订单 ── 客户 / 商品</span><span>→ 自由分析</span>
                       </div>
                       <p style="margin:0 0 10px;font-size:12px;color:var(--ink-2);">适合<b>业务明细表</b>与多表关联探索，支持自由追问、下钻与复杂分析。</p>
                       <div style="font-size:11.8px;color:var(--muted);line-height:1.85;border-top:1px solid var(--border);padding-top:8px;">
-                        ✓ 支持跨表 JOIN、窗口计算与自由追问<br>
+                        ✓ 支持多表关联、指标对比与自由追问<br>
                         ✓ 主工作台：关系图 + 业务规则 + 问数优化<br>
                         ✓ 发布门槛低，建模后即可快速试问
                       </div>
@@ -1254,16 +1337,16 @@ function renderScreen() {
                     <!-- CALIBER card -->
                     <div onclick="setMode('CALIBER')" style="cursor:pointer;border:${isCal?'1.5px solid var(--teal)':'1px solid var(--border-strong)'};background:${isCal?'#F3FBFA':'#fff'};border-radius:12px;padding:15px;box-shadow:${isCal?'inset 3.5px 0 0 var(--teal)':'none'};">
                       <div style="display:flex;align-items:center;justify-content:space-between;">
-                        <b style="font-size:14.5px;color:${isCal?'var(--teal)':'var(--ink)'}">☑ 口径问数（强管控）</b>
+                        <b style="font-size:14.5px;color:${isCal?'var(--teal)':'var(--ink)'}">☑ 口径问数</b>
                         <span style="width:18px;height:18px;border-radius:50%;border:1.5px solid ${isCal?'var(--teal)':'var(--border-strong)'};background:${isCal?'var(--teal)':'transparent'};color:#fff;display:grid;place-items:center;font-size:11px;">${isCal?'✓':''}</span>
                       </div>
                       <div style="margin:10px 0;padding:8px 10px;border-radius:8px;background:#fff;border:1px solid var(--border);font:500 11px/1.5 var(--mono);color:var(--teal);display:flex;align-items:center;justify-content:space-between;">
-                        <span>业务文档 → 口径清单</span><span>→ 认证 Cube</span>
+                        <span>业务文档 → 口径清单</span><span>→ 认证口径</span>
                       </div>
-                      <p style="margin:0 0 10px;font-size:12px;color:var(--ink-2);">适合<b>预聚合结果表 / 月报汇总表</b>，要求 100% 严守审批口径、拒绝随意拼凑 SQL。</p>
+                      <p style="margin:0 0 10px;font-size:12px;color:var(--ink-2);">适合<b>预聚合结果表 / 月报汇总表</b>，要求 100% 严守审批口径、按核定清单取数。</p>
                       <div style="font-size:11.8px;color:var(--muted);line-height:1.85;border-top:1px solid var(--border);padding-top:8px;">
-                        ✓ 问数仅走核查过的 Cube，杜绝口径算错<br>
-                        ✓ 主工作台：起草 → 逐条核对 → 无执行验证<br>
+                        ✓ 问数严格按核查通过的口径取数，杜绝算错<br>
+                        ✓ 主工作台：起草 → 逐条核对 → 离线验证<br>
                         ! 硬门禁：每张表口径全部通过验证才可发布
                       </div>
                     </div>
@@ -1271,7 +1354,7 @@ function renderScreen() {
                 </div>
               </div>
               <div style="padding:14px 24px;background:var(--surface-sub);border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
-                <span style="font-size:12.5px;color:var(--muted);">将以 <b style="color:var(--pri)">${isCal?'口径问数（强管控）':'普通问数（探索分析）'}</b> 模式创建</span>
+                <span style="font-size:12.5px;color:var(--muted);">将以 <b style="color:var(--pri)">${isCal?'口径问数':'普通问数'}</b> 方式创建</span>
                 <div style="display:flex;gap:8px;">
                   <button class="ui-btn" onclick="setScreen('list')">取消</button>
                   <button class="ui-btn pri" onclick="setScreen('empty')">创建并添加数据 →</button>
@@ -1340,7 +1423,7 @@ function renderScreen() {
           <div class="ui-card" style="padding:16px;">
             <b style="font-size:13.5px;display:block;margin-bottom:8px;">知识库配置</b>
             <div style="font-size:12px;color:var(--muted);line-height:2;">
-              问数引擎：<b style="color:var(--teal)">口径问数（Cube Only）</b><br>
+              问数方式：<b style="color:var(--teal)">口径问数（按认证口径取数）</b><br>
               业务文档：1 篇已绑定 · 1 表待绑<br>
               成员与权限：bob（管理）· 共 3 人
             </div>
@@ -1348,9 +1431,9 @@ function renderScreen() {
         </div>
       </div>` : `
       <div class="health-strip">
-        <span style="display:inline-flex;align-items:center;gap:6px;"><i class="dot-sm dot-ok"></i><b>数据已就绪</b> · 4 张表 / 27 字段</span>
+        <span style="display:inline-flex;align-items:center;gap:6px;"><i class="dot-sm dot-ok"></i><b>数据已就绪</b> · 5 张表</span>
         <span class="health-sep"></span>
-        <span style="display:inline-flex;align-items:center;gap:6px;"><i class="dot-sm dot-pri"></i><b>语义草稿</b> · 5 处语义改动待审阅</span>
+        <span style="display:inline-flex;align-items:center;gap:6px;"><i class="dot-sm dot-pri"></i><b>语义模型</b> · 1 处草稿待审阅</span>
         <span class="health-sep"></span>
         <span style="display:inline-flex;align-items:center;gap:6px;"><i class="dot-sm dot-ok"></i><b>问数已启用</b> · 线上 v16</span>
         <button class="ui-btn ghost sm" style="margin-left:auto" onclick="setScreen('review')">查看变更 ›</button>
@@ -1358,68 +1441,138 @@ function renderScreen() {
       <div style="padding:0 24px 24px;display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:16px;flex:1;">
         <div style="display:flex;flex-direction:column;gap:14px;">
           <div class="ui-card">
-            <div class="ui-card-head"><h3>数据集与语义覆盖（4）</h3><div class="r"><button class="ui-btn ghost sm" onclick="setScreen('empty')">查看全部 ›</button></div></div>
+            <div class="ui-card-head"><h3>数据集 · 5 个</h3><div class="r"><button class="ui-btn ghost sm" onclick="setSub('empty','list');setScreen('empty')">查看全部 ›</button></div></div>
             <table class="spec-table" style="border:0;border-radius:0;box-shadow:none;">
-              <thead><tr><th>数据表</th><th>表角色</th><th>字段</th><th>说明覆盖</th><th>关系</th></tr></thead>
+              <thead><tr><th>数据集</th><th>字段</th><th>字段说明</th><th>操作</th></tr></thead>
               <tbody>
-                <tr><td><b>订单</b></td><td><span class="ui-pill pri">事实表</span></td><td>6</td><td><span style="color:var(--ok)">6/6 已覆盖</span></td><td>2 条关联</td></tr>
-                <tr><td><b>订单明细</b></td><td><span class="ui-pill pri">事实表</span></td><td>7</td><td><span style="color:var(--ok)">7/7 已覆盖</span></td><td>2 条关联</td></tr>
-                <tr><td><b>客户</b></td><td><span class="ui-pill">维度表</span></td><td>7</td><td><span style="color:var(--ok)">7/7 已覆盖</span></td><td>1 条关联</td></tr>
-                <tr><td><b>商品</b></td><td><span class="ui-pill">维度表</span></td><td>7</td><td><span style="color:var(--warn)">5/7 缺 2 项</span></td><td>1 条关联</td></tr>
+                <tr><td><b>sync_hhweb_2026_lzgx_kpi_index_m</b><div style="font-size:11px;color:var(--muted);">2026 年高质构效月报，按产品、指标和统计周期获取指标值…</div></td><td>12</td><td><span style="color:var(--ok)">已覆盖</span></td><td><button class="ui-btn ghost sm" onclick="setSub('empty','preview');setScreen('empty')">查看 ›</button></td></tr>
+                <tr><td><b>sync_hhweb_game_pay_user_split_2026_m</b><div style="font-size:11px;color:var(--muted);">咪咕游戏付费用户拆分月报，包含订购用户、付费用户、新增及不同…</div></td><td>17</td><td><span style="color:var(--ok)">已覆盖</span></td><td><button class="ui-btn ghost sm" onclick="setSub('empty','preview');setScreen('empty')">查看 ›</button></td></tr>
+                <tr><td><b>sync_hhweb_cmread_fee_active_split_m</b><div style="font-size:11px;color:var(--muted);">咪咕悦看（数媒）付费用户拆分月报，按省份、业务、渠道和支付维…</div></td><td>16</td><td><span style="color:var(--ok)">已覆盖</span></td><td><button class="ui-btn ghost sm" onclick="setSub('empty','preview');setScreen('empty')">查看 ›</button></td></tr>
               </tbody>
             </table>
           </div>
           <div class="ui-card">
-            <div class="ui-card-head"><h3>最近语义动态（过滤底层 Git 噪音）</h3><div class="r"><span class="ui-pill pri">5 处未发布</span></div></div>
+            <div class="ui-card-head"><h3>当前草稿变更</h3><div class="r"><span class="ui-pill pri">1 处待发布变更</span><button class="ui-btn sm" style="margin-left:8px" onclick="setScreen('review')">审阅草稿 ›</button></div></div>
             <div style="padding:6px 16px;">
               <div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);font-size:12.5px;">
-                <i class="dot-sm dot-pri"></i><span style="flex:1"><b>关系提议</b>：订单明细.product_id → 商品.product_id（多对一）</span><span class="ui-pill warn">待确认</span>
-              </div>
-              <div style="display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);font-size:12.5px;">
-                <i class="dot-sm dot-pri"></i><span style="flex:1"><b>业务规则</b>：新增「GMV / 客单价 / 复购率」3 条指标口径</span><span class="ui-pill pri">草稿</span>
+                <i class="dot-sm dot-pri"></i><span class="ui-pill pri">模型</span><span style="flex:1"><b>sync_hhweb_2026_cmread_fee_active_split_m</b></span><span style="color:var(--muted);font-size:11.5px;">1 个文件</span><span class="ui-pill pri">草稿</span>
               </div>
               <div style="display:flex;align-items:center;gap:10px;padding:9px 0;font-size:12.5px;">
-                <i class="dot-sm dot-ok"></i><span style="flex:1"><b>线上发布</b>：v16 已发布（14 条问答示例生效中）</span><span style="color:var(--faint)">11月25日</span>
+                <i class="dot-sm dot-warn"></i><span class="ui-pill warn">问数优化</span><span style="flex:1"><b>2 条问答待复核（发布时暂缓生效）</b></span><span class="ui-pill warn">待复核</span>
               </div>
             </div>
           </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:14px;">
           <div class="ui-card" style="padding:16px;">
-            <b style="font-size:13.5px;">语义资产概览</b>
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px;">
-              <div onclick="setScreen('rules')" style="cursor:pointer;padding:10px;border-radius:8px;background:var(--surface-sub);"><b style="font-size:18px;display:block">33</b><span style="font-size:11.5px;color:var(--muted)">业务规则</span></div>
-              <div onclick="setScreen('views')" style="cursor:pointer;padding:10px;border-radius:8px;background:var(--surface-sub);"><b style="font-size:18px;display:block">3</b><span style="font-size:11.5px;color:var(--muted)">公共视图</span></div>
-              <div onclick="setScreen('coach')" style="cursor:pointer;padding:10px;border-radius:8px;background:var(--surface-sub);"><b style="font-size:18px;display:block">14</b><span style="font-size:11.5px;color:var(--muted)">已验证问答</span></div>
-              <div onclick="setScreen('chat')" style="cursor:pointer;padding:10px;border-radius:8px;background:var(--warn-soft);"><b style="font-size:18px;display:block;color:var(--warn)">3</b><span style="font-size:11.5px;color:var(--warn)">待确认项</span></div>
-            </div>
+            <b style="font-size:13.5px;display:block;margin-bottom:6px;">发布</b>
+            <div style="font-size:12px;color:var(--muted);line-height:1.7;">1 项语义草稿变更待审阅。</div>
+            <button class="ui-btn sm" style="margin-top:10px;" onclick="setSub('kbLongTail','engineering');setScreen('kbLongTail')">查看工程快照 ›</button>
           </div>
           <div class="ui-card" style="padding:16px;">
-            <b style="font-size:13.5px;display:block;margin-bottom:8px;">连接与协作</b>
-            <div style="font-size:12px;color:var(--muted);line-height:2;">
-              数据源：本地上传（4 张表）<br>
-              问数引擎：<b style="color:var(--indigo)">普通问数（SQL + 语义层）</b><br>
-              创建者：admin · 成员 3 人
-            </div>
+            <b style="font-size:13.5px;display:block;margin-bottom:6px;">成员与权限</b>
+            <div style="font-size:12px;color:var(--muted);line-height:1.7;">创建者 bob · 你的角色为「管理」。</div>
+            <button class="ui-btn sm" style="margin-top:10px;" onclick="setSub('kbLongTail','members');setScreen('kbLongTail')">管理成员</button>
+          </div>
+          <div class="ui-card" style="padding:16px;">
+            <b style="font-size:13.5px;display:block;margin-bottom:6px;">数据源 <span class="ui-pill" style="margin-left:4px;">已关联</span></b>
+            <div style="font-size:12px;color:var(--muted);line-height:1.7;">总部常规分析 · 本地模拟 MySQL · 已关联 5 张表</div>
+            <button class="ui-btn sm" style="margin-top:10px;" onclick="setScreen('datasources')">↻ 检测连接</button>
           </div>
         </div>
       </div>`;
     return `${renderTopbar('overview')}<div class="app-body">${renderSidebar('overview')}<div class="app-main">
-      <div class="pg-head"><div><h1>概览</h1><p>${isCal?'按业务文档逐表核对并验证口径，全部通过后发布上线':'管理数据集、语义关系、业务规则与已发布版本'}</p></div>
-      <div class="pg-acts"><button class="ui-btn ghost sm">复制链接</button><button class="ui-btn sm" onclick="setScreen('review')">查看审阅单</button></div></div>
+      <div class="pg-head"><div><h1>概览</h1><p>${isCal?'按业务文档逐表核对并验证口径，全部通过后发布上线':'线上总部常规分析已发布 v15 的本地演练，数据均为模拟。'}</p></div>
+      <div class="pg-acts"><button class="ui-btn sm">✎ 编辑说明</button></div></div>
       ${body}
     </div></div>`;
   }
 
-  // 04: EMPTY DATA INTAKE
+  // 04: DATASETS & PREVIEW (empty | list | preview)
   if (s === 'empty') {
+    const sub = state.sub.empty || 'list';
+    if (sub === 'preview') {
+      return `${renderTopbar('empty')}<div class="app-body">${renderSidebar('empty')}<div class="app-main">
+        <div class="pg-head">
+          <div>
+            <h1>sync_hhweb_2026_lzgx_kpi_index_m</h1>
+            <p>2026 年高质构效月报 · 来自「总部常规分析 · 本地模拟 MySQL」 · 12 字段</p>
+          </div>
+          <div class="pg-acts">
+            <button class="ui-btn sm" onclick="setSub('empty','list')">← 返回数据集</button>
+            <button class="ui-btn sm">字段说明</button>
+          </div>
+        </div>
+        <div style="padding:0 24px 10px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;">
+          <span class="ui-pill pri">数据预览</span>
+          <span class="ui-pill">字段说明</span>
+          <span class="ui-pill">表信息</span>
+          <span style="margin-left:auto;color:var(--muted);">已隐藏系统主键 <code>id</code> · <a href="javascript:void(0)" style="color:var(--pri);text-decoration:none;font-weight:600;">显示</a></span>
+          <div style="display:flex;background:#fff;border:1px solid var(--border);padding:2px;border-radius:7px;font-size:11.5px;">
+            <span style="padding:2px 8px;color:var(--muted);">20 行</span>
+            <span style="padding:2px 8px;border-radius:5px;background:var(--pri-soft);color:var(--pri);font-weight:650;">50 行</span>
+            <span style="padding:2px 8px;color:var(--muted);">100 行</span>
+          </div>
+        </div>
+        <div style="padding:0 24px 24px;">
+          <div class="ui-card" style="overflow:auto;">
+            <table class="spec-table" style="border:0;border-radius:0;box-shadow:none;">
+              <thead>
+                <tr>
+                  <th>统计月份 <span class="ui-pill" style="margin-left:4px;font-size:10px;">日期文本</span></th>
+                  <th>产品名称 <span class="ui-pill" style="margin-left:4px;font-size:10px;">文本</span></th>
+                  <th>指标名称 <span class="ui-pill" style="margin-left:4px;font-size:10px;">文本</span></th>
+                  <th style="text-align:right">本期值 <span class="ui-pill" style="margin-left:4px;font-size:10px;">小数</span></th>
+                  <th style="text-align:right">累计完成率 <span class="ui-pill" style="margin-left:4px;font-size:10px;">百分比</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>2026-10</td><td>咪咕视频</td><td>付费活跃用户数</td><td style="text-align:right;font-variant-numeric:tabular-nums;">1,412.80</td><td style="text-align:right;font-variant-numeric:tabular-nums;">104.2%</td></tr>
+                <tr><td>2026-10</td><td>咪咕音乐</td><td>彩铃订购收入</td><td style="text-align:right;font-variant-numeric:tabular-nums;">892.45</td><td style="text-align:right;font-variant-numeric:tabular-nums;">98.6%</td></tr>
+                <tr><td>2026-10</td><td>咪咕快游</td><td>月度新增付费用户</td><td style="text-align:right;font-variant-numeric:tabular-nums;">345.10</td><td style="text-align:right;font-variant-numeric:tabular-nums;">111.5%</td></tr>
+                <tr><td>2026-09</td><td>咪咕视频</td><td>付费活跃用户数</td><td style="text-align:right;font-variant-numeric:tabular-nums;">1,368.20</td><td style="text-align:right;font-variant-numeric:tabular-nums;">101.8%</td></tr>
+              </tbody>
+            </table>
+            <div style="padding:9px 14px;border-top:1px solid var(--border);font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between;">
+              <span>已展示前 50 行样本数据（共 11 个业务列，已自动过滤物理前缀重复展示）</span>
+              <span>语义中文列类型 · 数值右对齐</span>
+            </div>
+          </div>
+        </div>
+      </div></div>`;
+    }
+    if (sub === 'list') {
+      return `${renderTopbar('empty')}<div class="app-body">${renderSidebar('empty')}<div class="app-main">
+        <div class="pg-head">
+          <div><h1>数据集</h1><p>共 5 个数据集 · 已关联「总部常规分析 · 本地模拟 MySQL」</p></div>
+          <div class="pg-acts">
+            <button class="ui-btn sm" onclick="setScreen('datasources')">关联数据库表</button>
+            <button class="ui-btn sm" onclick="setSub('empty','empty')">↑ 上传文件</button>
+          </div>
+        </div>
+        <div style="padding:0 24px 24px;">
+          <div class="ui-card" style="overflow:hidden;">
+            <table class="spec-table" style="border:0;border-radius:0;box-shadow:none;">
+              <thead><tr><th style="width:42%">数据集名称</th><th>来源</th><th>字段数</th><th>最近更新</th><th style="text-align:right">操作</th></tr></thead>
+              <tbody>
+                <tr style="cursor:pointer" onclick="setSub('empty','preview')"><td><b>sync_hhweb_2026_lzgx_kpi_index_m</b><div style="font-size:11.5px;color:var(--muted);">2026 年高质构效月报，按产品、指标和统计周期获取指标值</div></td><td>MySQL 关联</td><td>12</td><td>11/22</td><td style="text-align:right"><button class="ui-btn ghost sm">预览与字段 ›</button></td></tr>
+                <tr style="cursor:pointer" onclick="setSub('empty','preview')"><td><b>sync_hhweb_game_pay_user_split_2026_m</b><div style="font-size:11.5px;color:var(--muted);">咪咕游戏付费用户拆分月报，包含订购、付费、新增用户</div></td><td>MySQL 关联</td><td>17</td><td>11/22</td><td style="text-align:right"><button class="ui-btn ghost sm">预览与字段 ›</button></td></tr>
+                <tr style="cursor:pointer" onclick="setSub('empty','preview')"><td><b>sync_hhweb_music_order_users_2026_m</b><div style="font-size:11.5px;color:var(--muted);">按业务类型、支付方式、渠道、省份统计订购用户数</div></td><td>MySQL 关联</td><td>19</td><td>11/22</td><td style="text-align:right"><button class="ui-btn ghost sm">预览与字段 ›</button></td></tr>
+                <tr style="cursor:pointer" onclick="setSub('empty','preview')"><td><b>sync_hhweb_cmread_fee_active_split_m</b><div style="font-size:11.5px;color:var(--muted);">咪咕悦看（数媒）付费用户拆分月报</div></td><td>MySQL 关联</td><td>16</td><td>11/26</td><td style="text-align:right"><button class="ui-btn ghost sm">预览与字段 ›</button></td></tr>
+              </tbody>
+            </table>
+            <div style="padding:10px 16px;border-top:1px solid var(--border);font-size:11.5px;color:var(--muted);">固定 5 列紧凑布局 · 已移除底部重复占位导入卡片，导入动作收敛至页头</div>
+          </div>
+        </div>
+      </div></div>`;
+    }
     return `${renderTopbar('empty')}<div class="app-body">${renderSidebar('empty')}<div class="app-main">
       <div class="pg-head"><div><h1>数据集</h1><p>共 0 个数据集 · 先接入业务数据，系统将自动识别字段与表角色</p></div>
-      <div class="pg-acts"><button class="ui-btn ghost sm">导入记录</button><button class="ui-btn sm">数据源管理</button></div></div>
+      <div class="pg-acts"><button class="ui-btn ghost sm">导入记录</button><button class="ui-btn sm" onclick="setScreen('datasources')">数据源管理</button></div></div>
       <div class="health-strip" style="margin-bottom:16px;">
         <i class="dot-sm dot-muted"></i><span><b>数据源连接</b> · 尚未关联外部数据库</span>
         <span style="color:var(--muted);font-size:12px;margin-left:auto;">保留原始数据在库中，按需同步结构</span>
-        <button class="ui-btn sm">关联数据源</button>
+        <button class="ui-btn sm" onclick="setScreen('datasources')">关联数据源</button>
       </div>
       <div style="padding:0 24px 24px;display:grid;grid-template-columns:1.25fr 1fr;gap:16px;flex:1;">
         <div style="border:1.5px dashed var(--pri-line);border-radius:16px;background:linear-gradient(180deg,#fff,var(--surface-sub));display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:30px;text-align:center;">
@@ -1430,8 +1583,8 @@ function renderScreen() {
         </div>
         <div style="display:flex;flex-direction:column;gap:12px;">
           <div class="ui-card" style="padding:18px;flex:1;display:flex;flex-direction:column;justify-content:center;gap:8px;">
-            <div style="display:flex;align-items:center;justify-content:space-between;"><b>关联已有数据库表</b><button class="ui-btn sm">去关联 ›</button></div>
-            <p style="margin:0;font-size:12.5px;color:var(--muted);">直连 MySQL / StarRocks / PostgreSQL，直接拉取表结构与采样，无需重复搬运数据。</p>
+            <div style="display:flex;align-items:center;justify-content:space-between;"><b>关联已有数据库表</b><button class="ui-btn sm" onclick="setScreen('datasources')">去关联 ›</button></div>
+            <p style="margin:0;font-size:12.5px;color:var(--muted);">直连业务数据库（MySQL / Doris），直接拉取表结构与采样，无需重复搬运数据。</p>
           </div>
           <div class="ui-card" style="padding:18px;flex:1;display:flex;flex-direction:column;justify-content:center;gap:8px;">
             <div style="display:flex;align-items:center;justify-content:space-between;"><b>没有现成数据？用内置样板</b><button class="ui-btn sm" onclick="setScreen('fields')">载入电商样板</button></div>
@@ -1876,7 +2029,7 @@ function renderScreen() {
           <div class="ui-card" style="padding:16px;">
             <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
               <b style="font-size:13.5px;">批量添加高频业务问题</b>
-              <span style="font-size:11.5px;color:var(--faint);">每行一道，最多 10 道 · 仅检查 SQL 计划，不扫描大表</span>
+              <span style="font-size:11.5px;color:var(--faint);">每行一道，最多 10 道 · 仅检查查询计划，不扫描大表</span>
             </div>
             <div style="border:1px solid var(--border-strong);border-radius:9px;padding:10px 12px;min-height:74px;font-size:12.5px;color:var(--muted);">例如：2026年10月各省咪咕视频在订会员数排名前五？</div>
             <div style="display:flex;justify-content:flex-end;margin-top:10px;"><button class="ui-btn pri sm">添加并由 AI 分析缺口</button></div>
@@ -2132,7 +2285,7 @@ function renderScreen() {
   AND period_id = '202610'</pre>
             </div>
           </div>
-          <div style="font-size:12px;color:var(--muted);">▸ 展开完整编译 SQL 与 Cube 计划</div>
+          <div style="font-size:12px;color:var(--muted);">▸ 展开完整编译查询计划</div>
           <div style="margin-top:auto;padding-top:12px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
             <span style="font-size:12px;color:var(--muted);">「不符合」将自动退回核对页并定位到此口径</span>
             <div style="display:flex;gap:8px;">
@@ -2152,7 +2305,7 @@ function renderScreen() {
         <div class="sim-modal" style="width:820px;">
           <div style="padding:16px 22px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
             <div>
-              <div style="font-size:16px;font-weight:720;">${isCal?'统一发布检查与审阅台 · 口径管控':'语义变更与发布审阅台'}</div>
+              <div style="font-size:16px;font-weight:720;">${isCal?'统一发布检查与审阅台 · 口径问数':'语义变更与发布审阅台'}</div>
               <div style="font-size:12px;color:var(--muted);margin-top:2px;">${isCal?'口径门禁与语义变更合一，不再弹窗跳抽屉':'相对线上 v16 的语义改动 · 已自动归并底层工程脚手架'}</div>
             </div>
             <button class="ui-btn ghost sm" onclick="setScreen('overview')">✕</button>
@@ -2200,7 +2353,7 @@ function renderScreen() {
                 <div>硬阻断项：<b style="color:${isCal?'var(--danger)':'var(--ok)'}">${isCal?'2 项':'0 项'}</b></div>
               </div>
               <div style="padding:10px;border-radius:8px;background:#fff;border:1px solid var(--border);font-size:11.5px;color:var(--muted);line-height:1.6;">
-                ${isCal?'发布后问数引擎严格按审核通过的 Cube 取数，不会执行自由 SQL。':'发布后线上问数立即升级至 v17；2 条待复核问答将暂缓生效，不阻塞发布。'}
+                ${isCal?'发布后问数严格按审核通过的认证口径取数，确保结果完全一致。':'发布后线上问数立即升级至 v17；2 条待复核问答将暂缓生效，不阻塞发布。'}
               </div>
             </aside>
           </div>
@@ -2211,91 +2364,599 @@ function renderScreen() {
             </span>
             ${isCal
               ? `<button class="ui-btn dis sm" disabled>发布 v1</button>`
-              : `<button class="ui-btn pri sm" onclick="setScreen('ask')">检查并发布 v17</button>`}
+              : `<button class="ui-btn pri sm" onclick="setSub('ask','conversation');setScreen('ask')">检查并发布 v17</button>`}
           </div>
         </div>
       </div>
     </div></div>`;
   }
 
-  // 14: END-USER ASK-DATA CLOSED LOOP
-  return `
-    <div class="app-body" style="grid-template-columns:210px minmax(0,1fr)">
-      <aside class="app-sidebar" style="background:#F5F6FA;">
-        <div style="padding:4px 8px 14px;display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;">
-          <span style="width:24px;height:24px;border-radius:7px;background:var(--pri);color:#fff;display:grid;place-items:center;font-size:12px;">红</span>红海 DataAgent
+  // 14: CHAT CONSUMPTION, ONBOARDING & TOOL INSPECTOR (TOPICS 4 & 5, NO F36)
+  if (s === 'ask') {
+    const sub = state.sub.ask || 'conversation';
+    if (sub === 'home') {
+      return renderGlobalShell('chat', `
+        <div style="padding:24px 36px;max-width:960px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:20px;justify-content:center;flex:1;">
+          <div style="text-align:center;">
+            <div style="font-size:26px;font-weight:740;letter-spacing:-.03em;color:var(--ink);">今天想分析什么数据？</div>
+            <div style="font-size:13px;color:var(--muted);margin-top:6px;">选定一个知识库，用自然语言完成取数、统计与图表分析</div>
+          </div>
+          <div class="ui-card" style="padding:16px 18px;border-radius:16px;box-shadow:var(--sh-md);">
+            <div style="font-size:13.5px;color:var(--faint);min-height:42px;">输入你的问题，例如：2026年5月到10月每天的净销售额趋势…</div>
+            <div style="display:flex;align-items:center;gap:8px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border);">
+              <span class="ui-btn sm" style="background:var(--pri-soft);color:var(--pri);border-color:var(--pri-line);">
+                ▦ ${kbName()} ${isCal ? '<span style="padding:1px 5px;border-radius:4px;background:#D1FAE5;color:#065F46;font-size:10px;font-weight:700;">口径</span>' : ''} ⌄
+              </span>
+              <span class="ui-btn ghost sm" style="color:var(--muted);">🌐 联网搜索</span>
+              <button class="ui-btn pri sm" style="margin-left:auto;" onclick="setSub('ask','conversation')">发送 ↑</button>
+            </div>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">
+            <button class="ui-card" style="padding:12px 14px;text-align:left;font-size:12.5px;color:var(--ink-2);" onclick="setSub('ask','conversation')">
+              <b style="display:block;color:var(--ink);margin-bottom:2px;">${isCal ? '2026年10月电影与电视剧播放次数对比' : '2026年5月至10月每日净销售额趋势'}</b>
+              <span style="font-size:11.5px;color:var(--muted);">已锁定当前知识库去重推荐题</span>
+            </button>
+            <button class="ui-card" style="padding:12px 14px;text-align:left;font-size:12.5px;color:var(--ink-2);" onclick="setSub('ask','conversation')">
+              <b style="display:block;color:var(--ink);margin-bottom:2px;">${isCal ? '全国视频付费活跃用户按月走势' : '按客户地区统计净销售额与客单价 Top 5'}</b>
+              <span style="font-size:11.5px;color:var(--muted);">点击直接发起问数，绝不跨库劫持</span>
+            </button>
+          </div>
+          <div class="ui-card" style="padding:14px 16px;background:linear-gradient(145deg,#FAF9FF,#FFFFFF);">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
+              <div><b style="font-size:13px;">新手快速上手</b> <span style="font-size:11.5px;color:var(--muted);margin-left:6px;">已完成 2 / 4 步</span></div>
+              <button class="ui-btn ghost sm" style="color:var(--muted);">打开帮助与引导 ›</button>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;font-size:11.5px;">
+              <div style="padding:8px 10px;border-radius:9px;background:#ECFDF5;color:#15803D;">✓ 1. 准备知识库</div>
+              <div style="padding:8px 10px;border-radius:9px;background:#ECFDF5;color:#15803D;">✓ 2. 发起首次提问</div>
+              <div style="padding:8px 10px;border-radius:9px;background:var(--indigo-soft);color:var(--indigo);font-weight:600;">● 3. 追问与图表分析</div>
+              <div style="padding:8px 10px;border-radius:9px;background:var(--surface-sub);color:var(--muted);">4. 制作仪表盘</div>
+            </div>
+          </div>
         </div>
-        <button class="ui-btn" style="width:100%;justify-content:flex-start;margin-bottom:10px;">✎ 新建对话</button>
-        <button class="sb-item" onclick="setScreen('list')">‹ 返回知识库工作台</button>
-        <div class="sb-group"><span>当前已选知识库</span></div>
-        <div style="padding:9px 10px;border-radius:9px;background:var(--pri-soft);color:var(--pri);font-size:12px;font-weight:650;">
-          ${kbName()}<div style="font-size:10.5px;opacity:.8;margin-top:2px;">${isCal?'口径管控 · Cube v1':'探索分析 · SQL v16'}</div>
+      `);
+    }
+
+    const inspectorPane = sub === 'inspector' ? `
+      <aside style="width:420px;flex:none;border-left:1px solid var(--border);background:#fff;display:flex;flex-direction:column;">
+        <div style="padding:14px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
+          <div>
+            <b style="font-size:14px;">工具执行详情 · 查询数据</b>
+            <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">已自动清洗内部 LLM 提示词，原始调用 ID 收纳至「原始内容」</div>
+          </div>
+          <button class="ui-btn ghost sm" onclick="setSub('ask','conversation')">✕</button>
         </div>
-        <div class="sb-group"><span>本库推荐问题（已锁定本库）</span></div>
-        <div style="font-size:12px;color:var(--ink-2);padding:6px 8px;line-height:1.6;cursor:pointer;">• ${isCal?'2026年10月电影类视频播放次数':'2026年各品类销售额与毛利排名'}</div>
-        <div style="font-size:12px;color:var(--ink-2);padding:6px 8px;line-height:1.6;cursor:pointer;">• ${isCal?'电视剧 vs 电影完播率对比':'高价值金卡客户的复购趋势'}</div>
-      </aside>
-      <div class="app-main" style="padding:20px 32px;display:flex;flex-direction:column;gap:14px;background:#fff;">
-        <div style="max-width:860px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:14px;flex:1;">
-          <div style="align-self:flex-end;background:var(--pri-soft);color:var(--pri);padding:10px 14px;border-radius:14px;font-size:13.5px;font-weight:600;">
-            ${isCal?'2026年10月全国，电影类视频和电视剧的播放次数分别是多少？':'2026年5月到10月每月的净销售额与客单价趋势？'}
+        <div style="padding:10px 18px;border-bottom:1px solid var(--border);display:flex;gap:8px;font-size:12px;">
+          <span class="ui-pill pri">查询结果</span>
+          <span class="ui-pill">原始内容</span>
+        </div>
+        <div style="padding:14px 18px;display:flex;flex-direction:column;gap:12px;flex:1;overflow:auto;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button class="ui-btn sm" style="background:var(--indigo-soft);color:var(--indigo);border-color:var(--indigo-line);">↓ 下载完整 CSV（184 行）</button>
+            <button class="ui-btn sm">↓ 下载 Excel</button>
           </div>
-          <!-- Fixed Execution Trace Order (Preamble ABOVE tool steps, clean status) -->
-          <div style="border:1px solid var(--border);border-radius:12px;padding:12px 14px;background:var(--surface-sub);font-size:12px;">
-            <div style="display:flex;align-items:center;gap:8px;color:var(--ink-2);font-weight:600;">
-              <i class="dot-sm dot-ok"></i><span>已完成查询与图表生成 · 3 步 · 2.4 秒</span>
-              <span style="margin-left:auto;color:var(--faint);">已隐藏内部自动重试噪音</span>
-            </div>
-            <div style="margin-top:8px;color:var(--muted);">前言（正确排在工具之上）：先匹配已发布语义口径与规则，再执行安全聚合查询。</div>
-            <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
-              <span class="ui-pill ok">✓ ${isCal?'匹配口径清单':'读取业务规则'}</span>
-              <span class="ui-pill ok">✓ ${isCal?'Cube 认证查询':'语义 SQL 执行'}</span>
-              <span class="ui-pill ok">✓ 生成趋势图表</span>
-            </div>
+          <div class="ui-card" style="overflow:hidden;">
+            <table class="spec-table" style="border:0;border-radius:0;box-shadow:none;font-size:12px;">
+              <thead><tr><th>下单日期</th><th style="text-align:right">订单数</th><th style="text-align:right">净销售额（元）</th></tr></thead>
+              <tbody>
+                <tr><td>2026-10-28</td><td style="text-align:right;font-variant-numeric:tabular-nums;">19</td><td style="text-align:right;font-variant-numeric:tabular-nums;">6,620.55</td></tr>
+                <tr><td>2026-10-29</td><td style="text-align:right;font-variant-numeric:tabular-nums;">12</td><td style="text-align:right;font-variant-numeric:tabular-nums;">3,142.80</td></tr>
+                <tr><td>2026-10-30</td><td style="text-align:right;font-variant-numeric:tabular-nums;">11</td><td style="text-align:right;font-variant-numeric:tabular-nums;">2,894.10</td></tr>
+                <tr><td>2026-10-31</td><td style="text-align:right;font-variant-numeric:tabular-nums;">14</td><td style="text-align:right;font-variant-numeric:tabular-nums;">4,018.40</td></tr>
+              </tbody>
+            </table>
           </div>
+          <div style="padding:10px 12px;border-radius:9px;background:var(--surface-sub);font-size:11.5px;color:var(--muted);line-height:1.6;">
+            ✓ 已由 <code>parseUserToolNote()</code> 过滤 <code>**数据文件**</code> / <code>**返回行逐列合计**</code> 等后端 LLM 内部指示，用户只看干净结果。
+          </div>
+        </div>
+      </aside>` : '';
 
-          <div style="font-size:14px;line-height:1.75;color:var(--ink);">
-            ${isCal
-              ? '2026 年 10 月全国汇总口径下：<b>电影类视频</b>播放次数为 <b>1,842.6 万次</b>（完播率 41.2%），<b>电视剧</b>播放次数为 <b>3,215.0 万次</b>（完播率 54.8%）。各口径独立统计，不直接相加。'
-              : '2026 年 5 月至 10 月累计净销售额 <b>¥202,014.50</b>，月均客单价 <b>¥386.40</b>。10 月因大促峰值拉动环比增长 <b>+24.6%</b>。'}
-          </div>
-
-          <!-- Clean Mini Chart Mock -->
-          <div class="ui-card" style="padding:14px 18px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-              <b style="font-size:13px;">${isCal?'2026年10月视频分类播放次数对比':'2026年5月–10月月度净销售额趋势'}</b>
-              <button class="ui-btn ghost sm">↓ 下载数据 (CSV)</button>
+    return renderGlobalShell('chat', `
+      <div style="display:flex;flex:1;min-height:0;background:#fff;">
+        <div style="flex:1;min-width:0;padding:18px 28px;display:flex;flex-direction:column;gap:14px;overflow:auto;">
+          <div style="max-width:820px;width:100%;margin:0 auto;display:flex;flex-direction:column;gap:13px;">
+            <div style="align-self:flex-end;background:var(--pri-soft);color:var(--pri);padding:10px 14px;border-radius:14px 14px 4px 14px;font-size:13.5px;font-weight:600;">
+              ${isCal ? '2026年10月全国，电影类视频和电视剧的播放次数分别是多少？' : '2026-05-01 至 2026-10-31 每天的净销售额'}
             </div>
-            <svg viewBox="0 0 600 105" style="width:100%;height:96px;display:block;">
-              <line x1="20" y1="88" x2="580" y2="88" stroke="#E2E8F0"/>
-              <path d="M 30 72 L 135 58 L 240 65 L 345 48 L 450 52 L 560 18" fill="none" stroke="${isCal?'#0D7A74':'#5046E5'}" stroke-width="2.5" stroke-linecap="round"/>
-              <circle cx="560" cy="18" r="4.5" fill="${isCal?'#0D7A74':'#5046E5'}"/>
-              <text x="515" y="14" font-size="11" fill="#0F172A" font-weight="600">峰值 +24.6%</text>
-            </svg>
-          </div>
+            <!-- Topic 4 TaskTrace: folded retries + duration + muted amber 已重试 -->
+            <div style="border:1px solid var(--border);border-radius:12px;padding:11px 14px;background:var(--surface-sub);font-size:12px;">
+              <div style="display:flex;align-items:center;gap:8px;color:var(--ink-2);font-weight:600;">
+                <i class="dot-sm dot-ok"></i><span>已完成分析 · 3 步 · 4.2 秒</span>
+                <span class="ui-pill warn" style="font-size:10.5px;">已重试 1 次</span>
+                <button class="ui-btn ghost sm" style="margin-left:auto;" onclick="setSub('ask','inspector')">查看工具详情 ›</button>
+              </div>
+              <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap;">
+                <span class="ui-pill ok">✓ 匹配知识库与规则</span>
+                <span class="ui-pill ok" style="cursor:pointer" onclick="setSub('ask','inspector')">✓ 执行业务查询（184 行）</span>
+                <span class="ui-pill ok">✓ 生成趋势图表</span>
+              </div>
+            </div>
 
-          <!-- Semantic Provenance & Governance Loop Strip -->
-          <div style="padding:10px 14px;border-radius:10px;background:var(--pri-soft);border:1px solid var(--pri-line);display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;">
-            <span style="font-weight:700;color:var(--pri);">🛡 可信溯源</span>
-            <span style="color:var(--ink-2);">${isCal?'命中已验证口径「电影类视频 / 电视剧」· 《视频口径手册.md》· Cube 引擎':'命中规则「排除已取消订单」「客单价」· 线上 v16 · SQL 语义层'}</span>
-            <button class="ui-btn sm" style="margin-left:auto;" onclick="setScreen('${isCal?'caliber':'coach'}')">✦ 管理员：${isCal?'修正此口径':'加入问数优化'} →</button>
+            <div style="font-size:13.5px;line-height:1.8;color:var(--ink);">
+              ${isCal
+                ? '2026 年 10 月全国汇总口径下：<b>电影类视频</b>播放次数为 <b>1,842.6 万次</b>，<b>电视剧</b>播放次数为 <b>3,215.0 万次</b>。'
+                : '2026-05-01 至 2026-10-31 共 <b>184 天</b>都有订单数据，净销售额合计 <b>202,014.50 元</b>，日均 <b>1,097.90 元</b>（中位数 905.10 元）。最高单日为 2026-10-28 的 <b>6,620.55 元</b>。'}
+            </div>
+
+            <div class="ui-card" style="padding:14px 18px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <b style="font-size:13px;">${isCal ? '2026年10月视频分类播放次数对比' : '2026-05-01 至 2026-10-31 每日净销售额'}</b>
+                <span style="font-size:11px;color:var(--muted);">点击图表放大预览</span>
+              </div>
+              <svg viewBox="0 0 600 95" style="width:100%;height:86px;display:block;">
+                <line x1="20" y1="80" x2="580" y2="80" stroke="#E2E8F0"/>
+                <path d="M 25 68 L 95 54 L 165 62 L 235 44 L 305 56 L 375 38 L 445 48 L 515 32 L 560 14" fill="none" stroke="${isCal?'#0D7A74':'#5046E5'}" stroke-width="2.2" stroke-linecap="round"/>
+                <circle cx="560" cy="14" r="4" fill="${isCal?'#0D7A74':'#5046E5'}"/>
+                <text x="485" y="13" font-size="10.5" fill="#0F172A" font-weight="600">峰值 ¥6,620.55</text>
+              </svg>
+            </div>
+
+            <!-- Unified Downloads & Artifacts Strip (Topic 4) -->
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:9px 12px;border-radius:10px;background:var(--surface-sub);border:1px solid var(--border);font-size:12px;">
+              <span style="color:var(--muted);font-weight:600;">数据与产物</span>
+              <button class="ui-btn sm" onclick="setSub('ask','inspector')">↓ 查询结果 CSV（184 行）</button>
+              <button class="ui-btn sm">↓ 每日净销售额趋势.png</button>
+              <button class="ui-btn ghost sm" style="margin-left:auto;">📋 复制回答</button>
+            </div>
+          </div>
+        </div>
+        ${inspectorPane}
+      </div>
+    `);
+  }
+
+  // 15: DASHBOARDS LIBRARY & PUBLISHED WIDE VIEW (TOPIC 6)
+  if (s === 'dashboards') {
+    const sub = state.sub.dashboards || 'library';
+    if (sub === 'published') {
+      return renderGlobalShell('dashboards', `
+        <div style="padding:12px 24px;border-bottom:1px solid var(--border);background:rgba(255,255,255,.85);display:flex;align-items:center;gap:10px;">
+          <button class="ui-btn ghost sm" onclick="setSub('dashboards','library')">‹ 仪表盘</button>
+          <span style="opacity:.4">/</span>
+          <b style="font-size:15px;">电商场景</b>
+          <span class="ui-pill ok">● 已发布</span>
+          <button class="ui-btn pri sm" style="margin-left:auto;">✎ 编辑看板</button>
+          <button class="ui-btn ghost sm">⋯</button>
+        </div>
+        <div style="padding:16px 22px;max-width:1280px;width:100%;">
+          <div class="ui-card" style="padding:18px 22px;border-radius:18px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+              <div>
+                <b style="font-size:17px;">数据总览 · 电商经营</b>
+                <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">已放宽查看画布至 1760px · 健康发布态隐藏底部「面板自检 10/10」运维栏</div>
+              </div>
+              <button class="ui-btn sm" style="background:#3B82F6;color:#fff;border-color:transparent;">刷新数据</button>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px;">
+              <div style="padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:#FAFBFD;"><span style="font-size:11px;color:var(--muted);">销售总额</span><b style="display:block;font-size:20px;margin-top:4px;">6,672.82 万元</b></div>
+              <div style="padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:#FAFBFD;"><span style="font-size:11px;color:var(--muted);">销量</span><b style="display:block;font-size:20px;margin-top:4px;">12,626 件</b></div>
+              <div style="padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:#FAFBFD;"><span style="font-size:11px;color:var(--muted);">订单数</span><b style="display:block;font-size:20px;margin-top:4px;">1,399 笔</b></div>
+              <div style="padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:#FAFBFD;"><span style="font-size:11px;color:var(--muted);">客单价</span><b style="display:block;font-size:20px;margin-top:4px;">47,697.07 元</b></div>
+            </div>
+            <div style="padding:14px 16px;border:1px solid var(--border);border-radius:12px;background:#fff;">
+              <b style="font-size:12.5px;">月度销售走势</b>
+              <svg viewBox="0 0 600 90" style="width:100%;height:82px;margin-top:8px;display:block;">
+                <rect x="40" y="34" width="24" height="48" rx="4" fill="#6366F1" opacity=".82"/>
+                <rect x="115" y="42" width="24" height="40" rx="4" fill="#6366F1" opacity=".82"/>
+                <rect x="190" y="22" width="24" height="60" rx="4" fill="#6366F1" opacity=".82"/>
+                <rect x="265" y="34" width="24" height="48" rx="4" fill="#6366F1" opacity=".82"/>
+                <rect x="340" y="46" width="24" height="36" rx="4" fill="#6366F1" opacity=".82"/>
+                <rect x="415" y="38" width="24" height="44" rx="4" fill="#6366F1" opacity=".82"/>
+                <rect x="490" y="30" width="24" height="52" rx="4" fill="#6366F1" opacity=".82"/>
+                <path d="M 52 24 L 127 28 L 202 14 L 277 24 L 352 32 L 427 22 L 502 18" fill="none" stroke="#10B981" stroke-width="2"/>
+              </svg>
+            </div>
+          </div>
+        </div>
+      `);
+    }
+    const dbs = [
+      { title: '电商场景', kb: '电商场景', owner: 'admin', updated: '更新于 11/18 16:57', created: '创建于 2026/11/17' },
+      { title: '电商数据', kb: '电商场景', owner: 'admin', updated: '更新于 11/17 02:21', created: '' },
+      { title: '业务经营', kb: '电商场景', owner: 'admin', updated: '更新于 11/17 02:17', created: '' },
+    ];
+    return renderGlobalShell('dashboards', `
+      <div class="pg-head">
+        <div><h1>仪表盘</h1><p>查看业务看板，或新建看板开始对话创作。</p></div>
+        <div class="pg-acts">
+          <button class="ui-btn sm">↻</button>
+          <button class="ui-btn pri sm">＋ 新建看板</button>
+        </div>
+      </div>
+      <div style="padding:0 24px 12px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div class="ui-input" style="width:240px;color:var(--faint)">⌕ 搜索看板名称、描述或知识库…</div>
+        <div style="display:flex;background:#fff;border:1px solid var(--border);padding:2px;border-radius:9px;font-size:12px;">
+          <span style="padding:4px 10px;border-radius:7px;background:var(--indigo-soft);color:var(--indigo);font-weight:650;">全部</span>
+          <span style="padding:4px 10px;color:var(--muted);">我创建的</span>
+          <span style="padding:4px 10px;color:var(--muted);">可管理</span>
+          <span style="padding:4px 10px;color:var(--muted);">可使用</span>
+        </div>
+        <div style="margin-left:auto;display:flex;gap:8px;align-items:center;">
+          <button class="ui-btn sm" style="border-radius:10px;min-width:104px;justify-content:space-between;"><span>状态 · 全部</span><span style="opacity:.6">⌄</span></button>
+          <button class="ui-btn sm" style="border-radius:10px;min-width:94px;justify-content:space-between;"><span>最近更新</span><span style="opacity:.6">⌄</span></button>
+          <span style="font-size:11px;color:var(--ok);font-weight:600;">✓ 自绘菜单·单箭头</span>
+        </div>
+      </div>
+      <div style="padding:4px 24px 24px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;">
+        ${dbs.map(d => `
+          <div class="ui-card" style="padding:14px;border-radius:16px;display:flex;flex-direction:column;gap:10px;cursor:pointer;" onclick="setSub('dashboards','published')">
+            <div style="height:126px;border-radius:11px;background:linear-gradient(155deg,#F7F5FC,#F3F6FA);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--muted);">
+              <span style="width:34px;height:34px;border-radius:10px;background:#EEEBFA;color:var(--indigo);display:grid;place-items:center;">◔</span>
+              <b style="font-size:12.5px;color:var(--ink-2);">业务全景，一目了然</b>
+              <span style="font-size:10.5px;">紧凑 164px 封面 · 首屏可见两行</span>
+            </div>
+            <div>
+              <b style="font-size:14.5px;">${d.title}</b>
+              <div style="display:flex;gap:6px;margin-top:6px;"><span class="ui-pill ok">● 已发布</span><span class="ui-pill">可管理</span></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);">
+              <span>▦ ${d.kb} · ${d.owner}</span>
+              <span style="text-align:right;">${d.updated}${d.created ? '<br>' + d.created : ''}</span>
+            </div>
+            <div style="display:flex;border-top:1px solid var(--border);padding-top:10px;font-size:12px;font-weight:600;">
+              <span style="flex:1;text-align:center;color:var(--indigo);">◔ 查看看板</span>
+              <span style="flex:1;text-align:center;color:var(--muted);border-left:1px solid var(--border);">✎ 继续编辑</span>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+    `);
+  }
+
+  // 16: DATA SOURCES MANAGEMENT (TOPIC 6)
+  if (s === 'datasources') {
+    const sub = state.sub.datasources || 'list';
+    return renderGlobalShell('kb', `
+      <div style="padding:16px 26px 0;"><button class="ui-btn ghost sm" style="padding:0 4px;" onclick="setScreen('list')">‹ 返回知识库</button></div>
+      <div class="pg-head" style="padding-top:6px;">
+        <div><h1>数据源管理</h1><p>维护业务连接，安全地共享给需要的同事。</p></div>
+        <div class="pg-acts"><button class="ui-btn pri sm" onclick="setSub('datasources','modal')">＋ 添加数据源</button></div>
+      </div>
+      <div style="padding:0 26px 26px;position:relative;">
+        <div class="ui-card" style="overflow:hidden;border-radius:16px;">
+          <table class="spec-table" style="border:0;border-radius:0;box-shadow:none;">
+            <thead><tr><th>数据源</th><th>创建人</th><th>我的权限</th><th>连接状态</th><th>关联知识库</th><th style="text-align:right">操作</th></tr></thead>
+            <tbody>
+              <tr><td><b>总部常规分析 · 本地模拟 MySQL</b><div style="font-size:11px;color:var(--muted);">MySQL</div></td><td>bob</td><td><span class="ui-pill pri">全局管理</span></td><td>○ 未检测</td><td>1 个</td><td style="text-align:right;color:var(--ink-2);font-size:12px;">浏览库表 &nbsp; 关联 &nbsp; 检测 &nbsp; ⋯</td></tr>
+              <tr><td><b>本地数据库</b><div style="font-size:11px;color:var(--muted);">MySQL</div></td><td>admin</td><td><span class="ui-pill pri">创建人</span></td><td>○ 未检测</td><td>2 个</td><td style="text-align:right;color:var(--ink-2);font-size:12px;">浏览库表 &nbsp; 关联 &nbsp; 检测 &nbsp; ⋯</td></tr>
+              <tr><td><b>验收_cloudDoris</b><div style="font-size:11px;color:var(--muted);">MySQL</div></td><td>refresh_owner_1016</td><td><span class="ui-pill pri">全局管理</span></td><td>○ 未检测</td><td>0 个</td><td style="text-align:right;color:var(--ink-2);font-size:12px;">浏览库表 &nbsp; 关联 &nbsp; 检测 &nbsp; ⋯</td></tr>
+            </tbody>
+          </table>
+          <div style="padding:10px 16px;border-top:1px solid var(--border);font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between;">
+            <span>创建人同账号已去重（不再显示 bob / bob） · 行操作风格统一</span><span>连接按需检测</span>
+          </div>
+        </div>
+        <p style="font-size:11.5px;color:var(--muted);margin-top:12px;">ⓘ 共享使用不需要分发数据库密码。一个知识库关联一个外部数据源；连接由应用服务器发起（1080p 底部留白充足不裁切）。</p>
+        ${sub === 'modal' ? `
+          <div class="sim-modal-bg" style="position:absolute;inset:0;border-radius:16px;">
+            <div class="sim-modal" style="width:520px;padding:18px 22px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+                <div><b style="font-size:16px;">添加数据源</b><div style="font-size:11.5px;color:var(--muted);">填写连接参数，检测通过后保存。</div></div>
+                <button class="ui-btn ghost sm" onclick="setSub('datasources','list')">✕</button>
+              </div>
+              <div style="display:grid;gap:10px;font-size:12px;">
+                <div class="ui-input" style="color:var(--faint);">例如：业务报表数据库</div>
+                <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;"><div class="ui-input" style="color:var(--faint);">mysql.example.internal</div><div class="ui-input">3306</div></div>
+                <div style="padding:8px 0;color:var(--ink-2);display:flex;align-items:center;gap:6px;font-weight:600;">
+                  <span style="color:var(--muted);">›</span> 更多连接选项 <span style="font-weight:400;color:var(--muted);">连接加密与数据采样（已去除原生黑三角）</span>
+                </div>
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+                <button class="ui-btn sm">↻ 检测连接</button>
+                <button class="ui-btn sm" onclick="setSub('datasources','list')">取消</button>
+                <button class="ui-btn dis sm" disabled>保存</button>
+              </div>
+            </div>
+          </div>` : ''}
+      </div>
+    `);
+  }
+
+  // 17: KB LONG-TAIL PAGES (ENGINEERING / MEMBERS / SETTINGS - TOPIC 6)
+  if (s === 'kbLongTail') {
+    const sub = state.sub.kbLongTail || 'engineering';
+    if (sub === 'members') {
+      return `${renderTopbar('overview')}<div class="app-body">${renderSidebar('members')}<div class="app-main">
+        <div class="pg-head">
+          <div><h1>成员与权限</h1><p>查看谁可以使用这个知识库，以及谁能管理数据和模型。</p></div>
+          <div class="pg-acts"><button class="ui-btn sm">＋ 邀请成员（次级按钮，不与顶栏主按钮争抢）</button></div>
+        </div>
+        <div style="padding:0 24px 24px;display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:14px;">
+          <div class="ui-card" style="overflow:hidden;">
+            <div class="ui-card-head"><h3>知识库成员</h3></div>
+            <table class="spec-table" style="border:0;border-radius:0;box-shadow:none;">
+              <thead><tr><th>成员</th><th>权限</th><th>来源</th><th style="text-align:right">操作</th></tr></thead>
+              <tbody>
+                <tr><td><span style="display:inline-flex;align-items:center;gap:8px;"><span style="width:28px;height:28px;border-radius:50%;background:var(--indigo-soft);color:var(--indigo);font-weight:700;display:grid;place-items:center;">B</span><b>bob</b></span></td><td><span class="ui-pill pri">管理</span></td><td>创建者</td><td style="text-align:right;color:var(--muted);">固定权限</td></tr>
+              </tbody>
+            </table>
+            <div style="padding:12px 16px;text-align:center;font-size:12px;color:var(--muted);border-top:1px solid var(--border);">还没有其他成员，邀请同事一起使用或管理此库。<b style="color:var(--indigo);margin-left:6px;">去邀请</b></div>
+          </div>
+          <div class="ui-card" style="padding:14px;font-size:12px;color:var(--muted);line-height:1.8;">
+            <b style="color:var(--ink);display:block;margin-bottom:6px;">🛡 权限模型</b>
+            <div><span class="ui-pill">使用</span> 基于此库问数、下载本人生成的结果。</div>
+            <div style="margin-top:6px;"><span class="ui-pill pri">管理</span> 维护数据、建模、发布和管理成员。</div>
+          </div>
+        </div>
+      </div></div>`;
+    }
+    if (sub === 'settings') {
+      return `${renderTopbar('overview')}<div class="app-body">${renderSidebar('settings')}<div class="app-main">
+        <div class="pg-head"><div><h1>设置</h1><p>管理知识库基本信息、查询范围和共享配置。</p></div></div>
+        <div style="padding:0 24px 24px;display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:14px;">
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div class="ui-card" style="padding:16px;">
+              <b style="font-size:13.5px;">事实表时间范围</b>
+              <div style="font-size:11.5px;color:var(--muted);margin:4px 0 10px;">无时间字段表补充中文业务说明，右侧链接柔化为次级「查看说明」</div>
+              <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border);font-size:12px;">
+                <div style="flex:1;min-width:0;"><b>sync_hhweb_2026_lzgx_kpi_index_m</b><div style="font-size:11px;color:var(--muted);">2026 年高质构效月报，按产品、指标和统计周期获取指标值</div></div>
+                <span class="ui-pill">暂无适用的时间范围</span><span style="color:var(--muted);cursor:pointer;">查看说明</span>
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--border);font-size:12px;">
+                <div style="flex:1;min-width:0;"><b>sync_hhweb_2026_cmread_fee_active_split_m</b><div style="font-size:11px;color:var(--muted);">时间字段 create_time</div></div>
+                <span class="ui-pill ok">不限制</span><span style="color:var(--indigo);font-weight:600;cursor:pointer;">设置范围</span>
+              </div>
+            </div>
+          </div>
+          <div class="ui-card" style="padding:14px;font-size:12px;color:var(--muted);line-height:1.8;">
+            <b style="color:var(--ink);display:block;margin-bottom:6px;">版本与发布</b>
+            <div>已发布 v16 · 1 处草稿</div>
+            <button class="ui-btn sm" style="margin-top:8px;" onclick="setScreen('review')">查看变更</button>
+          </div>
+        </div>
+      </div></div>`;
+    }
+    return `${renderTopbar('overview')}<div class="app-body">${renderSidebar('engineering')}<div class="app-main">
+      <div class="pg-head"><div><h1>工程与快照</h1><p>只读。草稿与线上按文件对照 · 文件目录自动去除与分组重复的路径前缀</p></div>
+      <div class="pg-acts"><span class="ui-pill pri">当前草稿</span><span class="ui-pill">线上 v16</span></div></div>
+      <div style="padding:0 24px 24px;display:grid;grid-template-columns:240px minmax(0,1fr);gap:14px;">
+        <div class="ui-card" style="padding:10px;font-size:12px;display:flex;flex-direction:column;gap:4px;">
+          <div style="font-size:11px;color:var(--muted);padding:4px 6px;display:flex;justify-content:space-between;"><span>模型 · models/</span><span>5</span></div>
+          <div style="padding:6px 8px;border-radius:8px;background:var(--indigo-soft);color:var(--indigo);font-weight:600;">sync_hhweb_cmread_fee...<div style="font-size:10.5px;opacity:.8;font-weight:400;">metadata.yml</div></div>
+          <div style="padding:6px 8px;">sync_hhweb_lzgx_kpi...<div style="font-size:10.5px;color:var(--muted);">metadata.yml</div></div>
+          <div style="font-size:11px;color:var(--muted);padding:8px 6px 4px;display:flex;justify-content:space-between;"><span>业务知识 · knowledge/</span><span>33</span></div>
+          <div style="padding:5px 8px;">knowledge.yml</div>
+          <div style="padding:5px 8px;">questions/q-monthly-game.yml</div>
+          <div style="padding:5px 8px;">rules/metric-definition.md</div>
+        </div>
+        <div class="ui-card" style="padding:14px 16px;font-family:var(--mono);font-size:11.5px;line-height:1.7;color:var(--ink-2);background:#FAFBFD;">
+          <div style="font-family:var(--font);font-size:12px;color:var(--muted);padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;">
+            <span>models/sync_hhweb_2026_cmread_fee_active_split_m/metadata.yml</span><span class="ui-pill warn">修改</span>
+          </div>
+          name: sync_hhweb_2026_cmread_fee_active_split_m<br>
+          columns:<br>
+          &nbsp;&nbsp;- name: province_name<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;displayName: 省份<br>
+          &nbsp;&nbsp;&nbsp;&nbsp;description: 省份名称，包含「全国」汇总及具体省份。
+        </div>
+      </div>
+    </div></div>`;
+  }
+
+  // 18: SCHEDULED TASKS (TOPIC 7)
+  if (s === 'scheduled') {
+    return renderGlobalShell('scheduled', `
+      <div style="max-width:960px;padding:20px 28px;">
+        <div style="margin-bottom:16px;"><h1 style="margin:0;font-size:26px;font-weight:740;letter-spacing:-.03em;">例行任务</h1><p style="margin:4px 0 0;font-size:13px;color:var(--muted);">管理周期性分析任务的内容和执行计划。</p></div>
+        <div class="ui-card" style="padding:42px 24px;border-radius:20px;text-align:center;box-shadow:var(--sh-md);">
+          <div style="width:68px;height:68px;margin:0 auto 14px;border-radius:18px;background:var(--indigo-soft);color:var(--indigo);display:grid;place-items:center;font-size:28px;">◷</div>
+          <h2 style="margin:0;font-size:22px;font-weight:720;">例行任务，正在准备中</h2>
+          <p style="margin:10px 0 18px;font-size:13px;color:var(--muted);line-height:1.75;">当前版本暂不支持创建和执行例行任务。<br>你可以先在对话中发起数据分析，后续将支持按周期自动运行。</p>
+          <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap;margin-bottom:22px;">
+            <span class="ui-pill" style="background:#F7F5FD;border:1px solid var(--indigo-line);color:var(--ink-2);padding:5px 12px;">📅 定时取数与日报</span>
+            <span class="ui-pill" style="background:#F7F5FD;border:1px solid var(--indigo-line);color:var(--ink-2);padding:5px 12px;">◔ 指标异动关注</span>
+            <span class="ui-pill" style="background:#F7F5FD;border:1px solid var(--indigo-line);color:var(--ink-2);padding:5px 12px;">◷ 按周 / 按月复盘</span>
+          </div>
+          <div style="display:flex;justify-content:center;align-items:center;gap:14px;">
+            <button class="ui-btn pri" onclick="setSub('ask','home');setScreen('ask')">◔ 发起分析</button>
+            <button class="ui-btn ghost" style="color:var(--indigo);" onclick="setScreen('list')">查看知识库 ›</button>
           </div>
         </div>
       </div>
-    </div>`;
+    `);
+  }
+
+  // 19: MORE & PLATFORM ADMIN CENTER (TOPIC 8)
+  if (s === 'more') {
+    const sub = state.sub.more || 'hub';
+    if (sub === 'publicKb') {
+      return renderGlobalShell('more', `
+        <div style="max-width:980px;padding:14px 28px 28px;">
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px;"><button class="ui-btn ghost sm" style="padding:0 4px;" onclick="setSub('more','hub')">更多</button> › <b style="color:var(--ink);">公共知识库</b></div>
+          <h1 style="margin:0;font-size:26px;font-weight:740;">公共知识库</h1>
+          <p style="margin:4px 0 16px;font-size:13px;color:var(--muted);">设置全体已登录用户（包括未来新增用户）默认可使用的知识库。</p>
+          <div class="ui-card" style="border-radius:18px;overflow:hidden;box-shadow:var(--sh-md);">
+            <div style="padding:12px 16px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border);">
+              <div class="ui-input" style="width:260px;background:var(--surface-sub);border:0;color:var(--muted);">⌕ 搜索知识库名称</div>
+              <span style="margin-left:auto;font-size:12px;color:var(--muted);">共 7 个知识库</span>
+              <span style="width:28px;height:28px;border-radius:50%;background:var(--surface-sub);display:grid;place-items:center;font-size:12px;">↻</span>
+            </div>
+            <table class="spec-table" style="border:0;border-radius:0;box-shadow:none;">
+              <thead><tr><th style="width:42%">知识库</th><th>已发布版本</th><th>开放范围</th><th style="text-align:right">操作</th></tr></thead>
+              <tbody>
+                <tr style="background:#FAF9FF;"><td><b>▦ UI走查-口径问数</b></td><td><span class="ui-pill pri">v1</span></td><td><span class="ui-pill">按成员授权</span></td><td style="text-align:right"><button class="ui-btn sm">设为全员使用</button></td></tr>
+                <tr><td colspan="4" style="padding:6px 16px 12px;">
+                  <div style="display:flex;align-items:center;gap:12px;padding:10px 14px;border-radius:11px;background:#F3F1FC;border:1px solid var(--indigo-line);text-align:left;">
+                    <span style="width:28px;height:28px;border-radius:8px;background:#E8E3FA;color:var(--indigo);display:grid;place-items:center;flex:none;">▦</span>
+                    <div style="flex:1;"><b style="font-size:12.5px;">启用「UI走查-口径问数」的全员使用？</b><div style="font-size:11.5px;color:var(--muted);">行内确认替代浏览器原生 window.confirm，清晰说明只读与权限边界。</div></div>
+                    <button class="ui-btn sm">取消</button>
+                    <button class="ui-btn pri sm">确认启用</button>
+                  </div>
+                </td></tr>
+                <tr><td><b>▦ 总部常规分析-本地复刻</b></td><td><span class="ui-pill pri">v16</span></td><td><span class="ui-pill">按成员授权</span></td><td style="text-align:right"><button class="ui-btn sm">设为全员使用</button></td></tr>
+              </tbody>
+            </table>
+            <div style="padding:10px 16px;background:#FAFAFC;border-top:1px solid var(--border);font-size:11.5px;color:var(--muted);">ⓘ 仅开放使用与只读浏览，不开放管理；单页自动隐藏无效翻页按钮。</div>
+          </div>
+        </div>
+      `);
+    }
+    if (sub === 'sync') {
+      return renderGlobalShell('more', `
+        <div style="max-width:980px;padding:14px 28px 28px;">
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px;"><button class="ui-btn ghost sm" style="padding:0 4px;" onclick="setSub('more','hub')">更多</button> › <b style="color:var(--ink);">数据同步</b></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+            <div><h1 style="margin:0;font-size:26px;font-weight:740;">数据同步</h1><p style="margin:4px 0 0;font-size:13px;color:var(--muted);">将 MySQL 源表复制到 data_agent，管理首次导入、定时更新和历史补跑。</p></div>
+            <div style="display:flex;gap:8px;"><button class="ui-btn sm">▦ 已有 BI 同步监控（无下划线）</button><button class="ui-btn pri sm">新建同步任务</button></div>
+          </div>
+          <div class="ui-card" style="padding:20px 22px;border-radius:18px;box-shadow:var(--sh-md);">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;">
+              <b>同步任务 <span style="color:var(--muted);font-weight:400;">0</span></b>
+              <button class="ui-btn sm">↻ 刷新</button>
+            </div>
+            <div style="text-align:center;padding:28px 12px;color:var(--muted);">
+              <div style="font-size:22px;color:var(--indigo);margin-bottom:6px;">▦</div>
+              <b style="color:var(--ink);font-size:14px;">还没有同步任务</b>
+              <p style="font-size:12px;margin:6px 0 12px;">统一浅灰画布、1280px 左基线与对齐面包屑（含 BI 同步监控二级视图）。</p>
+              <button class="ui-btn sm">创建第一个任务</button>
+            </div>
+          </div>
+        </div>
+      `);
+    }
+    if (sub === 'models') {
+      return renderGlobalShell('more', `
+        <div style="max-width:980px;padding:14px 28px 28px;">
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px;"><button class="ui-btn ghost sm" style="padding:0 4px;" onclick="setSub('more','hub')">更多</button> › <b style="color:var(--ink);">大模型服务</b></div>
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+            <div><h1 style="margin:0;font-size:26px;font-weight:740;">大模型服务</h1><p style="margin:4px 0 0;font-size:13px;color:var(--muted);">维护模型连接，手动选择问数与建模使用的服务。</p></div>
+            <button class="ui-btn pri sm">＋ 添加服务</button>
+          </div>
+          <div class="ui-card" style="padding:16px 20px;border-radius:16px;display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;box-shadow:var(--sh-md);">
+            <div><span style="font-size:11.5px;color:var(--muted);">当前使用</span><div style="font-size:17px;font-weight:700;margin:4px 0;">deepseek <span class="ui-pill ok" style="margin-left:6px;">已生效 · v6</span></div><div style="font-size:12px;color:var(--muted);">deepseek-flash · 公网服务</div></div>
+            <div style="text-align:right;font-size:11.5px;color:var(--muted);line-height:1.8;">切换时间：2026/11/21 22:20:13<br>操作人：admin</div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><b style="font-size:14px;">服务连接 <span style="color:var(--muted);font-weight:400;">2</span></b><button class="ui-btn sm">↻ 刷新</button></div>
+          <div class="ui-card" style="border-radius:16px;overflow:hidden;box-shadow:var(--sh-md);">
+            <table class="spec-table" style="border:0;border-radius:0;box-shadow:none;">
+              <thead><tr><th>连接名称</th><th>服务类型 / 模型</th><th>最近测试</th><th style="text-align:right">操作</th></tr></thead>
+              <tbody>
+                <tr><td><b>qwen/deepseek-v4.1-flash</b><div style="font-size:11px;color:var(--muted);">公网服务 · v3 · Key 已配置</div></td><td>DeepSeek<div style="font-size:11px;color:var(--muted);">qwen/deepseek-v4.1-flash</div></td><td><span class="ui-pill danger">测试失败</span></td><td style="text-align:right;font-size:12px;">测试 &nbsp; 编辑 &nbsp; <span style="opacity:.4">设为当前</span> &nbsp; <span style="color:var(--danger);font-weight:600;">删除</span></td></tr>
+                <tr><td><b>deepseek</b> <span class="ui-pill ok">当前使用</span><div style="font-size:11px;color:var(--muted);">公网服务 · v6 · Key 已配置</div></td><td>DeepSeek<div style="font-size:11px;color:var(--muted);">deepseek-flash</div></td><td><span class="ui-pill ok">测试通过</span></td><td style="text-align:right;font-size:12px;">测试 &nbsp; 编辑 &nbsp; <span style="opacity:.4">设为当前 &nbsp; 删除</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div style="margin-top:12px;font-size:12px;color:var(--muted);">› 最近切换记录（已替换为旋转 SVG 箭头）</div>
+        </div>
+      `);
+    }
+    return renderGlobalShell('more', `
+      <div style="max-width:980px;padding:20px 28px;">
+        <h1 style="margin:0;font-size:26px;font-weight:740;">更多</h1>
+        <p style="margin:4px 0 18px;font-size:13px;color:var(--muted);">使用帮助与管理入口（1280px 左基线阅读宽度）。</p>
+        <div class="ui-card" style="padding:18px 20px;border-radius:18px;display:flex;align-items:center;gap:14px;box-shadow:var(--sh-md);margin-bottom:20px;">
+          <span style="width:44px;height:44px;border-radius:13px;background:var(--indigo-soft);color:var(--indigo);display:grid;place-items:center;font-size:18px;">▦</span>
+          <div><b style="font-size:15px;">帮助与引导</b><div style="font-size:12.5px;color:var(--muted);margin-top:2px;">查看使用说明，继续完成新手任务。</div></div>
+          <button class="ui-btn sm" style="margin-left:auto;background:var(--indigo-soft);color:var(--indigo);border-color:transparent;">打开帮助 ›</button>
+        </div>
+        <div style="margin-bottom:10px;"><b style="font-size:15px;">管理</b><div style="font-size:12px;color:var(--muted);">仅全局管理员可见</div></div>
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;">
+          <button class="ui-card" style="padding:15px;border-radius:16px;display:flex;align-items:center;gap:11px;text-align:left;" onclick="setSub('more','sync')"><span style="width:36px;height:36px;border-radius:10px;background:var(--indigo-soft);color:var(--indigo);display:grid;place-items:center;flex:none;">▦</span><span style="min-width:0;flex:1;"><b style="display:block;font-size:13.5px;">数据同步</b><small style="color:var(--muted);font-size:11.5px;">配置单表定时同步与历史补跑，查看 BI 同步状态。</small></span><span style="color:var(--muted);">›</span></button>
+          <button class="ui-card" style="padding:15px;border-radius:16px;display:flex;align-items:center;gap:11px;text-align:left;" onclick="setSub('more','models')"><span style="width:36px;height:36px;border-radius:10px;background:var(--indigo-soft);color:var(--indigo);display:grid;place-items:center;flex:none;">⚙</span><span style="min-width:0;flex:1;"><b style="display:block;font-size:13.5px;">大模型服务</b><small style="color:var(--muted);font-size:11.5px;">管理服务连接，手动切换当前使用的模型。</small></span><span style="color:var(--muted);">›</span></button>
+          <button class="ui-card" style="padding:15px;border-radius:16px;display:flex;align-items:center;gap:11px;text-align:left;" onclick="setSub('more','publicKb')"><span style="width:36px;height:36px;border-radius:10px;background:var(--indigo-soft);color:var(--indigo);display:grid;place-items:center;flex:none;">◫</span><span style="min-width:0;flex:1;"><b style="display:block;font-size:13.5px;">公共知识库</b><small style="color:var(--muted);font-size:11.5px;">设置全体已登录用户可使用的知识库。</small></span><span style="color:var(--muted);">›</span></button>
+          <button class="ui-card" style="padding:15px;border-radius:16px;display:flex;align-items:center;gap:11px;text-align:left;" onclick="setSub('audit','history');setScreen('audit')"><span style="width:36px;height:36px;border-radius:10px;background:var(--indigo-soft);color:var(--indigo);display:grid;place-items:center;flex:none;">☰</span><span style="min-width:0;flex:1;"><b style="display:block;font-size:13.5px;">用户对话历史</b><small style="color:var(--muted);font-size:11.5px;">按用户查看问题和回复正文。</small></span><span style="color:var(--muted);">›</span></button>
+          <button class="ui-card" style="padding:15px;border-radius:16px;display:flex;align-items:center;gap:11px;text-align:left;" onclick="setSub('audit','admins');setScreen('audit')"><span style="width:36px;height:36px;border-radius:10px;background:var(--indigo-soft);color:var(--indigo);display:grid;place-items:center;flex:none;">🛡</span><span style="min-width:0;flex:1;"><b style="display:block;font-size:13.5px;">全局管理员</b><small style="color:var(--muted);font-size:11.5px;">查看、添加和移除全局管理员权限。</small></span><span style="color:var(--muted);">›</span></button>
+        </div>
+      </div>
+    `);
+  }
+
+  // 20: CONVERSATION AUDIT, READ-ONLY REPLAY & GLOBAL ADMINISTRATORS (TOPIC 8)
+  const sub = state.sub.audit || 'history';
+  if (sub === 'admins') {
+    return renderGlobalShell('more', `
+      <div style="max-width:980px;padding:14px 28px 28px;">
+        <div style="font-size:12px;color:var(--muted);margin-bottom:8px;"><button class="ui-btn ghost sm" style="padding:0 4px;" onclick="setSub('more','hub');setScreen('more')">更多</button> › <b style="color:var(--ink);">全局管理员</b></div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+          <div><h1 style="margin:0;font-size:26px;font-weight:740;">全局管理员</h1><p style="margin:4px 0 0;font-size:13px;color:var(--muted);">查看和维护拥有全部知识库管理与授权能力的账号。</p></div>
+          <button class="ui-btn pri sm">＋ 添加管理员</button>
+        </div>
+        <div class="ui-card" style="border-radius:18px;overflow:hidden;box-shadow:var(--sh-md);">
+          <div style="padding:12px 16px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--border);">
+            <div class="ui-input" style="width:260px;background:var(--surface-sub);border:0;color:var(--muted);display:flex;justify-content:space-between;"><span>⌕ 搜索姓名、账号或部门</span><span style="font-size:10px;background:#fff;padding:1px 5px;border-radius:4px;">Ctrl K</span></div>
+            <span style="margin-left:auto;font-size:12px;color:var(--muted);">3 位</span>
+            <span style="width:28px;height:28px;border-radius:50%;background:var(--surface-sub);display:grid;place-items:center;font-size:12px;">↻</span>
+          </div>
+          <table class="spec-table" style="border:0;border-radius:0;box-shadow:none;">
+            <thead><tr><th>成员</th><th>部门</th><th style="text-align:right">操作</th></tr></thead>
+            <tbody>
+              <tr><td><span style="display:inline-flex;align-items:center;gap:10px;"><span style="width:32px;height:32px;border-radius:10px;background:var(--indigo);color:#fff;font-weight:700;display:grid;place-items:center;">A</span><b>admin</b></span></td><td>—</td><td style="text-align:right">⋯</td></tr>
+              <tr><td><span style="display:inline-flex;align-items:center;gap:10px;"><span style="width:32px;height:32px;border-radius:10px;background:#E68A49;color:#fff;font-weight:700;display:grid;place-items:center;">王</span><span><b>王超</b><div style="font-size:11px;color:var(--muted);">wangchao_yy1</div></span></span></td><td>数智化部（成都）</td><td style="text-align:right">⋯</td></tr>
+              <tr><td><span style="display:inline-flex;align-items:center;gap:10px;"><span style="width:32px;height:32px;border-radius:10px;background:#3B9B85;color:#fff;font-weight:700;display:grid;place-items:center;">赵</span><span><b>赵芹</b><div style="font-size:11px;color:var(--muted);">zhaoqin</div></span></span></td><td>数智化部（成都）</td><td style="text-align:right">⋯</td></tr>
+            </tbody>
+          </table>
+          <div style="padding:10px 16px;background:#FAFAFC;border-top:1px solid var(--border);font-size:11.5px;color:var(--muted);">ⓘ 系统始终保留至少一位全局管理员，最后一位无法移除（已去重 admin / admin 并统一大写头像 A）。</div>
+        </div>
+      </div>
+    `);
+  }
+
+  return renderGlobalShell('more', `
+    <div style="padding:16px 26px 24px;position:relative;flex:1;">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+        <div style="font-size:12.5px;color:var(--muted);"><button class="ui-btn ghost sm" style="padding:0 4px;" onclick="setSub('more','hub');setScreen('more')">更多</button> › <b style="color:var(--ink);">用户对话历史</b></div>
+        <div style="display:flex;gap:8px;"><button class="ui-btn sm">↻</button><button class="ui-btn sm">导出列表</button></div>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+        <div class="ui-input" style="width:230px;height:34px;color:var(--faint);">⌕ 搜索会话标题或提问内容</div>
+        <button class="ui-btn sm" style="height:34px;min-width:150px;justify-content:space-between;"><span>全部用户</span><span style="opacity:.6">⌄</span></button>
+        <button class="ui-btn sm" style="height:34px;min-width:118px;justify-content:space-between;"><span>📅 近 7 天</span><span style="opacity:.6">⌄</span></button>
+        <div style="display:flex;background:rgba(15,23,42,.05);padding:2px;border-radius:9px;font-size:12px;">
+          <span style="padding:4px 10px;border-radius:7px;background:#fff;color:var(--indigo);font-weight:650;">问数</span>
+          <span style="padding:4px 10px;color:var(--muted);">建模</span>
+          <span style="padding:4px 10px;color:var(--muted);">仪表盘</span>
+          <span style="padding:4px 10px;color:var(--muted);">全部</span>
+        </div>
+      </div>
+      <div class="ui-card" style="border-radius:16px;overflow:hidden;box-shadow:var(--sh-md);">
+        <div style="padding:10px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:14px;font-size:12px;color:var(--muted);">
+          <span><b style="color:var(--ink);font-size:14px;">6</b> 条会话</span>
+          <span><b style="color:var(--ink);font-size:14px;">8</b> 次提问</span>
+          <span><b style="color:var(--ink);font-size:14px;">1</b> 位用户</span>
+          <span style="margin-left:auto;color:var(--indigo);font-weight:600;">用户统计</span>
+        </div>
+        <table class="spec-table" style="border:0;border-radius:0;box-shadow:none;">
+          <thead><tr><th>会话标题</th><th>用户</th><th style="text-align:center">本会话提问数</th><th>最近活动时间</th></tr></thead>
+          <tbody>
+            <tr style="cursor:pointer" onclick="setSub('audit','replay')"><td><span class="ui-pill pri" style="margin-right:6px;">问数</span><b>2026-05-01 至 2026-10-31 每天的净销售额</b></td><td><span style="display:inline-flex;align-items:center;gap:8px;"><span style="width:26px;height:26px;border-radius:50%;background:var(--indigo-soft);color:var(--indigo);font-weight:700;font-size:11.5px;display:grid;place-items:center;">A</span><b>admin</b></span></td><td style="text-align:center;font-weight:600;">2 问</td><td>2026/11/30 10:55 ›</td></tr>
+            <tr style="cursor:pointer" onclick="setSub('audit','replay')"><td><span class="ui-pill pri" style="margin-right:6px;">问数</span><b>2025-01-01 至 2025-09-28 每天的订单数量</b></td><td><span style="display:inline-flex;align-items:center;gap:8px;"><span style="width:26px;height:26px;border-radius:50%;background:var(--indigo-soft);color:var(--indigo);font-weight:700;font-size:11.5px;display:grid;place-items:center;">A</span><b>admin</b></span></td><td style="text-align:center;font-weight:600;">1 问</td><td>2026/11/28 16:15 ›</td></tr>
+          </tbody>
+        </table>
+        <div style="padding:10px 16px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:11.5px;color:var(--muted);">
+          <span>显示 1–6 条，共 6 条会话（自然贴合内容高度，无 500px 空白）</span>
+          <span style="display:inline-flex;align-items:center;gap:6px;">每页 <span class="ui-btn sm" style="height:26px;padding:0 8px;">10 ⌄</span> 条 · 1 / 1</span>
+        </div>
+      </div>
+      ${sub === 'replay' ? `
+        <div style="position:absolute;inset:0;background:rgba(15,23,42,.24);display:flex;justify-content:flex-end;">
+          <div style="width:520px;background:#fff;height:100%;box-shadow:var(--sh-lg);display:flex;flex-direction:column;">
+            <div style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
+              <div><b style="font-size:15px;">2026-05-01 至 2026-10-31 每天的净销售额</b><div style="font-size:11.5px;color:var(--muted);margin-top:2px;">admin · 问数 <span class="ui-pill pri" style="margin-left:6px;">只读回看</span></div></div>
+              <button class="ui-btn ghost sm" onclick="setSub('audit','history')">✕</button>
+            </div>
+            <div style="padding:16px 20px;display:flex;flex-direction:column;gap:12px;font-size:12.5px;">
+              <div style="align-self:flex-end;background:var(--indigo-soft);color:var(--indigo);padding:9px 12px;border-radius:12px 12px 4px 12px;font-weight:600;">2026-05-01 至 2026-10-31 每天的净销售额</div>
+              <div style="line-height:1.75;color:var(--ink-2);">共 184 天都有订单数据，净销售额合计 <b>202,014.50 元</b>，日均 <b>1,097.90 元</b>；最高单日为 2026-10-28 的 6,620.55 元。</div>
+              <div style="padding:10px 12px;border-radius:10px;background:var(--surface-sub);font-size:11.5px;color:var(--muted);">✓ 只读回看保留历史图表与口径说明，不重新触发查询或暴露原始工具负载。</div>
+            </div>
+          </div>
+        </div>` : ''}
+    </div>
+  `);
 }
 
 // =========================================================
 // RELEASE STATE MACHINE DATA (8 STATES)
 // =========================================================
 const SM_STATES = [
-  { mode: 'NORMAL', name: '① 普通 · 无草稿（已同步线上）', dot: 'dot-ok', topCta: '不显示主按钮（顶栏仅显示「线上 v16」）', sheetCta: '—', hint: '干净无打扰，直接点击「去问数」即可。', click: '无发布动作，主焦点让位给「去问数」' },
+  { mode: 'NORMAL', name: '① 普通 · 无草稿（已同步线上）', dot: 'dot-ok', topCta: '不显示主按钮（顶栏仅显示「已发布 v16」）', sheetCta: '—', hint: '干净无打扰，直接点击「去问数」即可。', click: '无发布动作，主焦点让位给「去问数」' },
   { mode: 'NORMAL', name: '② 普通 · 工程校验 FAILED', dot: 'dot-danger', topCta: '审阅草稿 · 5 项（红点）', sheetCta: '禁用 + 「3 处结构错误 → 去修复」', hint: '修复原 DraftBar.blocked 未读取 workflow.blockers 的缺陷。', click: '打开审阅台并直接定位到失败模型/文件' },
   { mode: 'NORMAL', name: '③ 普通 · 草稿未校验', dot: 'dot-warn', topCta: '审阅草稿 · 5 项', sheetCta: '检查并发布 v17（实心紫）', hint: '自动在发布前串行执行完整校验，不让用户多点一次检查。', click: '运行校验 → 通过即原子发布 v17' },
-  { mode: 'NORMAL', name: '④ 普通 · 校验已通过', dot: 'dot-ok', topCta: '审阅草稿 · 5 项', sheetCta: '发布 v17（实心紫）', hint: '无阻断、无待确认，一步完成上线。', click: '立即发布 v17 并刷新问数引擎' },
+  { mode: 'NORMAL', name: '④ 普通 · 校验已通过', dot: 'dot-ok', topCta: '审阅草稿 · 5 项', sheetCta: '发布 v17（实心紫）', hint: '无阻断、无待确认，一步完成上线。', click: '立即发布 v17 并刷新问数服务' },
   { mode: 'NORMAL', name: '⑤ 普通 · 仅口径/问答待复核', dot: 'dot-warn', topCta: '审阅草稿 · 5 项', sheetCta: '发布 v17 + 琥珀提示「2 条暂缓」', hint: '明确区分软提醒与硬阻断，不再误标「阻止发布」。', click: '轻量二次确认：去处理 / 跳过并发布 v17' },
   { mode: 'CALIBER', name: '⑥ 口径 · 清单未完成（有阻断）', dot: 'dot-danger', topCta: '发布检查 · 2 阻断（矿石青）', sheetCta: '禁用 + 阻断清单（直达缺文档/待核对表）', hint: '合并为单一发布台，消灭「概览→审阅单→口径抽屉」双重跳。', click: '打开统一口径发布台，点击条目直达目标表步骤' },
-  { mode: 'CALIBER', name: '⑦ 口径 · 全部验证通过 Ready', dot: 'dot-ok', topCta: '发布 v1（矿石青）', sheetCta: '发布口径版本 v1（实心青）', hint: '每张表起草/核对/验证全绿，选表目录就绪。', click: '发布认证 Cube，问数正式启用' },
+  { mode: 'CALIBER', name: '⑦ 口径 · 全部验证通过 Ready', dot: 'dot-ok', topCta: '发布 v1（矿石青）', sheetCta: '发布口径版本 v1（实心青）', hint: '每张表起草/核对/验证全绿，选表目录就绪。', click: '发布认证口径版本，问数正式启用' },
   { mode: 'NORMAL', name: '⑧ 双模式 · 助手正在修改草稿', dot: 'dot-pri', topCta: '✦ 助手建模中…（脉动点）', sheetCta: '禁用 + 「助手修改完成后可发布」', hint: '防止并发写入与发布冲突，可点进度条回建模对话。', click: '跳转至建模对话实时进度轨' },
 ];
 

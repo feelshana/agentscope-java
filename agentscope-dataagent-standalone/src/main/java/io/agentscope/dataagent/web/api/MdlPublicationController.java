@@ -98,6 +98,7 @@ public final class MdlPublicationController {
         return Mono.fromCallable(
                         () -> {
                             groupService.getGroup(userId, groupId);
+                            if (modelingActivity != null) modelingActivity.requireIdle(groupId);
                             return baselineMdlService.publishAfterDatasetChange(userId, groupId);
                         })
                 .subscribeOn(Schedulers.boundedElastic())

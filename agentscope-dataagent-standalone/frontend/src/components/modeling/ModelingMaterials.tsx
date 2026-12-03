@@ -3,13 +3,14 @@ import { getScreeningTable, type ScreeningStatus, type ScreeningTable } from '..
 import Icon from '../Icon';
 import BusinessDocumentsPanel from './BusinessDocumentsPanel';
 import { MaterialsCatalog, WorkspaceEmpty, WorkspaceObjectTools, WorkspaceToolbar } from './ModelingWorkspace';
+import { readableColumnType } from './semanticSnapshot';
 import './ModelingOptimization.css';
 import './ModelingMaterials.css';
 
 type MaterialTab = 'documents' | 'tables';
 
-export default function ModelingMaterials({ groupId, tables, idle, paired, onManageData, onAdjust, onDocumentsChanged, onReference, onTable, onPublish }: {
-  groupId: string; tables: ScreeningStatus[] | null; idle: boolean; paired: boolean;
+export default function ModelingMaterials({ groupId, tables, idle, paired, caliberMode = false, onManageData, onAdjust, onDocumentsChanged, onReference, onTable, onPublish }: {
+  groupId: string; tables: ScreeningStatus[] | null; idle: boolean; paired: boolean; caliberMode?: boolean;
   onManageData: () => void; onAdjust: (id: string) => void; onDocumentsChanged: (summary: string, removedName?: string) => void;
   onReference: (name: string, quote?: string) => void; onTable: (table: ScreeningStatus) => void; onPublish: () => void;
 }) {
@@ -39,7 +40,8 @@ export default function ModelingMaterials({ groupId, tables, idle, paired, onMan
     { id: 'tables', label: '数据表', icon: 'table', count: tables?.length },
   ]} objectActions={objectActions} context={context}>{actions}</WorkspaceToolbar>;
   const toggleCatalog = () => setCatalogOpen(open => !open);
-  const manage = <button type="button" className="da-btn da-btn-primary" onClick={onManageData}><Icon name="plus" size="sm" />上传数据／关联表</button>;
+  const manage = <button type="button" className="da-btn" onClick={onManageData}><Icon name="plus" size="sm" />上传数据／关联表</button>;
+  const managePrimary = <button type="button" className="da-btn da-btn-primary" onClick={onManageData}><Icon name="plus" size="sm" />上传数据／关联表</button>;
   const fields = detail?.datasetId === id ? detail : undefined;
   const tableActions = current && <>
     {!paired && <button type="button" className="da-btn" onClick={() => { setSelected(current.datasetId); onTable(current); }}><Icon name="chat" size="sm" />边聊边核对</button>}
@@ -49,14 +51,15 @@ export default function ModelingMaterials({ groupId, tables, idle, paired, onMan
   </>;
   return <section className={'sm-pane mo-optimization mo-workspace mo-materials' + (paired ? ' mo-work-paired' : '')} aria-label="资料">
     <div hidden={mode !== 'documents'} className="mo-document-workspace">
-      <BusinessDocumentsPanel key={groupId} groupId={groupId} onChanged={onDocumentsChanged}
+      <BusinessDocumentsPanel key={groupId} groupId={groupId} caliberMode={caliberMode}
+        tableNames={(tables ?? []).map(table => table.name)} onChanged={onDocumentsChanged}
         onCountChange={setDocCount} workspace={{ selected: doc, onSelect: setDoc, paired, idle, toolbar, onReference, onPublish, catalogOpen, toggleCatalog }} />
     </div>
     {mode === 'tables' && <>{paired
       ? <WorkspaceObjectTools compact context={current?.name}>{tableActions}</WorkspaceObjectTools>
       : toolbar(tableActions, manage, catalogOpen ? undefined : current?.name)}
       {tables === null ? <p className="mo-work-loading" role="status">正在读取数据表…</p>
-        : !tables.length ? <WorkspaceEmpty icon="table" title="还没有数据表" description="上传数据或关联业务表，再选择要纳入模型的字段。">{manage}</WorkspaceEmpty>
+        : !tables.length ? <WorkspaceEmpty icon="table" title="还没有数据表" description="上传数据或关联业务表，再选择要纳入模型的字段。">{managePrimary}</WorkspaceEmpty>
           : <div className="mo-work-grid mo-material-grid" data-catalog-open={catalogOpen}>
             {!paired && <MaterialsCatalog title="数据表目录" count={`${matching.length} 张`} open={catalogOpen} onToggle={toggleCatalog}
               filters={<input type="search" className="da-input" placeholder="搜索数据表" aria-label="搜索数据表" value={term} onChange={e => setTerm(e.target.value)} />}>
@@ -104,15 +107,18 @@ function MaterialFields({ fields }: Pick<ScreeningTable, 'fields'>) {
     {filtered.length ? <div className="mo-fields-scroll" tabIndex={0} role="region" aria-label="字段清单，可滚动">
       <table className="mo-field-table">
         <thead><tr><th scope="col">物理字段</th><th scope="col" className="mo-field-type-column">数据类型</th><th scope="col">业务说明</th><th scope="col">建模范围</th></tr></thead>
-        <tbody>{filtered.map(field => <tr key={field.name}>
-          <th scope="row"><code>{field.name}</code>
-            {field.originalName && field.originalName !== field.name && <small>原始表头 {field.originalName}</small>}
-            {field.sqlType && <small className="mo-field-type-inline">{field.sqlType}</small>}</th>
-          <td className="mo-field-type-column"><code>{field.sqlType || '—'}</code></td>
-          <td>{field.description || '—'}</td>
-          <td><span className={`mo-field-state${field.included ? ' mo-field-included' : ''}`}>{field.included ? '已纳入' : '未纳入'}</span>
-            {field.locked && <small title="事实表时间字段必须纳入"><Icon name="shield" size="sm" />已锁定</small>}</td>
-        </tr>)}</tbody>
+        <tbody>{filtered.map(field => {
+          const typeLabel = readableColumnType(field.sqlType) || field.sqlType || '—';
+          return <tr key={field.name}>
+            <th scope="row"><code>{field.name}</code>
+              {field.originalName && field.originalName !== field.name && <small>原始表头 {field.originalName}</small>}
+              {field.sqlType && <small className="mo-field-type-inline" title={field.sqlType}>{typeLabel}</small>}</th>
+            <td className="mo-field-type-column" title={field.sqlType || undefined}><span className="da-small">{typeLabel}</span></td>
+            <td>{field.description || '—'}</td>
+            <td><span className={`mo-field-state${field.included ? ' mo-field-included' : ''}`}>{field.included ? '已纳入' : '未纳入'}</span>
+              {field.locked && <small title="事实表时间字段必须纳入"><Icon name="shield" size="sm" />已锁定</small>}</td>
+          </tr>;
+        })}</tbody>
       </table>
     </div> : <WorkspaceEmpty icon={filtering ? 'search' : 'table'} title={filtering ? '没有匹配的字段' : '暂无字段'}>
       {filtering && <button type="button" className="da-btn" onClick={() => { setQuery(''); setScope('all'); }}>清除筛选</button>}

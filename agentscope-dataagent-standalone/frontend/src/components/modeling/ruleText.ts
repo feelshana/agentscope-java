@@ -38,7 +38,7 @@ export const SECTIONS: RuleSection[] = [
   { heading: 'Default filters', label: '默认过滤', kind: 'filter', official: true, hint: '统计时默认排除或只保留哪些记录；用户明确要求时可以放开' },
   { heading: 'Naming conventions', label: '术语', kind: 'term', official: true, hint: '业务说法对应哪张表、字段或条件' },
   { heading: 'Canonical tables', label: '指定取数表', kind: 'canonical', official: true, hint: '某类问题固定从哪张表或视图取数，例如：统计会员消费时默认用"客户订单明细"视图，不再自己拼表' },
-  { heading: 'Metrics', label: '指标口径', kind: 'other', official: true, hint: '指标的计算方式（升级 Wren 后可转为指标）' },
+  { heading: 'Metrics', label: '指标口径', kind: 'other', official: true, hint: '核心指标的计算方式与统计口径' },
   { heading: 'External identifiers', label: '外部编码', kind: 'other', official: true, hint: '外部系统编码与本地字段的对应' },
   { heading: 'Currency', label: '货币', kind: 'other', official: true, hint: '金额的币种与单位' },
 ];
@@ -49,7 +49,10 @@ export const ruleTitle = (rule: RuleItem) => rule.filter?.scope ?? rule.term?.te
 export const rulePath = (section: RuleSection | null) => section?.kind === 'term' ? 'knowledge/rules/naming.md' : 'knowledge/rules/general.md';
 
 /** A display-only index. The suffix of a raw rule is kept separate from its opening words. */
-export const RULE_WORKSPACE_ANCHOR_LIMIT = 28;
+export const RULE_WORKSPACE_ANCHOR_LIMIT = 32;
+const STRIP_EDGE_PUNCT = /^[\s、，,。；;：:！？!?·—\-•*`"'“”‘’]+|[\s、，,。；;：:！？!?·—\-•*`]+$/g;
+const cleanDisplayChunk = (value: string) => value.replace(/\*\*([^*]+)\*\*/g, '$1').replace(STRIP_EDGE_PUNCT, '').trim();
+
 export function ruleIndex(rule: RuleItem, limit = 20): { anchor: string; summary: string } {
   const title = ruleTitle(rule);
   if (title) return { anchor: title, summary: rule.filter?.condition ?? rule.term?.meaning ?? rule.canonical?.target ?? '' };
@@ -61,19 +64,26 @@ export function ruleIndex(rule: RuleItem, limit = 20): { anchor: string; summary
 }
 
 export function ruleWorkspaceTitle(rule: RuleItem) {
-  const { anchor, summary } = ruleIndex(rule, RULE_WORKSPACE_ANCHOR_LIMIT);
-  const head = Array.from(anchor);
-  if (head.length >= 8) return head.slice(0, RULE_WORKSPACE_ANCHOR_LIMIT).join('');
-  const clauses = summary.split(/[，,。；;：:！？!?\n]+/).map(part => part.trim()).filter(Boolean);
-  let title = anchor;
-  for (const clause of clauses) {
-    title += ' · ' + clause;
-    if (Array.from(title.replace(/[\s·]/g, '')).length >= 8) break;
+  const clip = (value: string) => {
+    const chars = Array.from(value);
+    if (chars.length <= RULE_WORKSPACE_ANCHOR_LIMIT) return value;
+    let cut = chars.slice(0, RULE_WORKSPACE_ANCHOR_LIMIT - 1).join('').replace(/[、，,：:（(【\[/\s]+$/, '');
+    const lastOpen = Math.max(cut.lastIndexOf('（'), cut.lastIndexOf('('));
+    const lastClose = Math.max(cut.lastIndexOf('）'), cut.lastIndexOf(')'));
+    if (lastOpen > lastClose && lastOpen >= 6) cut = cut.slice(0, lastOpen).trim();
+    return `${cut}…`;
+  };
+  const structured = ruleTitle(rule);
+  if (structured) {
+    const cleanHead = cleanDisplayChunk(structured) || structured;
+    if (Array.from(cleanHead).length >= 10) return clip(cleanHead);
+    const detail = cleanDisplayChunk(rule.filter?.condition ?? rule.term?.meaning ?? rule.canonical?.target ?? '');
+    return clip(detail ? `${cleanHead} · ${detail}` : cleanHead);
   }
-  if (Array.from(title.replace(/[\s·]/g, '')).length < 8) {
-    title += ' · ' + (rule.path.split('/').pop() ?? rule.path) + (rule.line ? ` 第 ${rule.line} 行` : '');
-  }
-  return Array.from(title).slice(0, RULE_WORKSPACE_ANCHOR_LIMIT).join('');
+  const firstLine = rule.text.trim().split('\n')[0] ?? '';
+  const firstSentence = cleanDisplayChunk(firstLine.split(/[。；;！？!?]/, 1)[0] ?? firstLine);
+  if (!firstSentence) return rule.line ? `第 ${rule.line} 行` : '规则原文';
+  return clip(firstSentence);
 }
 
 /** Only replace the delimiters of a legacy term when the normalized sentence round-trips exactly. */

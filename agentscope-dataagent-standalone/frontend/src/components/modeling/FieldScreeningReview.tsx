@@ -58,6 +58,7 @@ export default function FieldScreeningReview({ groupId, tables, editorOpen, onOp
   const total = rows.reduce((sum, row) => sum + row.count, 0);
   const selected = rows.reduce((sum, row) => sum + row.included, 0);
   const pending = rows.filter(row => !row.status.confirmed);
+  const hasConfirmedTables = pending.length < rows.length;
   const loading = tables === null || pending.some(row => !row.table && !row.failed);
   const failed = pending.some(row => row.failed);
   const reviewRequired = pending.some(row => row.table && !canConfirmTable(row.table));
@@ -96,7 +97,8 @@ export default function FieldScreeningReview({ groupId, tables, editorOpen, onOp
   return <section className="mw-field-review" aria-label="确认建模字段">
     <header className="mw-field-heading">
       <h2>确认建模字段</h2>
-      <p>{tables === null ? '正在读取数据表…' : rows.length
+      <p>{tables === null ? '正在读取数据表…' : pending.length > 0 && hasConfirmedTables
+        ? `还有 ${pending.length} 张表待确认字段，已确认的表可直接沿用。` : rows.length
         ? `已识别 ${rows.length} 张表、${total} 个字段。你可以采纳建议，也可以打开数据表调整。`
         : '请回到知识库上传文件或关联数据表。'}</p>
     </header>
@@ -131,7 +133,7 @@ export default function FieldScreeningReview({ groupId, tables, editorOpen, onOp
         <div className="mw-field-actions">
           <button type="button" className="mp-button" disabled={busy || !rows.length} onClick={() => onOpen({})}>查看建模字段</button>
           {showBulkAction ? <button type="button" className="mp-button mp-primary" disabled={busy || loading || !rows.length} onClick={() => void confirmAll()}>
-            <Icon name="check" size="sm" />{busy ? '确认中…' : '确认全部字段'}
+            <Icon name="check" size="sm" />{busy ? '确认中…' : hasConfirmedTables && pending.length > 0 ? '确认待处理字段' : '确认全部字段'}
           </button> : <button type="button" className="mp-button mp-primary" disabled={busy}
             onClick={() => onOpen({ datasetId: next?.status.datasetId, pendingOnly: !!next?.unsure.length })}>
             核对字段<Icon name="chevron" size="sm" />

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decodeToolValue, inspectResult, inputFields, tableData, valueText } from '../src/utils/toolInspectorPresentation.ts';
+import { decodeToolValue, inspectResult, inputFields, parseUserToolNote, tableData, valueText } from '../src/utils/toolInspectorPresentation.ts';
 
 test('nested JSON strings and native text arrays are decoded', () => {
   assert.deepEqual(decodeToolValue(JSON.stringify([JSON.stringify({ chartId: 'test-chart' })])), { chartId: 'test-chart' });
@@ -74,4 +74,19 @@ test('NULL, false, zero and empty strings are not conflated', () => {
 test('ordinary content mentioning errors is not treated as execution failure', () => {
   assert.equal(inspectResult('read_file', 'A guide explains error handling.').state, 'returned');
   assert.equal(inspectResult('wren_call_tool', '{"rows":[{"error":"business label"}]}').state, 'success');
+});
+
+test('parseUserToolNote strips internal LLM prompts (including bold markdown) and extracts download links', () => {
+  const rawNote = [
+    '**数据文件**：`data/9db50f1f0dfb.csv`（4 行 × 4 列；`run_python` 中 `pd.read_csv(\'data/9db50f1f0dfb.csv\')` 读取）',
+    '',
+    '[下载查询数据](/api/artifacts/abc/content)',
+    '',
+    '**返回行逐列合计**（平台按本次返回的 4 行计算）：净销售额=202014.5',
+    '只有计数、金额等可相加的列才能引用此合计；去重数、比率、平均值、编号、年份等列相加没有意义。答案中的合计只能引用这里或聚合 SQL 返回的数值，不要自己相加。',
+    '业务说明：含退货扣减。',
+  ].join('\n');
+  const parsed = parseUserToolNote(rawNote);
+  assert.deepEqual(parsed.downloads, [{ label: '下载查询数据', href: '/api/artifacts/abc/content' }]);
+  assert.equal(parsed.text, '业务说明：含退货扣减。');
 });

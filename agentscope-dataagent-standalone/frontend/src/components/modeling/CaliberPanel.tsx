@@ -6,7 +6,7 @@ import CaliberOverview from './CaliberOverview';
 import CaliberPublishDrawer from './CaliberPublishDrawer';
 import CaliberReview from './CaliberReview';
 import CaliberVerify from './CaliberVerify';
-import { caliberLabel, caliberRequest } from './caliberPresentation';
+import { caliberLabel, caliberRequest, caliberStage, nextCaliberTable } from './caliberPresentation';
 import type { CaliberStep, CheckItem } from './caliberPresentation';
 import './ModelingOptimization.css';
 import './CaliberPanel.css';
@@ -19,9 +19,10 @@ const message = (e: unknown) => e instanceof Error ? e.message : String(e);
  * release. Review and verdicts are a person's own clicks (spec149), verification never runs a query.
  * Where the person is lives in the URL ({@code table}, {@code step}, {@code item}, {@code check}).
  */
-export default function CaliberPanel({ groupId, assistantIdle, onDraft, onAsk, onPublish, onDocuments }: {
+export default function CaliberPanel({ groupId, assistantIdle, manualDraft, onDraft, onAsk, onPublish, onDocuments }: {
   groupId: string;
   assistantIdle: boolean;
+  manualDraft: boolean;
   /** Queues a caliber turn that copies the documents; returns whether it was queued. */
   onDraft: (text: string, label: string) => boolean;
   /** Prefills the modeling conversation; the person finishes and sends the request. */
@@ -38,6 +39,15 @@ export default function CaliberPanel({ groupId, assistantIdle, onDraft, onAsk, o
   const refresh = useCallback(async () => setTables(await getCalibers(groupId)), [groupId]);
   // A finished turn may have drafted or changed a list; reload when the assistant becomes idle.
   useEffect(() => { if (assistantIdle) void refresh().catch(e => setError(message(e))); }, [refresh, assistantIdle]);
+  useEffect(() => {
+    const onUpdated = (event: Event) => {
+      if ((event as CustomEvent<{ groupId: string }>).detail?.groupId === groupId) {
+        void refresh().catch(e => setError(message(e)));
+      }
+    };
+    window.addEventListener('modeling:updated', onUpdated);
+    return () => window.removeEventListener('modeling:updated', onUpdated);
+  }, [groupId, refresh]);
 
   const navigate = (next: { table?: string | null; step?: CaliberStep | null; item?: string | null; check?: boolean }) =>
     setParams(previous => {
@@ -63,17 +73,31 @@ export default function CaliberPanel({ groupId, assistantIdle, onDraft, onAsk, o
   const table = tables?.find(t => t.model === params.get('table')) ?? null;
   const step: CaliberStep | null = params.get('step') === 'verify' ? 'verify' : params.get('step') === 'review' ? 'review' : null;
   const back = () => navigate({ table: null, step: null, item: null });
+  const work = table && tables && caliberStage(table) === 'ready' ? nextCaliberTable(tables, table.model) : null;
+  const next = work?.next;
+  const canPublish = work?.blocked === false && table?.published !== 'CURRENT';
+  const completionAction = !work ? null : next ? <>
+    <button type="button" className="da-btn" onClick={back}>返回口径总览</button>
+    <button type="button" className="da-btn da-btn-primary" onClick={() => go(next.table.model, next.step)}>
+      {next.step === 'verify' ? '继续验证下一张表' : '继续核对下一张表'}</button>
+  </> : <button type="button" className={`da-btn${canPublish ? ' da-btn-primary' : ''}`} onClick={canPublish ? onPublish : back}>
+    {canPublish ? '去发布' : '返回口径总览'}</button>;
+  const completionMessage = next ? `还有 ${work?.remaining} 张表待处理。接下来${next.step === 'verify' ? '验证' : '核对'}「${next.table.subject ?? next.table.model}」。`
+    : work?.blocked ? '可回到口径总览查看剩余事项。'
+    : canPublish ? '全库口径已就绪，可以进入发布检查。' : '';
 
   return <section className="sm-pane cw-pane" aria-label="口径">
     {error && <div role="alert" className="da-alert da-alert-error">{error}</div>}
     {tables === null ? <div className="da-small">{error ? '读取失败' : '加载中…'}</div>
-      : table && step === 'review' ? <CaliberReview groupId={groupId} table={table} item={params.get('item')}
+      : table && step === 'review' ? <CaliberReview key={table.model} groupId={groupId} table={table} item={params.get('item')}
         onItem={item => navigate({ item })} onReplace={replace} onBack={back} onVerify={() => navigate({ step: 'verify', item: null })}
-        onAsk={onAsk} onDraft={() => draft(table)} assistantIdle={assistantIdle} onCheck={() => navigate({ check: true })} onPublish={onPublish} />
-      : table && step === 'verify' ? <CaliberVerify groupId={groupId} table={table} item={params.get('item')}
+        onAsk={onAsk} onDraft={() => draft(table)} assistantIdle={assistantIdle} onCheck={() => navigate({ check: true })}
+        onPublish={canPublish ? onPublish : undefined} completionAction={completionAction} />
+      : table && step === 'verify' ? <CaliberVerify key={table.model} groupId={groupId} table={table} item={params.get('item')}
         onItem={item => navigate({ item })} onReplace={replace} onBack={back} onReview={item => navigate({ step: 'review', item })}
-        onCheck={() => navigate({ check: true })} onPublish={onPublish} />
-      : <CaliberOverview tables={tables} assistantIdle={assistantIdle} onGo={go} onCheck={() => navigate({ check: true })} onPublish={onPublish} />}
+        onCheck={() => navigate({ check: true })} onPublish={canPublish ? onPublish : undefined}
+        completionAction={completionAction} completionMessage={completionMessage} />
+      : <CaliberOverview tables={tables} assistantIdle={assistantIdle} manualDraft={manualDraft} onGo={go} onCheck={() => navigate({ check: true })} onPublish={onPublish} />}
     {tables !== null && params.get('check') === '1' && <CaliberPublishDrawer tables={tables} assistantIdle={assistantIdle}
       onGo={go} onClose={() => navigate({ check: false })}
       onPublish={() => { navigate({ check: false }); onPublish(); }} />}

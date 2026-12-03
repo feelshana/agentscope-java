@@ -1507,13 +1507,108 @@ button:focus-visible {
   flex-shrink: 0;
   letter-spacing: 0.02em;
 }
-.da-trace-elapsed {
-  font-size: 0.82rem;
+.da-trace-meta {
+  font-size: 0.78rem;
   color: var(--da-text-3);
   flex-shrink: 0;
 }
+.da-trace-meta::before {
+  content: '·';
+  margin-right: 6px;
+  opacity: 0.7;
+}
+.da-trace-elapsed {
+  font-size: 0.78rem;
+  color: var(--da-text-3);
+  flex-shrink: 0;
+}
+.da-trace-elapsed::before {
+  content: '·';
+  margin-right: 6px;
+  opacity: 0.7;
+}
+.da-trace-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  line-height: 1.5;
+  flex-shrink: 0;
+}
+.da-trace-pill.retry {
+  background: var(--da-surface-subtle, #f3f4f6);
+  color: var(--da-text-muted);
+}
+.da-trace-pill.warn {
+  background: #fef3c7;
+  color: #92400e;
+}
 .da-toolcall-status.failed {
   color: var(--da-danger);
+}
+.da-toolcall-status.recovered {
+  color: #92400e;
+  background: #fef3c7;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+}
+.da-retry-group-list {
+  margin: 4px 0 4px 14px;
+  padding-left: 10px;
+  border-left: 1px dashed var(--da-border);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.da-retry-group-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.da-retry-group-idx {
+  font-size: 0.72rem;
+  color: var(--da-text-3);
+  font-variant-numeric: tabular-nums;
+  min-width: 18px;
+}
+.da-answer-artifacts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+}
+.da-answer-artifacts:empty {
+  display: none;
+}
+.da-artifact-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.da-kb-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+  flex-shrink: 0;
+}
+.da-kb-mode-badge.is-caliber {
+  background: #ecfdf5;
+  color: #047857;
+  border: 1px solid #a7f3d0;
+}
+.da-kb-picker-item-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 .da-toolcall-head {
   cursor: pointer;

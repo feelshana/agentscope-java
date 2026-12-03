@@ -50,6 +50,7 @@ export default function RuleInspector({ groupId, rule, rules, section, snapshot,
   const rawOnly = kind === 'other';
   const initial = useMemo(() => fieldsOf(rule), [rule]);
   const [fields, setFields] = useState(initial);
+  const [editing, setEditing] = useState(!rule);
   const [editingRaw, setEditingRaw] = useState(false);
   const [destination, setDestination] = useState<RuleSection>();
   const [synonymInput, setSynonymInput] = useState('');
@@ -63,6 +64,7 @@ export default function RuleInspector({ groupId, rule, rules, section, snapshot,
   const initialSource = initial.raw.trim();
   const unclassified = !!rule && !section;
   const isClassifying = unclassified && editable && !editingRaw;
+  const isEditing = editable && (!rule || editing || editingRaw);
   const heading = rule?.heading ?? section?.heading ?? null;
   const path = rule?.path ?? rules.find(item => item.heading === heading)?.path ?? rulePath(section);
   const filename = path.split('/').pop() ?? path;
@@ -85,8 +87,8 @@ export default function RuleInspector({ groupId, rule, rules, section, snapshot,
   const at = rule ? sectionPeers.indexOf(rule) : -1;
   const neighbors = [sectionPeers[at - 1], ...sectionPeers.slice(at + 1, at + 3)].filter(Boolean).slice(0, 2);
   const discard = useCallback(() => {
-    setFields(initial); setSynonymInput(''); setEditingRaw(false); setDestination(undefined);
-  }, [initial]);
+    setFields(initial); setSynonymInput(''); setEditing(!rule); setEditingRaw(false); setDestination(undefined);
+  }, [initial, rule]);
 
   useLayoutEffect(() => {
     if (!editable) return;
@@ -169,8 +171,10 @@ export default function RuleInspector({ groupId, rule, rules, section, snapshot,
           <h3>{rule ? ruleWorkspaceTitle(rule) : '新增' + (section?.label ?? '') + '规则'}</h3>
           <p title={path}><strong>{filename}</strong>{lineLabel && ' · ' + lineLabel} · {section?.label ?? '未归类'}{draft && ' · 草稿'}{!editable && ' · 线上只读'}</p>
         </div>
+        {rule && editable && !isEditing && !isClassifying && <button type="button" className="da-btn da-btn-sm rw-edit-trigger" disabled={inputDisabled}
+          onClick={() => setEditing(true)}><Icon name="edit" size="sm" />编辑</button>}
         {rule && <WorkspaceMenu label="更多规则操作" items={[
-          { label: contextOpen ? '收起上下文' : '查看上下文', icon: 'list', onClick: () => setContextOpen(value => !value) },
+          { label: contextOpen ? '收起上下文' : '查看同小节与来源', icon: 'list', onClick: () => setContextOpen(value => !value) },
           ...(editable && onAsk ? [{ label: '在对话中改', icon: 'chat' as const, disabled: busy, onClick: ask }] : []),
           ...(editable && unclassified ? [{ label: editingRaw ? '返回归类' : '编辑原文', icon: 'edit' as const, disabled: inputDisabled,
             onClick: () => { if (!editingRaw || editGuard.current?.() !== false) setEditingRaw(!editingRaw); } }] : []),
@@ -183,7 +187,7 @@ export default function RuleInspector({ groupId, rule, rules, section, snapshot,
     </header>
     <div className="sw-db rw-inspector-body">
       {disabledTitle && editable && <p className="rw-detail-note">{disabledTitle}</p>}
-      {!rawOnly && <section className="rw-rule-content">
+      {!rawOnly && isEditing && <section className="rw-rule-content">
         <header><h4>规则内容</h4>{draft && <span>待发布</span>}</header>
         <div className="rw-editor-fields">
           {(kind === 'filter' || kind === 'canonical') && <label><span>范围</span>
@@ -215,28 +219,56 @@ export default function RuleInspector({ groupId, rule, rules, section, snapshot,
             onChange={event => change({ target: event.target.value })} placeholder="表或公共视图名" /></label>}
         </div>
       </section>}
-            <section className="rw-rule-content">
-        <header><h4>原文</h4>
-          {isClassifying && canEdit ? <button type="button" className="sw-link" onClick={() => setEditingRaw(true)}>编辑</button>
-            : canOrganize ? <button type="button" className="sw-link" disabled={busy} onClick={organize}>整理成句式</button>
-              : text && <button type="button" className="sw-link" onClick={() => void copy()}>复制</button>}
+      {!rawOnly && !isEditing && rule && matchesShape(rule) && <section className="rw-rule-content rw-read-card">
+        <header><h4>结构化口径</h4>{draft && <span className="rw-tag rw-tag-draft">待发布</span>}</header>
+        <dl className="rw-read-kv">
+          {(kind === 'filter' || kind === 'canonical') && fields.scope && <div><dt>适用范围</dt><dd>{fields.scope}</dd></div>}
+          {kind === 'filter' && fields.condition && <div><dt>默认条件</dt><dd>{fields.condition}</dd></div>}
+          {kind === 'filter' && fields.exception && <div><dt>例外放开</dt><dd>{fields.exception}</dd></div>}
+          {kind === 'term' && fields.term && <div><dt>业务术语</dt><dd>{fields.term}</dd></div>}
+          {kind === 'term' && fields.synonyms.length > 0 && <div><dt>同义词</dt><dd>{fields.synonyms.join('、')}</dd></div>}
+          {kind === 'term' && fields.meaning && <div><dt>对应口径</dt><dd>{fields.meaning}</dd></div>}
+          {kind === 'canonical' && fields.target && <div><dt>指定取数</dt><dd>{fields.target}</dd></div>}
+        </dl>
+      </section>}
+      <section className="rw-rule-content">
+        <header><h4>{isEditing ? '规则原文' : '原文内容'}</h4>
+          <div className="rw-content-actions">
+            {isClassifying && canEdit ? <button type="button" className="sw-link" onClick={() => setEditingRaw(true)}>编辑</button>
+              : isEditing && canOrganize ? <button type="button" className="sw-link" disabled={busy} onClick={organize}>整理成句式</button>
+                : text && <button type="button" className="sw-link" onClick={() => void copy()}>复制</button>}
+          </div>
         </header>
-        {!rawOnly && editable && <p className="rw-detail-note rw-sentence-note">字段与这段原文同步，按原文保存。</p>}
-        {editable && !isClassifying ? <textarea className="rw-raw-input" aria-label="规则原文" autoFocus={rawOnly && (!rule || editingRaw)}
-          rows={8} readOnly={inputDisabled} value={fields.raw} placeholder="填写规则原文"
+        {!rawOnly && isEditing && <p className="rw-detail-note rw-sentence-note">字段与这段原文同步，按原文保存。</p>}
+        {isEditing && !isClassifying ? <textarea className="rw-raw-input" aria-label="规则原文" autoFocus={rawOnly && (!rule || editing || editingRaw)}
+          rows={4} readOnly={inputDisabled} value={fields.raw} placeholder="填写规则原文"
           onChange={event => changeRaw(event.target.value)} />
           : <p className="rw-rule-prose">{text}</p>}
         {copyStatus && <p className="rw-detail-note" role="status">{copyStatus}</p>}
       </section>
-      {invalidShape && <p className={'rw-detail-note ' + (rule ? '' : 'sw-error')}>
+      {isEditing && invalidShape && <p className={'rw-detail-note ' + (rule ? '' : 'sw-error')}>
         {rule ? '原文未匹配标准句式，可按原文保存。' : '内容与该小节的标准句式不匹配，请核对范围、术语或条件。'}
       </p>}
       {isClassifying && <p className="rw-classification-note"><Icon name="circleAlert" size="sm" />不在官方小节下，问数助手可能读不到这条规则。</p>}
       {checkAction === 'references' && broken.length > 0 && <p className="rw-classification-note">字段已改名时，可替换为当前名称。</p>}
-      <div className="rw-section-line"><span>所属小节</span>
-        {onEngineering ? <button type="button" className="sw-link" title={path} onClick={() => { if (editGuard.current?.() !== false) onEngineering(path); }}>{section?.label ?? headingLabel}</button>
-          : <span>{section?.label ?? headingLabel}</span>}
-      </div>
+      <section className="rw-impact-card" aria-label="规则影响范围">
+        <header>
+          <h4>影响范围与出处</h4>
+          {onEngineering && <button type="button" className="sw-link" title={path} onClick={() => { if (editGuard.current?.() !== false) onEngineering(path); }}>查看源文件</button>}
+        </header>
+        <div className="rw-impact-row">
+          <span>所属分类</span>
+          <strong>{section?.label ?? headingLabel}</strong>
+        </div>
+        <div className="rw-impact-row">
+          <span>涉及字段</span>
+          <div>{refs.length > 0 ? refs.map(ref => {
+            const [model, field] = ref.split('.');
+            return <button key={ref} type="button" className="sw-ref" onClick={() => onOpenField(model, field)}>{ref}</button>;
+          }) : <span className="rw-detail-note">未显式引用具体字段（作用于全局口径）</span>}
+          {broken.length > 0 && <p className="rw-detail-note sw-error">当前模型中不存在：{broken.join('、')}</p>}</div>
+        </div>
+      </section>
       {isClassifying && <section className="rw-classify">
         <h4>移到</h4>
         <div className="rw-segments" aria-label="移动到官方小节" role="group">
@@ -246,7 +278,7 @@ export default function RuleInspector({ groupId, rule, rules, section, snapshot,
         <p className="rw-detail-note">保留原文和所在文件。发布后问数按新的小节查找。</p>
         {destination && <div className="rw-destination"><h4>移动后的位置</h4><code>{filename}<br />## {destination.heading}</code></div>}
       </section>}
-      {contextOpen && draft && !isClassifying && <details className="rw-detail-fold">
+      {contextOpen && draft && !isClassifying && <details className="rw-detail-fold" open>
         <summary><Icon name="list" size="sm" /><strong>{sourceCaption}</strong><code>{before ? '本次改动' : '待发布'}</code><Icon name="chevron" size="sm" /></summary>
         <div>{before ? <div className="rw-diff">
           <p>− {before.heading !== heading ? '## ' + (before.heading ?? '无小节') + '\n  ' : ''}{before.text}</p>
@@ -254,35 +286,27 @@ export default function RuleInspector({ groupId, rule, rules, section, snapshot,
         </div> : <p className="rw-detail-note">可在「审阅草稿」对照完整文件。</p>}</div>
       </details>}
       {contextOpen && at >= 0 && neighbors.length > 0 && <section className="rw-neighbors">
-        <h4>{unclassified ? '同一小节的未归类规则' : '同小节'} <small>{sectionPeers.length} 条</small></h4>
+        <h4>{unclassified ? '同一小节的未归类规则' : '同小节其他规则'} <small>{sectionPeers.length} 条</small></h4>
         {neighbors.map(peer => <button type="button" className="rw-neighbor" key={peer.line ?? peer.text} disabled={busy} onClick={() => onSelectRule(peer)}>
           <span>{ruleWorkspaceTitle(peer)}</span>{peer.line && <small>第 {peer.line} 行</small>}
         </button>)}
       </section>}
-      {contextOpen && <section className="rw-context">
-        <h4>上下文</h4>
-        {!refs.length && !broken.length && (!editable || isClassifying) && <p className="rw-detail-note">暂无明确引用的字段。</p>}
-        {(refs.length > 0 || broken.length > 0) && <div>
-          <span>涉及字段{refs.length > 0 ? ' ' + refs.length : ''}</span>
-          <div>{refs.map(ref => {
-            const [model, field] = ref.split('.');
-            return <button key={ref} type="button" className="sw-ref" onClick={() => onOpenField(model, field)}>{ref}</button>;
-          })}{broken.length > 0 && <p className="rw-detail-note">当前模型中不存在 {broken.join('、')}</p>}</div>
-        </div>}
-        {editable && rule && !isClassifying && <div><span>来源文档</span><div>
+      {contextOpen && editable && rule && !isClassifying && <section className="rw-context">
+        <h4>来源文档</h4>
+        <div><span>业务文档</span><div>
           {sourceResults === undefined ? <button type="button" className="sw-link" onClick={() => void findSource()} disabled={sourceLoading}>
             {sourceLoading ? '正在查找…' : '查找明确引用'}</button>
             : sourceResults.length ? sourceResults.map(document => <button key={document.name} type="button" className="sw-link"
               onClick={() => setSourceDocument(document)}>打开原文 · {document.name}</button>)
               : <p className="rw-detail-note">未找到明确引用的业务文档。</p>}
           {sourceError && <p role="alert" className="sw-error">{sourceError}</p>}
-        </div></div>}
+        </div></div>
       </section>}
       {sourceDocument && <BusinessDocumentReader groupId={groupId} document={sourceDocument} onClose={() => setSourceDocument(undefined)} />}
       {feedback}
     </div>
-    {editable && <footer className="sw-df rw-rule-footer">
-      <button type="button" className="da-btn da-btn-sm" disabled={busy || !!rule && !dirty && !editingRaw && !destination} onClick={rule ? discard : onDismiss}>{rule ? '还原' : '取消'}</button>
+    {editable && (isEditing || isClassifying) && <footer className="sw-df rw-rule-footer">
+      <button type="button" className="da-btn da-btn-sm" disabled={busy} onClick={rule ? discard : onDismiss}>{rule ? (dirty ? '还原并取消' : '取消编辑') : '取消'}</button>
       <button type="button" className="da-btn da-btn-primary da-btn-sm" disabled={isClassifying ? !destination || inputDisabled : !canSave}
         title={disabledTitle} onClick={isClassifying ? move : submit}>
         {busy ? '保存中…' : isClassifying ? destination ? '移到' + destination.label : '移到所选小节' : '保存到草稿'}

@@ -6,3 +6,5 @@
  * this id when calling per-agent APIs.
  */
 export const ACTIVE_AGENT_ID = 'data-agent';
+export const MODELING_AGENT_ID = 'modeling-agent';
+export const modelingSessionKey = (groupId: string) => `modeling-${groupId}`;

@@ -48,6 +48,7 @@ let inflight: Promise<void> | null = null;
 let inflightToken: string | null = null;
 let revision = 0;
 let helpOpen = false;
+let helpSection: string | null = null;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach(l => l());
 const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
@@ -109,8 +110,9 @@ export async function fetchSample(name: string): Promise<File> {
   return new File([await res.blob()], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 
-export function setHelpOpen(open: boolean) {
+export function setHelpOpen(open: boolean, section?: string) {
   helpOpen = open;
+  helpSection = open ? (section ?? null) : null;
   emit();
 }
 
@@ -124,4 +126,8 @@ export function useOnboarding(): OnboardingStatus | null {
 
 export function useHelpOpen(): boolean {
   return useSyncExternalStore(subscribe, () => helpOpen, () => false);
+}
+
+export function useHelpSection(): string | null {
+  return useSyncExternalStore(subscribe, () => helpSection, () => null);
 }

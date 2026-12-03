@@ -106,6 +106,10 @@ public class DataToolkitRegistrar {
             log.info("Registered DataAgent toolkit onto main agent '{}'", main.getName());
             // spec102: the parameter card of an analysis turn; refused outside such a turn.
             main.getDelegate().getToolkit().registerTool(new AnalysisToolkit());
+            // spec155: dashboard handoff & permission-aware semantic/caliber maintenance cards.
+            main.getDelegate()
+                    .getToolkit()
+                    .registerTool(new QueryGuidanceToolkit(queryAccess, datasetGroupService));
 
             // Wren MCP tools are registered per invocation by WrenScopedToolkitMiddleware. A
             // project-bound client must never be placed on this shared startup toolkit.

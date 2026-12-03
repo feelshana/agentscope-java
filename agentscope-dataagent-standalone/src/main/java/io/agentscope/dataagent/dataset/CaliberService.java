@@ -127,7 +127,7 @@ public class CaliberService {
             List<ValueIssue> scopeIssues,
             // spec153 P1.5: the columns the list uses, for the row edit form.
             List<Column> columns,
-            // spec155: question-route conflicts; they block publishing.
+            // spec156: question-route conflicts; they block publishing.
             List<String> routeIssues,
             // spec157: rule or glossary lines spelling out row conditions (blocking) and names
             // they quote that no list or model has (hint). Knowledge-base wide, the same on every

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { dataSourceRoleLabel, deleteDataSource, ExternalDataSource, getDataSourceStatus, listDataSources, setDataSourceEnabled } from '../../api/datasources';
 import { KnowledgeBreadcrumb, WorkspaceMenu } from '../../components/KnowledgeWorkspace';
 import DataSourceDialog from '../../components/DataSourceDialog';
@@ -61,9 +61,9 @@ export default function DataSourcesPage() {
   return <div className="kw-page workspace-overview ds-page ds-sharing-page">
     <KnowledgeBreadcrumb items={[{ label: '知识库', to: '/configure/datasets' }, { label: '数据源管理' }]} />
     <div className="kw-scroll"><div className="kw-content">
-      <div className="kw-pagehead"><div className="kw-heading"><h1>数据源管理</h1><p>维护业务连接，安全地共享给需要的同事。</p></div><div className="kw-actions"><button className="da-btn da-btn-primary" onClick={() => setEditor({ source: null })}><Icon name="plus" size="sm" />添加数据源</button></div></div>
+      <div className="kw-pagehead"><div className="kw-heading"><Link className="ds-back-link" to="/configure/datasets"><Icon name="chevron" size="sm" />返回知识库</Link><h1>数据源管理</h1><p>维护业务连接，安全地共享给需要的同事。</p></div><div className="kw-actions"><button className="da-btn da-btn-primary" onClick={() => setEditor({ source: null })}><Icon name="plus" size="sm" />添加数据源</button></div></div>
       <div className="ds-list-toolbar"><label className="kw-search"><Icon name="search" size="sm" /><input aria-label="搜索数据源" placeholder="搜索名称、创建人或账号" value={query} onChange={e => setQuery(e.target.value)} /></label>
-        <div className="kw-tabs ds-source-filters" role="group" aria-label="数据源范围">{([['all', '全部'], ['mine', '我创建的'], ['shared', '共享给我的']] as const).map(([value, label]) => <button key={value} className={filter === value ? 'active' : ''} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}<span>{scopeCount(value)}</span></button>)}</div>
+        <div className="ds-source-filters" role="group" aria-label="数据源范围">{([['all', '全部'], ['mine', '我创建的'], ['shared', '共享给我的']] as const).map(([value, label]) => <button key={value} className={filter === value ? 'active' : ''} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}<span>{scopeCount(value)}</span></button>)}</div>
         <button type="button" className="da-btn ds-refresh" aria-label="刷新数据源列表" disabled={loading} onClick={() => void refresh()}><Icon name="refresh" size="sm" /></button>
       </div>
       {error && <ErrorNotice error={error} context="datasource"><button className="da-btn da-btn-sm" onClick={() => void refresh()}>重试</button></ErrorNotice>}
@@ -78,13 +78,15 @@ export default function DataSourcesPage() {
                 { label: disabled ? '启用数据源' : '停用数据源', icon: 'stop' as const, onClick: () => { setAction({ type: 'toggle', source }); setActionError(null); } },
                 { label: '删除数据源', icon: 'trash' as const, danger: true, onClick: () => { setAction({ type: 'delete', source }); setActionError(null); } }] : []),
             ];
+            const creatorLabel = source.creatorName?.trim() || source.creatorAccount?.trim() || '—';
+            const showCreatorAccount = Boolean(source.creatorAccount?.trim() && source.creatorAccount.trim() !== creatorLabel);
             return <React.Fragment key={source.id}><tr className={`ds-source-row${disabled ? ' ds-source-disabled' : ''}`}>
               <td><div className="ds-source-identity"><span className="ds-source-icon"><Icon name="database" /></span><span><strong className="ds-name" title={source.name}>{source.name}</strong><small>{dataSourceKind(source.kind)}{source.builtin ? ' · 系统内置' : ''}</small></span></div></td>
-              <td><strong className="ds-creator-name">{source.creatorName || source.creatorAccount || '—'}</strong><div className="ds-meta">{source.creatorAccount || '—'}</div></td>
+              <td><strong className="ds-creator-name">{creatorLabel}</strong>{showCreatorAccount && <div className="ds-meta">{source.creatorAccount}</div>}</td>
               <td><span className={`ds-role-badge${source.role === 'USE' ? ' ds-role-use' : ''}`}>{source.canGovern && source.role !== 'OWNER' ? '全局管理' : dataSourceRoleLabel(source.role)}</span></td>
               <td><div className="ds-status-cell"><span className={`ds-status ${status?.state === 'connected' && !disabled ? 'ds-connected' : failed ? 'ds-failed' : ''}`} role="status"><Icon name={disabled ? 'stop' : status?.state === 'connected' ? 'check' : checking ? 'refresh' : 'circleAlert'} size="sm" />{disabled ? '已停用' : checking ? '检测中…' : !status ? '未检测' : status.state === 'connected' ? '已连通' : '连接异常'}</span>{failed && <button type="button" className="ds-reason-toggle" aria-expanded={!!expanded} onClick={() => setExpandedId(expanded ? null : source.id)}>{expanded ? '收起原因' : '查看原因'}</button>}</div></td>
               <td><span className="ds-binding-count">{source.knowledgeBaseCount ?? 0}<small> 个</small></span></td>
-              <td><div className="ds-row-actions"><button type="button" className="ds-row-link" disabled={disabled} onClick={() => setDetail(source)}>浏览库表</button><button type="button" className="ds-row-link ds-view-link" disabled={disabled} onClick={() => setAssociate(source)}><Icon name="link" size="sm" />关联</button><button type="button" className="ds-row-link" aria-label={`检测${source.name}连接`} disabled={disabled || checking} onClick={() => void check(source.id)}>检测</button>{menus.length > 0 && <WorkspaceMenu label={`${source.name}的更多操作`} items={menus} />}</div></td>
+              <td><div className="ds-row-actions"><button type="button" className="ds-row-link" disabled={disabled} onClick={() => setDetail(source)}>浏览库表</button><button type="button" className="ds-row-link" disabled={disabled} onClick={() => setAssociate(source)}>关联</button><button type="button" className="ds-row-link" aria-label={`检测${source.name}连接`} disabled={disabled || checking} onClick={() => void check(source.id)}>检测</button>{menus.length > 0 && <WorkspaceMenu label={`${source.name}的更多操作`} items={menus} />}</div></td>
             </tr>{expanded && <tr className="ds-reason-row"><td colSpan={6}><ErrorNotice error={status.error || '连接未成功，请联系创建人检查'} context="datasource" /></td></tr>}</React.Fragment>;
           })}
         </tbody></table></div><div className="kw-tablebottom"><span>{loading ? '正在读取' : `显示 ${filtered.length} 个，共 ${items.length} 个可见数据源`}</span><span>连接按需检测，结果仅代表本次检测</span></div></div>

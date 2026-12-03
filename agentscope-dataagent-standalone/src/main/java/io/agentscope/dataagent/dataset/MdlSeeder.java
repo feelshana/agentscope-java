@@ -592,6 +592,19 @@ public class MdlSeeder {
         return readMapping(groupId).get(datasetId);
     }
 
+    /** Checks the dataset baselines while the caller holds the workspace lock. */
+    boolean hasBaselineModels(String groupId, List<DatasetEntity> datasets) {
+        var mapping = readMapping(groupId);
+        Path models = workspace.workspaceRoot(groupId).resolve("models");
+        return datasets.stream()
+                .map(dataset -> mapping.get(dataset.getId()))
+                .allMatch(
+                        dir ->
+                                dir != null
+                                        && Files.isRegularFile(
+                                                models.resolve(dir).resolve("metadata.yml")));
+    }
+
     private Map<String, String> readMapping(String groupId) {
         Path file = workspace.workspaceRoot(groupId).resolve(".platform").resolve("datasets.json");
         if (!Files.isRegularFile(file)) {

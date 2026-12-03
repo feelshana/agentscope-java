@@ -28,7 +28,6 @@ import DatasetsPage from './pages/configure/DatasetsPage';
 import DataSourcesPage from './pages/configure/DataSourcesPage';
 import DatasetGroupPage from './pages/configure/DatasetGroupPage';
 import { modelingPath } from './pages/configure/knowledgeWorkspaceRoutes';
-import ModelingHubPage from './pages/configure/ModelingHubPage';
 import SemanticConfigPage from './pages/configure/SemanticConfigPage';
 import ScheduledTasksPage from './pages/configure/ScheduledTasksPage';
 import SettingsPage from './pages/configure/SettingsPage';
@@ -71,7 +70,8 @@ function LegacyModelingRoute() {
 }
 
 function AdminRoute({ children }: { children: React.ReactElement }) {
-  if (!getToken()) return <Navigate to="/login" replace />;
+  const location = useLocation();
+  if (!getToken()) return <Navigate to="/login" replace state={{ from: location }} />;
   if (!isAdmin()) return <Navigate to="/chat" replace />;
   return children;
 }
@@ -110,8 +110,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             <Route path="table/:datasetId" element={null} />
             <Route path="modeling" element={null} />
           </Route>
-          {/* Modeling hub and per-knowledge-base workbench. */}
-          <Route path="/configure/modeling" element={<ModelingHubPage />} />
+          {/* Legacy modeling routes converge into knowledge bases. */}
+          <Route path="/configure/modeling" element={<Navigate to="/configure/datasets" replace />} />
           <Route path="/configure/modeling/:groupId" element={<LegacyModelingRoute />} />
           <Route path="/configure/semantic"  element={<SemanticConfigPage />} />
           <Route path="/configure/scheduled-tasks"  element={<ScheduledTasksPage />} />

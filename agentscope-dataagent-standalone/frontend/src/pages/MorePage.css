@@ -1,3 +1,4 @@
+.more-page .kw-content { max-width: 1280px; margin: 0; }
 .more-help { display: flex; align-items: center; gap: 15px; padding: 20px; }
 .more-help-icon { --overview-icon-size: 50px; }
 .more-help-copy { min-width: 0; }

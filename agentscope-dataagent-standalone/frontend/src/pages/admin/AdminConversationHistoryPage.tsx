@@ -138,6 +138,78 @@ function dateWindow(range: string) {
   const from = new Date(Date.parse(today + 'T00:00:00Z') - (Number(range) - 1) * 86400000).toISOString().slice(0, 10);
   return { from, to: today };
 }
+const RANGE_OPTIONS: readonly (readonly [string, string])[] = [
+  ['1', '今天'],
+  ['7', '近 7 天'],
+  ['30', '近 30 天'],
+  ['all', '全部时间'],
+  ['custom', '自定日期'],
+];
+const PAGE_SIZE_OPTIONS: readonly (readonly [string, string])[] = [
+  ['10', '10'],
+  ['20', '20'],
+  ['50', '50'],
+];
+
+function HistorySelectMenu({ label, value, options, onChange, icon, compact, placement = 'down' }: {
+  label: string;
+  value: string;
+  options: readonly (readonly [string, string])[];
+  onChange: (next: string) => void;
+  icon?: 'calendar';
+  compact?: boolean;
+  placement?: 'down' | 'up';
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const current = options.find(([v]) => v === value)?.[1] ?? value;
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+
+  return <div ref={rootRef} className={`ah-select${compact ? ' is-compact' : ''}`}>
+    <button
+      type="button"
+      className="ah-select-trigger"
+      aria-label={label}
+      aria-haspopup="listbox"
+      aria-expanded={open}
+      onClick={() => setOpen(v => !v)}
+    >
+      {icon && <Icon name={icon} size="sm" />}
+      <span>{current}</span>
+      <Icon name="chevron" size="sm" className="ah-select-caret" />
+    </button>
+    {open && <div className={`ah-select-menu${placement === 'up' ? ' is-up' : ''}`} role="listbox" aria-label={label}>
+      {options.map(([optValue, optLabel]) => (
+        <button
+          key={optValue}
+          type="button"
+          role="option"
+          aria-selected={optValue === value}
+          onClick={() => { onChange(optValue); setOpen(false); }}
+        >
+          <span>{optLabel}</span>
+          {optValue === value && <Icon name="check" size="sm" />}
+        </button>
+      ))}
+    </div>}
+  </div>;
+}
+
 const initialQuery = (): HistoryQuery => ({ assistantType: 'query', userId: '', query: '', ...dateWindow('7'), sort: 'activity', direction: 'desc', page: 0, pageSize: 10 });
 
 export default function AdminConversationHistoryPage() {
@@ -198,7 +270,13 @@ export default function AdminConversationHistoryPage() {
       <div className="ah-filters"><form className="ah-search" role="search" onSubmit={e => { e.preventDefault(); if (!composing) { setQuery(q => ({ ...q, query: draft.trim(), page: 0 })); searchRef.current?.focus(); } }}>
         <button className="ah-icon" type="submit" aria-label="搜索会话"><Icon name="search" size="sm" /></button><input ref={searchRef} type="search" aria-label={count.search} placeholder={count.search} maxLength={160} value={draft} onCompositionStart={() => setComposing(true)} onCompositionEnd={() => setComposing(false)} onChange={e => setDraft(e.target.value)} />
       </form><HistoryUserPicker user={user} select={select} from={query.from} to={query.to} assistantType={query.assistantType} />
-        <label className="ah-date"><Icon name="calendar" size="sm" /><select aria-label="活动时间范围" value={range} onChange={e => { setRange(e.target.value); if (e.target.value !== 'custom') setQuery(q => ({ ...q, ...dateWindow(e.target.value), page: 0 })); }}><option value="1">今天</option><option value="7">近 7 天</option><option value="30">近 30 天</option><option value="all">全部时间</option><option value="custom">自定日期</option></select></label>
+        <HistorySelectMenu
+          label="活动时间范围"
+          value={range}
+          options={RANGE_OPTIONS}
+          icon="calendar"
+          onChange={value => { setRange(value); if (value !== 'custom') setQuery(q => ({ ...q, ...dateWindow(value), page: 0 })); }}
+        />
       <div className="ah-type-toolbar"><div className="ah-type-switch" role="group" aria-label="助手类型">{historyTypes.map(type => <button key={type.value} type="button" aria-pressed={query.assistantType === type.value} onClick={() => { setQuery(q => ({ ...q, assistantType: type.value, page: 0 })); setNotice(''); }}>{type.label}</button>)}</div><span className="ah-type-note">{query.assistantType === 'all' ? '包含三类助手及其他历史会话' : `仅展示${historyAssistantLabel(query.assistantType)}助手会话`}</span></div>
         {range === 'custom' && <div className="ah-custom-date"><label>从<input type="date" value={query.from} max={query.to || undefined} onChange={e => setQuery(q => ({ ...q, from: e.target.value, page: 0 }))} /></label><span>—</span><label>至<input type="date" value={query.to} min={query.from || undefined} onChange={e => setQuery(q => ({ ...q, to: e.target.value, page: 0 }))} /></label></div>}
         {modified && <button className="admin-table-link ah-reset" onClick={reset}>重置筛选</button>}
@@ -212,7 +290,7 @@ export default function AdminConversationHistoryPage() {
           {error && <div className="ah-feedback" role="alert"><p>{error}</p><button className="da-btn" onClick={() => setRefresh(n => n + 1)}>重新加载</button></div>}
           {!loading && !error && !sessions.length && <div className="ah-feedback"><Icon name="search" /><p>没有符合条件的会话</p><button className="admin-table-link" onClick={reset}>清除筛选条件</button></div>}
         </div>
-        <footer className="ah-pagination"><span>{loading ? '加载中…' : total ? `显示 ${page * query.pageSize + 1}–${Math.min((page + 1) * query.pageSize, total)} 条，共 ${total} 条会话` : '共 0 条会话'}</span><div><label>每页 <select aria-label="每页会话数" value={query.pageSize} onChange={e => setQuery(q => ({ ...q, pageSize: Number(e.target.value), page: 0 }))}><option>10</option><option>20</option><option>50</option></select> 条</label><button className="da-btn da-btn-sm" aria-label="上一页" disabled={loading || !page} onClick={() => setQuery(q => ({ ...q, page: page - 1 }))}><Icon name="back" size="sm" /></button><span>{page + 1} / {pages}</span><button className="da-btn da-btn-sm" aria-label="下一页" disabled={loading || page + 1 >= pages} onClick={() => setQuery(q => ({ ...q, page: page + 1 }))}><Icon name="chevron" size="sm" /></button></div></footer>
+        <footer className="ah-pagination"><span>{loading ? '加载中…' : total ? `显示 ${page * query.pageSize + 1}–${Math.min((page + 1) * query.pageSize, total)} 条，共 ${total} 条会话` : '共 0 条会话'}</span><div><span className="ah-page-size-wrap">每页 <HistorySelectMenu label="每页会话数" value={String(query.pageSize)} options={PAGE_SIZE_OPTIONS} compact placement="up" onChange={v => setQuery(q => ({ ...q, pageSize: Number(v), page: 0 }))} /> 条</span><button className="da-btn da-btn-sm" aria-label="上一页" disabled={loading || !page} onClick={() => setQuery(q => ({ ...q, page: page - 1 }))}><Icon name="back" size="sm" /></button><span>{page + 1} / {pages}</span><button className="da-btn da-btn-sm" aria-label="下一页" disabled={loading || page + 1 >= pages} onClick={() => setQuery(q => ({ ...q, page: page + 1 }))}><Icon name="chevron" size="sm" /></button></div></footer>
       </section>
       <small className="ah-footnote">时间为北京时间 · 按会话最近活动筛选</small>
     </div>

@@ -4,7 +4,7 @@ import { assetExamples, assetImpact, deleteAsset, getAsset, getAssetCatalog, rev
 import type { AssetCatalog, AssetDetail, AssetExample, AssetImpact, SemanticAsset } from '../../api/semanticAssets';
 import AssetActionDialog from './AssetActionDialog';
 import AssetVerificationPanel from './AssetVerificationPanel';
-import { assetDescription, assetKey, assetRows, assetTask } from './assetCatalog';
+import { assetDescription, assetKey, assetRows, assetTask, parseAssetBlocks } from './assetCatalog';
 import type { ViewRow } from './assetCatalog';
 import IncompleteViewDialog from './IncompleteViewDialog';
 import ReadableCode from '../ReadableCode';
@@ -32,6 +32,33 @@ const isTimeColumn = (c: { name: string; type: string }) => /date|time|月份|�
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
 const canRemove = (row: ViewRow) => !!row.draft && !row.incomplete;
+
+const VIEW_TEMPLATES = [
+  {
+    icon: 'model' as const,
+    title: '多表关联宽表',
+    desc: '把订单、客户、商品等高频多表关联固化为标准查询模板，避免每次问数重新拼表。',
+    prompt: '请基于当前数据模型，起草一个高频分析宽表公共视图，说明一行数据的粒度、主要关联表与输出字段。',
+  },
+  {
+    icon: 'chart' as const,
+    title: '周期汇总指标视图',
+    desc: '按统计周期（日/月）和核心业务维度汇总指标，统一口径并避免跨维度误累加。',
+    prompt: '请起草一个按统计周期和核心业务维度汇总指标的公共视图，明确时间列、数据粒度与使用限制。',
+  },
+  {
+    icon: 'code' as const,
+    title: '粘贴已有 SQL 沉淀',
+    desc: '将团队日常已验证过的成熟取数 SQL 整理为标准公共视图，补充业务说明供问数复用。',
+    prompt: '-- 请在下方粘贴已有 SQL，或补充它的业务用途与使用限制：\n',
+  },
+];
+const VIEW_STEPS = [
+  ['01', '起草定义', '描述用途或粘贴已有 SQL'],
+  ['02', '核查口径', '确认粒度、来源与时间列'],
+  ['03', '问题验证', '展开 SQL 逐题核对逻辑'],
+  ['04', '发布生效', '随草稿发布供线上问数'],
+] as const;
 
 export default function SemanticAssetsPanel({ groupId, assistantIdle, paired, publishedVersion, onDraft, onDiscuss, onAsk, onPublish }: {
   groupId: string;
@@ -174,10 +201,8 @@ export default function SemanticAssetsPanel({ groupId, assistantIdle, paired, pu
   const updated = () => window.dispatchEvent(new CustomEvent('modeling:updated', { detail: { groupId } }));
   const closeFiles = () => { setFilesOpen(false); setSourceEdit(undefined); setConfirmDiscard(false); setDetailAttempt(n => n + 1); };
   const requestCloseFiles = () => { if (edited) setConfirmDiscard(true); else closeFiles(); };
-  const draftAction = <button type="button" className="da-btn da-btn-primary" onClick={() => setDraftOpen(true)}><Icon name="plus" size="sm" />起草公共视图</button>;
-  const newViewEntry = <button type="button" className="va-new-entry" onClick={() => setDraftOpen(true)}>
-    <Icon name="plus" size="sm" /><span><strong>新建公共视图</strong><small>描述业务用途或粘贴已有 SQL</small></span><Icon name="chevron" size="sm" />
-  </button>;
+  const draftAction = <button type="button" className="da-btn" onClick={() => setDraftOpen(true)}><Icon name="plus" size="sm" />起草公共视图</button>;
+  const startDraft = (prefill = '') => { if (prefill) setNeed(prefill); setDraftOpen(true); };
   const openRemoval = (targets: ViewRow[], batch = false, finished?: RemovalRequest['finished']) => {
     const request: RemovalRequest = { entries: targets.map(row => ({ row })), batch, finished };
     setRemoval(request);
@@ -274,13 +299,13 @@ export default function SemanticAssetsPanel({ groupId, assistantIdle, paired, pu
       label={pickedRows.every(row => row.published) ? '下架选中的视图' : '移除选中的视图'}
       disabled={waiting || !!loadError} onClear={clearPicked} onRemove={() => openRemoval(pickedRows, true)} />
       : undefined}>
-      <button type="button" className="da-btn va-review-entry" hidden={paired || batchActive}
+      <button type="button" className="da-btn va-review-entry" hidden={paired || batchActive || (!!catalog && rows.length === 0)}
         disabled={!!busy || !catalog || (candidates.length > 0 && (!asset || task === 'REMOVAL_PENDING'))}
         onClick={event => {
           if (asset) onAsk(asset, version, current?.published, event.currentTarget);
           else onDiscuss(event.currentTarget);
         }}><Icon name="chat" size="sm" />边聊边核对</button>
-      {!paired && <>{moduleMenu}{draftAction}</>}
+      {!paired && <>{moduleMenu}{(!catalog || rows.length > 0) && draftAction}</>}
     </WorkspaceToolbar>
     {helpOpen && <AssetActionDialog title="公共视图使用指南" onClose={() => setHelpOpen(false)}>
       <p>当多个业务问题需要复用固定的表关联、窗口计算或多步 SQL，可以起草公共视图。字段含义、简单分类或默认过滤可在建模对话中处理。</p>
@@ -303,19 +328,64 @@ export default function SemanticAssetsPanel({ groupId, assistantIdle, paired, pu
     </AssetActionDialog>}
     {!catalog ? <p className="mo-work-loading" role="status">{loadError || '正在读取视图…'}
       {loadError && <button type="button" className="da-btn" onClick={() => void reload()}>重试</button>}</p>
-      : !candidates.length && (!paired || !current) ? <div className="va-empty"><WorkspaceEmpty icon={library.length ? 'check' : 'model'}
-        title={group === 'pending' ? '暂无待处理视图' : '暂无已发布视图'}
-        description={group === 'pending' && library.length ? '线上问数可继续使用已发布视图。'
-          : rows.length ? '通过用途核查和问题验证后，视图可随知识库草稿发布。'
-            : '将多个问题反复使用的关联或计算整理成一个公共视图。'}>
-        {group === 'pending' && library.length > 0 ? <button type="button" className="da-btn da-btn-primary"
-          onClick={() => switchGroup('library')}>查看 {library.length} 个已发布视图</button>
-          : group === 'library' && pending.length > 0 ? <button type="button" className="da-btn da-btn-primary"
-            onClick={() => switchGroup('pending')}>查看待处理视图</button> : undefined}
-      </WorkspaceEmpty>{!paired && newViewEntry}
+      : !candidates.length && (!paired || !current) ? <div className="va-empty-stage">
+        {rows.length === 0 ? <section className="va-empty-card" aria-label="开始创建公共视图">
+          <header className="va-empty-hero">
+            <div className="va-empty-hero-main">
+              <span className="va-empty-icon"><Icon name="model" size="md" /></span>
+              <div>
+                <h3>还没有公共视图</h3>
+                <p>把多个问题反复使用的多表关联、周期聚合或复杂口径沉淀为公共视图，线上问数更稳定、口径更一致。</p>
+              </div>
+            </div>
+            {!paired && <div className="va-empty-hero-actions">
+              <button type="button" className="da-btn" onClick={event => onDiscuss(event.currentTarget)}><Icon name="chat" size="sm" />与助手讨论</button>
+              <button type="button" className="da-btn da-btn-primary" onClick={() => startDraft()}><Icon name="plus" size="sm" />起草公共视图</button>
+            </div>}
+          </header>
+          <div className="va-template-section">
+            <div className="va-template-head">
+              <strong>选择常见场景快速起草</strong>
+              <span>点击任一卡片预填需求模板，交给建模助手生成视图草稿</span>
+            </div>
+            <div className="va-template-grid">
+              {VIEW_TEMPLATES.map(tpl => <button key={tpl.title} type="button" className="va-template-card" onClick={() => startDraft(tpl.prompt)}>
+                <span className="va-template-card-top">
+                  <span className="va-template-icon"><Icon name={tpl.icon} size="sm" /></span>
+                  <strong>{tpl.title}</strong>
+                </span>
+                <p>{tpl.desc}</p>
+                <span className="va-template-cta">使用此模板 <Icon name="chevron" size="sm" /></span>
+              </button>)}
+            </div>
+          </div>
+          <ol className="va-lifecycle-strip" aria-label="公共视图建设流程">
+            {VIEW_STEPS.map(([num, title, desc]) => <li key={num}>
+              <span className="va-lifecycle-num">{num}</span>
+              <div><strong>{title}</strong><small>{desc}</small></div>
+            </li>)}
+          </ol>
+        </section> : <section className="va-empty-card va-empty-compact" aria-label={group === 'pending' ? '暂无待处理视图' : '暂无已发布视图'}>
+          <header className="va-empty-hero">
+            <div className="va-empty-hero-main">
+              <span className="va-empty-icon"><Icon name={library.length ? 'check' : 'model'} size="md" /></span>
+              <div>
+                <h3>{group === 'pending' ? '暂无待处理视图' : '暂无已发布视图'}</h3>
+                <p>{group === 'pending' && library.length
+                  ? `已有 ${library.length} 个已发布视图服务线上问数，暂无待处理改动。`
+                  : '完成用途核查和问题验证后，公共视图可随知识库草稿一并发布生效。'}</p>
+              </div>
+            </div>
+            <div className="va-empty-hero-actions">
+              {group === 'pending' && library.length > 0 && <button type="button" className="da-btn"
+                onClick={() => switchGroup('library')}>查看 {library.length} 个已发布视图</button>}
+              {group === 'library' && pending.length > 0 && <button type="button" className="da-btn"
+                onClick={() => switchGroup('pending')}>查看 {pending.length} 个待处理视图</button>}
+            </div>
+          </header>
+        </section>}
       </div> : <div className="sa-layout mo-work-grid va-grid" data-catalog-open={directoryOpen}>
       {!paired && <MaterialsCatalog title="视图目录" count={`${matching.length} 项`} open={directoryOpen}
-        footer={!batchActive && <div className="va-catalog-footer">{newViewEntry}</div>}
         onToggle={() => setDirectoryOpen(value => !value)} filters={<>
           <input type="search" className="da-input" aria-label="搜索视图" placeholder="搜索视图…" value={query}
             disabled={!!busy} onChange={e => { setQuery(e.target.value); clearPicked(); }} />
@@ -472,6 +542,13 @@ export default function SemanticAssetsPanel({ groupId, assistantIdle, paired, pu
   </section>;
 }
 
+function AssetStructuredText({ text }: { text: string }) {
+  const blocks = parseAssetBlocks(text);
+  return <>{blocks.map((block, index) => block.kind === 'list'
+    ? <ul className="va-bullet-list" key={index}>{block.items.map((item, i) => <li key={i}>{item}</li>)}</ul>
+    : <p key={index}>{block.text}</p>)}</>;
+}
+
 function ViewOverview({ detail, version }: { detail: AssetDetail; version: string }) {
   const { asset } = detail;
   const { title, sections } = assetDescription(asset.description);
@@ -482,20 +559,20 @@ function ViewOverview({ detail, version }: { detail: AssetDetail; version: strin
   const facts = sections.filter(section => summaryLabels.includes(section.heading));
   const notes = sections.filter(section => section !== purpose && section !== source && section.heading !== '使用限制' && !summaryLabels.includes(section.heading));
   return <section className="va-content" aria-label="用途与口径">
-    <section className="va-purpose"><h4>业务用途</h4><p>{purpose?.text || title || '待补充用途说明'}</p></section>
-    <section className="va-notes"><h4>数据来源</h4><p>{source?.text || '可展开视图 SQL 查看取数来源。'}</p></section>
+    <section className="va-purpose"><h4>业务用途</h4><AssetStructuredText text={purpose?.text || title || '待补充用途说明'} /></section>
+    <section className="va-notes"><h4>数据来源</h4><AssetStructuredText text={source?.text || '可展开视图 SQL 查看取数来源。'} /></section>
     <section className="va-notes"><h4>版本</h4><p>{version}</p></section>
     {!!detail.asset.review?.timeColumns.length && !sections.some(section => section.heading === '时间列') &&
       <p className="va-time-summary"><strong>已核查的输出时间列</strong> {detail.asset.review.timeColumns.join('、')}</p>}
     {!!facts.length && <dl className="va-facts">{facts.map((fact, index) => <div key={index}><dt>{fact.heading}</dt><dd>{fact.text}</dd></div>)}</dl>}
     {(limits.length > 0 || detail.fixedDates.length > 0 || detail.warnings.length > 0) && <section className="va-limits">
       <h4><Icon name="info" size="sm" />使用限制</h4>
-      {limits.map((limit, index) => <p key={index}>{limit.text}</p>)}
+      {limits.map((limit, index) => <AssetStructuredText key={index} text={limit.text} />)}
       {detail.warnings.map(warning => <p key={warning}>{warning}</p>)}
       {!!detail.fixedDates.length && <p>SQL 含固定日期 {detail.fixedDates.join('、')}，请核对是否为固定业务口径。</p>}
     </section>}
     {!sections.length && <p className="da-small">还没有业务说明。可以在建模对话中补充用途、粒度和口径。</p>}
-    {notes.map((note, index) => <section className="va-notes" key={index}><h4>{note.heading}</h4><p>{note.text}</p></section>)}
+    {notes.map((note, index) => <section className="va-notes" key={index}><h4>{note.heading}</h4><AssetStructuredText text={note.text} /></section>)}
     {asset.sql?.trim() ? <details className="qc-detail-fold" open={asset.status === 'REVIEW_PENDING' || undefined}>
       <summary>查看视图 SQL</summary><ReadableCode text={asset.sql} language="sql" title="视图 SQL" />
     </details> : <p className="da-small">草稿尚未写入 SQL。请在建模对话中补齐定义后再核查。</p>}

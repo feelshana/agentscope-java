@@ -33,6 +33,139 @@ import org.junit.jupiter.api.Test;
 
 class WrenScopedMcpClientTest {
     @Test
+    void emptySqlProbesOneDimensionAndKeepsOtherConditions() throws Exception {
+        grant("alice", "a");
+        var client = client("alice", "a");
+        var original =
+                Map.<String, Object>of(
+                        "sql",
+                        "SELECT SUM(amount) FROM orders WHERE period = '20261127' AND region = '浙江'"
+                                + " AND city = '杭州'");
+        var expected =
+                Map.<String, Object>of(
+                        "sql",
+                        "SELECT DISTINCT city AS probe_value FROM orders WHERE (period ="
+                                + " '20261127') AND (region = '浙江') LIMIT 21",
+                        "limit",
+                        21);
+        when(gateway.call("a", "run_sql", original))
+                .thenReturn(
+                        new WrenQueryGateway.WrenCallResult(
+                                true, "{\"columns\":[\"amount\"],\"rows\":[],\"row_count\":0}"));
+        when(gateway.call("a", "run_sql", expected))
+                .thenReturn(
+                        new WrenQueryGateway.WrenCallResult(
+                                true, "{\"columns\":[\"probe_value\"],\"rows\":[[\"全省\"]]}"));
+        assertThat(client.checkDimension("city")).contains("没有可核查");
+        assertThat(
+                        ((McpSchema.TextContent)
+                                        client.callTool("run_sql", original)
+                                                .block()
+                                                .content()
+                                                .get(0))
+                                .text())
+                .contains("check_query_dimension");
+        assertThat(client.checkDimension("period")).contains("无法安全");
+        assertThat(client.checkDimension("city"))
+                .contains("全省", "\"configuration_gap_confirmed\":false");
+        assertThat(client.checkDimension("city")).contains("已经完成");
+        assertThat(client.maintenanceEvidence("a")).isNull();
+        verify(gateway).call("a", "run_sql", expected);
+    }
+
+    @Test
+    void cubeProbeFindsRealUnregisteredValueWithoutRemovingOtherScopeFilters(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path published) throws Exception {
+        grant("alice", "a");
+        var cubeTool =
+                new McpSchema.Tool(
+                        "query_cube",
+                        null,
+                        "指标查询",
+                        new McpSchema.JsonSchema("object", Map.of(), List.of(), false, null, null),
+                        null,
+                        null,
+                        null);
+        doReturn(List.of(cubeTool)).when(gateway).listTools("a");
+        java.nio.file.Files.createDirectories(published.resolve("models/activity"));
+        java.nio.file.Files.createDirectories(published.resolve("calibers"));
+        java.nio.file.Files.writeString(
+                published.resolve("models/activity/metadata.yml"),
+                """
+                name: activity
+                columns:
+                  - {name: product, type: VARCHAR}
+                  - {name: province_name, type: VARCHAR}
+                  - {name: city_name, type: VARCHAR}
+                  - {name: period_id, type: VARCHAR}
+                  - {name: active, type: BIGINT}
+                """);
+        java.nio.file.Files.writeString(
+                published.resolve("calibers/activity.yml"),
+                """
+                model: activity
+                name: activity
+                scenario:
+                  subject: 活跃用户
+                  time: {column: period_id, grain: day, format: yyyyMMdd}
+                  measures:
+                    - {column: active, name: users}
+                  scope:
+                    - {column: province_name, name: province, total: 全国, default: 全国}
+                    - {column: city_name, name: city, total: 全省, default: 全省, values: [全省, 宁波]}
+                calibers:
+                  - {name: App, where: {product: App}}
+                """);
+        io.agentscope.dataagent.dataset.CaliberCompiler.sync(published);
+        when(projects.publishedRoot("a")).thenReturn(published);
+        var ctx =
+                RuntimeContext.builder()
+                        .userId("alice")
+                        .put(DatasetScope.class, new DatasetScope("alice", List.of("a")))
+                        .put(
+                                WrenScopedMcpClient.UserQuestion.class,
+                                new WrenScopedMcpClient.UserQuestion("杭州的 App 活跃"))
+                        .build();
+        var client = new WrenScopedMcpClient(ctx, "a", access, gateway, projects);
+        var filters = List.of("period:eq:20261127", "province:eq:浙江", "caliber:eq:App");
+        var originalFilters = new java.util.ArrayList<>(filters);
+        originalFilters.add("city:eq:杭州");
+        var original =
+                Map.<String, Object>of(
+                        "cube",
+                        "activity_metrics",
+                        "measures",
+                        List.of("users"),
+                        "filters",
+                        originalFilters);
+        var expected =
+                Map.<String, Object>of(
+                        "cube",
+                        "activity_metrics",
+                        "measures",
+                        List.of("users"),
+                        "filters",
+                        filters,
+                        "dimensions",
+                        List.of("city"),
+                        "limit",
+                        21);
+        when(gateway.call("a", "query_cube", expected))
+                .thenReturn(
+                        new WrenQueryGateway.WrenCallResult(
+                                true,
+                                "{\"columns\":[\"city\",\"users\"],\"rows\":[[\"杭州\",5],[\"全省\",10]]}"));
+        assertThatThrownBy(() -> client.callTool("query_cube", original).block())
+                .hasMessageContaining("杭州");
+        assertThat(client.maintenanceEvidence("a")).isNull();
+        assertThat(client.checkDimension("city")).contains("\"configuration_gap_confirmed\":true");
+        assertThat(client.maintenanceEvidence("a")).contains("杭州", "未登记");
+        assertThat(client.maintenanceEvidence("other")).isNull();
+        verify(gateway, never()).call("a", "query_cube", original);
+        verify(gateway).call("a", "query_cube", expected);
+    }
+
+    @Test
     void disabledSourceIsCheckedBeforeCachedQueryCanBeReturned() {
         grant("alice", "a");
         var client = client("alice", "a");

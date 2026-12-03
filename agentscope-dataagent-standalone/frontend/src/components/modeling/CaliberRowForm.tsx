@@ -76,18 +76,20 @@ export default function CaliberRowForm({ groupId, table, row, onSaved, onCancel 
               : values.map(v => <span key={v} className={`cw-chip ${info?.values && !info.values.includes(v) ? 'cw-chip-warn' : ''}`}
                 title={info?.values && !info.values.includes(v) ? '当前数据中没有这个取值，以文档为准' : undefined}>{v}
                 <button type="button" aria-label={`删除取值 ${v}`} onClick={() => setValues(column, values.filter(x => x !== v))}>×</button></span>)}
-            <input className="da-input cw-cond-input" list={listId} value={drafts[column] ?? ''} placeholder="输入或选择取值，回车添加"
+            <input className="da-input cw-cond-input" list={listId} value={drafts[column] ?? ''} placeholder="输入或选取值，回车添加"
               aria-label={`${columnText(table.columns, column)} 的取值`}
               onChange={e => setDrafts(d => ({ ...d, [column]: e.target.value }))}
               onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); addValue(column, drafts[column] ?? ''); } }}
               onBlur={() => addValue(column, drafts[column] ?? '')} />
             {info?.values && <datalist id={listId}>{info.values.slice(0, 200).map(v => <option key={v} value={v} />)}</datalist>}
-            {!unrestricted && <button type="button" className="sm-text-link" onClick={() => setValues(column, [UNRESTRICTED])}>设为不限</button>}
           </div>
-          <button type="button" className="sm-text-link cw-cond-remove" aria-label={`删除条件 ${column}`} onClick={() => removeColumn(column)}>删除条件</button>
+          <div className="cw-cond-row-actions">
+            {!unrestricted && <button type="button" className="da-btn da-btn-sm cw-cond-mini-btn" onClick={() => setValues(column, [UNRESTRICTED])}>设为不限</button>}
+            <button type="button" className="da-btn da-btn-sm cw-cond-mini-btn cw-cond-remove" aria-label={`删除条件 ${column}`} onClick={() => removeColumn(column)}>删除</button>
+          </div>
         </div>;
       })}
-      {unused.length > 0 && <label className="cw-cond-add">添加条件
+      {unused.length > 0 && <label className="cw-cond-add"><span>添加条件</span>
         <select className="da-input" value="" onChange={e => { if (e.target.value) setValues(e.target.value, []); }}>
           <option value="">选择列…</option>
           {unused.map(c => <option key={c.name} value={c.name}>{columnText(table.columns, c.name)}</option>)}

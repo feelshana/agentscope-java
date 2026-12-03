@@ -4,6 +4,7 @@ import Icon from '../Icon';
 import { getScreeningStatus, getScreeningTable, saveScreening } from '../../api/fieldScreening';
 import type { FieldUpdate, ScreeningField, ScreeningReference, ScreeningStatus, ScreeningTable } from '../../api/fieldScreening';
 import { needsFieldReview } from './fieldScreeningActions';
+import { readableColumnType } from './semanticSnapshot';
 
 type Draft = { included: boolean; description: string };
 type Filter = 'ALL' | 'TECHNICAL' | 'UNKNOWN';
@@ -223,7 +224,7 @@ export default function FieldScreeningPanel({ groupId, mode, datasetId, pendingO
         {busy === 'load' && <div className="fs-loading" role="status"><span className="fs-spinner" />正在读取字段，AI 预判业务字段与技术字段…</div>}
         {table && <>
           <header className="fs-toolbar">
-            <strong className="fs-table-name" title={table.name}>{table.name}</strong>
+            {mode !== 'adjust' && <strong className="fs-table-name" title={table.name}>{table.name}</strong>}
             {table.tableRole === 'FACT' || table.tableRole === 'DIMENSION' ? <span className="fs-tag fs-tag-primary">{table.tableRole === 'FACT' ? '事实表' : '维度表'}</span> : <span className="fs-tag fs-tag-muted">{table.origin === 'datasource' ? '外部表' : '上传表'}</span>}
             <span className="fs-table-meta">采样 {table.sampledRows.toLocaleString()} 行</span>
             <div className="fs-segmented" role="tablist" aria-label="按 AI 判断筛选">
@@ -236,7 +237,6 @@ export default function FieldScreeningPanel({ groupId, mode, datasetId, pendingO
             <button type="button" className="mp-button" disabled={busy !== null} onClick={() => setAll(() => true)}>全选</button>
             <button type="button" className="mp-button" disabled={busy !== null} onClick={() => setAll(() => false)}>全不选</button>
             <span className="fs-action-hint">AI 只依据字段名、样例值和空值判断，仅供参考。</span>
-            <button type="button" className="mp-button fs-pending-button" aria-pressed={filter === 'UNKNOWN'} onClick={() => setFilter(filter === 'UNKNOWN' ? 'ALL' : 'UNKNOWN')}>只看待确认</button>
           </div>
           <div className="fs-body" role="region" aria-label={`${table.name} 字段列表`}>
             <div className="fs-row fs-row-head"><span /><span>字段</span><span>样例值</span><span>业务说明 · 点开即可改</span></div>
@@ -248,7 +248,7 @@ export default function FieldScreeningPanel({ groupId, mode, datasetId, pendingO
                 <input type="checkbox" aria-label={`纳入 ${f.name}`} checked={d.included} disabled={f.locked || busy !== null} onChange={e => toggle(f, e.target.checked)} title={f.locked ? '查询时间字段必须纳入' : undefined} />
                 <div className="fs-field"><div className="fs-name-row"><strong className="fs-name" title={f.name}>{f.name}</strong>
                   {f.locked ? <span className="fs-key fs-key-time" title="查询时间字段必须纳入">时间 · 锁定</span> : f.joinKey ? <span className="fs-key">关联</span> : f.role === 'TECHNICAL' ? <span className="fs-key fs-key-muted">技术</span> : null}
-                </div><small className="fs-field-meta" title={[f.originalName, f.sqlType, f.reason].filter(Boolean).join(' · ')}>{f.originalName && f.originalName !== f.name ? `${f.originalName} · ` : ''}{f.sqlType ?? '未知类型'}</small>
+                </div><small className="fs-field-meta" title={[f.originalName, f.sqlType, f.reason].filter(Boolean).join(' · ')}>{f.originalName && f.originalName !== f.name ? `${f.originalName} · ` : ''}{readableColumnType(f.sqlType) || f.sqlType || '未知类型'}</small>
                   {asking === f.name && <div className="fs-ask" role="alert">同名字段也出现在其他表，可能是关联键；取消后无法与其他表关联。
                     <div><button type="button" className="mp-button" onClick={() => { update(f.name, { included: false }); setAsking(null); }}>仍然取消</button><button type="button" className="mp-button mp-primary" onClick={() => setAsking(null)}>保留</button></div>
                   </div>}

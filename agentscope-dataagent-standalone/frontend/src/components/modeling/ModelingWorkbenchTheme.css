@@ -24,6 +24,15 @@
   font: 400 13px/1.5 var(--wb-font);
   color: var(--wb-text);
 }
+.kbw[data-mode="caliber"] .sw.sw-rules,
+.kbw[data-mode="caliber"] .mw.mw-compact-workbench {
+  --wb-primary: #0d7a74;
+  --wb-primary-soft: #e8f7f6;
+  --wb-primary-line: rgba(13, 122, 116, .24);
+  --wb-gradient: linear-gradient(180deg, #108a83, #0b6d67);
+  --wb-primary-shadow: inset 0 .5px 0 rgba(255, 255, 255, .26), 0 2px 5px rgba(13, 122, 116, .28);
+  --wb-selected: #eefaf9;
+}
 /* Shared controls retain their existing actions and use the rules page's compact chrome. */
 .mw-compact-workbench .mw-workspace-header {
   min-height: 54px; gap: 8px; padding: 0 14px 0 0;

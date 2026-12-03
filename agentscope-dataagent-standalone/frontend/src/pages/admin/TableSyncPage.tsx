@@ -98,7 +98,7 @@ export default function TableSyncPage() {
       {list?.targetError && <p className="secondary-alert" role="alert">无法读取目标库的任务。可在「新建同步任务」中检查或更新目标库连接。</p>}
       {list && !id && <section className="table-sync-card">
         <div className="table-sync-section-head"><h2>同步任务 <small>{list.tasks.length}</small></h2>
-          <button type="button" className="da-btn da-btn-sm" onClick={() => setRevision(value => value + 1)}>刷新</button></div>
+          <button type="button" className="da-btn da-btn-sm" onClick={() => setRevision(value => value + 1)}><Icon name="refresh" size="sm" />刷新</button></div>
         {list.tasks.length === 0 ? <div className="table-sync-empty"><Icon name="database" /><h3>还没有同步任务</h3>
           <p>{list.target ? '选择一张源表，确认字段及目标表后开始首次同步。' : '填写目标库和源库连接后，选择要同步的表。'}</p>
           <button type="button" className="da-btn" onClick={() => setNewTask(true)}>创建第一个任务</button></div> :

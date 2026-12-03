@@ -38,7 +38,13 @@
 .da-ti tbody tr:last-child td { border-bottom:0; }
 .da-ti tbody tr:nth-child(even) { background:#fdfcfe; }
 .da-ti th.is-numeric,.da-ti td.is-numeric { font-variant-numeric:tabular-nums; }
-.da-ti table th,.da-ti table td { text-align:center; vertical-align:middle; font-variant-numeric:tabular-nums; }
+.da-ti table th,.da-ti table td { text-align:left; vertical-align:middle; font-variant-numeric:tabular-nums; }
+.da-ti table th.is-numeric,.da-ti table td.is-numeric { text-align:right; }
+.da-ti-downloads { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:12px; }
+.da-ti-download-btn { display:inline-flex; align-items:center; gap:6px; padding:6px 12px !important; font-size:12px; font-weight:550; color:var(--da-text) !important; background:#faf9fd !important; border-color:#e1dcf0 !important; }
+.da-ti-download-btn:hover { color:var(--ti-accent) !important; background:#f2edfc !important; border-color:#c8baf0 !important; }
+.da-ti-raw-meta { display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 12px; margin-bottom:14px; border-radius:8px; background:#f8f7fb; color:var(--ti-muted); font-size:11.5px; }
+.da-ti-raw-meta code { font:11px ui-monospace,Consolas,monospace; color:#5e586b; }
 .da-ti-schema-table { table-layout:fixed; white-space:normal !important; }
 .da-ti-schema-table td { white-space:pre-wrap; }
 .da-ti-schema-table th:nth-child(2),.da-ti-schema-table td:nth-child(2) { padding-left:6px; padding-right:6px; }

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   dismissOnboarding, markTipSeen, OnboardingStatus, OnboardingTaskId, OnboardingTipId,
-  refreshOnboarding, reopenOnboarding, resetOnboarding, setHelpOpen, useHelpOpen, useOnboarding,
+  refreshOnboarding, resetOnboarding, setHelpOpen, useHelpOpen, useHelpSection, useOnboarding,
 } from '../api/onboarding';
 import { forgetTour, resumeTour, startTour, useTour } from '../state/guidedTour';
 import Icon from './Icon';
@@ -30,9 +30,9 @@ function useStepAction(onAsk?: () => void) {
   const navigate = useNavigate();
   return (id: OnboardingTaskId) => {
     if (id === 'data') navigate(UPLOAD_PATH);
-    else if (id === 'publish') navigate('/configure/modeling');
+    else if (id === 'publish') navigate('/configure/datasets');
     else if (id === 'ask') { if (onAsk) onAsk(); else navigate('/chat'); }
-    else setHelpOpen(true);
+    else setHelpOpen(true, 'analyze');
   };
 }
 
@@ -149,7 +149,7 @@ function OnboardingSteps({ status, onAsk }: { status: OnboardingStatus; onAsk?: 
 }
 
 const STARTER_FILLERS: { title: string; desc: string; path: string; icon: 'upload' | 'database' }[] = [
-  { title: '上传新数据', desc: '新建知识库并上传 Excel / CSV，建模发布后即可问数', path: UPLOAD_PATH, icon: 'upload' },
+  { title: '上传新数据', desc: '上传 Excel / CSV，建模发布即可问数', path: UPLOAD_PATH, icon: 'upload' },
   { title: '关联外部数据表', desc: '新建数据源，选择要分析的数据库表', path: DATASOURCE_PATH, icon: 'database' },
 ];
 
@@ -160,8 +160,6 @@ export function StarterQuestions({ starters, onPick }: {
 }) {
   const navigate = useNavigate();
   if (starters.length === 0) return null;
-  // Fewer than three questions: the remaining slots point to adding data, so the home page never
-  // looks unfinished.
   const fillers = STARTER_FILLERS.slice(0, Math.max(0, 3 - starters.length));
   return <section aria-label="从这些问题开始" className="da-ob-section">
     <div className="da-ob-section-head">
@@ -169,7 +167,7 @@ export function StarterQuestions({ starters, onPick }: {
       <span>来自你能使用的知识库，点一下即选中知识库并填入问题</span>
     </div>
     <div className="da-ob-grid">
-      {starters.map(s => <button key={s.groupId} type="button" className="da-ob-starter" onClick={() => onPick(s)}>
+      {starters.map((s, idx) => <button key={`${s.groupId}-${idx}`} type="button" className="da-ob-starter" onClick={() => onPick(s)}>
         <span className="da-ob-starter-q">{s.question}</span>
         <span className="da-ob-starter-kb"><Icon name="book" size="sm" /><b>{s.groupName}</b>{s.shared && <em>同事共享</em>}</span>
         <span className="da-ob-starter-go">填入问题<Icon name="chevron" size="sm" /></span>
@@ -195,7 +193,7 @@ export function NoKnowledgeBaseNotice({ unpublished }: { unpublished: string[] }
         {unpublished.length > 0
           ? <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', fontSize: 13, color: 'var(--da-text-2)' }}>
             <span>“{unpublished.join('”“')}”还没有发布，完成建模后点击“发布”即可问数。</span>
-            <button type="button" className="da-btn da-btn-primary da-btn-sm" onClick={() => navigate('/configure/modeling')}>去建模</button>
+            <button type="button" className="da-btn da-btn-primary da-btn-sm" onClick={() => navigate('/configure/datasets')}>前往知识库</button>
           </div>
           : <DataSourceChoices compact />}
       </div>
@@ -251,11 +249,13 @@ export function OnboardingSidebarEntry() {
   </div>;
 }
 
-const HELP_SECTIONS: { id: string; icon: IconName; title: string; body: string; tags: string; link: string | null; path: string | null }[] = [
-  { id: 'ask', icon: 'chat', title: '问数', body: '在问数页选择知识库，用中文提问。回答里的数字都来自查询结果；选中知识库时会预填一个推荐问题。', tags: '查询 问题 日期 数据来源', link: '去问数', path: '/chat' },
-  { id: 'model', icon: 'model', title: '准备数据与建模', body: '上传文件或关联外部表后，建模助手整理字段、口径与关系。在“AI 建模结果”中逐条查看，确认后统一发布，问数使用已发布版本。', tags: '上传 文件 Excel CSV 数据源 字段 业务说明 口径 关系 模型 发布', link: '去建模', path: '/configure/modeling' },
-  { id: 'analyze', icon: 'chart', title: '分析', body: '有日期的回答下方可点“为什么变化 / 有没有异常 / 未来走势”，或用输入框旁的“分析”；先确认参数再运行。', tags: '归因 异常 预测 趋势 日期 统计', link: null, path: null },
-  { id: 'access', icon: 'shield', title: '权限与共享', body: '知识库的“仅可使用”权限用于问数，“可管理”权限支持维护数据、建模和发布。创建人与全局管理员可以管理知识库，个人会话仍按原有权限访问。', tags: '成员 授权 管理员 共享 QUERY MANAGE', link: '查看知识库', path: '/configure/datasets' },
+const HELP_SECTIONS: { id: string; icon: IconName; title: string; shortTitle?: string; body: string; tags: string; link: string | null; path: string | null }[] = [
+  { id: 'ask', icon: 'chat', title: '问数', body: '在对话页选择已发布的知识库即可用中文提问，回答里的数字均来自真实查询结果；下方推荐问题点击即可直接填入输入框。', tags: '查询 问题 日期 数据来源 推荐问题', link: '去问数', path: '/chat' },
+  { id: 'model', icon: 'model', title: '准备数据与建模', body: '上传文件或关联外部表后，建模助手整理字段、关系、业务规则与公共视图。确认草稿并统一发布后，问数立即使用最新已发布版本。', tags: '上传 文件 Excel CSV 数据源 字段 业务说明 口径 关系 模型 发布 公共视图', link: '前往知识库', path: '/configure/datasets' },
+  { id: 'caliber', icon: 'file', title: '口径问数', shortTitle: '口径', body: '创建“口径问数”知识库后，在资料中绑定业务口径文档，经逐条核对与无执行编译验证后发布，问答将严格受口径约束。', tags: '口径 文档 核对 验证 发布 业务口径', link: '前往知识库', path: '/configure/datasets' },
+  { id: 'analyze', icon: 'chart', title: '深入分析', shortTitle: '分析', body: '带日期维度的回答下方可点击“为什么变化？（指标归因）”“有没有异常？（异常检测）”“未来走势？（趋势预测）”，或在输入框旁点击“分析”菜单先确认参数再运行。', tags: '归因 异常 预测 趋势 日期 统计 分析', link: '去问数体验', path: '/chat' },
+  { id: 'workspace', icon: 'calendar', title: '仪表盘与例行任务', shortTitle: '仪表盘/任务', body: '在“仪表盘”将关键指标沉淀为可视化看板，或在“例行任务”配置定时自动问数与周期汇报。', tags: '仪表盘 看板 例行任务 定时 日报 周报', link: '查看仪表盘', path: '/dashboards' },
+  { id: 'access', icon: 'shield', title: '权限与共享', shortTitle: '权限', body: '知识库的“仅可使用”权限用于问数，“可管理”权限支持维护数据、建模和发布。创建人与全局管理员可管理知识库，个人会话按各自权限隔离。', tags: '成员 授权 管理员 共享 QUERY MANAGE', link: '查看知识库', path: '/configure/datasets' },
 ];
 
 /** Searchable help uses the existing checklist and guided-tour actions. */
@@ -265,14 +265,13 @@ export function HelpPanel() {
 }
 function HelpDrawer() {
   const status = useOnboarding();
+  const initialSection = useHelpSection();
   const navigate = useNavigate();
-  const tour = useTour();
-  const begin = useBeginTour();
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState('');
-  const [active, setActive] = useState('tasks');
+  const [active, setActive] = useState(() => initialSection ?? 'tasks');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const close = () => setHelpOpen(false);
@@ -280,15 +279,17 @@ function HelpDrawer() {
     const element = dialog.current;
     element?.showModal();
     void refreshOnboarding(true);
+    if (initialSection) {
+      requestAnimationFrame(() => body.current?.querySelector('#help-' + initialSection)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+    }
     return () => element?.close();
-  }, []);
-  async function changeTasks(reset: boolean) {
+  }, [initialSection]);
+  async function resetTasks() {
     if (busy) return;
-    if (reset && !window.confirm('重置后新手任务回到第一步，可以重新体验一遍。已有的知识库和数据都会保留，也照常可用，只是不再计入新手任务。确定重置吗？')) return;
+    if (!window.confirm('重置后新手任务回到第一步，可以重新体验一遍。已有的知识库和数据都会保留，也照常可用，只是不再计入新手任务。确定重置吗？')) return;
     setBusy(true); setError('');
     try {
-      if (reset) { await resetOnboarding(); forgetTour(); }
-      else await reopenOnboarding();
+      await resetOnboarding(); forgetTour();
       close(); navigate('/chat');
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -299,7 +300,7 @@ function HelpDrawer() {
   const matches = HELP_SECTIONS.filter(section => [section.title, section.body, section.tags].join(' ').toLowerCase().includes(query.trim().toLowerCase()));
   function jump(id: string) {
     setQuery(''); setActive(id);
-    requestAnimationFrame(() => body.current?.querySelector('#help-' + id)?.scrollIntoView({ block: 'start' }));
+    requestAnimationFrame(() => body.current?.querySelector('#help-' + id)?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
   }
   return <dialog ref={dialog} className="help-drawer" aria-labelledby="help-title"
     onCancel={e => { e.preventDefault(); if (!busy) close(); }}
@@ -307,20 +308,20 @@ function HelpDrawer() {
     onClick={e => { const r = e.currentTarget.getBoundingClientRect(); if (!busy && e.target === e.currentTarget && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) close(); }}>
     <header className="help-head"><div><h2 id="help-title">帮助与引导</h2><p>从准备数据到问数分析，按需找到下一步。</p></div><button className="am-close" aria-label="关闭帮助" disabled={busy} onClick={close}><Icon name="close" /></button></header>
     <label className="am-search help-search"><Icon name="search" /><input ref={search} autoFocus type="search" placeholder="搜索帮助，例如“口径”“建模”“权限”" aria-label="搜索帮助" maxLength={160} value={query} onChange={e => setQuery(e.target.value)} /><kbd>Ctrl K</kbd></label>
-    <nav className="help-anchors" aria-label="帮助分类">{[{ id: 'tasks', title: '新手任务' }, ...HELP_SECTIONS].map(section => <button key={section.id} className={active === section.id ? 'active' : ''} onClick={() => jump(section.id)}>{section.id === 'model' ? '建模' : section.id === 'access' ? '权限' : section.title}</button>)}</nav>
+    <nav className="help-anchors" aria-label="帮助分类">{[{ id: 'tasks', title: '新手任务', shortTitle: '新手任务' }, ...HELP_SECTIONS].map(section => <button key={section.id} className={active === section.id ? 'active' : ''} onClick={() => jump(section.id)}>{section.shortTitle ?? (section.id === 'model' ? '建模' : section.title)}</button>)}</nav>
     <div ref={body} className="help-body">
       <section id="help-tasks" className="help-tasks"><header><strong>新手任务</strong><span>{status ? status.completed : '—'} / 4{status?.completed === 4 ? ' · 已全部完成' : status?.stage === 'hidden' ? ' · 已隐藏' : status?.stage === 'collapsed' ? ' · 在侧栏底部' : ''}</span></header>
         <div className="help-segments" aria-label={status ? '已完成 ' + status.completed + ' / 4 步' : '读取任务进度中'}>{steps.map(id => <span key={id} className={done.has(id) ? 'done' : ''} />)}</div>
         <ol className="help-steps">{steps.map(id => <li key={id} className={done.has(id) ? 'done' : id === next ? 'current' : ''}><i />{id === 'publish' ? '建模发布' : id === 'ask' ? '去问数' : id === 'analyze' ? '做分析' : '准备数据'}</li>)}</ol>
         {!status && <p className="help-note">暂未读取到任务进度，<button className="am-text" onClick={() => void refreshOnboarding(true)}>重新加载</button></p>}
-        <div className="help-task-actions"><button className="am-btn primary small" disabled={busy} onClick={() => { close(); begin(); }}>{tour?.paused ? '继续逐步指引' : '开始逐步指引'}<Icon name="chevron" /></button><button className="am-btn small" disabled={busy} onClick={() => void changeTasks(false)}>重新打开新手任务</button><button className="am-text danger" disabled={busy} onClick={() => void changeTasks(true)}>重置新手任务</button></div>
-        <p className="help-note">重新打开会保留已有进度，并从今天起重新计 7 天；重置只重置任务记录，保留已有知识库和数据。</p>
+        <div className="help-task-actions"><button type="button" className="am-btn small" disabled={busy} onClick={() => void resetTasks()}>重置</button></div>
+        <p className="help-note">重置只重置任务记录，保留已有知识库和数据。</p>
         {error && <p className="am-error" role="alert">{error}</p>}
       </section>
       {query && <p className="help-result-count" role="status">找到 {matches.length} 项使用说明</p>}
-      {matches.map(section => <section key={section.id} id={'help-' + section.id} className="help-section"><header><span className="help-section-icon"><Icon name={section.icon} /></span><h3>{section.title}</h3>{section.path && <button className="am-text help-go" onClick={() => { close(); navigate(section.path!); }}>{section.link}<Icon name="chevron" /></button>}</header><p>{section.body}</p></section>)}
+      {matches.map(section => <section key={section.id} id={'help-' + section.id} className={`help-section${active === section.id && !query ? ' is-active' : ''}`}><header><span className="help-section-icon"><Icon name={section.icon} /></span><h3>{section.title}</h3>{section.path && <button className="am-text help-go" onClick={() => { close(); navigate(section.path!); }}>{section.link}<Icon name="chevron" /></button>}</header><p>{section.body}</p></section>)}
       {!matches.length && <div className="am-feedback">没有找到相关说明，试试“问数”“建模”或“权限”。</div>}
-      <footer className="help-foot"><Icon name="info" /><span>开始逐步指引，可体验创建知识库、上传示例数据到问答分析的完整流程。</span></footer>
+      <footer className="help-foot"><Icon name="info" /><span>按步骤完成新手任务，可体验创建知识库、上传示例数据到问答分析的完整流程。</span></footer>
     </div>
   </dialog>;
 }

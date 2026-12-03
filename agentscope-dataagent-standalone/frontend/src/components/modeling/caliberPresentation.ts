@@ -66,9 +66,26 @@ export function publishBlockers(table: Pick<CaliberTable, 'rows' | 'conflicts' |
 
 /** What query uses for this table now, in the person's words. */
 export function publishedText(table: Pick<CaliberTable, 'published' | 'publishable'>): string {
-  if (table.published === 'CURRENT') return '已发布，问数按口径名经指标取数';
-  if (table.published === 'OLDER') return table.publishable ? '有改动待发布，问数暂用已发布的上一版口径' : '有改动未完成核查验证，补完前知识库不能发布，问数继续用已发布的上一版口径';
+  if (table.published === 'CURRENT') return '已发布 · 问数严格按口径清单精准取数';
+  if (table.published === 'OLDER') return table.publishable ? '有改动待发布 · 线上暂用已发布的上一版口径' : '有改动未完成核查验证，补完前知识库不能发布，问数继续用已发布的上一版口径';
   return table.publishable ? '尚未发布，下次发布后问数按口径取数' : '尚未发布，补完核查验证前知识库不能发布';
+}
+
+/** Detects when a row's free-text condition merely repeats its structured `where` conditionLines. */
+export function isRedundantConditionText(
+  condition: string | null | undefined,
+  lines: { column: string; text: string; unrestricted: boolean }[],
+): boolean {
+  const raw = (condition ?? '').trim();
+  if (!raw || !lines.length) return false;
+  const norm = (s: string) => s.replace(/[\s'"`‘’“”]/g, '').replace(/[，,、；;]/g, '&').toLocaleLowerCase();
+  const rendered = lines
+    .filter(l => !l.unrestricted)
+    .map(l => `${l.column}${l.text}`)
+    .join('&');
+  if (rendered && norm(raw) === norm(rendered)) return true;
+  const allRendered = lines.map(l => `${l.column}${l.unrestricted ? '=不限' : l.text}`).join('&');
+  return norm(raw) === norm(allRendered);
 }
 
 /** Verification cases that can be judged but have no verdict yet. */
@@ -257,7 +274,7 @@ export function publishCheck(tables: CaliberTable[]): { blocking: CheckItem[]; h
   return { blocking, hints, ready };
 }
 
-/** spec155: one route in business words, e.g. "问“会员活跃”时：订购数（cnt_zd）、全场景… · 并列展示". */
+/** spec156: one route in business words, e.g. "问“会员活跃”时：订购数（cnt_zd）、全场景… · 并列展示". */
 export function routeText(route: CaliberRoute, measures: CaliberMeasure[]): string {
   const named = route.measures.map(n => {
     const m = measures.find(x => x.name === n);
@@ -266,6 +283,18 @@ export function routeText(route: CaliberRoute, measures: CaliberMeasure[]): stri
   const what = named.length ? named.join('、') : '按问题选指标';
   const calibers = route.calibers.length ? `；口径 ${route.calibers.join('、')}` : '';
   return `问“${route.ask.join('”“')}”时：${what}${calibers}${route.note ? ` · ${route.note}` : ''}`;
+}
+
+/** Prefer a table that can already be verified, then one that is ready for review. */
+export function nextCaliberTable(tables: CaliberTable[], currentModel: string) {
+  const blocking = publishCheck(tables).blocking;
+  const blockedModels = new Set(blocking.map(item => item.model));
+  const remaining = tables.filter(table => table.model !== currentModel && blockedModels.has(table.model));
+  const verify = remaining.find(table => caliberStage(table) === 'verify');
+  const review = remaining.find(table => caliberStage(table) === 'review');
+  const next = verify ? { table: verify, step: 'verify' as const }
+    : review ? { table: review, step: 'review' as const } : null;
+  return { next, remaining: remaining.length, blocked: blocking.length > 0 };
 }
 
 // spec153 P1.5: editing one caliber on the review page.
@@ -328,4 +357,82 @@ export function caliberReleaseBlocker(tables: CaliberTable[] | null | undefined)
   const { blocking } = publishCheck(tables);
   if (!blocking.length) return null;
   return blocking.length === 1 ? `口径未完成：${blocking[0].title}` : `口径未完成：${blocking[0].title} 等 ${blocking.length} 项`;
+}
+
+/**
+ * Ensures a caliber business document declares its target table when the user picked one
+ * visually during upload, without duplicating an existing declaration.
+ */
+export function ensureCaliberModelHeader(content: string, tableName: string): string {
+  const target = tableName.trim();
+  if (!target) return content;
+  const stripped = content.replace(/^\uFEFF/, '');
+  if (/^\s*(?:[#>*\-\s]*)(?:适用模型|适用表)\s*[:：]/m.test(stripped)) return content;
+  const body = stripped.replace(/^\r?\n+/, '');
+  return `适用模型：\`${target}\`\n\n${body}`;
+}
+
+export interface DocumentExcerpt {
+  lines: string[];
+  matchIndices: number[];
+  firstMatchLine: number | null;
+  matchedTerm: string | null;
+}
+
+/**
+ * Finds the lines in a business document that mention a caliber (or its synonyms/values) so the
+ * review page can highlight and scroll directly to its source passage.
+ */
+export function findDocumentExcerpt(content: string, needles: (string | null | undefined)[]): DocumentExcerpt {
+  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const candidates = [...new Set(needles.map(n => (n ?? '').trim()).filter(n => n.length >= 2))];
+  for (const term of candidates) {
+    const lower = term.toLocaleLowerCase();
+    const matchIndices: number[] = [];
+    lines.forEach((line, index) => {
+      if (line.toLocaleLowerCase().includes(lower)) matchIndices.push(index);
+    });
+    if (matchIndices.length > 0) {
+      return { lines, matchIndices, firstMatchLine: matchIndices[0], matchedTerm: term };
+    }
+  }
+  return { lines, matchIndices: [], firstMatchLine: null, matchedTerm: null };
+}
+
+/**
+ * Splits a SQL WHERE clause into top-level AND predicates (ignoring AND inside single quotes or
+ * parentheses) so the verification page can align each compiled filter next to the caliber rules.
+ */
+export function formatWhereConditions(whereSql: string | null | undefined): string[] {
+  if (!whereSql?.trim()) return [];
+  const body = whereSql.trim().replace(/^where\b\s*/i, '').trim();
+  if (!body) return [];
+  const parts: string[] = [];
+  let start = 0;
+  let depth = 0;
+  let quoted = false;
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (c === "'") {
+      if (quoted && body[i + 1] === "'") { i++; continue; }
+      quoted = !quoted;
+      continue;
+    }
+    if (quoted) continue;
+    if (c === '(') depth++;
+    else if (c === ')' && depth > 0) depth--;
+    else if (depth === 0 && /\s/.test(c)) {
+      const rest = body.slice(i);
+      const match = rest.match(/^\s+AND\s+/i);
+      if (match) {
+        const piece = body.slice(start, i).trim();
+        if (piece) parts.push(piece);
+        i += match[0].length - 1;
+        start = i + 1;
+      }
+    }
+  }
+  const tail = body.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
 }

@@ -125,7 +125,15 @@ public final class CaliberReviews {
         if (scenario.business() == null) shape.remove("business");
         if (scenario.audience() == null) shape.remove("audience");
         if (scenario.scope().isEmpty()) shape.remove("scope");
-        // spec155: routes are left out while empty, keeping signed hashes.
+        else if (shape.get("scope") instanceof List<?> scopes)
+            for (Object scope : scopes)
+                if (scope instanceof Map<?, ?> s) {
+                    Map<String, Object> sm = (Map<String, Object>) s;
+                    if (sm.get("description") == null) sm.remove("description");
+                    if (sm.get("synonyms") instanceof List<?> l && l.isEmpty())
+                        sm.remove("synonyms");
+                }
+        // spec156: routes are left out while empty, keeping signed hashes.
         if (scenario.routes().isEmpty()) shape.remove("routes");
         if (shape.get("measures") instanceof List<?> measures)
             for (Object measure : measures)

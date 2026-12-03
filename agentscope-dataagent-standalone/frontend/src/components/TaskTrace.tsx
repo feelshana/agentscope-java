@@ -10,6 +10,12 @@ export interface TaskTraceProps {
   hasError?: boolean;
   /** True when some tools errored but the agent recovered and still answered. */
   hadToolErrors?: boolean;
+  /** Total tool execution steps in this trace. */
+  stepCount?: number;
+  /** Failed tool calls that were subsequently recovered in this turn. */
+  recoveredRetryCount?: number;
+  /** Failed tool calls that did not recover in this turn. */
+  unrecoveredErrorCount?: number;
   /** True when the turn was interrupted before completion. */
   interrupted?: boolean;
   /** Elapsed time in ms (shown after completion). */
@@ -23,6 +29,9 @@ export default function TaskTrace({
   active,
   hasError = false,
   hadToolErrors = false,
+  stepCount = 0,
+  recoveredRetryCount = 0,
+  unrecoveredErrorCount = 0,
   interrupted = false,
   elapsedMs,
   children,
@@ -48,11 +57,13 @@ export default function TaskTrace({
     status = '已中断';
   } else if (hasError) {
     status = '执行失败';
-  } else if (hadToolErrors) {
-    status = '已完成（部分步骤重试）';
   } else {
     status = '已完成';
   }
+
+  const statusTitle = !running && !interrupted && !hasError && (hadToolErrors || recoveredRetryCount > 0)
+    ? '执行过程中部分步骤已自动重试并恢复'
+    : undefined;
 
   const statusClass = running ? 'running' : interrupted ? 'interrupted' : hasError ? 'failed' : '';
 
@@ -63,8 +74,15 @@ export default function TaskTrace({
   return (
     <div className="da-trace">
       <button type="button" className="da-trace-head" onClick={toggle} aria-expanded={open}>
-        <span className={`da-trace-status ${statusClass}`}>{status}</span>
+        <span className={`da-trace-status ${statusClass}`} title={statusTitle}>{status}</span>
+        {!running && stepCount > 0 && <span className="da-trace-meta">{stepCount} 步</span>}
         {elapsedText && <span className="da-trace-elapsed">{elapsedText}</span>}
+        {!running && !failed && unrecoveredErrorCount > 0 && (
+          <span className="da-trace-pill warn">{unrecoveredErrorCount} 步未成功</span>
+        )}
+        {!running && !failed && unrecoveredErrorCount === 0 && recoveredRetryCount > 0 && (
+          <span className="da-trace-pill retry">含 {recoveredRetryCount} 次重试</span>
+        )}
         <span className={`da-trace-chevron${open ? ' open' : ''}`} aria-hidden="true">
           <Icon name="chevron" size="sm" />
         </span>

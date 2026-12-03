@@ -139,6 +139,22 @@ test('each table is in exactly one stage and a wrong verdict sends it back to re
   assert.deepEqual(stageCounts([table({}), listed({ rows: [row('b', 'VERIFY_PENDING')] }), listed({ rows: [] })]), { draft: 1, review: 0, verify: 1, ready: 1 });
 });
 
+test('completed tables lead to the next verifiable table or to review while the knowledge base is blocked', async () => {
+  const { nextCaliberTable } = await import('../src/components/modeling/caliberPresentation.ts');
+  const done = listed({ model: 'done', rows: [row('a', 'PASSED')], ruleWarnings: ['非阻断提示'] });
+  const review = listed({ model: 'review', rows: [row('a', 'REVIEW_PENDING'), row('b', 'VERIFY_PENDING')] });
+  const verify = listed({ model: 'verify', rows: [row('a', 'VERIFY_PENDING')] });
+  const draft = listed({ model: 'draft', status: 'OUTDATED', rows: [row('a', 'VERIFY_PENDING')] });
+  assert.deepEqual(nextCaliberTable([done, review, draft, verify], done.model), {
+    next: { table: verify, step: 'verify' }, remaining: 3, blocked: true,
+  });
+  assert.deepEqual(nextCaliberTable([done, draft, review], done.model), {
+    next: { table: review, step: 'review' }, remaining: 2, blocked: true,
+  });
+  assert.deepEqual(nextCaliberTable([done, draft], done.model), { next: null, remaining: 1, blocked: true });
+  assert.deepEqual(nextCaliberTable([done], done.model), { next: null, remaining: 0, blocked: false });
+});
+
 test('the review queue puts the table description first and moves to the next item to do (spec153)', async () => {
   const { reviewQueue, nextTodo, stepProgress, SCENARIO_ITEM } = await import('../src/components/modeling/caliberPresentation.ts');
   const t = listed({ scenario: scenario(), scenarioReviewed: false, conflicts: [{ caliber: 'c' }],
@@ -178,7 +194,7 @@ test('the publish check blocks unfinished lists and only hints at missing values
   assert.ok(!overlap.ready.some(i => i.title === '选表目录无重叠'));
 });
 
-test('question routes read in business words and their conflicts block publishing (spec155)', async () => {
+test('question routes read in business words and their conflicts block publishing (spec156)', async () => {
   const { publishCheck, routeText } = await import('../src/components/modeling/caliberPresentation.ts');
   const measures = [
     { column: 'cnt_zd', name: 'members', label: '主动订购数', isDefault: true, synonyms: [] },
@@ -203,4 +219,38 @@ test('rule conditions block and unknown rule names hint once for the whole knowl
   const check = publishCheck([a, b]);
   assert.deepEqual(check.blocking.map(i => i.title), ['业务规则写了取数条件']);
   assert.deepEqual(check.hints.filter(i => i.title.startsWith('业务规则')).map(i => i.title), ['业务规则引用的名称不存在']);
+});
+
+test('visual caliber table binding injects 适用模型 header only when absent', async () => {
+  const { ensureCaliberModelHeader } = await import('../src/components/modeling/caliberPresentation.ts');
+  assert.equal(ensureCaliberModelHeader('# 用户口径\n内容', '用户'), '适用模型：`用户`\n\n# 用户口径\n内容');
+  assert.equal(ensureCaliberModelHeader('适用模型：`用户`\n\n# 用户口径', '视频'), '适用模型：`用户`\n\n# 用户口径');
+  assert.equal(ensureCaliberModelHeader('适用表: 用户\n内容', '用户'), '适用表: 用户\n内容');
+  assert.equal(ensureCaliberModelHeader('# 通用文档', ''), '# 通用文档');
+});
+
+test('document provenance highlights the matching caliber line and WHERE splits top-level AND clauses', async () => {
+  const { findDocumentExcerpt, formatWhereConditions } = await import('../src/components/modeling/caliberPresentation.ts');
+  const doc = '适用模型：`用户`\n\n| 口径名 | 条件 |\n| 活跃用户 | status = active |\n| 会员用户 | vip = 1 |';
+  const hit = findDocumentExcerpt(doc, ['会员用户', 'vip']);
+  assert.equal(hit.firstMatchLine, 4);
+  assert.equal(hit.matchedTerm, '会员用户');
+  assert.deepEqual(hit.matchIndices, [4]);
+  const fallback = findDocumentExcerpt(doc, ['不存在的口径', 'status = active']);
+  assert.equal(fallback.firstMatchLine, 3);
+  assert.equal(fallback.matchedTerm, 'status = active');
+
+  assert.deepEqual(
+    formatWhereConditions("WHERE company_name = 'A AND B'\n  AND (vip_type = '钻石' OR vip_type = '黄金')\n  AND status = 'active'"),
+    ["company_name = 'A AND B'", "(vip_type = '钻石' OR vip_type = '黄金')", "status = 'active'"],
+  );
+  assert.deepEqual(formatWhereConditions(null), []);
+});
+
+test('isRedundantConditionText suppresses duplicate free-text condition summaries', async () => {
+  const { isRedundantConditionText } = await import('../src/components/modeling/caliberPresentation.ts');
+  const lines = conditionLines({ where: { vip_type: ['无'], device: ['不限'] } });
+  assert.equal(isRedundantConditionText('vip_type=无', lines), true);
+  assert.equal(isRedundantConditionText("vip_type = '无'", lines), true);
+  assert.equal(isRedundantConditionText('未开通 VIP 的普通注册用户', lines), false);
 });

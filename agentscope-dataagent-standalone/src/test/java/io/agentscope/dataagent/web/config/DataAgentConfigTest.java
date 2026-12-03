@@ -212,7 +212,7 @@ class DataAgentConfigTest {
                     .contains("不把各口径的取数条件写进规则", "答复会写回口径清单，不写进规则")
                     .doesNotContain("不就口径条件");
         assertThat(ModelingTurnRules.forPurpose(null))
-                .contains("该表已有清单就只改这份清单", "还没有清单时不新建", "用户没有提到口径时不改清单");
+                .contains("该表已有清单就只改这份清单", "还没有清单时不新建", "与口径、指标及统计范围无关时不改清单");
         // 2026-11-25: the caliber turn asks about its pending items, and the answers go back into
         // the list rather than into rules.
         assertThat(ModelingTurnRules.forPurpose("caliber"))
@@ -238,8 +238,19 @@ class DataAgentConfigTest {
                         "采样只是部分数据")
                 .doesNotContain("Default filters");
         assertThat(ModelingTurnRules.forPurpose("document", true)).contains("起草口径清单", "不提问");
-        assertThat(ModelingTurnRules.forPurpose("confirm", true))
-                .contains("答复只写进对应表的口径清单", "不写 knowledge/ 下的规则", "也不改列描述");
+        // spec157 (ADR0158): answers and chat split hard constraints (the list) from soft
+        // knowledge (Wren rules and glossary), never writing row conditions into rules.
+        for (String purpose : new String[] {"confirm", null})
+            assertThat(ModelingTurnRules.forPurpose(purpose, true))
+                    .contains(
+                            "只改该表已有的口径清单",
+                            "## Canonical tables",
+                            "knowledge/glossary/",
+                            "不写“列 = 取值”这类取数条件",
+                            "软知识也不写进口径清单的任何说明文字",
+                            "用户没说的列先用 request_user_confirmation 问清")
+                    .doesNotContain("不写 knowledge/ 下的规则");
+        assertThat(ModelingTurnRules.forPurpose("confirm", true)).contains("不改列描述");
         assertThat(ModelingTurnRules.forPurpose(null, true))
                 .startsWith("# 口径问数知识库")
                 .contains("用户对话");

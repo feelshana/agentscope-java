@@ -5,9 +5,39 @@ const categories: Record<DraftChange['category'], string> = {
   DOCUMENT: '业务文档', EXAMPLE: '问答', SAMPLE: '采样资料', OTHER: '工程文件',
 };
 
+const SCAFFOLDING_EXACT = new Set([
+  '.gitignore',
+  '.gitattributes',
+  'AGENTS.md',
+  'wren_project.yml',
+  'knowledge/knowledge.yml',
+]);
+
+/** Git/repo/engine scaffolding files that should not pollute business semantic review counts. */
+export function isScaffoldingPath(path: string): boolean {
+  const normalized = path.replace(/^\/+/, '');
+  if (!normalized) return false;
+  if (SCAFFOLDING_EXACT.has(normalized)) return true;
+  const base = normalized.slice(normalized.lastIndexOf('/') + 1);
+  if (base === '.gitkeep' || base === '.gitignore' || base === '.gitattributes') return true;
+  if (normalized.startsWith('.platform/')) return true;
+  return false;
+}
+
+export function splitScaffoldingChanges<T extends Pick<DraftChange, 'path'>>(changes: readonly T[]) {
+  const semantic: T[] = [];
+  const scaffolding: T[] = [];
+  for (const change of changes) {
+    if (isScaffoldingPath(change.path)) scaffolding.push(change);
+    else semantic.push(change);
+  }
+  return { semantic, scaffolding };
+}
+
 export function draftChangeGroups(changes: readonly DraftChange[], questionTitles?: ReadonlyMap<string, string>) {
   const grouped = new Map<string, { key: string; category: string; title: string; files: DraftChange[] }>();
   for (const change of changes) {
+    if (isScaffoldingPath(change.path)) continue;
     const { path, category } = change;
     const asset = /^(views|models|cubes)\/([^/]+)\//.exec(path);
     const question = /^knowledge\/(?:questions|sql)\/([^/]+)\.(?:ya?ml|md)$/.exec(path);

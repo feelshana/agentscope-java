@@ -85,12 +85,24 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
             AgentInput input,
             java.util.function.Function<AgentInput, Flux<io.agentscope.core.event.AgentEvent>>
                     next) {
+        if (input != null && input.msgs() != null)
+            input.msgs().stream()
+                    .filter(msg -> msg.getRole() == MsgRole.USER && msg.getTextContent() != null)
+                    .reduce((earlier, latest) -> latest)
+                    .ifPresent(
+                            msg ->
+                                    context.put(
+                                            WrenScopedMcpClient.UserQuestion.class,
+                                            new WrenScopedMcpClient.UserQuestion(
+                                                    msg.getTextContent())));
         return next.apply(input)
                 .doFinally(
                         signal -> {
+                            context.put(WrenScopedMcpClient.UserQuestion.class, null);
                             Scoped scoped = context.get(Scoped.class);
                             if (scoped != null) {
                                 context.put(Scoped.class, null);
+                                context.put(WrenScopedMcpClient.class, null);
                                 if (scoped.client() != null) scoped.client().close();
                             }
                         });
@@ -117,6 +129,7 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
                                 return next.apply(withTools(input, null, context));
                             Scoped scoped = optional.get();
                             context.put(Scoped.class, scoped);
+                            context.put(WrenScopedMcpClient.class, scoped.client());
                             ExecutionTimingMiddleware.record(
                                     context, "wren.registration", "", start, "SUCCESS");
                             return next.apply(withTools(input, scoped, context));

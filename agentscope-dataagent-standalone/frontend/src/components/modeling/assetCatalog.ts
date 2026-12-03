@@ -44,6 +44,33 @@ export const assetTask = (row: ViewRow) => {
   return row.draft.status;
 };
 
+export type AssetTextBlock =
+  | { kind: 'paragraph'; text: string }
+  | { kind: 'list'; items: string[] };
+
+/** Splits Markdown-like bullet/numbered lines inside an asset section into structured blocks. */
+export function parseAssetBlocks(text: string): AssetTextBlock[] {
+  const blocks: AssetTextBlock[] = [];
+  const bulletRe = /^(?:[-*•]\s+|\d+[.、)]\s+)(.+)$/;
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const match = bulletRe.exec(line);
+    if (match) {
+      const item = match[1].trim();
+      if (!item) continue;
+      const last = blocks[blocks.length - 1];
+      if (last?.kind === 'list') last.items.push(item);
+      else blocks.push({ kind: 'list', items: [item] });
+    } else {
+      const last = blocks[blocks.length - 1];
+      if (last?.kind === 'paragraph') last.text += '\n' + line;
+      else blocks.push({ kind: 'paragraph', text: line });
+    }
+  }
+  return blocks;
+}
+
 export function assetRows(catalog: AssetCatalog): ViewRow[] {
   const rows = new Map<string, ViewRow>();
   for (const item of catalog.published) rows.set(assetKey(item), { kind: item.kind, name: item.name, published: item });

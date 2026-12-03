@@ -8,14 +8,16 @@ import { singleKnowledgeSelection, SINGLE_KNOWLEDGE_NOTICE } from '../utils/sing
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useSearchParams } from 'react-router-dom';
+import { uniqueStarterQuestions } from '../utils/chatProvenance';
 import { analysisCapabilities, ANALYSIS_NAMES, chatOptions, currentSession, recommendedQuestion, stream } from '../api/chat';
 import type { AnalysisCapabilities, AnalysisMethod, KnowledgeScope } from '../api/chat';
 import { AnalysisFollowUps, AnalysisMenu, AnalysisParamsCard, METHOD_PLACEHOLDERS } from './AnalysisPanel';
 import type { MethodChoice } from './AnalysisPanel';
 import { analysisSuggestions } from '../utils/analysisSuggestions';
 import { TurnEntry, messagePage } from '../api/sessions';
-import ToolCallBlock, { ToolInspectPayload } from './ToolCallBlock';
+import ToolCallBlock, { ToolInspectPayload, ToolRetryGroup } from './ToolCallBlock';
 import TaskTrace from './TaskTrace';
+import { groupTraceNodes, summarizeTrace, type TraceSummary } from '../utils/chatTrace';
 import ChartBlock from './ChartBlock';
 import EChartsBlock, { ChartPayload } from './EChartsBlock';
 import EmptyIllustration from './EmptyIllustration';
@@ -37,10 +39,12 @@ import { pythonImageResolver } from './PythonCodeBlock';
 import AnswerFeedback from './AnswerFeedback';
 import CopyAnswerButton from './CopyAnswerButton';
 import ErrorNotice from './ErrorNotice';
+import QueryGuidanceCard from './QueryGuidanceCard';
+import { parseGuidancePayload } from '../utils/queryGuidance';
 import { isNearBottom, isSendKey, splitFailedAnswer } from '../utils/chatInteraction';
 import { inspectResult, tableData } from '../utils/toolInspectorPresentation';
 import { extractVegaSpec } from '../utils/charts';
-import { listGroupPage, listGroupCards, DatasetGroup, GroupPage } from '../api/datasets';
+import { listGroupPage, listGroupCards, DatasetGroup, GroupPage, type KnowledgeMode } from '../api/datasets';
 import { listOntologies, OntologyEntry } from '../api/ontologies';
 import { getQueryPreparation, preparationPhase } from '../api/modelingWorkflow';
 import { citedWebSources, explicitlyRequestsWebSearch } from '../utils/webSearch';
@@ -240,25 +244,40 @@ function AnswerChart({ payload, tool, tools, onInspect }: {
 function splitToolRender(
   m: Message,
   onInspect?: (t: ToolInspectPayload) => void,
-): { trace: React.ReactNode[]; answer: React.ReactNode[]; charts: Map<string, React.ReactNode> } {
+  userQuestion?: string,
+): { trace: React.ReactNode[]; answer: React.ReactNode[]; charts: Map<string, React.ReactNode>; summary: TraceSummary } {
   const trace: React.ReactNode[] = [];
   const answer: React.ReactNode[] = [];
   // Charts by id: the answer text may cite them in place (![…](chart://id)).
   const charts = new Map<string, React.ReactNode>();
-  for (const node of m.trace) {
-    if (node.kind === 'text') {
+  const traceOptions = { turnFinished: !m.pending, turnFailed: !!m.failed || !!m.interrupted };
+  const grouped = groupTraceNodes(m.trace, traceOptions);
+  const summary = summarizeTrace(m.trace, traceOptions);
+
+  for (const item of grouped) {
+    if (item.kind === 'text') {
       trace.push(
-        <div key={node.id} className="da-trace-text">{node.text}</div>,
+        <div key={item.id} className="da-trace-text">{item.text}</div>,
       );
       continue;
     }
-    const t = node.tool;
-    const isChartTool = t.name.toLowerCase().includes('render_chart');
-    const isOntologyTool = t.name.toLowerCase().includes('show_ontology_graph');
-    const chartPayload = isChartTool ? chartPayloadFromTool(t) : null;
-    const ontologyPayload = isOntologyTool ? ontologyGraphPayload(t) : null;
-    const spec = !chartPayload && !ontologyPayload ? extractVegaSpec(t.name, t.input) : null;
-    const key = node.id + (t.result ? '-done' : '');
+    if (item.kind === 'retry_group') {
+      trace.push(
+        <div key={item.id} style={item.parentCallId ? { marginLeft: 16, paddingLeft: 8, borderLeft: '2px solid var(--da-border)' } : undefined}>
+          <ToolRetryGroup
+            toolName={item.toolName}
+            input={item.input}
+            tools={item.tools}
+            recovered={item.recovered}
+            finished={!m.pending}
+            onInspect={onInspect}
+          />
+        </div>,
+      );
+      continue;
+    }
+    const t = item.tool;
+    const key = item.id + (t.result ? '-done' : '');
     trace.push(
       <div key={key} style={t.parentCallId ? { marginLeft: 16, paddingLeft: 8, borderLeft: '2px solid var(--da-border)' } : undefined}>
         <ToolCallBlock
@@ -267,10 +286,22 @@ function splitToolRender(
           input={t.input}
           result={t.result}
           finished={!m.pending}
+          recovered={item.recovered}
           onInspect={onInspect}
         />
       </div>,
     );
+  }
+
+  for (const node of m.trace) {
+    if (node.kind !== 'tool') continue;
+    const t = node.tool;
+    const isChartTool = t.name.toLowerCase().includes('render_chart');
+    const isOntologyTool = t.name.toLowerCase().includes('show_ontology_graph');
+    const chartPayload = isChartTool ? chartPayloadFromTool(t) : null;
+    const ontologyPayload = isOntologyTool ? ontologyGraphPayload(t) : null;
+    const spec = !chartPayload && !ontologyPayload ? extractVegaSpec(t.name, t.input) : null;
+    const key = node.id + (t.result ? '-done' : '');
     if (isChartTool && t.result && !chartPayload && !spec) {
       answer.push(<ErrorNotice key={`${key}-warn`} error="图表返回的内容无法显示" context="chart">
         {onInspect && <button type="button" className="da-btn da-btn-sm" onClick={() => onInspect(t)}>查看图表详情</button>}
@@ -290,9 +321,13 @@ function splitToolRender(
         />,
       );
     }
-    if (!chartPayload && !ontologyPayload && spec) answer.push(<ChartBlock key={`${key}-spec`} spec={spec} onInspect={onInspect ? () => onInspect(t) : undefined} />);
+    const guidancePayload = parseGuidancePayload(t.name, t.result);
+    if (guidancePayload) {
+      answer.push(<QueryGuidanceCard key={`${key}-guidance`} payload={guidancePayload} userQuestion={userQuestion} />);
+    }
+    if (!chartPayload && !ontologyPayload && !guidancePayload && spec) answer.push(<ChartBlock key={`${key}-spec`} spec={spec} onInspect={onInspect ? () => onInspect(t) : undefined} />);
   }
-  return { trace, answer, charts };
+  return { trace, answer, charts, summary };
 }
 
 function turnsToMessages(turns: TurnEntry[]): Message[] {
@@ -331,11 +366,21 @@ function turnsToMessages(turns: TurnEntry[]): Message[] {
           cur.tools = cur.tools.map((e, i) => (i === idx ? updated : e));
           cur.trace = cur.trace.map(n => (n.kind === 'tool' && n.id === targetId ? { ...n, tool: updated } : n));
         } else {
+          // Flush any pre-tool assistant narration before appending a new tool step so trace order
+          // matches live streaming (narration above tools, never appended after them).
+          if (cur.text.trim()) {
+            cur.trace = [...cur.trace, { kind: 'text', id: `${cur.id}-n${cur.trace.length}`, text: cur.text }];
+            cur.text = '';
+          }
           const entry: ToolEntry = { id: t.id, name, input: t.toolInput ?? undefined, result: t.toolResult };
           cur.tools = [...cur.tools, entry];
           cur.trace = [...cur.trace, { kind: 'tool', id: t.id, tool: entry }];
         }
       } else {
+        if (cur.text.trim()) {
+          cur.trace = [...cur.trace, { kind: 'text', id: `${cur.id}-n${cur.trace.length}`, text: cur.text }];
+          cur.text = '';
+        }
         // A tool_use turn: create the row; its result arrives on a later turn.
         const entry: ToolEntry = { id: t.id, name, input: t.toolInput ?? undefined };
         cur.tools = [...cur.tools, entry];
@@ -433,6 +478,7 @@ export default function ChatPanel({
   const groupRequests = useRef(new Map<string, Promise<GroupPage>>());
   const groupControllers = useRef(new Set<AbortController>());
   const [groupNames, setGroupNames] = useState<Record<string, string>>({});
+  const [groupModes, setGroupModes] = useState<Record<string, KnowledgeMode>>({});
   const [selectedGroups, setSelectedGroups] = useState<string[]>(() => {
     const raw = searchParams.get('groups');
     return singleKnowledgeSelection(raw?.split(',')).groupIds;
@@ -559,6 +605,7 @@ export default function ChatPanel({
     const applyPage = (result: GroupPage) => {
       setGroups(result.items); setGroupTotal(result.total);
       setGroupNames(prev => ({ ...prev, ...Object.fromEntries(result.items.map(g => [g.id, g.name])) }));
+      setGroupModes(prev => ({ ...prev, ...Object.fromEntries(result.items.filter(g => g.mode).map(g => [g.id, g.mode!])) }));
       setGroupLoading(false); setGroupError(null);
     };
     // Only search locally if the unfiltered first page contains the entire accessible list.
@@ -612,14 +659,18 @@ export default function ChatPanel({
   useEffect(() => {
     const ids = selectedGroupKey.split(',').filter(Boolean);
     if (ids.length !== 1) return;
-    const cached = new Map([...groupPages.current.values()].flatMap(page => page.items.map(g => [g.id, g.name] as const)));
+    const cached = new Map([...groupPages.current.values()].flatMap(page => page.items.map(g => [g.id, g] as const)));
     if (ids.every(id => cached.has(id))) {
-      setGroupNames(prev => ({ ...prev, ...Object.fromEntries(ids.map(id => [id, cached.get(id)!])) }));
+      setGroupNames(prev => ({ ...prev, ...Object.fromEntries(ids.map(id => [id, cached.get(id)!.name])) }));
+      setGroupModes(prev => ({ ...prev, ...Object.fromEntries(ids.filter(id => cached.get(id)?.mode).map(id => [id, cached.get(id)!.mode!])) }));
       return;
     }
     const controller = new AbortController();
     listGroupCards(ids, controller.signal).then(result => {
-      if (!controller.signal.aborted) setGroupNames(prev => ({ ...prev, ...Object.fromEntries(result.map(g => [g.id, g.name])) }));
+      if (!controller.signal.aborted) {
+        setGroupNames(prev => ({ ...prev, ...Object.fromEntries(result.map(g => [g.id, g.name])) }));
+        setGroupModes(prev => ({ ...prev, ...Object.fromEntries(result.filter(g => g.mode).map(g => [g.id, g.mode!])) }));
+      }
     }).catch(() => { /* A revoked selection remains pinned and the server refuses new reads. */ });
     return () => controller.abort();
   }, [selectedGroupKey]);
@@ -877,8 +928,7 @@ export default function ChatPanel({
   }, [analysisGroup, freshConversation, restoring, defaultGroupPending, automaticGroupId]);
   const showingRecommendation = freshConversation && !!input && input === prefilled.current?.question;
 
-  // spec104: the home page shows the new-user checklist and starter questions from the user's own
-  // knowledge bases; picking one selects its knowledge base and fills its question.
+  // spec104: starter questions come from queryable knowledge bases regardless of selection.
   const onboarding = useOnboarding();
   // Milestones are recorded server-side when a turn starts; re-read once the turn has finished.
   const wasBusy = useRef(false);
@@ -1340,6 +1390,9 @@ export default function ChatPanel({
                 : selectedGroups.length > 1 ? '知识库'
                   : selectedGroups.length ? groupNames[selectedGroups[0]] || '已选知识库'
                   : defaultGroupPending ? '正在选择知识库…' : '选择知识库'}</span>
+            {!kbFrozen && !selectAllGroups && selectedGroups.length === 1 && groupModes[selectedGroups[0]] === 'CALIBER' && (
+              <span className="da-kb-mode-badge is-caliber" title="口径问数：严格按已发布口径回答">口径</span>
+            )}
             {!kbFrozen && !selectAllGroups && selectedGroups.length > 1 && <span className="da-kb-select-count">{selectedGroups.length}</span>}
             {selectAllGroups && <span className="da-kb-select-count">全选</span>}
             <span className="da-kb-select-chevron"><Icon name="chevron" size="sm" /></span>
@@ -1364,7 +1417,13 @@ export default function ChatPanel({
                     }}
                   />
                   <span className="da-kb-picker-item-icon"><Icon name="book" size="sm" /></span>
-                  <span className="da-kb-picker-item-text">{g.name}<small>创建人：{g.ownerUsername}</small></span>
+                  <span className="da-kb-picker-item-text">
+                    <span className="da-kb-picker-item-name">
+                      {g.name}
+                      {g.mode === 'CALIBER' && <span className="da-kb-mode-badge is-caliber">口径</span>}
+                    </span>
+                    <small>创建人：{g.ownerUsername}</small>
+                  </span>
                 </label>
               ))}
               {groupLoading && <div className="da-small" style={{ padding: 8 }}>加载中…</div>}
@@ -1421,6 +1480,8 @@ export default function ChatPanel({
     </>
   );
 
+  const starters = useMemo(() => uniqueStarterQuestions(onboarding?.starters ?? []), [onboarding?.starters]);
+
   if (isLanding) {
     return (
       <div style={{ ...S.root, background: 'transparent' }}>
@@ -1442,9 +1503,9 @@ export default function ChatPanel({
           </div>
           {agentId === 'data-agent' ? onboarding && <>
             {onboarding.stage === 'full' && <OnboardingChecklist status={onboarding}
-              onAsk={onboarding.starters.length ? () => pickStarter(onboarding.starters[0]) : () => inputRef.current?.focus()} />}
-            {onboarding.queryable
-              ? <StarterQuestions starters={onboarding.starters} onPick={pickStarter} />
+              onAsk={starters.length ? () => pickStarter(starters[0]) : () => inputRef.current?.focus()} />}
+            {onboarding.queryable || starters.length > 0
+              ? <StarterQuestions starters={starters} onPick={pickStarter} />
               : onboarding.stage !== 'full' && <NoKnowledgeBaseNotice unpublished={onboarding.unpublished} />}
           </> : <LandingExamples />}
         </div>
@@ -1483,11 +1544,16 @@ export default function ChatPanel({
             caption="开始一段新对话；输入 /reset 可清空当前会话"
           />
         )}
-        {messages.map(m => {
-          const { trace, answer: visuals, charts } = splitToolRender(m, onInspect);
+        {messages.map((m, idx) => {
+          const prevUserQuestion = m.role === 'assistant'
+            ? [...messages.slice(0, idx)].reverse().find(prev => prev.role === 'user')?.text
+            : undefined;
+          const { trace, answer: visuals, charts, summary } = splitToolRender(m, onInspect, prevUserQuestion);
           const failure = m.failed ? splitFailedAnswer(m.text) : null;
           const answerText = failure ? failure.answer : m.text;
           const webSources = m.pending || m.failed ? [] : citedWebSources(answerText, m.tools);
+          const queryFiles = m.pending ? [] : queryDataFiles(m.tools.map(t => t.result));
+          const hasPythonResults = !m.pending && m.tools.some(t => t.name === 'run_python' && t.result);
           // A chart the text cites is drawn where it is cited, not again below the answer.
           const cited = citedChartIds(normalizeChartReferences(answerText ?? '', charts.keys()));
           const inlineCharts = new Map([...charts].filter(([id]) => cited.has(id)));
@@ -1511,6 +1577,9 @@ export default function ChatPanel({
                     active={trace.length > 0}
                     hasError={!!m.failed}
                     hadToolErrors={m.tools.some(t => t.result?.startsWith('error:') === true)}
+                    stepCount={summary.stepCount}
+                    recoveredRetryCount={summary.recoveredRetryCount}
+                    unrecoveredErrorCount={summary.unrecoveredErrorCount}
                     elapsedMs={m.elapsedMs}
                   >
                     {trace}
@@ -1543,7 +1612,12 @@ export default function ChatPanel({
                       </details>
                     )}
                     {answer}
-                    {!m.pending && <QueryDataDownloads files={queryDataFiles(m.tools.map(t => t.result))} />}
+                    {!m.pending && (queryFiles.length > 0 || hasPythonResults) && (
+                      <div className="da-answer-artifacts">
+                        <QueryDataDownloads files={queryFiles} />
+                        {hasPythonResults && <PythonArtifactsPanel tools={m.tools} onInspect={onInspect} />}
+                      </div>
+                    )}
                     {agentId === 'data-agent' && !m.pending && (() => {
                       // spec102: an analysis proposal renders as its card; other answers may get
                       // follow-up analyses chosen by a fixed rule on their last query result.
@@ -1565,14 +1639,11 @@ export default function ChatPanel({
                     })()}
                     {!m.pending && !m.failed && answerText.trim() && (
                       agentId === 'data-agent' && curKey && m.text.trim()
-                        && !m.tools.some(t => t.name === 'propose_analysis' && t.result && !t.result.startsWith('error:'))
+                        && !m.tools.some(t => (t.name === 'propose_analysis' || t.name === 'suggest_dashboard' || t.name === 'suggest_modeling_update') && t.result && !t.result.startsWith('error:'))
                         ? <AnswerFeedback agentId={agentId} session={curKey} answerId={m.answerId} text={m.text}
                             analysis={m.tools.some(t => t.result?.includes('"queryType":"ANALYSIS"') === true)}
                             copyAction={<CopyAnswerButton text={answerText} />} />
                         : <div className="da-answer-tools"><CopyAnswerButton text={answerText} /></div>
-                    )}
-                    {!m.pending && m.tools.some(t => t.name === 'run_python' && t.result) && (
-                      <PythonArtifactsPanel tools={m.tools} onInspect={onInspect} />
                     )}
                   </div>
                 </div>

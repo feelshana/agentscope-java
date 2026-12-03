@@ -84,3 +84,46 @@ export function valueText(value: unknown): string {
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);
 }
+
+export interface ParsedUserToolNote {
+  downloads: { label: string; href: string }[];
+  text: string;
+}
+
+/**
+ * Cleans internal LLM sandbox / guardrail instructions from tool notes before rendering in the
+ * end-user Result tab (raw output remains untouched in the Raw tab).
+ */
+export function parseUserToolNote(note: string): ParsedUserToolNote {
+  if (!note.trim()) return { downloads: [], text: '' };
+  const downloads: { label: string; href: string }[] = [];
+  const kept: string[] = [];
+
+  for (const rawLine of note.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) {
+      if (kept.length > 0 && kept[kept.length - 1] !== '') kept.push('');
+      continue;
+    }
+    const plain = line.replace(/^[*_`\s>-]+/, '').replace(/\*\*/g, '');
+    // Extract standalone query-data download markdown links into structured buttons.
+    const dlMatch = line.match(/^\[([^\]]*下载[^\]]*)\]\(([^)\s]+)\)$/);
+    if (dlMatch) {
+      downloads.push({ label: dlMatch[1].trim(), href: dlMatch[2].trim() });
+      continue;
+    }
+    // Strip internal sandbox read instructions meant for run_python.
+    if (/^数据文件\s*[:：].*(?:pd\.read_csv|run_python)/i.test(plain)) continue;
+    // Strip internal LLM column-sum guardrail prompts meant for the assistant model.
+    if (
+      /^返回行逐列合计/.test(plain)
+      || /只有计数、金额等可相加的列才能引用此合计/.test(plain)
+      || /答案中的合计只能引用这里|不要自己相加/.test(plain)
+    ) {
+      continue;
+    }
+    kept.push(rawLine);
+  }
+
+  return { downloads, text: kept.join('\n').trim() };
+}

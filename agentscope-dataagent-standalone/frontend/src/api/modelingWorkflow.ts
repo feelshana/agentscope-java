@@ -19,6 +19,8 @@ export interface ModelingWorkflow {
   canPublish: boolean;
   /** spec092: confirmed questions whose model changed since confirmation; a re-check is suggested. */
   affectedQuestionIds: string[];
+  /** Current datasets missing from the published snapshot, or null if the snapshot is unavailable. */
+  unpublishedDatasetIds?: string[] | null;
 }
 
 export interface FactQueryWindowCandidate {

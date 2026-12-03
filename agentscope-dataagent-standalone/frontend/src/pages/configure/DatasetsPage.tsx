@@ -1,6 +1,6 @@
 import { tourActive, tourSignal } from '../../state/guidedTour';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { useHref, useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { KnowledgeBreadcrumb, WorkspaceMenu } from '../../components/KnowledgeWorkspace';
 import KnowledgeBaseMembersModal from '../../components/KnowledgeBaseMembersModal';
 import EmptyIllustration from '../../components/EmptyIllustration';
@@ -8,15 +8,88 @@ import Icon from '../../components/Icon';
 import { toast } from '../../components/Toast';
 import { isAdmin } from '../../api/auth';
 import { createGroup, DatasetGroup, deleteGroup, KnowledgeMode, listGroups, updateGroup } from '../../api/datasets';
-import { knowledgePath, modelingPath } from './knowledgeWorkspaceRoutes';
+import { listModelingHubSummaries, type ModelingHubSummary } from '../../api/semanticModeling';
+import { knowledgePath, modelingPath, openKnowledgeWorkspace } from './knowledgeWorkspaceRoutes';
 import './DatasetsPage.css';
 
 const NAME_RE = /^[一-龥A-Za-z0-9_-]{1,100}$/;
 /** spec149 P7-2: how the knowledge base answers questions, chosen once at creation. */
-const MODE_CHOICES: { mode: KnowledgeMode; title: string; hint: string }[] = [
-  { mode: 'NORMAL', title: '普通问数', hint: '按模型、关系和业务规则写 SQL 查询，适合明细表和灵活分析。' },
-  { mode: 'CALIBER', title: '口径问数', hint: '每张表按业务文档建立口径清单，只按核查过的口径取数，适合预先统计好的结果表。' },
+const MODE_CHOICES: {
+  mode: KnowledgeMode;
+  title: string;
+  badge: string;
+  flow: string;
+  summary: string;
+  specs: [string, string][];
+}[] = [
+  {
+    mode: 'NORMAL',
+    title: '普通问数',
+    badge: '灵活分析',
+    flow: '多表关联 → 语义模型与业务规则',
+    summary: '基于语义模型、关系与业务规则智能分析，适合明细表与多维自由探索。',
+    specs: [
+      ['适用数据', '订单/交易等明细表、多表关联'],
+      ['问数方式', '语义模型 + 业务规则 + 自由追问'],
+      ['发布节奏', '自动建模校验通过即可发布'],
+    ],
+  },
+  {
+    mode: 'CALIBER',
+    title: '口径问数',
+    badge: '口径管控',
+    flow: '业务文档 → 逐条核对与验证发布',
+    summary: '按业务文档建立口径清单，逐条人工核对与验证后按标准口径精准取数。',
+    specs: [
+      ['适用数据', '预汇总结果表、强治理核心报表'],
+      ['问数方式', '口径清单 + 人工核验 + 严格取数'],
+      ['发布节奏', '全部口径核对验证通过后方可发布'],
+    ],
+  },
 ];
+
+function FilterDropdown<T extends string>({ label, value, options, onChange }: {
+  label: string;
+  value: T;
+  options: readonly { value: T; label: string }[];
+  onChange: (next: T) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!root.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { event.stopPropagation(); setOpen(false); }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+  const current = options.find(opt => opt.value === value) ?? options[0];
+  return <div ref={root} className="kb-filter-menu">
+    <button type="button" className="kb-filter-trigger" aria-label={label} aria-haspopup="listbox" aria-expanded={open}
+      onClick={() => setOpen(v => !v)}>
+      <span>{current.label}</span>
+      <Icon name="chevron" size="sm" />
+    </button>
+    {open && <div className="kb-filter-popover" role="listbox" aria-label={label}>
+      {options.map(opt => (
+        <button key={opt.value} type="button" role="option" aria-selected={opt.value === value}
+          className={`kb-filter-option${opt.value === value ? ' is-selected' : ''}`}
+          onClick={() => { onChange(opt.value); setOpen(false); }}>
+          <span>{opt.label}</span>
+          {opt.value === value && <Icon name="check" size="sm" />}
+        </button>
+      ))}
+    </div>}
+  </div>;
+}
 
 const TOUR_GROUP_NAME = '我的第一个知识库';
 const PAGE_SIZE = 20;
@@ -42,13 +115,14 @@ function groupStatus(group: DatasetGroup): GroupStatus {
 export default function DatasetsPage() {
   const navigate = useNavigate();
   const admin = isAdmin();
-  const libraryUrl = useHref('/configure/datasets');
   const [groups, setGroups] = useState<DatasetGroup[]>([]);
   const [error, setError] = useState<string | null>(null);
   const creating = useRef(false);
   const [formOpen, setFormOpen] = useState(false);
   const [editGroup, setEditGroup] = useState<DatasetGroup | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [mode, setMode] = useState<KnowledgeMode>('NORMAL');
@@ -59,10 +133,12 @@ export default function DatasetsPage() {
   const [page, setPage] = useState(0);
   const [permission, setPermission] = useState<Permission>('all');
   const [status, setStatus] = useState('all');
+  const [modeFilter, setModeFilter] = useState<'all' | KnowledgeMode>('all');
   const [includeExamples, setIncludeExamples] = useState(false);
   const [search, setSearch] = useState('');
   const [memberGroup, setMemberGroup] = useState<DatasetGroup | null>(null);
   const [viewMode, setViewMode] = useState<'grid' | 'rows'>('grid');
+  const [summaries, setSummaries] = useState<Map<string, ModelingHubSummary>>(() => new Map());
 
   const request = useRef<AbortController | null>(null);
   const refresh = useCallback(async () => {
@@ -95,6 +171,15 @@ export default function DatasetsPage() {
     return () => request.current?.abort();
   }, [refresh]);
 
+  useEffect(() => {
+    if (!formOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !busy) setFormOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [formOpen, busy]);
+
   // spec104: the new-user checklist links here to create a knowledge base or a data source.
   const [searchParams, setSearchParams] = useSearchParams();
   useEffect(() => {
@@ -112,6 +197,7 @@ export default function DatasetsPage() {
     setDescription('');
     setMode('NORMAL');
     setFormError(null);
+    setNameError(null);
     setFormOpen(true);
   }
 
@@ -121,13 +207,23 @@ export default function DatasetsPage() {
     setName(group.name);
     setDescription(group.description ?? '');
     setFormError(null);
+    setNameError(null);
     setFormOpen(true);
   }
 
   async function handleSave() {
     if (creating.current) return;
-    if (!NAME_RE.test(name.trim())) {
-      setFormError('名称需为 1-100 个中文/字母/数字/-/_ 字符');
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setNameError('请输入知识库名称');
+      setFormError(null);
+      nameInputRef.current?.focus();
+      return;
+    }
+    if (!NAME_RE.test(trimmed)) {
+      setNameError('名称只能包含中文、字母、数字、- 或 _，长度 1–100 字符');
+      setFormError(null);
+      nameInputRef.current?.focus();
       return;
     }
     if (description.length > 1000) {
@@ -137,10 +233,11 @@ export default function DatasetsPage() {
     creating.current = true;
     setBusy(true);
     setFormError(null);
+    setNameError(null);
     try {
       const g = editGroup
-        ? await updateGroup(editGroup.id, name.trim(), description.trim())
-        : await createGroup(name.trim(), description.trim(), mode);
+        ? await updateGroup(editGroup.id, trimmed, description.trim())
+        : await createGroup(trimmed, description.trim(), mode);
       setFormOpen(false);
       setName('');
       setDescription('');
@@ -177,7 +274,11 @@ export default function DatasetsPage() {
     }
   }
 
-  const matching = status === 'all' ? groups : groups.filter(group => groupStatus(group) === status);
+  const matching = groups.filter(group => {
+    if (status !== 'all' && groupStatus(group) !== status) return false;
+    if (modeFilter !== 'all' && (group.mode ?? 'NORMAL') !== modeFilter) return false;
+    return true;
+  });
   const manageable = matching.filter(group => group.canManage).length;
   const permissionCounts = { all: matching.length, manage: manageable, use: matching.length - manageable };
   const filtered = permission === 'all' ? matching : matching.filter(group => group.canManage === (permission === 'manage'));
@@ -185,26 +286,38 @@ export default function DatasetsPage() {
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const currentPage = Math.min(page, pages - 1);
   const visible = filtered.slice(currentPage * PAGE_SIZE, (currentPage + 1) * PAGE_SIZE);
-  const hasFilters = Boolean(query.trim()) || permission !== 'all' || status !== 'all';
+  const summaryKey = visible.filter(g => g.canManage && !g.deletionPending).map(g => g.id).join(',');
+  useEffect(() => {
+    if (!summaryKey) return;
+    const ids = summaryKey.split(',');
+    const controller = new AbortController();
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 10) chunks.push(ids.slice(i, i + 10));
+    void Promise.all(chunks.map(chunk => listModelingHubSummaries(chunk, controller.signal).catch(() => [] as ModelingHubSummary[])))
+      .then(batches => {
+        if (controller.signal.aborted) return;
+        setSummaries(previous => {
+          const next = new Map(previous);
+          for (const batch of batches) for (const item of batch) next.set(item.groupId, item);
+          return next;
+        });
+      });
+    return () => controller.abort();
+  }, [summaryKey]);
+  const hasFilters = Boolean(query.trim()) || permission !== 'all' || status !== 'all' || modeFilter !== 'all';
   const showCreateCard = viewMode === 'grid' && !loading && !error && !hasFilters && currentPage === pages - 1;
   const clearFilters = () => {
     setQuery('');
     setSearch('');
     setPermission('all');
     setStatus('all');
+    setModeFilter('all');
     setPage(0);
   };
   const openCard = (group: DatasetGroup, section?: 'datasets') => {
     if (group.deletionPending) return;
-    const suffix = section ? '?section=datasets' : '';
-    // The initial same-origin page inherits tab-scoped authentication. Detach it before loading the workspace.
-    const tab = window.open('about:blank', '_blank');
-    if (!tab) {
-      navigate(knowledgePath(group.id) + suffix);
-      return;
-    }
-    tab.opener = null;
-    tab.location.replace(`${libraryUrl}/${encodeURIComponent(group.id)}${suffix}`);
+    const path = knowledgePath(group.id) + (section ? '?section=datasets' : '');
+    if (!openKnowledgeWorkspace(path)) navigate(path);
   };
   return (
     <div className="kw-page workspace-overview kb-library">
@@ -238,21 +351,34 @@ export default function DatasetsPage() {
                 onChange={e => { setIncludeExamples(e.target.checked); setPage(0); }} />
               显示示例库
             </label>}
-            <label className="kb-select">
-              <select className="kw-select" aria-label="按知识库状态筛选" value={status}
-                onChange={e => { setStatus(e.target.value); setPage(0); }}>
-                <option value="all">状态 · 全部</option>
-                {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-              <Icon name="chevron" size="sm" />
-            </label>
-            <label className="kb-select">
-              <select className="kw-select" aria-label="知识库排序" value={sort}
-                onChange={e => { setSort(e.target.value); setPage(0); }}>
-                <option value="date">最近创建</option><option value="name">名称排序</option>
-              </select>
-              <Icon name="chevron" size="sm" />
-            </label>
+            <FilterDropdown
+              label="按问数方式筛选"
+              value={modeFilter}
+              options={[
+                { value: 'all', label: '方式 · 全部' },
+                { value: 'NORMAL', label: '普通问数' },
+                { value: 'CALIBER', label: '口径问数' },
+              ]}
+              onChange={next => { setModeFilter(next); setPage(0); }}
+            />
+            <FilterDropdown
+              label="按知识库状态筛选"
+              value={status}
+              options={[
+                { value: 'all', label: '状态 · 全部' },
+                ...Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label })),
+              ]}
+              onChange={next => { setStatus(next); setPage(0); }}
+            />
+            <FilterDropdown
+              label="知识库排序"
+              value={sort}
+              options={[
+                { value: 'date', label: '最近创建' },
+                { value: 'name', label: '名称排序' },
+              ]}
+              onChange={next => { setSort(next); setPage(0); }}
+            />
             <div className="kw-viewtoggle" role="group" aria-label="知识库视图">
               <button type="button" aria-label="卡片视图" aria-pressed={viewMode === 'grid'} onClick={() => setViewMode('grid')}><Icon name="table" size="sm" /></button>
               <button type="button" aria-label="列表视图" aria-pressed={viewMode === 'rows'} onClick={() => setViewMode('rows')}><Icon name="list" size="sm" /></button>
@@ -267,28 +393,43 @@ export default function DatasetsPage() {
             const state = groupStatus(g);
             const preparing = !g.publishedVersion && g.canManage;
             const detailPath = knowledgePath(g.id);
+            const isCaliber = g.mode === 'CALIBER';
+            const summary = g.canManage ? summaries.get(g.id) : undefined;
             const action = preparing
               ? state === 'data'
                 ? { label: '添加数据', icon: 'database', path: `${detailPath}?section=datasets` } as const
-                : { label: '进入建模', icon: 'model', path: modelingPath(g.id) } as const
+                : isCaliber
+                  ? { label: '继续完成口径', icon: 'terms', path: `${modelingPath(g.id)}?asset=calibers` } as const
+                  : { label: '进入建模', icon: 'model', path: modelingPath(g.id) } as const
               : { label: '开始提问', icon: 'chat', path: `/chat?groups=${encodeURIComponent(g.id)}` } as const;
             const owner = g.ownerUsername || '已移除用户';
             const created = g.createdAt ? new Date(g.createdAt) : null;
             const createdTitle = created ? `创建于 ${created.toLocaleDateString('zh-CN')}` : '创建时间未知';
-            return <article key={g.id} className={`kw-card kb-card${g.deletionPending ? ' kb-deleting' : ''}`} tabIndex={g.deletionPending ? -1 : 0} aria-label={`查看${g.name}`}
+            return <article key={g.id} className={`kw-card kb-card${g.deletionPending ? ' kb-deleting' : ''}`}
+              data-mode={isCaliber ? 'caliber' : 'normal'} tabIndex={g.deletionPending ? -1 : 0} aria-label={`查看${g.name}`}
             onClick={() => openCard(g)}
             onKeyDown={e => { if (!g.deletionPending && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openCard(g); } }}>
             <div className="kb-card-header">
-              <div className="overview-icon kb-symbol"><Icon name="book" /></div>
+              <div className="overview-icon kb-symbol"><Icon name={isCaliber ? 'terms' : 'model'} /></div>
               <div className="kb-card-heading">
                 <h2 className="kb-card-title" title={g.name}>{g.name}</h2>
                 <div className="kb-card-state">
                   <span className={`overview-status${state === 'published' ? ' is-published' : ''}`}>
                     {STATUS_LABELS[state]}{state === 'published' ? ` v${g.publishedVersion}` : ''}
                   </span>
+                  {summary?.draft?.assistantRunning ? (
+                    <span className="kb-draft-badge is-running">助手建模中</span>
+                  ) : summary?.confirmations ? (
+                    <span className="kb-draft-badge is-warn">待确认 {summary.confirmations} 项</span>
+                  ) : summary?.draft?.changes ? (
+                    <span className="kb-draft-badge">{summary.draft.changes} 处草稿</span>
+                  ) : null}
+                  <span className="kb-mode-tag" data-mode={isCaliber ? 'caliber' : 'normal'}
+                    title={isCaliber ? '按业务文档核查验证后的口径清单精准取数' : '按语义模型、关系与业务规则自由分析'}>
+                    {isCaliber ? '口径问数' : '普通问数'}
+                  </span>
                   <span className="kb-permission">{g.canManage ? '可管理' : '仅可使用'}</span>
                   {admin && g.example && <span className="kb-mode-tag">示例库</span>}
-                  {g.mode === 'CALIBER' && <span className="kb-mode-tag" title="只按口径清单生成的指标问数">口径问数</span>}
                 </div>
               </div>
               <div className="kb-card-controls">
@@ -317,7 +458,7 @@ export default function DatasetsPage() {
                 <button type="button" className="kb-view-data" disabled={busy} onClick={e => handleDelete(g.id, e)}>重试删除</button>
               ) : <>
                 <button type="button" className="kb-view-data" onClick={e => { e.stopPropagation(); openCard(g, 'datasets'); }}>
-                  查看数据<Icon name="chevron" size="sm" />
+                  查看数据集<Icon name="chevron" size="sm" />
                 </button>
                 <button type="button" className="kb-ask"
                   aria-label={preparing ? `${action.label}：${g.name}` : `基于${g.name}提问`}
@@ -355,28 +496,41 @@ export default function DatasetsPage() {
 
       {formOpen && (
         <div className="da-modal-overlay" onClick={() => { if (!busy) setFormOpen(false); }}>
-          <div className="da-modal-shell" style={{ width: 'min(520px, 92vw)' }} onClick={e => e.stopPropagation()}>
+          <div className={`da-modal-shell kb-form-modal${editGroup ? '' : ' is-create'}`} role="dialog" aria-modal="true" aria-labelledby="kb-modal-title"
+            style={{ width: editGroup ? 'min(520px, 92vw)' : 'min(760px, 94vw)' }} onClick={e => e.stopPropagation()}>
             <div className="da-modal-head">
-              <div className="da-modal-title">{editGroup ? '编辑知识库' : '创建知识库'}</div>
+              <div className="kb-modal-heading">
+                <div id="kb-modal-title" className="da-modal-title">{editGroup ? '编辑知识库' : '创建知识库'}</div>
+                {!editGroup && <p className="kb-modal-subtitle">根据你的数据形态选择问数方式</p>}
+              </div>
+              <button type="button" className="kb-modal-close" aria-label="关闭弹窗" disabled={busy} onClick={() => setFormOpen(false)}>
+                <Icon name="close" size="sm" />
+              </button>
             </div>
             <div className="da-modal-body">
-              {formError && <div role="alert" style={{ color: 'var(--da-danger)', marginBottom: 12 }}>{formError}</div>}
+              {formError && <div id="create-kb-error" role="alert" className="kb-form-error">{formError}</div>}
               <div className="da-form-grid">
                 <label className="da-label" htmlFor="create-kb-name">知识库名称 *</label>
                 <div>
                   <input
+                    ref={nameInputRef}
                     id="create-kb-name"
-                    className="da-input"
+                    className={`da-input${nameError ? ' kb-input-invalid' : ''}`}
+                    autoFocus
                     value={name}
                     disabled={busy}
-                    aria-invalid={!!formError}
-                    aria-describedby={formError ? 'create-kb-error' : undefined}
-                    onChange={e => { setName(e.target.value); setFormError(null); }}
+                    aria-invalid={!!nameError}
+                    aria-describedby={nameError ? 'create-kb-name-error' : undefined}
+                    onChange={e => { setName(e.target.value); setNameError(null); setFormError(null); }}
                     placeholder="请输入知识库名称"
                   />
-                  <div className="da-small" style={{ marginTop: 4 }}>
-                    只能包含中文、字母、数字、连接线-或下划线_，长度 1-100 字符
-                  </div>
+                  {nameError ? (
+                    <div id="create-kb-name-error" role="alert" className="kb-field-error">{nameError}</div>
+                  ) : (
+                    <div className="da-small" style={{ marginTop: 4 }}>
+                      只能包含中文、字母、数字、连接线-或下划线_，长度 1-100 字符
+                    </div>
+                  )}
                 </div>
                 <label className="da-label" htmlFor="create-kb-description">描述</label>
                 <div>
@@ -384,10 +538,10 @@ export default function DatasetsPage() {
                     id="create-kb-description"
                     className="da-input"
                     disabled={busy}
-                    style={{ minHeight: 90, resize: 'vertical' }}
+                    style={{ minHeight: 72, resize: 'vertical' }}
                     value={description}
                     onChange={e => { setDescription(e.target.value); setFormError(null); }}
-                    placeholder="请输入知识库描述"
+                    placeholder="简述知识库涵盖的业务域与适用场景（可选）"
                   />
                   <div className="da-small" style={{ marginTop: 4 }}>
                     限制 1000 个字符
@@ -395,30 +549,52 @@ export default function DatasetsPage() {
                 </div>
                 {!editGroup && <>
                   <span className="da-label" id="create-kb-mode">问数方式 *</span>
-                  <div role="radiogroup" aria-labelledby="create-kb-mode" className="kb-mode-choices">
-                    {MODE_CHOICES.map(choice => (
-                      <label key={choice.mode} className={`kb-mode-choice${mode === choice.mode ? ' is-selected' : ''}`}>
-                        <input type="radio" name="kb-mode" value={choice.mode} checked={mode === choice.mode}
-                          disabled={busy} onChange={() => { setMode(choice.mode); setFormError(null); }} />
-                        <span><strong>{choice.title}</strong><small>{choice.hint}</small></span>
-                      </label>
-                    ))}
-                    <div className="da-small">创建后不能更改。</div>
+                  <div className="kb-mode-section">
+                    <div className="kb-mode-warning">
+                      <span className="kb-mode-warning-dot" aria-hidden="true" />
+                      <span><strong>重要：</strong>问数方式决定后续建模与取数边界，<strong>创建后不可更改</strong>。明细多表选「普通问数」，预汇总/月报结果表选「口径问数」。</span>
+                    </div>
+                    <div role="radiogroup" aria-labelledby="create-kb-mode" className="kb-mode-choices">
+                      {MODE_CHOICES.map(choice => {
+                        const selected = mode === choice.mode;
+                        return <label key={choice.mode} data-mode={choice.mode === 'CALIBER' ? 'caliber' : 'normal'}
+                          className={`kb-mode-choice${selected ? ' is-selected' : ''}`}>
+                          <input className="kb-mode-radio-sr" type="radio" name="kb-mode" value={choice.mode} checked={selected}
+                            disabled={busy} onChange={() => { setMode(choice.mode); setFormError(null); }} />
+                          <div className="kb-mode-choice-body">
+                            <div className="kb-mode-choice-head">
+                              <span className="kb-mode-choice-title">
+                                <Icon name={choice.mode === 'CALIBER' ? 'terms' : 'model'} size="sm" />
+                                <strong>{choice.title}</strong>
+                              </span>
+                              <span className="kb-mode-choice-badge">{choice.badge}</span>
+                              <span className="kb-mode-check" aria-hidden="true">{selected && <Icon name="check" size="sm" />}</span>
+                            </div>
+                            <div className="kb-mode-flow">{choice.flow}</div>
+                            <p>{choice.summary}</p>
+                            <dl className="kb-mode-specs">
+                              {choice.specs.map(([label, detail]) => (
+                                <div key={label}><dt>{label}</dt><dd>{detail}</dd></div>
+                              ))}
+                            </dl>
+                          </div>
+                        </label>;
+                      })}
+                    </div>
                   </div>
                 </>}
               </div>
-              {formError && (
-                <div id="create-kb-error" role="alert" style={{ color: 'var(--da-danger)', marginTop: 16 }}>
-                  {formError}
-                </div>
-              )}
             </div>
             <div className="da-modal-foot">
+              {!editGroup && <span className="kb-modal-mode-echo">
+                将以 <strong data-mode={mode === 'CALIBER' ? 'caliber' : 'normal'}>{mode === 'CALIBER' ? '口径问数' : '普通问数'}</strong> 模式创建
+              </span>}
               <button className="da-btn" onClick={() => setFormOpen(false)} disabled={busy}>
                 取消
               </button>
-              <button className="da-btn da-btn-primary" data-tour="kb-create" onClick={handleSave} disabled={busy}>
-                {busy ? '保存中…' : editGroup ? '保存' : '创建'}
+              <button className={`da-btn da-btn-primary${!editGroup && mode === 'CALIBER' ? ' kb-btn-caliber' : ''}`}
+                data-tour="kb-create" onClick={handleSave} disabled={busy}>
+                {busy ? '保存中…' : editGroup ? '保存' : mode === 'CALIBER' ? '创建口径问数知识库' : '创建普通问数知识库'}
               </button>
             </div>
           </div>

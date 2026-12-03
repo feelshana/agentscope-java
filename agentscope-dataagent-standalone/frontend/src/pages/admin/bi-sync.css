@@ -1,5 +1,17 @@
 .bi-sync-page, .bi-sync-page *, .bi-sync-page *::before, .bi-sync-page *::after { box-sizing: border-box; }
-.bi-sync-page .bi-sync-content { max-width: 1180px; }
+.kw-page.bi-sync-page {
+  background: #f2f2f7;
+  background-image: radial-gradient(900px 460px at 6% -12%, #7868f021, transparent 62%), radial-gradient(760px 420px at 98% -8%, #5ca8ff1c, transparent 58%);
+}
+.bi-sync-page .kw-breadcrumb {
+  display: flex !important; height: 46px; min-height: 46px; padding: 0 34px; gap: 7px;
+  border: 0; background: none; font-size: 12px; color: #8a8fa0;
+}
+.bi-sync-page .kw-breadcrumb a, .bi-sync-page .kw-breadcrumb button { color: #5e6375; text-decoration: none; }
+.bi-sync-page .kw-breadcrumb [aria-current] { color: #202233; font-weight: 550; }
+.bi-sync-page .bi-sync-content { max-width: 1280px; margin: 0; padding: 2px 34px 36px; }
+.bi-sync-page .kw-heading h1 { font-size: 31px; font-weight: 700; letter-spacing: -1.1px; line-height: 1.2; }
+.bi-sync-page .kw-heading p { margin-top: 7px; font-size: 13.5px; color: #5e6375; }
 .bi-sync-task-switch { display: flex; flex-wrap: wrap; gap: 5px; width: fit-content; padding: 5px; margin-bottom: 20px; border-radius: 14px; background: rgba(100, 93, 139, .08); }
 .bi-sync-task-switch button { border: 0; border-radius: 10px; background: transparent; padding: 11px 18px; color: #737386; font: inherit; font-size: 14px; cursor: pointer; transition: background .2s, box-shadow .2s; }
 .bi-sync-task-switch button[aria-pressed="true"] { background: white; color: var(--da-primary); font-weight: 600; box-shadow: 0 2px 7px #30265512; }
@@ -14,7 +26,10 @@
 .bi-extra-tables code, .bi-extra-tables small { display: block; margin-top: 6px; color: #83899a; font-size: 11px; }
 .bi-extra-tables details { margin-top: 8px; font-size: 12px; }
 .bi-extra-tables summary { color: var(--da-primary); cursor: pointer; }
-.bi-sync-overview, .bi-sync-card { border: 1px solid #e5e6ee; border-radius: 12px; background: #fff; }
+.bi-sync-overview, .bi-sync-card {
+  border: .5px solid rgba(60, 60, 67, .08); border-radius: 18px; background: #fff;
+  box-shadow: 0 1px 2px #1018280f, 0 8px 26px #10182813;
+}
 .bi-sync-overview { padding: 24px; }
 .bi-sync-overview-title { display: flex; align-items: center; gap: 13px; }
 .bi-sync-mark { display: grid; place-items: center; width: 42px; height: 42px; flex-shrink: 0; border-radius: 10px; background: #f3f0fc; color: var(--da-primary); }

@@ -1,6 +1,6 @@
 # spec 157: 口径知识库放开 Wren 规则写入并加护栏（ADR0158 第一步）
 
-> 状态：已确认（2026-12-03），本地实现完成；2026-12-03 本机真实验收：建模对话把问法要求写入 general.md、清单不变，条件不全的新口径先提问；发布后问“会员活跃度”一次 query_cube 并列取 order_count 与 order_count_all_scene，问“会员入端”取 order_count_all_scene，get_instructions 返回人写规则。待提交。依据 [ADR0158](../adr/0158-caliber-hard-constraints-and-wren-rules.md) 决策 1–2。编号跳过 156：`codex/architecture-phase1` 分支已有 spec155，本分支的问题路由 spec155 合并时改为 156。
+> 状态：已确认（2026-12-03），本地实现完成；2026-12-03 本机真实验收：建模对话把问法要求写入 general.md、清单不变，条件不全的新口径先提问；发布后问“会员活跃度”一次 query_cube 并列取 order_count 与 order_count_all_scene，问“会员入端”取 order_count_all_scene，get_instructions 返回人写规则。待提交。依据 [ADR0158](../adr/0158-caliber-hard-constraints-and-wren-rules.md) 决策 1–2。编号跳过 156：`codex/architecture-phase1` 分支已有 spec156，本分支的问题路由 spec156 合并时改为 156。
 
 ## 背景与目标
 
@@ -53,4 +53,4 @@
 
 ## 关联
 
-- ADR0158（本 spec 实施其决策 1–2）、ADR0156（部分被取代）、spec149、spec155（问题路由）
+- ADR0158（本 spec 实施其决策 1–2）、ADR0156（部分被取代）、spec149、spec156（问题路由，原编号 155）

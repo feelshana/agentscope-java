@@ -50,7 +50,7 @@ class MdlPublicationControllerHttpTest {
         verify(publisher).validate("g1");
         verify(publisher).publish("g1");
         verify(baseline).publishAfterDatasetChange("alice", "g1");
-        verify(activity).requireIdle("g1");
+        verify(activity, org.mockito.Mockito.times(2)).requireIdle("g1");
     }
 
     @Test
@@ -64,7 +64,8 @@ class MdlPublicationControllerHttpTest {
     void ongoingModelingPreventsPublicationWithTheOriginalConflictStatus() {
         doThrow(new DatasetException("busy", 409)).when(activity).requireIdle("g1");
         request(HttpMethod.POST, "/publish", 409);
-        verifyNoInteractions(publisher);
+        request(HttpMethod.POST, "/initialize", 409);
+        verifyNoInteractions(publisher, baseline);
     }
 
     void request(HttpMethod method, String suffix, int status) {

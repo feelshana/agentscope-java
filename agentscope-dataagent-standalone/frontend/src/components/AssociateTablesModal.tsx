@@ -242,7 +242,8 @@ export default function AssociateTablesModal({
     for (const step of state.tables) {
       step.status = 'sampling'; report();
       try {
-        await associateTables(groupId, { dataSourceId, schema: schemaName, tables: [step.name], publish: false });
+        const [dataset] = await associateTables(groupId, { dataSourceId, schema: schemaName, tables: [step.name], publish: false });
+        step.datasetId = dataset?.id;
         step.status = 'done';
       } catch (e) {
         step.status = 'failed'; step.error = e instanceof Error ? e.message : String(e);
@@ -259,7 +260,7 @@ export default function AssociateTablesModal({
     try {
       await associateTables(groupId, { dataSourceId, schema: schemaName, tables: [], publish: true });
     } catch (e) {
-      state.phase = 'done'; report();
+      state.phase = 'failed'; report();
       onError?.(`表已关联，但基础模型生成失败：${e instanceof Error ? e.message : String(e)}`);
       return;
     }

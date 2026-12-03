@@ -12,22 +12,25 @@ const draftOf = factWindowDraft;
 const message = (e: unknown) => e instanceof Error ? e.message : '准备信息保存失败';
 
 /** The preparation checklist reuses existing policies and persists defaults before starting. */
-export default function ModelingPreparation({ groupId, tables, onEditFields, onReady, onStart, onDocumentsChanged, confirmWindow = false, startSignal = 0 }: {
+export default function ModelingPreparation({ groupId, mode = 'NORMAL', tables, onEditFields, onReady, onStart, onDocumentsChanged, confirmWindow = false, startSignal = 0, manualCaliberDraft = false, startBlockedReason }: {
   groupId: string;
+  mode?: 'NORMAL' | 'CALIBER';
   tables: ScreeningStatus[];
   onEditFields: () => void;
   onReady: (ready: boolean) => void;
-  onStart: () => void;
+  onStart: () => void | Promise<void>;
   onDocumentsChanged: (summary: string) => void;
   confirmWindow?: boolean;
   startSignal?: number;
+  manualCaliberDraft?: boolean;
+  startBlockedReason?: string;
 }) {
+  const isCaliber = mode === 'CALIBER';
   const [candidates, setCandidates] = useState<FactQueryWindowCandidate[]>([]);
   const [drafts, setDrafts] = useState<Record<string, WindowDraft>>({});
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [startHint, setStartHint] = useState(false);
   const [documentsReady, setDocumentsReady] = useState(false);
   const active = useRef(true);
   const generation = useRef(0);
@@ -89,16 +92,20 @@ export default function ModelingPreparation({ groupId, tables, onEditFields, onR
       }
       setCandidates(previous => previous.map(table => savedPolicies.get(table.datasetId) ?? table));
       readyCallback.current(true);
-      if (startModeling) onStart();
+      if (startModeling) await onStart();
     } catch (e) { if (active.current) { readyCallback.current(false); setError(message(e)); } }
     finally { operation.current = false; if (active.current) setBusy(false); }
   }
 
-  const startDisabled = loading || busy || !tables.length || !documentsReady || setup.unknown.length > 0 || (error !== '' && candidates.length === 0);
+  const preparationBlock = busy ? '正在保存准备信息…'
+    : loading ? '正在读取查询时间范围…'
+    : !tables.length ? '请先关联数据表。'
+    : setup.unknown.length > 0 ? '请先确认上方待处理数据表的类型。'
+    : error && candidates.length === 0 ? '请重新读取查询时间范围。'
+    : !documentsReady ? '请等业务文档加载或保存完成。如有错误，可在上方重试。'
+    : startBlockedReason;
   const start = () => {
-    if (startDisabled) { setStartHint(true); return; }
-    setStartHint(false);
-    void proceed(true);
+    if (!preparationBlock) void proceed(true);
   };
   const startRef = useRef(start); startRef.current = start;
   const handledSignal = useRef(startSignal);
@@ -110,8 +117,10 @@ export default function ModelingPreparation({ groupId, tables, onEditFields, onR
 
   return <div className="mp-wrap"><section className="mp-card" aria-label="建模准备清单">
     <header className="mp-heading"><span className="mp-complete"><Icon name="check" size="sm" /></span><div>
-      <h2>{!tables.length ? '请先准备数据' : `字段整理完成${loading ? '' : setup.facts.length || setup.unknown.length ? '，请核对查询范围' : '，可以开始了'}`}</h2>
-      <p>{!tables.length ? '返回知识库上传文件或关联数据表，再来整理字段。' : <>{tables.length} 张表 · {included} 个字段已确认。{loading ? '正在读取准备信息…' : setup.facts.length || setup.unknown.length ? '查询范围已按默认填好，业务文档可选。' : '没有需要配置的查询范围，业务文档可选。'}</>}</p>
+      <h2>{!tables.length ? '请先准备数据' : `字段整理完成${loading ? '' : setup.facts.length || setup.unknown.length ? '，请核对查询范围' : isCaliber ? '，请准备业务口径文档' : '，可以开始了'}`}</h2>
+      <p>{!tables.length ? '返回知识库上传文件或关联数据表，再来整理字段。' : <>{tables.length} 张表 · {included} 个字段已确认。{loading ? '正在读取准备信息…' : isCaliber
+        ? (setup.facts.length || setup.unknown.length ? '请核对查询范围，并在下方为数据表绑定上传口径文档。' : '口径问数依据业务文档起草口径清单，建议先在下方绑定上传。')
+        : (setup.facts.length || setup.unknown.length ? '查询范围已按默认填好，业务文档可选。' : '没有需要配置的查询范围，业务文档可选。')}</>}</p>
     </div></header>
     <div className="mp-row"><span className="mp-row-icon mp-row-icon-ok"><Icon name="table" size="sm" /></span>
       <div className="mp-row-text"><strong>字段</strong><small>{tables.map(t => `${t.name} ${t.included} 纳入`).join(' · ')}</small></div>
@@ -140,11 +149,14 @@ export default function ModelingPreparation({ groupId, tables, onEditFields, onR
     })}
     {confirmWindow && setup.unknown.length === 0 && <div className="mp-tour-window"><button type="button" className="mp-button mp-primary" disabled={busy} onClick={() => void proceed(false)}>确认范围，继续</button></div>}
     </div>}
-    <BusinessDocumentsPanel groupId={groupId} variant="setup" onChanged={onDocumentsChanged} onReadyChange={setDocumentsReady} />
+    <BusinessDocumentsPanel groupId={groupId} variant="setup" caliberMode={isCaliber} tableNames={tables.map(t => t.name)} onChanged={onDocumentsChanged} onReadyChange={setDocumentsReady} />
     {error && <div className="mp-error" role="alert">{error} <button type="button" className="mp-text-button" disabled={busy} onClick={() => void load()}>重新读取</button></div>}
-    {startHint && startDisabled && !busy && <div className="mp-error" role="status">请先完成准备清单中的事项，再开始建模。</div>}
-    <footer className="mp-footer"><p><strong>不传文档也能开始</strong>。助手会读取资料、建模、写草稿并校验。</p>
-      <button type="button" className="mp-button mp-primary" data-tour="model-start" disabled={startDisabled} onClick={start}>{busy ? '正在保存准备信息…' : '开始自动建模'}</button>
+    <footer className="mp-footer"><p id="modeling-start-description" role="status">{preparationBlock || (manualCaliberDraft
+      ? '自动建模会补充新表和字段说明。完成后可到口径页按业务文档逐表起草。'
+      : isCaliber
+      ? <><strong>开始后会自动建模并起草口径清单</strong>。已绑定文档的表将直接进入核对阶段，未传文档的表稍后也可在「资料」页补充。</>
+      : <><strong>不传文档也能开始</strong>。助手会读取资料、建模、写草稿并校验。</>)}</p>
+      <button type="button" className="mp-button mp-primary" data-tour="model-start" aria-describedby="modeling-start-description" disabled={!!preparationBlock} onClick={start}>{busy ? '正在保存…' : '开始自动建模'}</button>
     </footer>
   </section></div>;
 }

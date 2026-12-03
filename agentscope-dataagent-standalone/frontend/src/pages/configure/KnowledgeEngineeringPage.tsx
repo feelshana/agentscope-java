@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getKnowledgeBaseBrowse, getMdlPreview, type MdlPreview } from '../../api/semanticModeling';
 import CompiledMdlPanel from '../../components/modeling/CompiledMdlPanel';
 import EngineeringRules from '../../components/modeling/EngineeringRules';
 import ModelSnapshotPanel, { engineeringFiles } from '../../components/modeling/ModelSnapshotPanel';
+import { knowledgePath } from './knowledgeWorkspaceRoutes';
 import './KnowledgeEngineeringPage.css';
 
 const tabs = [['files', '工程文件'], ['compiled', '编译 MDL'], ['rules', '业务规则']] as const;
 type Tab = typeof tabs[number][0];
 
 export default function KnowledgeEngineeringPage({ groupId, canManage }: { groupId: string; canManage: boolean }) {
+  const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [preview, setPreview] = useState<MdlPreview | null>(null);
   const [error, setError] = useState('');
@@ -17,7 +19,18 @@ export default function KnowledgeEngineeringPage({ groupId, canManage }: { group
   const [tab, setTab] = useState<Tab>(() => params.get('asset') === 'mdl' || params.get('kind') === 'mdl' ? 'compiled' : 'files');
   const [onlyChanged, setOnlyChanged] = useState(false);
   const compare = canManage && params.get('compare') === '1';
+  const fromReview = canManage && params.get('fromReview') === '1';
   const version = canManage && params.get('version') !== 'published' ? 'draft' : 'published';
+  const returnToReview = () => {
+    const origin = params.get('from');
+    if (origin === 'overview') {
+      navigate(`${knowledgePath(groupId)}?review=1`, { replace: true });
+      return;
+    }
+    const next = new URLSearchParams({ asset: 'semantic', view: 'graph', mode: 'board', review: '1' });
+    if (origin) next.set('from', origin);
+    setParams(next, { replace: true });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -64,7 +77,18 @@ export default function KnowledgeEngineeringPage({ groupId, canManage }: { group
 
   return <section className="kbw-engineering" aria-label="工程与快照">
     <header className="kbw-engineering-heading">
-      <div><h1>工程与快照</h1><p>{canManage ? '只读。草稿与线上按文件对照。' : '只读。可浏览已发布的业务规则与问答文件。'}</p></div>
+      <div className="kbw-engineering-title">
+        {fromReview && <>
+          <button type="button" className="kbw-eng-back" onClick={returnToReview}>
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+              <path d="M10 3.5L5.5 8 10 12.5" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span>返回审阅草稿</span>
+          </button>
+          <span className="kbw-eng-sep" aria-hidden="true" />
+        </>}
+        <div><h1>工程与快照</h1><p>{canManage ? '只读。草稿与线上按文件对照。' : '只读。可浏览已发布的业务规则与问答文件。'}</p></div>
+      </div>
       <div className="eng-tabs eng-versions" role="group" aria-label="查看版本">
         {canManage && <button type="button" aria-pressed={version === 'draft'} onClick={() => showVersion('draft')}>当前草稿</button>}
         <button type="button" aria-pressed={version === 'published'} disabled={!preview?.mdlVersion} onClick={() => showVersion('published')}>{publishedLabel}</button>

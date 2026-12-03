@@ -10,12 +10,18 @@ import { getCalibers } from '../../api/calibers';
 import type { CaliberTable } from '../../api/calibers';
 import type { MdlIssue } from '../../api/semanticModeling';
 import type { AssetReviewTarget } from './releaseDecision';
+import { MODELING_AGENT_ID, modelingSessionKey } from '../../api/activeAgent';
+import { currentSession } from '../../api/chat';
+import { messagePage } from '../../api/sessions';
+import { latestCheckedAutoModeling } from './incrementalModeling';
 
 type ReleaseData = {
   workflow: ModelingWorkflow | null;
   review: DraftReview | null;
   screening: ScreeningStatus[] | null;
   confirmations: Confirmation[] | null;
+  assistantAwaiting: boolean;
+  checkedAutoAt: number | null;
   assetTasks: AssetReviewTarget[];
   incompleteViews: string[];
   /** spec153: caliber lists of a caliber knowledge base; null elsewhere. */
@@ -27,7 +33,7 @@ type ReleaseData = {
 
 export function useKnowledgeReleaseData(groupId: string, enabled: boolean, hasWorkspace: boolean, caliberKb = false) {
   const [data, setData] = useState<ReleaseData>({
-    workflow: null, review: null, screening: null, confirmations: null,
+    workflow: null, review: null, screening: null, confirmations: null, assistantAwaiting: false, checkedAutoAt: null,
     assetTasks: [], incompleteViews: [], calibers: null, loading: true, error: null,
   });
   const sequence = useRef(0);
@@ -39,14 +45,25 @@ export function useKnowledgeReleaseData(groupId: string, enabled: boolean, hasWo
     if (!enabled) return;
     const request = ++sequence.current;
     setData(previous => ({ ...previous, loading: true, error: null }));
-    const [workflow, review, screening, confirmations, catalog, calibers] = await Promise.allSettled([
+    const [workflow, review, screening, confirmations, catalog, calibers, session] = await Promise.allSettled([
       getModelingWorkflow(groupId),
       hasWorkspace ? getDraftReview(groupId) : null,
       hasWorkspace ? getScreeningStatus(groupId) : null,
       hasWorkspace ? listConfirmations(groupId) : null,
       hasWorkspace ? getAssetCatalog(groupId) : null,
       hasWorkspace && caliberKb ? getCalibers(groupId) : null,
+      hasWorkspace ? currentSession(MODELING_AGENT_ID, modelingSessionKey(groupId)) : null,
     ]);
+    if (sequence.current !== request) return;
+    const modelSession = session.status === 'fulfilled' ? session.value : null;
+    const assistantAwaiting = Boolean(modelSession?.pendingReplyId && modelSession.pendingToolCalls?.length);
+    // The official structural check does not populate the publication check. Recover a checked
+    // turn only when an incremental draft needs that fallback and no request is still active.
+    const checkedAutoAt = workflow.status === 'fulfilled' && workflow.value.unpublishedDatasetIds?.length
+      && !workflow.value.canPublish && screening.status === 'fulfilled' && screening.value?.every(table => table.confirmed)
+      && review.status === 'fulfilled' && review.value && !review.value.assistantRunning && !assistantAwaiting && modelSession?.sessionKey
+      ? await messagePage(MODELING_AGENT_ID, modelSession.sessionKey).then(history => latestCheckedAutoModeling(history.items)).catch(() => null)
+      : null;
     if (sequence.current !== request) return;
     const error = [workflow, review, screening, confirmations, catalog, calibers].find(item => item.status === 'rejected');
     setData(previous => ({
@@ -54,6 +71,8 @@ export function useKnowledgeReleaseData(groupId: string, enabled: boolean, hasWo
       review: review.status === 'fulfilled' ? review.value : previous.review,
       screening: screening.status === 'fulfilled' ? screening.value : previous.screening,
       confirmations: confirmations.status === 'fulfilled' ? confirmations.value : previous.confirmations,
+      assistantAwaiting: session.status === 'fulfilled' ? assistantAwaiting : previous.assistantAwaiting,
+      checkedAutoAt,
       assetTasks: catalog.status === 'fulfilled' ? (catalog.value?.draft ?? []).flatMap<AssetReviewTarget>(asset =>
         asset.status === 'REVIEW_PENDING' || asset.status === 'VERIFY_PENDING'
           ? [{ kind: asset.kind, name: asset.name, step: asset.status }] : []) : previous.assetTasks,

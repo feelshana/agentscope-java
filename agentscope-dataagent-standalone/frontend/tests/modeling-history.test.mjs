@@ -1,12 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { confirmationRequest, recentCoachTurns, restoreModelingHistory } from '../src/components/modeling/modelingHistory.ts';
+import { caliberRequest } from '../src/components/modeling/caliberPresentation.ts';
 import { coachIntent, coachQuestionRequest, findCoachQuestions, isScopedQuestion, resolveCoachTarget } from '../src/components/modeling/queryCoachScope.ts';
 
 const time = Date.parse('2026-11-20T08:00:00Z');
 const entry = (id, role, content, extra) => ({ id, role, content, timestampMs: time, ...extra });
 const text = (id, content) => entry(id, 'ASSISTANT', content);
 const tool = (id, call, fields) => entry(id, 'TOOL', null, { toolName: 'wren_cli', toolCallId: call, ...fields });
+
+test('restores the original table and turn purpose for a single-table caliber retry', () => {
+  for (const listPath of [null, 'calibers/monthly_kpi.yml']) {
+    const request = caliberRequest({ model: 'monthly_kpi', listPath, documents: ['kpi.md'] });
+    const [user] = restoreModelingHistory([entry('request', 'USER', request), text('error', '请求失败。')]);
+    assert.equal(user.purpose, 'caliber');
+    assert.equal(user.caliberModel, 'monthly_kpi');
+    assert.equal(user.rawPrompt, request);
+    assert.match(user.segments[0].text, /monthly_kpi/);
+  }
+});
 
 test('a scoped request restores its user-facing label and real question link after reload', () => {
   const request = coachQuestionRequest({ id: 'q-coach-1', question: '每天的净销售额是多少？' },
@@ -128,4 +140,23 @@ test('attaches pending tool approvals to the restored reply without a new messag
   assert.equal(reply.hitl, hitl);
   assert.deepEqual(reply.segments.slice(1).map(s => s.frame.state), ['unrecorded', 'waiting']);
   assert.equal(rest.length, 0);
+});
+
+test('masks internal orchestrator prompts into concise intent chips on history restore', () => {
+  const coachPrompt = '本知识库有 1 份业务文档：raw/docs/业务规则.md。分析前先用 read_file 逐份读取；\n'
+    + '请以"问数优化"的方式分析以下常用问题。再写入 knowledge/questions/<ID>.yml，只用 wren_cli dry-plan 检查 SQL。\n'
+    + '1. [ID: q-coach-1] 2026年10月各省咪咕视频在订会员数排名前五？';
+  const viewPrompt = '当前公共视图："video_vip_monthly_member"\n仅核对指定视图及其依赖。\n用户要求：核对这张视图能不能拆省份';
+  const messages = restoreModelingHistory([
+    entry('u1', 'USER', coachPrompt),
+    text('a1', '已完成分析。'),
+    entry('u2', 'USER', viewPrompt),
+    text('a2', '不能直接拆省份。'),
+  ]);
+  assert.equal(messages[0].intent.badge, '问数优化');
+  assert.equal(messages[0].segments[0].text, '分析业务问题：2026年10月各省咪咕视频在订会员数排名前五？');
+  assert.ok(!messages[0].segments[0].text.includes('read_file'));
+  assert.equal(messages[2].intent.badge, '公共视图核对');
+  assert.equal(messages[2].intent.scope, '公共视图 · video_vip_monthly_member');
+  assert.equal(messages[2].segments[0].text, '核对这张视图能不能拆省份');
 });

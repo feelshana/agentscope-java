@@ -85,12 +85,29 @@ public record CaliberList(
             String label,
             String total,
             String defaultValue,
-            List<String> values) {}
+            List<String> values,
+            String description,
+            List<String> synonyms) {
+        public Scope {
+            values = values == null ? List.of() : List.copyOf(values);
+            synonyms = synonyms == null ? List.of() : List.copyOf(synonyms);
+        }
+
+        public Scope(
+                String column,
+                String name,
+                String label,
+                String total,
+                String defaultValue,
+                List<String> values) {
+            this(column, name, label, total, defaultValue, values, null, List.of());
+        }
+    }
 
     public record Time(String column, String grain, String format) {}
 
     /**
-     * spec155: a question route of the table. When the user's question uses one of {@code ask},
+     * spec156: a question route of the table. When the user's question uses one of {@code ask},
      * the selection rules send it to this table, reading {@code measures} (measure names, shown
      * side by side) and, when given, {@code calibers}. Written from documents or from the user's
      * own words in chat; the platform renders it, it never routes a query itself.
@@ -109,7 +126,7 @@ public record CaliberList(
             Key business,
             Key audience,
             List<Scope> scope,
-            // spec155: question routes, rendered first in the selection rules.
+            // spec156: question routes, rendered first in the selection rules.
             List<Route> routes) {
         public Scenario(
                 String subject,
@@ -503,7 +520,9 @@ public record CaliberList(
                             text(r.get("label")),
                             text(r.get("total")),
                             defaultValue,
-                            values));
+                            values,
+                            text(r.get("description")),
+                            texts(r.get("synonyms"))));
         }
         return List.copyOf(out);
     }
@@ -599,7 +618,15 @@ public record CaliberList(
                     "unit",
                     "period");
     private static final List<String> SCOPE_KEYS =
-            List.of("column", "name", "label", "total", "default", "values");
+            List.of(
+                    "column",
+                    "name",
+                    "label",
+                    "total",
+                    "default",
+                    "values",
+                    "description",
+                    "synonyms");
     private static final List<String> KEY_KEYS = List.of("name", "synonyms");
     private static final List<String> CONVENTION_KEYS = List.of("unrestricted");
     private static final List<String> CALIBER_KEYS =

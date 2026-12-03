@@ -11,7 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * spec155: question routes in a caliber list send a wording to one table and its measures. They
+ * spec156: question routes in a caliber list send a wording to one table and its measures. They
  * are rendered first in the selection rules and in the Cube, conflicting routes block publishing,
  * and drafted routes copy their documents.
  */

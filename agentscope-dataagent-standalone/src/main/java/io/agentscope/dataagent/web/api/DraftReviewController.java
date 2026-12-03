@@ -316,8 +316,7 @@ public class DraftReviewController {
 
     private static String text(String fileName, byte[] bytes) throws java.io.IOException {
         if (fileName != null && fileName.toLowerCase().endsWith(".docx"))
-            return DocxDescriptionExtractor.extract(
-                    new ByteArrayInputStream(bytes), BusinessDocumentService.MAX_CHARS);
+            return DocxDescriptionExtractor.extract(new ByteArrayInputStream(bytes));
         return new String(bytes, StandardCharsets.UTF_8);
     }
 

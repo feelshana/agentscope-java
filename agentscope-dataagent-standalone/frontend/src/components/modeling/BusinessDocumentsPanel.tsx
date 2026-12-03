@@ -6,6 +6,7 @@ import Icon from '../Icon';
 import { WorkspaceMenu } from '../KnowledgeWorkspace';
 import BusinessDocumentReader from './BusinessDocumentReader';
 import { MaterialsCatalog, WorkspaceEmpty, WorkspaceObjectTools } from './ModelingWorkspace';
+import { ensureCaliberModelHeader } from './caliberPresentation';
 import './ModelingOptimization.css';
 
 const STATUS: Record<BusinessDocument['status'], { label: string; color?: string }> = {
@@ -24,10 +25,12 @@ const PENDING_HINT = {
  * spec092: several business documents per knowledge base. Adding, replacing and deleting are
  * draft changes; {@code onChanged} lets the page hand the change to the assistant.
  */
-export default function BusinessDocumentsPanel({ groupId, onChanged, variant = 'default', onReadyChange, onCountChange, workspace }: {
+export default function BusinessDocumentsPanel({ groupId, onChanged, variant = 'default', caliberMode = false, tableNames, onReadyChange, onCountChange, workspace }: {
   groupId: string;
   onChanged: (summary: string, removedName?: string) => void;
   variant?: 'default' | 'setup';
+  caliberMode?: boolean;
+  tableNames?: string[];
   onReadyChange?: (ready: boolean) => void;
   onCountChange?: (count: number) => void;
   workspace?: {
@@ -38,6 +41,10 @@ export default function BusinessDocumentsPanel({ groupId, onChanged, variant = '
   };
 }) {
   const [documents, setDocuments] = useState<BusinessDocument[]>([]);
+  const [boundTable, setBoundTable] = useState<string>(() => (caliberMode && tableNames?.length === 1 ? tableNames[0] : ''));
+  useEffect(() => {
+    if (caliberMode && tableNames?.length === 1 && !boundTable) setBoundTable(tableNames[0]);
+  }, [caliberMode, tableNames, boundTable]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
@@ -82,7 +89,15 @@ export default function BusinessDocumentsPanel({ groupId, onChanged, variant = '
       // Replacing keeps the document's name whatever the picked file is called; the original
       // extension stays so .docx text extraction still applies.
       const extension = file.name.includes('.') ? file.name.slice(file.name.lastIndexOf('.')) : '';
-      const named = replacing ? new File([file], replacing.replace(/\.md$/, '') + extension, { type: file.type }) : file;
+      let source: File = file;
+      if (caliberMode && !replacing && boundTable && /\.(md|txt)$/i.test(file.name)) {
+        const original = await file.text();
+        const patched = ensureCaliberModelHeader(original, boundTable);
+        if (patched !== original) {
+          source = new File([patched], file.name, { type: file.type || 'text/markdown' });
+        }
+      }
+      const named = replacing ? new File([source], replacing.replace(/\.md$/, '') + extension, { type: source.type }) : source;
       const saved = await uploadDocument(groupId, named);
       if (active.current !== groupId) return;
       await refresh();
@@ -115,13 +130,28 @@ export default function BusinessDocumentsPanel({ groupId, onChanged, variant = '
     const catalog = workspace.paired ? documents : matching;
     const current = catalog.find(doc => doc.name === workspace.selected) ?? catalog[0];
     const mutationBlocked = busy !== null || !workspace.idle;
-    const add = <button type="button" className="da-btn da-btn-primary" disabled={busy !== null || !workspace.idle} onClick={() => pick(null)}>
+    const addPrimary = <button type="button" className="da-btn da-btn-primary" disabled={busy !== null || !workspace.idle} onClick={() => pick(null)}>
       <Icon name="upload" size="sm" />{busy === 'new' ? '上传中…' : '新增文档'}</button>;
+    const addSecondary = <button type="button" className="da-btn" disabled={busy !== null || !workspace.idle} onClick={() => pick(null)}>
+      <Icon name="upload" size="sm" />{busy === 'new' ? '上传中…' : '新增文档'}</button>;
+    const showCatalogFilters = documents.length > 3 || !!term || !!status;
     const readerControls = current && <div className="mo-reader-tools-slot" ref={setReaderToolbar} />;
     return <>
       {filePicker}
       {workspace.paired ? <WorkspaceObjectTools compact context={current?.name}>{readerControls}</WorkspaceObjectTools>
-        : workspace.toolbar(undefined, add, undefined, currentDocuments.length)}
+        : workspace.toolbar(undefined, addSecondary, undefined, currentDocuments.length)}
+      {!workspace.paired && caliberMode && !!tableNames?.length && <div className="mo-caliber-bind-bar">
+        <strong><Icon name="shield" size="sm" />口径文档绑定</strong>
+        <label htmlFor="mo-caliber-table">
+          适用数据表
+          <select id="mo-caliber-table" className="da-input" value={boundTable} disabled={busy !== null}
+            onChange={e => setBoundTable(e.target.value)}>
+            <option value="">文档首行自行声明 / 通用文档</option>
+            {tableNames.map(tableName => <option key={tableName} value={tableName}>{tableName}</option>)}
+          </select>
+        </label>
+        <span>{boundTable ? `新增 .md / .txt 时自动声明适用表「${boundTable}」` : '选择适用表后再点「新增文档」，系统自动补齐首行模型声明'}</span>
+      </div>}
       {error && !removal && <div className="mo-notice mo-error" role="alert">{error}<button type="button" className="da-btn" onClick={() => void refresh()}>重试</button></div>}
       <dialog ref={removalDialog} className="mo-form-dialog" aria-labelledby={removalTitle} onClose={() => setRemoval(undefined)}
         onCancel={event => { if (busy) event.preventDefault(); }}>
@@ -136,14 +166,17 @@ export default function BusinessDocumentsPanel({ groupId, onChanged, variant = '
             onClick={() => { if (removal) void remove(removal.name); }}>{busy ? '移除中…' : '确认移除'}</button></footer>
       </dialog>
       {!loaded ? !error && <p className="mo-work-loading" role="status">正在读取业务文档…</p>
-        : !documents.length ? <WorkspaceEmpty icon="file" title="还没有业务文档" description="上传口径手册或业务说明，可在建模对话中引用原文。支持 .md、.txt 和 .docx。">{add}</WorkspaceEmpty>
+        : !documents.length ? <WorkspaceEmpty icon="file" title="还没有业务文档" description="上传口径手册或业务说明，可在建模对话中引用原文。支持 .md、.txt 和 .docx。">{addPrimary}</WorkspaceEmpty>
         : <div className="mo-work-grid mo-material-grid" data-catalog-open={workspace.catalogOpen}>
-          {!workspace.paired && <MaterialsCatalog title="文档目录" count={`${matching.length} 份`} open={workspace.catalogOpen} onToggle={workspace.toggleCatalog} filters={<>
+          {!workspace.paired && <MaterialsCatalog title="文档目录" count={`${matching.length} 份`} open={workspace.catalogOpen} onToggle={workspace.toggleCatalog}
+            filters={showCatalogFilters ? <>
               <input type="search" className="da-input" placeholder="搜索文档" aria-label="搜索文档" value={term} onChange={e => setTerm(e.target.value)} />
-              <select className="da-input" aria-label="筛选文档状态" value={status} onChange={e => setStatus(e.target.value as BusinessDocument['status'] | '')}><option value="">全部状态</option>
-                {Object.entries(STATUS).map(([value, view]) => <option key={value} value={value}>{view.label}</option>)}</select>
-              {workspace.catalogOpen && current && <div className="mo-reader-search-slot" ref={setReaderSearch} />}
-            </>}>
+              <div className="mo-doc-status-pills" role="group" aria-label="筛选文档状态">
+                {([['', '全部'], ['UNCHANGED', '已发布'], ['ADDED', '新增'], ['MODIFIED', '已替换']] as const).map(([value, label]) => (
+                  <button key={value || 'all'} type="button" aria-pressed={status === value} onClick={() => setStatus(value)}>{label}</button>
+                ))}
+              </div>
+            </> : undefined}>
             {matching.map(doc => <li key={doc.name} className={current?.name === doc.name ? 'qc-queue-selected' : ''}>
               <button type="button" aria-current={current?.name === doc.name || undefined} onClick={() => workspace.onSelect(doc.name)}>
                 <Icon name="file" size="sm" /><span className="mo-catalog-name"><strong>{doc.name}</strong>
@@ -160,6 +193,7 @@ export default function BusinessDocumentsPanel({ groupId, onChanged, variant = '
                 {!workspace.paired && <header className="mo-object-heading">
                   <span className="mo-object-icon"><Icon name="file" size="sm" /></span>
                   <div><h3 translate="no">{current.name}</h3><p>{STATUS[current.status].label}</p></div>
+                  <div className="mo-reader-search-slot mo-reader-search-inline" ref={setReaderSearch} />
                   {readerControls}
                 </header>}
                 <BusinessDocumentReader key={`${current.name}:${current.status}:${current.updatedAt}`} groupId={groupId} document={current}
@@ -180,13 +214,27 @@ export default function BusinessDocumentsPanel({ groupId, onChanged, variant = '
   }
   return <div className={setup ? 'mp-documents' : 'da-card mo-documents'}>
     {filePicker}
-    {setup ? <div className="mp-row">
-      <span className="mp-row-icon"><Icon name="file" size="sm" /></span>
-      <div className="mp-row-text"><strong>业务文档 <span className="mp-optional">可选</span></strong>
-        <small>{!loaded && !error ? '正在读取业务文档…' : currentDocuments.length ? `已上传 ${currentDocuments.length} 份 · 可以继续添加或替换` : '未上传 · .md / .txt / .docx，写了指标口径会更准，不传也能开始'}</small>
+    {setup ? <>
+      <div className="mp-row">
+        <span className="mp-row-icon"><Icon name="file" size="sm" /></span>
+        <div className="mp-row-text">
+          <strong>业务文档 {caliberMode ? <span className="mp-caliber-badge">口径必备</span> : <span className="mp-optional">可选</span>}</strong>
+          <small>{!loaded && !error ? '正在读取业务文档…'
+            : currentDocuments.length ? `已上传 ${currentDocuments.length} 份 · 可以继续添加或替换`
+            : caliberMode ? '口径问数依据文档起草口径清单。选择适用表后上传 .md / .txt，系统会自动补齐表声明；.docx 请在正文首行注明适用表。'
+            : '未上传 · .md / .txt / .docx，写了指标口径会更准，不传也能开始'}</small>
+        </div>
+        <button type="button" className="mp-button" disabled={busy !== null || !loaded} onClick={() => pick(null)}>{busy === 'new' ? '上传中…' : '上传'}</button>
       </div>
-      <button type="button" className="mp-button" disabled={busy !== null || !loaded} onClick={() => pick(null)}>{busy === 'new' ? '上传中…' : '上传'}</button>
-    </div> : <div className="mo-section-head">
+      {caliberMode && !!tableNames?.length && <div className="mp-caliber-bind">
+        <label htmlFor="mp-caliber-table">本次上传适用数据表</label>
+        <select id="mp-caliber-table" value={boundTable} disabled={busy !== null} onChange={e => setBoundTable(e.target.value)}>
+          <option value="">文档内自行声明 / 通用说明</option>
+          {tableNames.map(tableName => <option key={tableName} value={tableName}>{tableName}</option>)}
+        </select>
+        <span>{boundTable ? `上传 .md / .txt 时自动声明适用表「${boundTable}」` : '若文档首行未写适用模型，可在此直接指定数据表'}</span>
+      </div>}
+    </> : <div className="mo-section-head">
       <span className="mo-section-icon mo-section-icon-doc"><Icon name="file" /></span><div className="mo-section-heading"><h3>业务文档 <span className="mo-resource-count">{loaded ? `${currentDocuments.length} 份` : error ? '未能读取' : '读取中…'}</span></h3><p>补充指标定义、过滤规则与术语说明</p></div>
       <button className="da-btn da-btn-primary" disabled={busy !== null} onClick={() => pick(null)}>
         <Icon name="upload" size="sm" />{busy === 'new' ? '上传中…' : '新增文档'}

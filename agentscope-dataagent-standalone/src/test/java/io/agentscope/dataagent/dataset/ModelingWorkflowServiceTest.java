@@ -2,6 +2,7 @@ package io.agentscope.dataagent.dataset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -11,6 +12,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetEntity;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupEntity;
+import io.agentscope.dataagent.web.persistence.jpa.DatasetRepository;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -25,6 +27,7 @@ class ModelingWorkflowServiceTest {
     private final MdlPublishService publisher = mock(MdlPublishService.class);
     private final MdlCatalog catalog = mock(MdlCatalog.class);
     private final DatasetScope scope = new DatasetScope("alice", List.of("g"));
+    private final DatasetEntity orders = mock(DatasetEntity.class);
     private MdlWorkspaceService workspace;
     private MdlQuestionStore questions;
     private ModelingWorkflowStore checks;
@@ -41,22 +44,42 @@ class ModelingWorkflowServiceTest {
         root = workspace.workspaceRoot("g");
         Files.createDirectories(root.resolve("models/order"));
         Files.writeString(root.resolve("models/order/metadata.yml"), "name: order\n");
+        Files.createDirectories(root.resolve(".platform"));
+        Files.writeString(root.resolve(".platform/datasets.json"), "{\"orders\":\"order\"}");
         questions = new MdlQuestionStore(workspace);
         checks = new ModelingWorkflowStore(workspace, questions);
         service =
                 new ModelingWorkflowService(
-                        groups, publisher, catalog, questions, checks, workspace);
+                        groups,
+                        publisher,
+                        catalog,
+                        questions,
+                        checks,
+                        workspace,
+                        new MdlSeeder(
+                                mock(DatasetRepository.class),
+                                workspace,
+                                mock(WrenTypeNormalizer.class)));
         group = new DatasetGroupEntity("g", "alice", "orders", "");
         group.setMdlVersion(1);
         group.setMdlState("PUBLISHED");
         when(groups.getGroup("alice", "g")).thenReturn(group);
-        when(groups.listDatasets("alice", "g")).thenReturn(List.of(mock(DatasetEntity.class)));
+        when(orders.getId()).thenReturn("orders");
+        when(groups.listDatasets("alice", "g")).thenReturn(List.of(orders));
+        publishedSnapshot(1, List.of("orders"));
+        preview(false);
+    }
+
+    private void publishedSnapshot(int version, List<String> datasetIds) {
+        var models =
+                datasetIds.stream()
+                        .map(id -> new MdlCatalog.Model(id, id, null, List.of()))
+                        .toList();
         when(catalog.load("g"))
                 .thenReturn(
                         Optional.of(
                                 new MdlCatalog.GroupMdl(
-                                        "g", "orders", 1, List.of(), List.of(), List.of())));
-        preview(false);
+                                        "g", "orders", version, models, List.of(), List.of())));
     }
 
     private void preview(boolean changed) {
@@ -121,16 +144,63 @@ class ModelingWorkflowServiceTest {
     }
 
     @Test
+    void unpublishedDatasetsFollowLiveIdsAndTheCurrentPublishedSnapshot() {
+        var customers = mock(DatasetEntity.class);
+        when(customers.getId()).thenReturn("customers");
+        var products = mock(DatasetEntity.class);
+        when(products.getId()).thenReturn("products");
+
+        when(groups.listDatasets("alice", "g")).thenReturn(List.of(orders, customers, products));
+        assertEquals(
+                List.of("customers", "products"),
+                service.snapshot(scope, "g").unpublishedDatasetIds());
+
+        when(groups.listDatasets("alice", "g")).thenReturn(List.of(orders, products));
+        assertEquals(List.of("products"), service.snapshot(scope, "g").unpublishedDatasetIds());
+        when(groups.listDatasets("alice", "g")).thenReturn(List.of(orders));
+        assertEquals(List.of(), service.snapshot(scope, "g").unpublishedDatasetIds());
+
+        when(groups.listDatasets("alice", "g")).thenReturn(List.of(orders, customers, products));
+        group.setMdlVersion(2);
+        assertNull(service.snapshot(scope, "g").unpublishedDatasetIds());
+        publishedSnapshot(2, List.of("orders", "customers", "products"));
+        assertEquals(List.of(), service.snapshot(scope, "g").unpublishedDatasetIds());
+    }
+
+    @Test
     void noDataAndFailedInitializationNeverClaimQueryAvailability() {
         when(groups.listDatasets("alice", "g")).thenReturn(List.of());
         assertEquals("PREPARE_DATA", service.snapshot(scope, "g").nextAction().type());
         assertFalse(service.snapshot(scope, "g").queryAvailable());
         assertFalse(service.snapshot(scope, "g").canPublish());
-        when(groups.listDatasets("alice", "g")).thenReturn(List.of(mock(DatasetEntity.class)));
+        when(groups.listDatasets("alice", "g")).thenReturn(List.of(orders));
         when(catalog.load("g")).thenReturn(Optional.empty());
         group.setMdlState("FAILED");
         assertEquals("MODEL", service.snapshot(scope, "g").nextAction().type());
         assertFalse(service.snapshot(scope, "g").queryAvailable());
+    }
+
+    @Test
+    void scaffoldingAndExistingModelsDoNotHideAnInterruptedAssociation() throws Exception {
+        var added = mock(DatasetEntity.class);
+        when(added.getId()).thenReturn("users");
+        when(groups.listDatasets("alice", "g")).thenReturn(List.of(orders, added));
+        engineering(true);
+
+        var interrupted = service.snapshot(scope, "g");
+        assertEquals("INITIALIZE", interrupted.nextAction().type());
+        assertEquals("MODEL_REQUIRED", interrupted.blockers().get(0).code());
+        assertFalse(interrupted.canPublish());
+
+        Files.writeString(
+                root.resolve(".platform/datasets.json"),
+                "{\"orders\":\"order\",\"users\":\"users\"}");
+        assertEquals("INITIALIZE", service.snapshot(scope, "g").nextAction().type());
+        Files.createDirectories(root.resolve("models/users"));
+        Files.writeString(root.resolve("models/users/metadata.yml"), "name: users\n");
+        assertFalse(
+                service.snapshot(scope, "g").blockers().stream()
+                        .anyMatch(b -> b.code().equals("MODEL_REQUIRED")));
     }
 
     @Test

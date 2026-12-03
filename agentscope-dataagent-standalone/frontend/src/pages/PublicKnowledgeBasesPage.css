@@ -1,0 +1,43 @@
+.pkb-page .am-content { max-width: 1280px; }
+.pkb-table th:first-child { width: 32%; }
+.pkb-table th:nth-child(2) { width: 12%; }
+.pkb-table th:nth-child(3), .pkb-table th:nth-child(4) { width: 14%; }
+.pkb-table th:last-child { width: 28%; text-align: right; }
+.pkb-table tr:not(.am-confirm-row) td:last-child { text-align: right; }
+.pkb-table .am-confirm-row td { text-align: left; }
+.pkb-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.pkb-name { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pkb-name strong {
+  color: var(--am-label); font-size: 13.5px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pkb-icon {
+  display: grid; place-items: center; width: 32px; height: 32px; flex: none;
+  border-radius: 9px; background: var(--am-soft); color: var(--am-purple);
+}
+.pkb-icon .da-icon { width: 15px; height: 15px; }
+.pkb-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  min-height: 24px; padding: 0 9px; border-radius: 7px;
+  background: var(--am-fill); color: var(--am-secondary);
+  font-size: 11.5px; font-weight: 600; white-space: nowrap;
+}
+.pkb-pill.is-version { background: #f3f1fb; color: var(--am-purple); font-variant-numeric: tabular-nums; }
+.pkb-pill.is-muted { background: var(--am-fill); color: var(--am-muted); font-weight: 500; }
+.pkb-pill.is-public { background: #e9f6ef; color: #1b6e49; }
+.pkb-pill.is-public::before {
+  content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none;
+}
+.pkb-inline-confirm { background: #5b4bd60a; box-shadow: inset 0 0 0 .5px #5b4bd626; }
+.pkb-confirm-icon {
+  display: grid; place-items: center; width: 28px; height: 28px; flex: none;
+  border-radius: 9px; background: var(--am-soft); color: var(--am-purple);
+}
+.pkb-confirm-icon .da-icon { width: 15px; height: 15px; }
+.pkb-foot { justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.pkb-foot-note { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.pkb-pager { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; }
+.pkb-pager span { font-variant-numeric: tabular-nums; color: var(--am-secondary); }
+@media (max-width: 760px) {
+  .pkb-table { min-width: 600px; }
+}

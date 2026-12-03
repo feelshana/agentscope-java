@@ -1,65 +1,28 @@
-# 当前任务 · 示例知识库与问数选库
+# 当前任务 · 合并 codex/architecture-phase1 与口径规则改造
 
-2026-12-01，新对话优先选中当前用户可问数的置顶库，否则按更新时间回退。首页显示库名，跨库选题高亮整个选库控件，详情图标支持鼠标及键盘提示。
+2026-12-03，develop-2.0 合并 `codex/architecture-phase1`（工作台改版、问数引导卡片、建模入口外露、已发布口径库加表修复等）。两条线的细节见 SESSION_LOG 同期条目。
 
-## 2026-11-30 · 示例知识库与问数选库
+## 分支带来的能力（已有，2026-12-01 至 12-03）
 
-`develop-2.0` 从 `origin/develop-2.0` 的 `2b93a3c8` 开始实施 [spec154](../specs/154-knowledge-base-examples-and-chat-pin.md)。用户已授权推送主线，66 尚未部署。在原分支 `codex/architecture-phase1` 撤回未提交的大模型调用日志，保留已提交的前端改版 `c205a1d8`。
+- [spec154](../specs/154-knowledge-base-examples-and-chat-pin.md)：示例知识库标记与问数置顶；上线前在平台库执行 [0157](../migrations/0157-knowledge-base-presentation-mysql.sql)。
+- [spec155](../specs/155-query-handoff-and-caliber-chat-polish.md)：大屏需求分流、`suggest_modeling_update` 按权限的维护引导、`check_query_dimension` 有界取值核查、建模对话与口径入口外露；口径页逐表推荐下一张、验证等待提示。
+- 流程修复：业务文档超长不再静默截断（超长返回拆分建议）；增量建模、已发布库加表的进度恢复与指引；问数空结果先核查再提示维护。
 
-- 首次成功导入内置示例数据时自动标记，管理员可在「更多 → 公共知识库」人工修正。管理员的问数入口及默认知识库列表过滤示例，可在列表勾选「显示示例库」。普通用户按授权使用。
-- 问数下拉和新对话按更新时间排序，管理员可单独置顶一个库。代码涉及样例导入、知识库分页、公共库管理和新对话候选。上线前在平台库执行 [0157](../migrations/0157-knowledge-base-presentation-mysql.sql)，既有示例库上线后由用户手动标记。
-- 2026-11-30 发布前在隔离工作区执行 `mvn clean verify -Dfrontend.npm.install.arguments=ci`，后端 1285 项中 23 项按环境条件跳过，其余通过。前端三个前缀各 188 项通过，生产构建和应用打包成功。外部结构测试在隔离 MySQL 8.4.5 迁移后单独通过，Playwright 已用隔离响应核对两种角色的入口。
+## 本分支（develop-2.0）口径改造
 
-## 2026-11-26 · 主线合并与口径页改版
+- 账期原值筛选（`caliber_period`，`period:eq:202610`），口径页分步工作台（spec153）。
+- [spec156](../specs/156-caliber-question-routes.md)（原编号 155，合并时改号）：清单 `scenario.routes` 与选表规则重构（问题路由、总表、通用规则；表内细节只在 Cube）。
+- [ADR0158](../adr/0158-caliber-hard-constraints-and-wren-rules.md) / [spec157](../specs/157-caliber-kb-wren-rules.md)：硬约束只进清单，软知识写 `knowledge/rules/`、`glossary/`；规则写取数条件被拒、已有的阻断发布；本机真实验收通过。
 
-2026-11-26，分支 develop-2.0（合并已提交 54d6a425，未推送）。合并前的两条线：[口径资产 P0–P7](archive/CURRENT_TASK-caliber-p7-20261126.md)（已提交 0af2f85a）、[liyufan_dev 知识库工作台改版](archive/CURRENT_TASK-liyufan-workspace-20261126.md)（8d6ab688）。
+## 合并取舍
 
-## 合并
-
-- 合并 origin/liyufan_dev（3 个提交，前端工作台、问数优化单题会话、资产验证快照）。冲突按"两边都保留"解决：`WrenProjectAccess.Project` 同时含口径轮/对话轮/口径库标志与 `questionId`；路径与提问限制两套都生效；口径页签、自动起草与草稿栏口径提示并入新工作台。
-- 静态资源重新构建；spec 编号重复：本分支 spec149（口径资产）与 liyufan_dev 的 spec149（对话建模工作台）并存，索引均保留。
-
-## 口径页重设计（spec153 已确认，P1 本地完成）
-
-- 现状：口径页把表说明、逐行核查、问题验证、判定挤在一张表里。已出 4 张原型（总览、逐条核对、问题验证、发布检查）。
-- [spec153](../specs/153-caliber-review-workbench.md)：按"起草 → 核对 → 验证 → 发布"拆页；验证不执行查询（修正原型中的结果数值）；P1 前端拆页与发布抽屉，P2 后端补原文片段、发布差异、条件对照、判定说明。P1 已实现：`CaliberOverview`/`CaliberReview`/`CaliberVerify`/`CaliberPublishDrawer`/`CaliberStepper`，发布数据带口径阻断；前端测试 186×3、tsc、构建通过，浏览器看过总览、核对、验证（全部通过的表）与抽屉。未验：有待核对/待验证行的表上的点击流程（核查与判定须用户本人点）。
-- P1.5：实测发现“直接编辑”跳到只读工程页，改为核对页表单编辑（`CaliberRowForm` + `CaliberService#edit`，多取值须人勾选合并统计）；验证完成后的操作区改为结论 + 重新判定 + 去发布。
-- 合并遗留已补：草稿栏口径未完成显示阻断并跳到发布检查。
-
-## 口径账期按原值筛选（2026-11-28）
-
-- 生成视图不再把账期转成日期，原样输出为 `caliber_period`；Cube 的 `period` 改为普通维度，按原值筛选（如 `period:eq:202610`），门禁拒绝 `time_dimension`、检查取值格式、多周期须按 `period` 分组。本机 MySQL 8.4 执行计划由全表扫描变为索引查找。
-- 已发布口径库需重新生成并发布才生效。本机重新发布后实测：问“2026年10月咪咕视频会员总体订购数”一次调用 `period:eq:202610`，结果 187,657,138。上传 `ds_` 表本身不建索引。
-
-## 口径问题路由（spec155，2026-12-03，本地完成）
-
-- 清单新增 `scenario.routes`（问法 → 指标、口径、说明）；选表规则改为“问题路由、总表、通用规则”，只管查哪张表，表内细节留在 Cube；路由冲突（多表、同表重复、写在本表不适用）阻断发布；建模轮次规则要求问法类要求写 routes。
-- 待真实验收：建模对话写入路由（需用户回答默认指标与“不适用”冲突的确认卡），发布后问数日志确认读到问题路由。本机“分析”知识库草稿仍有 12-03 测试对话写入的说明文字，需用户决定保留或改写。
-- 后续问题：问数上下文整份注入 `wren://mdl`，表多时过长（1 张表约 2.1 万字符）。
-
-## 口径库 Wren 规则（ADR0158 / spec157，2026-12-03）
-
-- ADR0158 已接受（部分取代 ADR0156）：硬约束只进清单，软知识写 `knowledge/rules/`、`glossary/`；spec157 实现第一步：放开对话与答复轮写规则，规则写取数条件被拒（助手与页面），已有的发布阻断，引用不存在的名称作提示；轮次规则不再引导新写 routes 与范围说明。
-- 本机真实验收通过（建模写规则、问数读规则并列取两项）；测试遗留 3 张确认卡由用户处理。后续步骤：收紧 `wren://mdl` 注入、Cube 问答记忆（另写 spec）。合并 `codex/architecture-phase1` 时本分支问题路由 spec155 改号 156，并按 ADR0158 处理范围说明字段。
+- 分支的范围 `description`、`synonyms`：只被拼进说明文字，门禁与工具不用。保留解析与 Cube 维度说明以兼容已有清单；选表规则不再输出“范围说明”；建模提示改为说法解释写规则或术语（ADR0158 决策 3）。
+- 选表规则采用 spec156 格式；分支测试中依赖旧“每表说明”的断言随之调整。
 
 ## 待办
 
-- 66 按新 requirements 重装 Wren 并回归；受限事实表 `query_cube` 时间维度门禁；键值类表指标名由平台补全；口径页"重新统计取值"按钮。
-- 会员表默认指标"无，先问"时助手未先问（第一次违反，暂记）。
-- 本机启动注意：JVM 需 `-Djdk.net.unixdomain.tmpdir=E:/jdk-tmp -Dfile.encoding=UTF-8`。
-
-## 2026-11-26 · 数据同步源表筛选
-
-在 develop-2.0 的 [spec148](../specs/148-configurable-table-sync.md) 增加按日/月的源表等值筛选。目标列由勾选决定，旧任务缺省保持原读取条件。隔离 MySQL 5.7→8.4、浏览器和完整构建已通过。66 由用户部署，升级前核对主线已有的 0156 迁移是否已执行，再用新目标表试查和试同步。
-
-## 2026-11-27 · BI 入口等待画面
-
-`codex/architecture-phase1` 已实现并本地联调。模拟 BI 图标打开新页后，免登入口和会话页共用首屏提示。浏览器已验证暂停 JS/CSS 下载时的实际绘制、真实账号免登、消息提示与重试。体验入口为 `http://localhost:18766/bi-sim/`。当前为本地修改，尚未提交或部署。
-
-## 2026-11-28 · DataAgent 分析与模型视觉稿
-
-已交付静态评审稿 [经营分析](../design/finesse-dataagent-analysis.png) 和 [数据模型](../design/finesse-dataagent-model.png)。指标与柱高由曜境零售 CSV 重算，模型依据对应样例业务规则。已检查静态画面、数据和文字对比度。等待视觉确认，再确定交互原型与现有路由的接入范围。
-
-## 2026-11-28 · 66 正式源码发布的 Wren 0.18.0 基础镜像
-
-`codex/wren018-formal-runtime` 基于主线 2967af3b。源码构建和应用 Dockerfile 默认使用已在 66 准备的 `dataagent/runtime:20261128-wren018`，源码构建指引记录一次性补建方法。旧镜像及发布控制沿用。本地新基础镜像依赖检查、应用 Dockerfile 默认构建及离线 `image-check` 预检通过，预检使用既有应用 JAR。主线合入后的 66 一键发布待现场验收。
+- 合并后完整验证与浏览器复核；本机“分析”知识库有 3 张测试遗留确认卡由用户处理。
+- ADR0158 后续：收紧问数上下文中 `wren://mdl` 的整份注入；Cube 问答记忆（问答对携带 `query_cube` 参数）。
+- 分支遗留：接入中断后“待发布”提示与实际模型不一致需复核；普通库维护工具误指向口径页。
+- 66 按新 requirements 重装 Wren 并回归；受限事实表 `query_cube` 时间维度门禁；键值类表指标名由平台补全；口径页“重新统计取值”。
+- 本机启动：JVM 需 `-Djdk.net.unixdomain.tmpdir=E:/jdk-tmp -Dfile.encoding=UTF-8`；后端测试加 `JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=E:/jdk-tmp` 规避 loopback 报错。

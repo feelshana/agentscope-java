@@ -36,13 +36,19 @@ const modelingEntries: { id: KnowledgeSection; label: string; manager?: boolean;
   { id: 'engineering', label: '工程' },
 ];
 
-export default function KnowledgeWorkspaceShell({ detail, version, draftCount, current, datasetId,
-  statusAction, queryAction, onSelect, onDataset, onLibrary, versionRef, actionsRef, children }: {
+const CALIBER_PRIMARY_SECTIONS = new Set<KnowledgeSection>(['calibers', 'materials', 'engineering']);
+const CALIBER_AUX_SECTIONS = new Set<KnowledgeSection>(['graph', 'rules', 'coach', 'assets']);
+
+export default function KnowledgeWorkspaceShell({ detail, version, draftCount, caliberBlockingCount, current, datasetId, setupActive,
+  modelingAction, statusAction, queryAction, onSelect, onDataset, onLibrary, versionRef, actionsRef, children }: {
   detail: GroupDetail | null;
   version: number;
   draftCount?: number;
+  caliberBlockingCount?: number;
   current: KnowledgeSection;
   datasetId?: string;
+  setupActive?: boolean;
+  modelingAction?: ReactNode;
   statusAction?: ReactNode;
   queryAction?: ReactNode;
   onSelect: (section: KnowledgeSection) => void;
@@ -55,14 +61,23 @@ export default function KnowledgeWorkspaceShell({ detail, version, draftCount, c
   const [directory, setDirectory] = useState({ datasetId, expanded: !!datasetId });
   const dataExpanded = directory.datasetId === datasetId ? directory.expanded : !!datasetId;
   if (directory.datasetId !== datasetId) setDirectory({ datasetId, expanded: dataExpanded });
+  const [auxExpanded, setAuxExpanded] = useState(true);
+  const auxOpen = auxExpanded || CALIBER_AUX_SECTIONS.has(current);
   const [menu, setMenu] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const group = detail?.group;
+  const isCaliber = group?.mode === 'CALIBER';
   const tables = detail?.datasets ?? [];
   const canManage = group?.canManage === true && !group.deletionPending;
   const hasDraft = canManage && !!draftCount;
-  const modeling = modelingEntries.filter(entry => (!entry.manager || canManage) && (!entry.caliber || group?.mode === 'CALIBER'));
+  const modeling = modelingEntries.filter(entry => (!entry.manager || canManage) && (!entry.caliber || isCaliber));
+  const caliberPrimary = [
+    ...modeling.filter(entry => entry.id === 'calibers'),
+    ...modeling.filter(entry => entry.id === 'materials'),
+    ...modeling.filter(entry => entry.id === 'engineering'),
+  ].filter(entry => CALIBER_PRIMARY_SECTIONS.has(entry.id));
+  const caliberAux = modeling.filter(entry => CALIBER_AUX_SECTIONS.has(entry.id));
   const select = (section: KnowledgeSection) => { setMenu(false); onSelect(section); };
   useEffect(() => {
     if (!menu) return;
@@ -81,14 +96,14 @@ export default function KnowledgeWorkspaceShell({ detail, version, draftCount, c
     return () => { document.title = previous; };
   }, [group?.name]);
   const row = (id: KnowledgeSection, label: string, dim = false) => (
-    <button type="button" className="kbw-nav-item" aria-current={current === id && !datasetId ? 'page' : undefined}
+    <button type="button" className="kbw-nav-item" aria-current={!setupActive && current === id && !datasetId ? 'page' : undefined}
       data-dim={dim || undefined} onClick={() => select(id)}>
       <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <g transform={directoryIconScale[id] ? `translate(10 10) scale(${directoryIconScale[id]}) translate(-10 -10)` : undefined}>{directoryIcons[id]}</g>
       </svg><span>{label}</span>
     </button>
   );
-  return <div className="kbw">
+  return <div className="kbw" data-mode={isCaliber ? 'caliber' : 'normal'}>
     <header className="kbw-header">
       <div className="kbw-identity">
         <button ref={trigger} type="button" className="kbw-mobile-trigger da-btn" aria-label="知识库目录" aria-expanded={menu} aria-controls="kbw-directory" onClick={() => setMenu(value => !value)}><Icon name="menu" size="sm" /></button>
@@ -96,6 +111,10 @@ export default function KnowledgeWorkspaceShell({ detail, version, draftCount, c
           <button type="button" onClick={onLibrary}><Icon name="chevron" size="sm" />知识库</button><span aria-hidden="true">/</span>
           <strong title={group?.name}>{group?.name ?? '加载中…'}</strong>
         </nav>
+        {group && <span className="kbw-mode-badge" data-mode={isCaliber ? 'caliber' : 'normal'}
+          title={isCaliber ? '口径问数：按业务文档核查验证后的口径清单精准取数' : '普通问数：按语义模型、关系与业务规则自由分析'}>
+          {isCaliber ? '口径问数' : '普通问数'}
+        </span>}
         {group && <span className="kbw-version" data-published={version > 0 || undefined}>
           <Icon name={version ? 'check' : 'file'} size="sm" />{group.deletionPending ? '删除待完成' : version ? `已发布 v${version}` : tables.length ? '尚未发布' : '待添加数据'}
         </span>}
@@ -103,6 +122,7 @@ export default function KnowledgeWorkspaceShell({ detail, version, draftCount, c
       </div>
       <div className="kbw-header-actions">
         <div className="kbw-model-actions mw-actions" ref={actionsRef} />
+        {modelingAction}
         {statusAction}
         {queryAction}
       </div>
@@ -129,12 +149,28 @@ export default function KnowledgeWorkspaceShell({ detail, version, draftCount, c
             ))}
           </div>}
         </div>
-        <div className="kbw-nav-group"><h2>语义模型
+        {isCaliber ? <>
+          <div className="kbw-nav-group"><h2>口径工坊
+            {canManage && caliberBlockingCount ? <small data-blocked>{caliberBlockingCount} 项阻断</small>
+              : hasDraft && <small data-draft>{draftCount} 处草稿</small>}</h2>
+            {caliberPrimary.map(entry => <div key={entry.id}>{row(entry.id, entry.label, !!detail && !tables.length)}</div>)}
+            {canManage && detail && !tables.length && <p>先添加数据集</p>}
+          </div>
+          {caliberAux.length > 0 && <div className="kbw-nav-group kbw-nav-group-aux">
+            <button type="button" className="kbw-aux-toggle" aria-expanded={auxOpen}
+              onClick={() => setAuxExpanded(value => !value)}>
+              <span>模型辅助</span>
+              <Icon name="chevron" size="sm" />
+            </button>
+            {auxOpen && caliberAux.map(entry => <div key={entry.id}>{row(entry.id, entry.id === 'coach' && !canManage ? '已确认问答' : entry.label,
+              true)}</div>)}
+          </div>}
+        </> : <div className="kbw-nav-group"><h2>语义模型
           {hasDraft && <small data-draft>{draftCount} 处草稿</small>}</h2>
           {modeling.map(entry => <div key={entry.id}>{row(entry.id, entry.id === 'coach' && !canManage ? '已确认问答' : entry.label,
             !!detail && !tables.length)}</div>)}
           {canManage && detail && !tables.length && <p>先添加数据集</p>}
-        </div>
+        </div>}
         {group && <div className="kbw-nav-group"><h2>协作与管理</h2>
           {row('members', '成员与权限')}{row('settings', '设置')}
         </div>}

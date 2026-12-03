@@ -17,6 +17,7 @@ const starters: { section: RuleSection; icon: IconName; example: string }[] = [
   { section: SECTIONS[0], icon: 'filter', example: filterText({ scope: '全国', condition: "只取 province_name = '全国'", exception: '' }) },
   { section: SECTIONS[1], icon: 'terms', example: termText({ term: '悦看', synonyms: ['悦看视频'], meaning: "cmread_video = '悦看'" }) },
   { section: SECTIONS[2], icon: 'table', example: canonicalText({ scope: '会员消费', target: '客户订单明细' }) },
+  { section: SECTIONS[3], icon: 'chart', example: '净销售额 = 成交金额 - 退款金额，按月度汇总且仅统计已支付订单' },
 ];
 const anchor = (heading: string) => heading.replace(/ /g, '-');
 const fileExample = `## ${SECTIONS[0].heading}\n- ${starters[0].example}\n\n## ${SECTIONS[2].heading}\n- ${starters[2].example}`;
@@ -188,7 +189,7 @@ export default function RulesWorkspace({ groupId, rules, models, selected, isDra
     }}>
       <div className="rw-top" ref={grid}>
         <div className="rw-intro">
-          <h2>业务规则</h2>{ready && <span>{rules.length} 条{rules.length > 0 ? ` · ${SECTIONS.length} 个小节（${allCounts.size} 个有内容）` : ''}{draftCount > 0 ? ` · ${draftCount} 条草稿待发布` : ''}</span>}
+          <h2>业务规则</h2>{ready && <span>{rules.length} 条{rules.length > 0 ? ` · ${allCounts.size} 个分类有内容` : ''}{draftCount > 0 ? ` · ${draftCount} 条草稿待发布` : ''}</span>}
           {!empty && ready && editable && <button type="button" className="da-btn da-btn-sm rw-filter" aria-pressed={showDraftOnly} disabled={moving} onClick={() => setDraftOnly(value => !value)}>
             仅看草稿 <b>{draftCount}</b>
           </button>}
@@ -197,27 +198,27 @@ export default function RulesWorkspace({ groupId, rules, models, selected, isDra
             onClick={() => { setProblemsOnly(value => !value); setBatchTarget(undefined); setMoveMessage(''); setError(''); }}>
             仅看有问题 <b>{issueCount}</b>
           </button>}
-        </div>
-        {ready && (!empty || editable) && <div className="rw-nav">{!empty && <><nav className="rw-nav-tabs" aria-label="六个官方小节">
-          {groups.map(({ section, rows }) => {
-            const count = allCounts.get(section.heading) ?? 0;
-            return <button type="button" className="rw-jump" key={section.heading} data-empty={count === 0 || undefined}
-              aria-current={active === anchor(section.heading) ? 'location' : undefined}
-              disabled={moving || (filtering && !rows.length)}
-              onClick={() => locate(section)}>{section.label} <b>{count}</b></button>;
-          })}
-        </nav><label className="rw-search"><Icon name="search" size="sm" />
-          <input type="search" aria-label="搜索业务规则" placeholder="搜索规则、术语或字段" value={query}
-            disabled={moving} onChange={event => setQuery(event.target.value)} />
-        </label></>}
-          <div className="rw-tools">
+          {ready && (!empty || editable) && <div className="rw-tools">
+            {!empty && <label className="rw-search"><Icon name="search" size="sm" />
+              <input type="search" aria-label="搜索业务规则" placeholder="搜索规则、术语或字段" value={query}
+                disabled={moving} onChange={event => setQuery(event.target.value)} />
+            </label>}
             {!empty && editable && (onAsk || onDocuments) && <button type="button" className="da-btn da-btn-sm" disabled={!canEdit || (!documents?.length && !onDocuments)} onClick={documents?.length && onAsk ? askFromDocuments : onDocuments}>
               <Icon name="compose" size="sm" />从资料提取
             </button>}
             {ready && editable && <WorkspaceMenu label="新增规则" triggerLabel="新增规则" triggerIcon="plus"
               items={SECTIONS.map(section => ({ label: section.label, icon: 'file', disabled: !canEdit || moving, onClick: () => onCreate(section.heading) }))} />}
-          </div>
-        </div>}
+          </div>}
+        </div>
+        {ready && !empty && <div className="rw-nav"><nav className="rw-nav-tabs" aria-label="规则分类">
+          {groups.map(({ section, rows }) => {
+            const count = allCounts.get(section.heading) ?? 0;
+            return <button type="button" className="rw-jump" key={section.heading} data-empty={count === 0 || undefined}
+              aria-current={active === anchor(section.heading) ? 'location' : undefined}
+              disabled={moving || (filtering && !rows.length) || (!filtering && count === 0 && !canEdit)}
+              onClick={() => { if (count === 0 && canEdit) onCreate(section.heading); else locate(section); }}>{section.label} <b>{count}</b></button>;
+          })}
+        </nav></div>}
         {filtering && <div className="rw-filter-status" data-warning={problemsOnly || undefined}>
           <Icon name="filter" size="sm" /><b>{status}</b><span>{filtered.length} 条结果{filtered.length < rules.length ? ` · 其余 ${rules.length - filtered.length} 条已隐藏` : ''}</span>
           <button type="button" disabled={moving} className="sw-link" onClick={clearFilters}>{keyword && !showDraftOnly && !problemsOnly ? '清除搜索' : '清除筛选'}</button>
@@ -227,12 +228,12 @@ export default function RulesWorkspace({ groupId, rules, models, selected, isDra
         {error && <p className="da-alert da-alert-error" role="alert">{error}</p>}
         {moveMessage && <p className="rw-move-result" role="status"><Icon name="check" size="sm" />{moveMessage}</p>}
         {!ready ? <p className="rw-no-results" role="status">正在读取业务规则…</p> : empty ? <>
-          {editable && <p className="rw-empty-lead">规则写在 <code>knowledge/rules/*.md</code> 的 <code>##</code> 小节下。问数助手按小节标题查找规则。</p>}
+          {editable && <p className="rw-empty-lead">按分类整理默认过滤、业务术语、指定取数表与指标口径，发布后问数助手会严格按规则执行。</p>}
           <div className="rw-start" data-solo={!editable || hasInspector || undefined}>
             <div className="rw-start-main">
               <h3>还没有业务规则</h3>
               {editable && <>
-                <p>从三个常用小节选一个，按示例填写第一条规则。</p>
+                <p>从四个常用分类选一个模板，按示例快速写下第一条规则。</p>
                 <div className="rw-starters">
                   {starters.map(({ section, example, icon }) => <div className="rw-starter" key={section.heading}>
                     <span className="rw-starter-icon"><Icon name={icon} size="sm" /></span>
@@ -251,31 +252,40 @@ export default function RulesWorkspace({ groupId, rules, models, selected, isDra
                 <p className="rw-start-note">保存先进草稿，发布后问数助手才会读取。</p>
               </>}
             </div>
-            {editable && !hasInspector && <section className="rw-file-outline" aria-label="规则文件骨架">
-              <header><Icon name="folder" size="sm" /><code>knowledge/rules/</code><span>文件骨架</span></header>
+            {editable && !hasInspector && <section className="rw-file-outline" aria-label="规则分类说明">
+              <header><Icon name="folder" size="sm" /><span>规则分类与文件映射</span></header>
               <ul>{SECTIONS.map(section => <li key={section.heading} data-advanced={section.kind === 'other' || undefined}>
                 <code>## {section.heading}</code><span>{section.label}</span><small>{rulePath(section).split('/').pop()}</small>
                 {section.kind !== 'other' && <button type="button" className="rw-icon-btn" aria-label={`新增${section.label}`}
                   disabled={!canEdit} onClick={() => onCreate(section.heading)}><Icon name="plus" size="sm" /></button>}
               </li>)}</ul>
-              <div className="rw-file-example"><span>文件写法示例</span><pre>{fileExample}</pre></div>
-              <footer>问数助手按这六个官方小节读取。后三个小节通常在有内容时才写入。</footer>
+              <div className="rw-file-example"><span>写法示例</span><pre>{fileExample}</pre></div>
+              <footer>保存后进入草稿，发布后问数助手按分类读取生效。</footer>
             </section>}
           </div>
         </> : <>
           {filtering && filtered.length === 0 && <div className="rw-no-results" role="status">
             <span>{keyword ? `没有匹配「${query.trim()}」的规则。` : '当前筛选下没有规则。'}</span>
           </div>}
-          {groups.filter(({ rows }) => rows.length > 0 || !filtering).map(({ section, rows }) => (
-            <section key={section.heading} id={anchor(section.heading)} data-rule-group className={`rw-group${rows.length ? '' : ' rw-group-empty'}`}>
+          {groups.filter(({ rows }) => rows.length > 0).map(({ section, rows }) => (
+            <section key={section.heading} id={anchor(section.heading)} data-rule-group className="rw-group">
               <header><h3>{section.label}</h3><span className="rw-count">{rows.length}</span><p>{section.kind === 'canonical' ? '某类问题固定从哪张表或视图取数' : section.hint}</p>
                 {canEdit && <button type="button" className="sw-link" aria-label={`新增${section.label}`} disabled={moving} onClick={() => onCreate(section.heading)}>＋ 新增</button>}
               </header>
-              {rows.length > 0 && <ul className="rw-list">{rows.map(renderRow)}</ul>}
+              <ul className="rw-list">{rows.map(renderRow)}</ul>
             </section>
           ))}
+          {!filtering && groups.some(({ rows }) => rows.length === 0) && <div className="rw-empty-sections">
+            <span>暂无规则的分类：</span>
+            {groups.filter(({ rows }) => rows.length === 0).map(({ section }) => (
+              <button key={section.heading} id={anchor(section.heading)} type="button" className="rw-empty-chip"
+                disabled={!canEdit || moving} title={section.hint} onClick={() => canEdit && onCreate(section.heading)}>
+                {section.label}{canEdit && <span>＋</span>}
+              </button>
+            ))}
+          </div>}
           {unclassified.length > 0 && <section className="rw-group rw-unclassified" id="Unclassified" data-rule-group>
-            <header><h3>未归类</h3><span className="rw-count">{unclassified.length}</span><p>不在官方小节，问数助手可能不会读到</p></header>
+            <header><h3>未归类</h3><span className="rw-count">{unclassified.length}</span><p>尚未归入标准分类，建议移入对应分类以确保问数准确命中</p></header>
             <ul className="rw-list">{unclassified.map(renderRow)}</ul>
             {showBatch && <section className="rw-batch" aria-label="批量移动未归类规则">
               <div><strong>一起处理当前 {unclassified.length} 条未归类规则</strong><p>各条保留原文和所在文件，只移动到选定小节。</p></div>

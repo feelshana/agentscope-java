@@ -173,7 +173,11 @@ public class BusinessDocumentService {
         groups.getGroup(userId, groupId);
         String name = fileName(fileName);
         if (text == null || text.isBlank()) throw new DatasetException("业务文档内容为空", 400);
-        String content = text.length() > MAX_CHARS ? text.substring(0, MAX_CHARS) : text;
+        if (text.length() > MAX_CHARS) {
+            throw new DatasetException(
+                    "业务文档有 " + text.length() + " 个字符，单份最多 " + MAX_CHARS + " 个字符。请按数据表或章节拆分后再上传。",
+                    400);
+        }
         return workspace.withWorkspaceLock(
                 groupId,
                 () -> {
@@ -184,9 +188,9 @@ public class BusinessDocumentService {
                         String previous = read(file);
                         if (previous == null && names(file.getParent()).size() >= MAX_DOCUMENTS)
                             throw new DatasetException("每个知识库最多 " + MAX_DOCUMENTS + " 份业务文档", 400);
-                        if (previous != null && !previous.equals(content))
+                        if (previous != null && !previous.equals(text))
                             keepVersion(root, name, previous);
-                        Files.writeString(file, content, StandardCharsets.UTF_8);
+                        Files.writeString(file, text, StandardCharsets.UTF_8);
                     } catch (IOException e) {
                         throw new DatasetException("保存业务文档失败：" + e.getMessage(), e);
                     }

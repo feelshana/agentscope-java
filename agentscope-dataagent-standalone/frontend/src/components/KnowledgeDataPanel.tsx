@@ -39,7 +39,7 @@ function DatasetContent({ dataset, onBack }: { dataset: Dataset; onBack: () => v
   const fields = useMemo(() => dataset.columns.filter(c => matches(search, c.name, c.originalName, c.displayName, c.sqlType, c.description)), [dataset.columns, search]);
   const columns = preview?.columns.map(c => dataset.columns.find(d => d.name === c.name) ?? c) ?? [];
   return <div className="kdp-dataset-view">
-    <div className="kdp-dataset-heading"><button type="button" className="kdp-icon-button kdp-return" aria-label="返回数据集列表" title="返回数据集列表" onClick={onBack}><Icon name="back" size="sm" /></button><div><h3 title={dataset.name}>{dataset.name}</h3><p>{dataset.origin === 'datasource' ? '数据源关联' : dataset.origin === 'derived' ? '派生数据' : '文件上传'} · {dataset.columns.length} 个字段</p></div></div>
+    <div className="kdp-dataset-heading"><button type="button" className="kdp-icon-button kdp-return" aria-label="返回数据集列表" title="返回数据集列表" onClick={onBack}><Icon name="back" size="sm" /></button><div><h3 title={dataset.name}>{dataset.name}</h3><p>{dataset.origin === 'datasource' ? '数据源关联' : dataset.origin === 'derived' ? '派生数据' : '文件上传'} · {dataset.columns.length} 个字段{dataset.rowCount != null ? ` · ${dataset.rowCount.toLocaleString()} 行` : ''}</p></div></div>
     {dataset.description && <div className={`kdp-summary${descriptionOpen ? ' is-expanded' : ''}`}><p id={`${tabsId}-description`}>{dataset.description}</p><button type="button" aria-expanded={descriptionOpen} aria-controls={`${tabsId}-description`} onClick={() => setDescriptionOpen(open => !open)}>{descriptionOpen ? '收起' : '展开'}<Icon name="chevron" size="sm" /></button></div>}
     <div className="kdp-toolbar">
     <div className="kdp-tabs" role="tablist" aria-label="数据集浏览">{(['preview', 'fields'] as const).map(t => <button type="button" key={t} role="tab" id={`${tabsId}-${t}`} aria-controls={`${tabsId}-content`} aria-selected={tab === t} onClick={() => { setTab(t); setSearch(''); setInfo(null); }}>{t === 'preview' ? '示例数据' : '字段信息'}{t === 'fields' && <small>{dataset.columns.length}</small>}</button>)}</div>
@@ -47,7 +47,7 @@ function DatasetContent({ dataset, onBack }: { dataset: Dataset; onBack: () => v
     </div>
     <section className="kdp-data-area" role="tabpanel" id={`${tabsId}-content`} aria-labelledby={`${tabsId}-${tab}`}>
       {tab === 'preview' ? loading && !preview ? <div className="kdp-state" role="status"><span className="da-spinner da-spinner-sm" />加载示例数据…</div> : error ? <div className="kdp-state" role="alert"><p>{error}</p><button className="da-btn" onClick={() => setRetry(n => n + 1)}>重新加载样例</button></div> :
-        <><div className="kdp-table-scroll" tabIndex={0} role="region" aria-label="示例数据表格，可横向滚动"><DatasetPreviewTable columns={columns} rows={rows} activeFieldName={info?.column.name} onFieldInfo={(column, anchor) => setInfo({ column, anchor })} />{!rows.length && <div className="kdp-state">{search ? '当前样例没有匹配的数据' : '暂无示例数据'}</div>}</div><p className="kdp-caption">当前显示 {rows.length} 行样例，用于了解数据，不代表完整数据范围。</p></>
+        <><div className="kdp-table-frame"><div className="kdp-table-scroll" tabIndex={0} role="region" aria-label="示例数据表格，可横向滚动"><DatasetPreviewTable columns={columns} rows={rows} activeFieldName={info?.column.name} onFieldInfo={(column, anchor) => setInfo({ column, anchor })} />{!rows.length && <div className="kdp-state">{search ? '当前样例没有匹配的数据' : '暂无示例数据'}</div>}</div></div><p className="kdp-caption">{dataset.rowCount != null ? `共 ${dataset.rowCount.toLocaleString()} 行 · ` : ''}当前显示 {rows.length} 行样例（可横向滚动查看全部 {columns.length} 列）。</p></>
         : <div className="kdp-table-scroll" tabIndex={0} role="region" aria-label="数据集字段表格，可横向滚动"><DatasetFieldsTable columns={fields} compact />{!fields.length && <div className="kdp-state">没有匹配的字段</div>}</div>}
     </section>
     {info && <DatasetFieldInfo column={info.column} anchor={info.anchor} close={closeInfo} />}
@@ -55,7 +55,12 @@ function DatasetContent({ dataset, onBack }: { dataset: Dataset; onBack: () => v
 }
 
 /** Ephemeral read-only browser: no mutation callbacks, persisted cache or background prefetch. */
-export default function KnowledgeDataPanel({ groupId, onClose }: { groupId: string; onClose: () => void }) {
+export default function KnowledgeDataPanel({ groupId, onClose, onOpenDatasets, onOpenModeling }: {
+  groupId: string;
+  onClose: () => void;
+  onOpenDatasets?: () => void;
+  onOpenModeling?: (mode?: 'CALIBER' | 'NORMAL') => void;
+}) {
   const [detail, setDetail] = useState<GroupDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -85,7 +90,29 @@ export default function KnowledgeDataPanel({ groupId, onClose }: { groupId: stri
     if (document.getElementById('kd-field-help')) return;
     if (e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing) { e.preventDefault(); e.stopPropagation(); onClose(); }
   }}>
-    <header className="kdp-header"><div className="kdp-library"><Icon name="book" size="sm" /><h2 id={headingId} title={detail?.group.name}>{detail?.group.name || '查看知识库数据'}</h2><span className="kdp-readonly">只读</span></div><button ref={closeRef} type="button" className="kdp-icon-button" aria-label="关闭知识库数据" title="关闭（Esc）" onClick={onClose}><Icon name="close" size="sm" /></button></header>
+    <header className="kdp-header">
+      <div className="kdp-library">
+        <Icon name="book" size="sm" />
+        <h2 id={headingId} title={detail?.group.name}>{detail?.group.name || '查看知识库数据'}</h2>
+        <span className="kdp-readonly">只读</span>
+      </div>
+      <div className="kdp-header-actions">
+        {onOpenModeling && detail && detail.group.canManage && !detail.group.deletionPending && (
+          <button type="button" className="da-btn da-btn-sm kdp-open-datasets" title="在新标签页打开"
+            aria-label={`${detail.group.mode === 'CALIBER' ? '管理口径' : '去建模'}（在新标签页打开）`}
+            onClick={() => onOpenModeling(detail.group.mode)}>
+            {detail.group.mode === 'CALIBER' ? '管理口径' : '去建模'}<span aria-hidden="true">↗</span>
+          </button>
+        )}
+        {onOpenDatasets && detail && !detail.group.deletionPending && (
+          <button type="button" className="da-btn da-btn-sm kdp-open-datasets" title="在新标签页打开"
+            aria-label="查看数据集（在新标签页打开）" onClick={onOpenDatasets}>
+            查看数据集<span aria-hidden="true">↗</span>
+          </button>
+        )}
+        <button ref={closeRef} type="button" className="kdp-icon-button" aria-label="关闭知识库数据" title="关闭（Esc）" onClick={onClose}><Icon name="close" size="sm" /></button>
+      </div>
+    </header>
     <div className={`kdp-body${dataset ? ' has-dataset' : ''}`} ref={scrollRef}>
       {loading ? <div className="kdp-state" role="status"><span className="da-spinner da-spinner-sm" />加载知识库资料…</div> : error ? <div className="kdp-state" role="alert"><Icon name="info" /><h3>暂时无法查看知识库</h3><p>{error}</p><button className="da-btn" onClick={() => setRetry(n => n + 1)}>重新加载资料</button></div> : detail && (dataset ?
         <DatasetContent key={dataset.id} dataset={dataset} onBack={back} />
