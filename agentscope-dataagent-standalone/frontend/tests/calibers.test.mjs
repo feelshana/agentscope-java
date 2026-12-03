@@ -254,3 +254,20 @@ test('isRedundantConditionText suppresses duplicate free-text condition summarie
   assert.equal(isRedundantConditionText("vip_type = '无'", lines), true);
   assert.equal(isRedundantConditionText('未开通 VIP 的普通注册用户', lines), false);
 });
+
+test('the rules page lists hand-written rule files only, never the generated caliber index (spec156)', async () => {
+  const { isRuleFile } = await import('../src/components/modeling/ruleText.ts');
+  assert.equal(isRuleFile('knowledge/rules/general.md'), true);
+  assert.equal(isRuleFile('knowledge/rules/naming.md'), true);
+  assert.equal(isRuleFile('knowledge/rules/calibers.md'), false);
+  assert.equal(isRuleFile('knowledge/rules/sub/x.md'), false);
+});
+
+test('a caliber knowledge base offers question routes and terms, keeping sections that hold rules (spec157)', async () => {
+  const { sectionsFor, SECTIONS, generatedRulesText } = await import('../src/components/modeling/ruleText.ts');
+  assert.deepEqual(sectionsFor(false), SECTIONS);
+  assert.deepEqual(sectionsFor(true).map(s => [s.heading, s.label]), [['Canonical tables', '问题路由'], ['Naming conventions', '术语']]);
+  assert.deepEqual(sectionsFor(true, new Set(['Default filters'])).map(s => s.label), ['问题路由', '默认过滤', '术语']);
+  assert.equal(generatedRulesText('# 口径指标\n\n<!-- 由平台生成 -->\n\n## 通用规则\n\n- 先看问题路由'), '## 通用规则\n\n- 先看问题路由');
+  assert.match(generatedRulesText('# 口径指标\n\n## Canonical tables\n\n| 业务 |'), /^## 选表总表/);
+});

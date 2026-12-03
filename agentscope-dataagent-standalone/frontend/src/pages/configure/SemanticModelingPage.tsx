@@ -986,7 +986,7 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
         {visibleBoard && !comparingConversation && workbenchView === 'graph' && <header className="kbw-graph-heading">
           <h2>关系图</h2>{snapshot && <p>{snapshot.models.length} 个模型 · {snapshot.relations.length} 条关系{version === 'draft' && confirmations.length > 0 ? ` · ${confirmations.length} 项待确认` : ''}</p>}
         </header>}
-        {!snapshot ? <GraphLoading /> : <SemanticWorkbench key={groupId} groupId={groupId} snapshot={snapshot}
+        {!snapshot ? <GraphLoading /> : <SemanticWorkbench key={groupId} groupId={groupId} snapshot={snapshot} caliberKb={caliberKb}
           baseline={baseline} files={snapshotFiles} baselineFiles={baselineFiles} rulesReady={!!preview} compareWithBaseline={comparing} fieldEditGuard={fieldEditGuard}
           views={version === 'draft' ? (view?.views ?? []).map(v => ({ name: v.name, sql: v.sql, description: v.description })) : []}
           issues={version === 'draft' ? view?.issues ?? [] : []}

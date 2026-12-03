@@ -391,4 +391,22 @@ class DraftItemServiceTest {
                 "u1", "g1", "knowledge/rules/general.md", "Answer rules", "问 NBA 会员时列出口径「篮球通」");
         assertTrue(read(root, "knowledge/rules/general.md").contains("口径「篮球通」"));
     }
+
+    /** spec156: the caliber selection index is generated; a page edit never touches it. */
+    @Test
+    void theGeneratedCaliberIndexIsNotEditedOnThePage() throws Exception {
+        write(root, "knowledge/rules/calibers.md", "# 口径指标\n\n## 通用规则\n\n- 先看问题路由\n");
+        var refused =
+                assertThrows(
+                        DatasetException.class,
+                        () ->
+                                service.appendBullet(
+                                        "u1",
+                                        "g1",
+                                        "knowledge/rules/calibers.md",
+                                        "Canonical tables",
+                                        "x"));
+        assertTrue(refused.getMessage().contains("由平台按口径清单生成"));
+        assertFalse(read(root, "knowledge/rules/calibers.md").contains("Canonical tables"));
+    }
 }

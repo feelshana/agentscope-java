@@ -13,7 +13,7 @@
 3. **护栏二：引用检查**。规则与术语中用反引号标出的名称（指标名、Cube 名、范围维度名、列名）以及“口径「…」”形式的口径名，与草稿清单、模型列对照；不存在时在口径页与发布检查中作为提示列出（名称已改、拼写错误），不阻断。
 4. **建模轮次**（`ModelingTurnRules`）：
    - 口径轮、基础建模轮、文档更新轮不变（口径轮只写清单，基础建模只写列描述）。
-   - 对话轮与答复轮：改变取哪一行数的内容（口径条件、合并方式、范围取值与默认值、账期、指标对应列、默认指标）只改清单；问题路由与选表补充写 `knowledge/rules/general.md` 的 `## Canonical tables`，回答与展示要求、业务说法的解释写 `knowledge/rules/` 对应小节或 `knowledge/glossary/`，以用户原话为准，不写取数条件。
+   - 对话轮与答复轮：改变取哪一行数的内容（口径条件、合并方式、范围取值与默认值、账期、指标对应列、默认指标）只改清单；问题路由与选表补充写 `knowledge/rules/general.md` 的 `## Canonical tables`，回答与展示要求、业务说法的解释写 `knowledge/rules/naming.md` 的 `## Naming conventions`，以用户原话为准，不写取数条件。
    - 不再引导新写 `scenario.routes` 与范围 `description`/`synonyms`；已有清单中的这些字段照常编译（ADR0158 决策 3）。
    - 确认卡：对话轮仍可提问；答复写回时按上面的去处分流。
 5. **选表规则衔接**：`calibers.md` 的通用规则写明“人写的业务规则同样适用；与选表索引不一致时先问用户”。`get_instructions` 照常返回 `knowledge/rules/` 下全部文件。

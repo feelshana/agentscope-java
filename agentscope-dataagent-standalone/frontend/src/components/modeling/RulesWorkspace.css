@@ -331,3 +331,12 @@
 .rw-impact-row > strong { font-weight: 600; color: var(--wb-text); }
 .rw-impact-row > div { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .rw-impact-row .sw-ref { border: 0; cursor: pointer; }
+
+/* spec157: the platform-generated caliber selection index, read-only above the rules. */
+.rw-generated { margin: 0 0 14px; border: 1px solid var(--da-border, #e5e7eb); border-radius: 10px; background: var(--da-surface-muted, #f8fafc); }
+.rw-generated > summary { display: flex; align-items: center; gap: 8px; padding: 10px 14px; cursor: pointer; font-size: 13px; }
+.rw-generated > summary span { color: var(--da-muted, #64748b); font-size: 12px; }
+.rw-generated-body { padding: 4px 16px 14px; overflow-x: auto; font-size: 13px; }
+.rw-generated-body table { border-collapse: collapse; font-size: 12px; }
+.rw-generated-body th, .rw-generated-body td { border: 1px solid var(--da-border, #e5e7eb); padding: 4px 8px; vertical-align: top; }
+

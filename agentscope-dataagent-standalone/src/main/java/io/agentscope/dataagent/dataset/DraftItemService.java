@@ -500,6 +500,10 @@ public class DraftItemService {
 
     private List<Item> mutate(
             String userId, String groupId, String path, Change change, Gate gate) {
+        // spec156: the caliber selection index is generated from the caliber lists.
+        if (CaliberCompiler.RULES_FILE.equals(path))
+            throw new DatasetException(
+                    "knowledge/rules/calibers.md 由平台按口径清单生成，不能在页面修改；请改口径清单或其他规则文件。", 400);
         var group = groups.getGroup(userId, groupId);
         boolean caliberKb = group != null && group.isCaliberMode();
         activity.requireIdle(groupId);

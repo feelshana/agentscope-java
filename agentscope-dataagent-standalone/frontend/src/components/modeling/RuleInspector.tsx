@@ -5,7 +5,7 @@ import type { BusinessDocument, DraftItemEdit } from '../../api/draftReview';
 import Icon from '../Icon';
 import { WorkspaceMenu } from '../KnowledgeWorkspace';
 import BusinessDocumentReader from './BusinessDocumentReader';
-import { brokenRefs, canonicalText, filterText, normalizeLegacyTerm, readRule, ruleWorkspaceTitle, rulePath, ruleRefs, SECTIONS, splitList, termText } from './ruleText';
+import { brokenRefs, canonicalText, filterText, normalizeLegacyTerm, readRule, ruleWorkspaceTitle, rulePath, ruleRefs, SECTIONS, sectionsFor, splitList, termText } from './ruleText';
 import type { RuleItem, RuleKind, RuleSection } from './ruleText';
 import type { SemanticSnapshot } from './semanticSnapshot';
 
@@ -35,7 +35,8 @@ function matchesShape(rule: RuleItem | undefined) {
 }
 
 export default function RuleInspector({ groupId, rule, rules, section, snapshot, before, draft, editable, canEdit, disabledTitle, busy,
-  feedback, editGuard, onDismiss, onBackToChecks, onSelectRule, onOpenField, onEngineering, onSave, onSaved, onMoved, onAsk, checkAction }: {
+  feedback, editGuard, onDismiss, onBackToChecks, onSelectRule, onOpenField, onEngineering, onSave, onSaved, onMoved, onAsk, checkAction, caliberKb = false }: {
+  caliberKb?: boolean;
   groupId: string; rule?: RuleItem; rules: RuleItem[]; section: RuleSection | null; snapshot: SemanticSnapshot;
   before?: RuleItem; draft: boolean; editable: boolean; canEdit: boolean; disabledTitle?: string; busy: boolean; feedback: ReactNode;
   editGuard: MutableRefObject<(() => boolean) | null>;
@@ -272,7 +273,7 @@ export default function RuleInspector({ groupId, rule, rules, section, snapshot,
       {isClassifying && <section className="rw-classify">
         <h4>移到</h4>
         <div className="rw-segments" aria-label="移动到官方小节" role="group">
-          {(checkAction === 'classify' ? SECTIONS : SECTIONS.slice(0, 3)).map(item => <button type="button" key={item.heading}
+          {(caliberKb ? sectionsFor(true) : checkAction === 'classify' ? SECTIONS : SECTIONS.slice(0, 3)).map(item => <button type="button" key={item.heading}
             aria-pressed={destination === item} disabled={inputDisabled} onClick={() => setDestination(item)}>{item.label}</button>)}
         </div>
         <p className="rw-detail-note">保留原文和所在文件。发布后问数按新的小节查找。</p>

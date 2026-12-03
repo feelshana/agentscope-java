@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { MdlPreview } from '../../api/semanticModeling';
 import { diffLines } from '../../utils/diff';
 import ReadableCode from '../ReadableCode';
-import EngineeringDirectory from './EngineeringDirectory';
+import EngineeringDirectory, { engineeringNames } from './EngineeringDirectory';
 import type { EngineeringVersion } from './EngineeringDialog';
 import Icon from '../Icon';
 
@@ -47,6 +47,7 @@ export default function ModelSnapshotPanel({ files, loading, version, compare, o
   const path = (initialPath && paths.includes(initialPath) ? initialPath : undefined)
     ?? paths.find(candidate => candidate.startsWith(initialDirectory ?? 'models/') && candidate.endsWith('/metadata.yml')) ?? paths[0];
   const file = path ? files.get(path) : undefined;
+  const names = useMemo(() => engineeringNames(new Map([...files].map(([p, f]) => [p, f.draft ?? f.published]))), [files]);
   const status = new Map(paths.flatMap(path => {
     const type = compare || version === 'draft' || onlyChanged ? files.get(path)?.status : undefined;
     return type && type !== 'unchanged' ? [[path, labels[type]] as const] : [];
@@ -73,7 +74,7 @@ export default function ModelSnapshotPanel({ files, loading, version, compare, o
   const badge = path && status.get(path) && <span className="eng-status">{status.get(path)}</span>;
 
   return <div className="eng-browser">
-    <EngineeringDirectory paths={paths} current={path} onSelect={onSelect} statuses={status} />
+    <EngineeringDirectory paths={paths} current={path} onSelect={onSelect} statuses={status} names={names} />
     <section className="eng-document" aria-label={versionText}>
       {loading ? <p className="am-empty" role="status">正在读取工程文件…</p> : !path || !file
         ? <p className="am-empty">{onlyChanged ? '没有改动的工程文件。' : '当前版本暂无工程文件。'}</p>

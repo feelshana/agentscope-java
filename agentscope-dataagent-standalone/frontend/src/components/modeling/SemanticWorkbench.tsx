@@ -1,4 +1,4 @@
-import { Fragment, lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createContext, Fragment, lazy, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { MutableRefObject, PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { sessionUserId } from '../../api/auth';
@@ -19,7 +19,7 @@ import type { SemanticColumn, SemanticModel, SemanticRelation, SemanticSnapshot 
 import { NODE_GAP_Y, NODE_H, NODE_W, OVERVIEW_PAD, ROLE_HINT, ROLE_LABEL, focusOf, joinEnds, layoutOverview, roleOf } from './workbenchLayout';
 import type { FocusLink, Positions, Role } from './workbenchLayout';
 import {
-  SECTIONS, brokenRefs, mentionsRuleIdentifier, parseRuleFile, publishedRuleVersion,
+  CALIBER_RULES_FILE, SECTIONS, brokenRefs, isRuleFile, sectionsFor, mentionsRuleIdentifier, parseRuleFile, publishedRuleVersion,
   ruleKey, ruleRefs, ruleSummary, sectionOf, splitList,
 } from './ruleText';
 import type { RuleItem, RuleSection } from './ruleText';
@@ -94,7 +94,6 @@ const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.roun
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const columnLabel = (c: SemanticColumn) => c.displayName || c.name;
 const modelTitle = (model: SemanticModel) => model.description?.match(/^业务名称[：:]\s*([^\r\n]+)/m)?.[1].trim();
-const isRuleFile = (path: string) => /^knowledge\/rules\/[^/]+\.md$/.test(path);
 
 function readPositions(groupId: string): Positions {
   try { return JSON.parse(localStorage.getItem(`sw-node-pos:${groupId}`) ?? '{}') as Positions; } catch { return {}; }
@@ -119,8 +118,10 @@ export default function SemanticWorkbench({
   groupId, snapshot, baseline, files, baselineFiles, views, issues, confirmations = [], onAnswerConfirmation, editable, blocked, view, onViewChange,
   focusRelation, focusModel, onChanged, onAsk, checkTarget, fullscreenVersion, changes, onChanges,
   marked, canvasDraft, onUndoDraft, isSeen, onSeen, onReviewChanges, onExpandBoard, onEngineering, onDocuments, onReviewAsset,
-  reveal, showDetail = true, compareWithBaseline = false, fieldEditGuard, rulesReady = true, defaultRailOpen = true,
+  reveal, showDetail = true, compareWithBaseline = false, fieldEditGuard, rulesReady = true, defaultRailOpen = true, caliberKb = false,
 }: {
+  /** spec157: a caliber knowledge base's rules page offers only question routes and terms. */
+  caliberKb?: boolean;
   groupId: string;
   snapshot: SemanticSnapshot;
   /** The published version, for 与线上对比; null when viewing it or nothing is published. */
@@ -702,7 +703,7 @@ export default function SemanticWorkbench({
             <span>Ctrl + 滚轮缩放，N — 1 表示多对一</span>
           </div>
         </details>
-      </div> : <RulesWorkspace groupId={groupId} rules={rules} models={snapshot.models} selected={activeRule} ready={rulesReady} hasInspector={!!detailOpen}
+      </div> : <RulesWorkspace groupId={groupId} caliberKb={caliberKb} generatedRules={caliberKb ? files.get(CALIBER_RULES_FILE) : undefined} rules={rules} models={snapshot.models} selected={activeRule} ready={rulesReady} hasInspector={!!detailOpen}
         isDraft={isDraftRule} isMarked={newRule} editable={editable} canEdit={canEdit} viewActions={<>{markControls}{fullscreenToggle}</>}
         onSelectRule={rule => {
           if (setSelection({ kind: 'rule', path: rule.path, text: rule.text, line: rule.line }) && !showDetail) onExpandBoard?.();
@@ -741,7 +742,7 @@ export default function SemanticWorkbench({
     </main>
 
     {detailOpen && <aside className={`sw-drawer${ruleSelected ? ' sw-rule-inspector' : ''}`} aria-label="详情">
-      <Drawer key={selectionKey} {...{ groupId, snapshot, selection, files, baselineFiles, views, rules, problems, relationAdvice, standaloneModels, editable, canEdit, blocked, onAsk, changedColumn, newRule, editGuard, onEngineering, onDocuments, onReviewAsset }}
+      <CaliberKbContext.Provider value={caliberKb}><Drawer key={selectionKey} {...{ groupId, snapshot, selection, files, baselineFiles, views, rules, problems, relationAdvice, standaloneModels, editable, canEdit, blocked, onAsk, changedColumn, newRule, editGuard, onEngineering, onDocuments, onReviewAsset }}
         publishedRules={publishedRules} isDraftRule={isDraftRule}
         onRestoreNotice={adviceInRail ? () => changeNotice(false) : undefined}
         independentCount={independentModels.length - relationAdvice.length}
@@ -756,7 +757,7 @@ export default function SemanticWorkbench({
             if (focus) setFocus(targetModel);
             else setTimeout(() => locate(targetModel), 0);
           }
-        }} onSave={save} onChanged={onChanged} />
+        }} onSave={save} onChanged={onChanged} /></CaliberKbContext.Provider>
     </aside>}
     {editable && incompleteView && <IncompleteViewDialog groupId={groupId} name={incompleteView} disabled={!canEdit}
       onClose={() => setIncompleteView(null)} onRemoved={() => { setIncompleteView(null); onChanged(); }} />}
@@ -955,6 +956,9 @@ function hasDuplicateRule(rules: RuleItem[], rule: RuleItem) {
 
 // ------------------------------------------------------------------ drawer
 
+/** spec157: whether the drawers belong to a caliber knowledge base (rules offer routes and terms only). */
+const CaliberKbContext = createContext(false);
+
 function Drawer({ groupId, snapshot, selection, files, baselineFiles, views, rules, publishedRules, isDraftRule, problems, relationAdvice, standaloneModels, editable, canEdit, blocked, onAsk, changedColumn, newRule, onSelect, onSave, onChanged, editGuard, onEngineering, onDocuments, onReviewAsset, onInspectIncompleteView, onSetStandalone, onRestoreNotice, independentCount }: {
   groupId: string;
   snapshot: SemanticSnapshot;
@@ -986,6 +990,7 @@ function Drawer({ groupId, snapshot, selection, files, baselineFiles, views, rul
   onChanged: () => void;
   editGuard: FieldEditGuard;
 }) {
+  const caliberKbOf = useContext(CaliberKbContext);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [saved, setSaved] = useState('');
@@ -1055,9 +1060,13 @@ function Drawer({ groupId, snapshot, selection, files, baselineFiles, views, rul
   if (selection.kind === 'rule' || selection.kind === 'newRule') {
     const rule = selection.kind === 'rule' ? selectedRule(rules, selection) : undefined;
     if (selection.kind === 'rule' && !rule) return <Gone onSelect={onSelect} />;
-    const section = sectionOf(rule ? rule.heading : selection.kind === 'newRule' ? selection.heading : null);
+    const standard = sectionOf(rule ? rule.heading : selection.kind === 'newRule' ? selection.heading : null);
+    // spec157: a caliber knowledge base names its sections 问题路由 and 术语 everywhere.
+    const section = standard && caliberKbOf
+      ? sectionsFor(true, new Set([standard.heading])).find(s => s.heading === standard.heading) ?? standard
+      : standard;
     const duplicate = !!rule && hasDuplicateRule(rules, rule);
-    return <RuleInspector {...{ groupId, rule, section, snapshot, editable }}
+    return <RuleInspector {...{ groupId, rule, section, snapshot, editable }} caliberKb={caliberKbOf}
       canEdit={canEdit && !duplicate} disabledTitle={duplicate ? '同一文件有原文相同的规则，请在工程中按行编辑。' : disabledTitle}
       rules={rules} before={rule && editable ? publishedRuleVersion(rule, rules, publishedRules) : undefined}
       draft={!!rule && isDraftRule(rule)} editGuard={editGuard} onAsk={onAsk}
@@ -1416,6 +1425,7 @@ function RuleSources({ groupId, model, rules, editable, canEdit, onSelect, newRu
   onSelect: (s: Selection) => void; newRule: (rule: RuleItem) => MarkTone;
   relatedFields: ReadonlyMap<RuleItem, SemanticColumn[]>; onDocuments?: () => void;
 }) {
+  const caliberKbRules = useContext(CaliberKbContext);
   const [docs, setDocs] = useState<{ name: string; content: string }[] | null>(null);
   const [documentError, setDocumentError] = useState(false);
   useEffect(() => {
@@ -1432,7 +1442,7 @@ function RuleSources({ groupId, model, rules, editable, canEdit, onSelect, newRu
     <header>
       <h4>引用它的规则 <span className="sw-muted">{rules.length}</span></h4>
       {canEdit && <WorkspaceMenu label="新增关联规则" triggerLabel="新增规则" triggerIcon="plus"
-        items={SECTIONS.slice(0, 3).map(section => ({ label: section.label, icon: 'file', onClick: () => onSelect({ kind: 'newRule', heading: section.heading }) }))} />}
+        items={(caliberKbRules ? sectionsFor(true) : SECTIONS.slice(0, 3)).map(section => ({ label: section.label, icon: 'file', onClick: () => onSelect({ kind: 'newRule', heading: section.heading }) }))} />}
     </header>
     {rules.length === 0 && <div className="sw-empty">没有规则提到这张表。</div>}
     {rules.map(r => {

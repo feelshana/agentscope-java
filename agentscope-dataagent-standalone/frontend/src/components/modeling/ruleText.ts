@@ -43,9 +43,35 @@ export const SECTIONS: RuleSection[] = [
   { heading: 'Currency', label: '货币', kind: 'other', official: true, hint: '金额的币种与单位' },
 ];
 const BY_HEADING = new Map(SECTIONS.map(s => [s.heading, s]));
+
+/** spec157 (ADR0158): in a caliber knowledge base rules hold only question routes and terms. */
+const CALIBER_KB_SECTIONS: Record<string, { label: string; hint: string }> = {
+  'Canonical tables': { label: '问题路由', hint: '用户问到某些说法时查哪张表、取哪些指标，例如：问“会员活跃”时查会员规模表，并列展示订购数和全场景订购数' },
+  'Naming conventions': { label: '术语', hint: '业务说法指什么，例如：“入端”指全场景订购；“省侧发展”指渠道取值为省侧渠道' },
+};
+
+/**
+ * The sections a rules page offers. A caliber knowledge base keeps row conditions, measures and scope
+ * in its caliber lists, so it offers only question routes and terms; another section still shows
+ * while it holds rules, so nothing written is hidden.
+ */
+export function sectionsFor(caliberKb: boolean, present: ReadonlySet<string> = new Set()): RuleSection[] {
+  if (!caliberKb) return SECTIONS;
+  const kept = SECTIONS.filter(s => CALIBER_KB_SECTIONS[s.heading] || present.has(s.heading))
+    .map(s => CALIBER_KB_SECTIONS[s.heading] ? { ...s, ...CALIBER_KB_SECTIONS[s.heading] } : s);
+  return [...kept.filter(s => s.heading === 'Canonical tables'), ...kept.filter(s => s.heading !== 'Canonical tables')];
+}
+
+/** The generated caliber index as a reader sees it: without the authoring note and top title. */
+export const generatedRulesText = (text: string) => text.replace(/<!--[\s\S]*?-->/g, '').replace(/^#\s+[^\n]*\n/, '')
+  .replace(/^## Canonical tables$/m, '## 选表总表').trim();
 export const sectionOf = (heading: string | null): RuleSection | null => heading ? BY_HEADING.get(heading.trim()) ?? null : null;
 export const ruleKey = (rule: RuleItem) => JSON.stringify([rule.path, rule.heading, rule.text]);
 export const ruleTitle = (rule: RuleItem) => rule.filter?.scope ?? rule.term?.term ?? rule.canonical?.scope;
+/** Platform-generated caliber selection index (spec156): read through get_instructions, never edited as a rule. */
+export const CALIBER_RULES_FILE = 'knowledge/rules/calibers.md';
+/** Hand-written rule files shown on the rules page; the generated caliber index is not one. */
+export const isRuleFile = (path: string) => /^knowledge\/rules\/[^/]+\.md$/.test(path) && path !== CALIBER_RULES_FILE;
 export const rulePath = (section: RuleSection | null) => section?.kind === 'term' ? 'knowledge/rules/naming.md' : 'knowledge/rules/general.md';
 
 /** A display-only index. The suffix of a raw rule is kept separate from its opening words. */

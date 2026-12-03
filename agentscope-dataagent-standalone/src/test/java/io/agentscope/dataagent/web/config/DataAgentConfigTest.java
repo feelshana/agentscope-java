@@ -245,7 +245,8 @@ class DataAgentConfigTest {
                     .contains(
                             "只改该表已有的口径清单",
                             "## Canonical tables",
-                            "knowledge/glossary/",
+                            "## Naming conventions",
+                            "不新建其他小节标题",
                             "不写“列 = 取值”这类取数条件",
                             "软知识也不写进口径清单的任何说明文字",
                             "用户没说的列先用 request_user_confirmation 问清")

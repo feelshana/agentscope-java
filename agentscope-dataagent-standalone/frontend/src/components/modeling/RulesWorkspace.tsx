@@ -6,7 +6,8 @@ import type { BusinessDocument } from '../../api/draftReview';
 import Icon from '../Icon';
 import type { IconName } from '../Icon';
 import { WorkspaceMenu } from '../KnowledgeWorkspace';
-import { brokenRefs, canonicalText, filterText, ruleWorkspaceTitle, ruleKey, rulePath, ruleRefs, SECTIONS, sectionOf, termText } from './ruleText';
+import Markdown from '../Markdown';
+import { brokenRefs, canonicalText, filterText, generatedRulesText, ruleWorkspaceTitle, ruleKey, rulePath, ruleRefs, SECTIONS, sectionOf, sectionsFor, termText } from './ruleText';
 import type { RuleItem, RuleSection } from './ruleText';
 import type { SemanticSnapshot } from './semanticSnapshot';
 import type { MarkTone } from './SemanticWorkbench';
@@ -24,8 +25,12 @@ const fileExample = `## ${SECTIONS[0].heading}\n- ${starters[0].example}\n\n## $
 const documentPrompt = '请阅读当前知识库已有的业务文档，列出候选的默认过滤、术语或指定取数表规则。注明来自哪份文档、原文依据及需要确认的口径。本轮只给提议，请不要写入草稿。';
 
 export default function RulesWorkspace({ groupId, rules, models, selected, isDraft, isMarked, ready, editable, canEdit, hasInspector, viewActions,
-  onSelectRule, onCreate, onMove, onAsk, onDocuments }: {
+  onSelectRule, onCreate, onMove, onAsk, onDocuments, caliberKb = false, generatedRules }: {
   groupId: string;
+  /** spec157: a caliber knowledge base offers only question routes and terms. */
+  caliberKb?: boolean;
+  /** The platform-generated caliber selection index, shown read-only. */
+  generatedRules?: string;
   rules: RuleItem[];
   models: SemanticSnapshot['models'];
   selected?: RuleItem;
@@ -81,7 +86,12 @@ export default function RulesWorkspace({ groupId, rules, models, selected, isDra
   const filtered = items.filter(item => item.searchable.includes(keyword) && (!showDraftOnly || item.draft) && (!problemsOnly || item.hasProblem));
   const filtering = !!keyword || showDraftOnly || problemsOnly;
   const empty = ready && rules.length === 0;
-  const groups = SECTIONS.map(section => ({ section, rows: filtered.filter(item => item.section?.heading === section.heading) }));
+  const visible = sectionsFor(caliberKb, new Set(allCounts.keys()));
+  const shownStarters = starters.flatMap(starter => {
+    const section = visible.find(s => s.heading === starter.section.heading);
+    return section ? [{ ...starter, section }] : [];
+  });
+  const groups = visible.map(section => ({ section, rows: filtered.filter(item => item.section?.heading === section.heading) }));
   const unclassified = filtered.filter(item => !item.section);
 
   useEffect(() => {
@@ -107,7 +117,7 @@ export default function RulesWorkspace({ groupId, rules, models, selected, isDra
   useEffect(() => {
     if (!ready || empty) return;
     const id = location.hash.slice(1);
-    if (SECTIONS.some(section => anchor(section.heading) === id)) scrollToGroup(id);
+    if (visible.some(section => anchor(section.heading) === id)) scrollToGroup(id);
   }, [ready, empty, location.hash]);
 
   useEffect(() => {
@@ -140,7 +150,7 @@ export default function RulesWorkspace({ groupId, rules, models, selected, isDra
     finally { setMoving(false); }
   };
 
-  const active = activeGroup || anchor(groups.find(group => group.rows.length)?.section.heading ?? SECTIONS[0].heading);
+  const active = activeGroup || anchor(groups.find(group => group.rows.length)?.section.heading ?? visible[0].heading);
   const askFromDocuments = () => onAsk?.(documentPrompt);
   const selectedKey = selected ? ruleKey(selected) : undefined;
   useEffect(() => {
@@ -207,7 +217,7 @@ export default function RulesWorkspace({ groupId, rules, models, selected, isDra
               <Icon name="compose" size="sm" />从资料提取
             </button>}
             {ready && editable && <WorkspaceMenu label="新增规则" triggerLabel="新增规则" triggerIcon="plus"
-              items={SECTIONS.map(section => ({ label: section.label, icon: 'file', disabled: !canEdit || moving, onClick: () => onCreate(section.heading) }))} />}
+              items={visible.map(section => ({ label: section.label, icon: 'file', disabled: !canEdit || moving, onClick: () => onCreate(section.heading) }))} />}
           </div>}
         </div>
         {ready && !empty && <div className="rw-nav"><nav className="rw-nav-tabs" aria-label="规则分类">
@@ -226,16 +236,20 @@ export default function RulesWorkspace({ groupId, rules, models, selected, isDra
       </div>
       <div className="rw-content" ref={sections}>
         {error && <p className="da-alert da-alert-error" role="alert">{error}</p>}
+        {ready && generatedRules && <details className="rw-generated">
+          <summary><Icon name="file" size="sm" /><strong>选表规则</strong><span>平台按口径清单自动生成，只读；问数时最先读到。要改选表信息，请到「口径」页修改清单</span></summary>
+          <div className="rw-generated-body"><Markdown readOnly>{generatedRulesText(generatedRules)}</Markdown></div>
+        </details>}
         {moveMessage && <p className="rw-move-result" role="status"><Icon name="check" size="sm" />{moveMessage}</p>}
         {!ready ? <p className="rw-no-results" role="status">正在读取业务规则…</p> : empty ? <>
-          {editable && <p className="rw-empty-lead">按分类整理默认过滤、业务术语、指定取数表与指标口径，发布后问数助手会严格按规则执行。</p>}
+          {editable && <p className="rw-empty-lead">{caliberKb ? '口径库的取数条件、指标和范围都在口径清单里；这里只写问题路由和术语，发布后问数助手按规则选表和理解说法。' : '按分类整理默认过滤、业务术语、指定取数表与指标口径，发布后问数助手会严格按规则执行。'}</p>}
           <div className="rw-start" data-solo={!editable || hasInspector || undefined}>
             <div className="rw-start-main">
               <h3>还没有业务规则</h3>
               {editable && <>
-                <p>从四个常用分类选一个模板，按示例快速写下第一条规则。</p>
+                <p>{caliberKb ? '选一个分类，按示例写下第一条规则。' : '从四个常用分类选一个模板，按示例快速写下第一条规则。'}</p>
                 <div className="rw-starters">
-                  {starters.map(({ section, example, icon }) => <div className="rw-starter" key={section.heading}>
+                  {shownStarters.map(({ section, example, icon }) => <div className="rw-starter" key={section.heading}>
                     <span className="rw-starter-icon"><Icon name={icon} size="sm" /></span>
                     <div><h4>{section.label}</h4><code>{example}</code><small>{section.hint.split('，例如')[0]}</small></div>
                     <button type="button" className="da-btn da-btn-sm" disabled={!canEdit} aria-label={`用${section.label}句式新建`}
@@ -254,7 +268,7 @@ export default function RulesWorkspace({ groupId, rules, models, selected, isDra
             </div>
             {editable && !hasInspector && <section className="rw-file-outline" aria-label="规则分类说明">
               <header><Icon name="folder" size="sm" /><span>规则分类与文件映射</span></header>
-              <ul>{SECTIONS.map(section => <li key={section.heading} data-advanced={section.kind === 'other' || undefined}>
+              <ul>{visible.map(section => <li key={section.heading} data-advanced={section.kind === 'other' || undefined}>
                 <code>## {section.heading}</code><span>{section.label}</span><small>{rulePath(section).split('/').pop()}</small>
                 {section.kind !== 'other' && <button type="button" className="rw-icon-btn" aria-label={`新增${section.label}`}
                   disabled={!canEdit} onClick={() => onCreate(section.heading)}><Icon name="plus" size="sm" /></button>}
@@ -269,7 +283,7 @@ export default function RulesWorkspace({ groupId, rules, models, selected, isDra
           </div>}
           {groups.filter(({ rows }) => rows.length > 0).map(({ section, rows }) => (
             <section key={section.heading} id={anchor(section.heading)} data-rule-group className="rw-group">
-              <header><h3>{section.label}</h3><span className="rw-count">{rows.length}</span><p>{section.kind === 'canonical' ? '某类问题固定从哪张表或视图取数' : section.hint}</p>
+              <header><h3>{section.label}</h3><span className="rw-count">{rows.length}</span><p>{caliberKb ? section.hint : section.kind === 'canonical' ? '某类问题固定从哪张表或视图取数' : section.hint}</p>
                 {canEdit && <button type="button" className="sw-link" aria-label={`新增${section.label}`} disabled={moving} onClick={() => onCreate(section.heading)}>＋ 新增</button>}
               </header>
               <ul className="rw-list">{rows.map(renderRow)}</ul>
@@ -285,12 +299,12 @@ export default function RulesWorkspace({ groupId, rules, models, selected, isDra
             ))}
           </div>}
           {unclassified.length > 0 && <section className="rw-group rw-unclassified" id="Unclassified" data-rule-group>
-            <header><h3>未归类</h3><span className="rw-count">{unclassified.length}</span><p>尚未归入标准分类，建议移入对应分类以确保问数准确命中</p></header>
+            <header><h3>未归类</h3><span className="rw-count">{unclassified.length}</span><p>{caliberKb ? '不在“问题路由”或“术语”小节里，页面无法归类；问数仍会读到，建议移到对应分类' : '尚未归入标准分类，建议移入对应分类以确保问数准确命中'}</p></header>
             <ul className="rw-list">{unclassified.map(renderRow)}</ul>
             {showBatch && <section className="rw-batch" aria-label="批量移动未归类规则">
               <div><strong>一起处理当前 {unclassified.length} 条未归类规则</strong><p>各条保留原文和所在文件，只移动到选定小节。</p></div>
               <WorkspaceMenu label="选择批量移动目的地" triggerLabel={batchTarget?.label ?? '选择目的地'} triggerIcon="folder"
-                items={starters.map(({ section }) => ({ label: section.label, icon: 'file', disabled: moving, onClick: () => setBatchTarget(section) }))} />
+                items={shownStarters.map(({ section }) => ({ label: section.label, icon: 'file', disabled: moving, onClick: () => setBatchTarget(section) }))} />
               {batchTarget && <button type="button" className="da-btn da-btn-sm da-btn-primary" disabled={moving} onClick={() => void move(batchTarget)}>
                 {moving ? '正在移动…' : `将 ${unclassified.length} 条移到${batchTarget.label}`}
               </button>}
