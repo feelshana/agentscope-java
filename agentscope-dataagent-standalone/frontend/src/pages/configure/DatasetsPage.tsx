@@ -6,6 +6,7 @@ import KnowledgeBaseMembersModal from '../../components/KnowledgeBaseMembersModa
 import EmptyIllustration from '../../components/EmptyIllustration';
 import Icon from '../../components/Icon';
 import { toast } from '../../components/Toast';
+import { isAdmin } from '../../api/auth';
 import { createGroup, DatasetGroup, deleteGroup, KnowledgeMode, listGroups, updateGroup } from '../../api/datasets';
 import { knowledgePath, modelingPath } from './knowledgeWorkspaceRoutes';
 import './DatasetsPage.css';
@@ -40,6 +41,7 @@ function groupStatus(group: DatasetGroup): GroupStatus {
 
 export default function DatasetsPage() {
   const navigate = useNavigate();
+  const admin = isAdmin();
   const libraryUrl = useHref('/configure/datasets');
   const [groups, setGroups] = useState<DatasetGroup[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -57,6 +59,7 @@ export default function DatasetsPage() {
   const [page, setPage] = useState(0);
   const [permission, setPermission] = useState<Permission>('all');
   const [status, setStatus] = useState('all');
+  const [includeExamples, setIncludeExamples] = useState(false);
   const [search, setSearch] = useState('');
   const [memberGroup, setMemberGroup] = useState<DatasetGroup | null>(null);
   const [viewMode, setViewMode] = useState<'grid' | 'rows'>('grid');
@@ -68,7 +71,9 @@ export default function DatasetsPage() {
     request.current = controller;
     setLoading(true);
     try {
-      const result = await listGroups(controller.signal, false, { search, sort });
+      const result = await listGroups(controller.signal, false, {
+        search, sort, listing: 'LIBRARY', includeExamples: admin && includeExamples,
+      });
       if (controller.signal.aborted) return;
       setGroups(result);
       setError(null);
@@ -78,7 +83,7 @@ export default function DatasetsPage() {
     } finally {
       if (request.current === controller) setLoading(false);
     }
-  }, [search, sort]);
+  }, [search, sort, admin, includeExamples]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => setSearch(query), 250);
@@ -228,6 +233,11 @@ export default function DatasetsPage() {
             ))}
           </div>
           <div className="kb-toolbar-end">
+            {admin && <label className="kb-example-toggle">
+              <input type="checkbox" checked={includeExamples}
+                onChange={e => { setIncludeExamples(e.target.checked); setPage(0); }} />
+              显示示例库
+            </label>}
             <label className="kb-select">
               <select className="kw-select" aria-label="按知识库状态筛选" value={status}
                 onChange={e => { setStatus(e.target.value); setPage(0); }}>
@@ -277,6 +287,7 @@ export default function DatasetsPage() {
                     {STATUS_LABELS[state]}{state === 'published' ? ` v${g.publishedVersion}` : ''}
                   </span>
                   <span className="kb-permission">{g.canManage ? '可管理' : '仅可使用'}</span>
+                  {admin && g.example && <span className="kb-mode-tag">示例库</span>}
                   {g.mode === 'CALIBER' && <span className="kb-mode-tag" title="只按口径清单生成的指标问数">口径问数</span>}
                 </div>
               </div>

@@ -12,6 +12,8 @@ bash "$HOME/dataagent-source/agentscope-java/agentscope-dataagent-standalone/doc
 
 执行期间保持SSH连接。除既有sudo可能要求终端认证外，无需逐阶段确认，不需要填写提交号或复制镜像名。当前运行版本已经等于主线且健康正常时，自动跳过构建和重启。
 
+正式源码构建默认使用已通过 Wren 0.18.0 依赖预检的 `dataagent/runtime:20261128-wren018`。按[源码构建指引](66-source-build.md#一次性准备-wren-0180-运行镜像)一次性准备镜像，日常发布直接复用。
+
 第一次使用前，需要将包含该入口的提交合入主线，再按已验收的手动`git fetch`加`git merge --ff-only`命令同步到66；此后使用固定入口即可。脚本会在拉取后转交目标提交中的完整入口继续执行，避免自身更新过程中混用阶段版本。
 
 ## 自动完成的步骤

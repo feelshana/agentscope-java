@@ -90,7 +90,7 @@ public record CaliberList(
     public record Time(String column, String grain, String format) {}
 
     /**
-     * spec154: a question route of the table. When the user's question uses one of {@code ask},
+     * spec155: a question route of the table. When the user's question uses one of {@code ask},
      * the selection rules send it to this table, reading {@code measures} (measure names, shown
      * side by side) and, when given, {@code calibers}. Written from documents or from the user's
      * own words in chat; the platform renders it, it never routes a query itself.
@@ -109,7 +109,7 @@ public record CaliberList(
             Key business,
             Key audience,
             List<Scope> scope,
-            // spec154: question routes, rendered first in the selection rules.
+            // spec155: question routes, rendered first in the selection rules.
             List<Route> routes) {
         public Scenario(
                 String subject,

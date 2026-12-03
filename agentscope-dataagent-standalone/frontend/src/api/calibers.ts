@@ -53,11 +53,11 @@ export interface CaliberScenario {
   business: CaliberKey | null;
   audience: CaliberKey | null;
   scope: CaliberScope[];
-  /** spec154: question routes, shown first in the selection rules. */
+  /** spec155: question routes, shown first in the selection rules. */
   routes?: CaliberRoute[];
 }
 
-/** spec154: "when the user asks …, read these measures of this table". */
+/** spec155: "when the user asks …, read these measures of this table". */
 export interface CaliberRoute {
   ask: string[];
   measures: string[];
@@ -96,7 +96,7 @@ export interface CaliberTable {
   scopeIssues: CaliberValueIssue[];
   /** spec153 P1.5: columns the list uses, for the row edit form. */
   columns: CaliberColumn[];
-  /** spec154: question-route conflicts; they block publishing. */
+  /** spec155: question-route conflicts; they block publishing. */
   routeIssues?: string[];
 }
 

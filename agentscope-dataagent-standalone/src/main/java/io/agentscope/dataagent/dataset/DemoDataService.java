@@ -18,6 +18,7 @@ package io.agentscope.dataagent.dataset;
 import io.agentscope.dataagent.dataset.parser.ExcelParser;
 import io.agentscope.dataagent.web.persistence.jpa.ExternalDataSourceEntity;
 import io.agentscope.dataagent.web.persistence.jpa.ExternalDataSourceRepository;
+import java.io.BufferedInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.sql.Connection;
@@ -27,6 +28,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -174,7 +176,26 @@ public class DemoDataService {
         }
     }
 
-    private ClassPathResource resource(String name) {
+    /** Identify a bundled sample by contents, even if the download was renamed. */
+    static boolean matchesSample(BufferedInputStream upload) throws IOException {
+        for (String name : SAMPLE_FILES) {
+            var sample = resource(name);
+            if (!sample.exists()) continue;
+            byte[] expected;
+            try (InputStream in = sample.getInputStream()) {
+                expected = in.readAllBytes();
+            }
+            upload.mark(expected.length + 1);
+            try {
+                if (Arrays.equals(expected, upload.readNBytes(expected.length + 1))) return true;
+            } finally {
+                upload.reset();
+            }
+        }
+        return false;
+    }
+
+    private static ClassPathResource resource(String name) {
         return new ClassPathResource("demo-samples/" + name);
     }
 

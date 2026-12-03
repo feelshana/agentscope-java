@@ -22,6 +22,12 @@ public class KnowledgeBaseAccessService {
         MANAGE
     }
 
+    public enum Listing {
+        GENERAL,
+        LIBRARY,
+        CHAT
+    }
+
     private final DatasetGroupRepository groups;
     private final KnowledgeBaseGrantRepository grants;
     private final UserStore users;
@@ -94,39 +100,66 @@ public class KnowledgeBaseAccessService {
             String sort,
             boolean manageOnly,
             boolean activeOnly) {
+        return page(
+                userId, page, size, search, sort, manageOnly, activeOnly, Listing.GENERAL, false);
+    }
+
+    public Page<DatasetGroupEntity> page(
+            String userId,
+            int page,
+            int size,
+            String search,
+            String sort,
+            boolean manageOnly,
+            boolean activeOnly,
+            Listing listing,
+            boolean includeExamples) {
         requireUser(userId);
         if (page < 0 || size < 1 || size > 100)
             throw new DatasetException("分页参数无效，size 为 1-100", 400);
         String term = search == null ? "" : search.trim();
         if (term.length() > 100) throw new DatasetException("搜索内容最多 100 字", 400);
-        Sort ordering =
-                "name".equals(sort)
-                        ? Sort.by("name").ascending().and(Sort.by("id"))
-                        : Sort.by("createdAt").descending().and(Sort.by("id"));
-        var paging = PageRequest.of(page, size, ordering);
+        String normalizedSearch = term.toLowerCase(Locale.ROOT);
+        boolean admin = isAdmin(userId);
+        boolean chat = listing == Listing.CHAT;
+        boolean excludeExamples = admin && (chat || listing == Listing.LIBRARY && !includeExamples);
+        Sort ordering;
+        if (chat || "updated".equals(sort)) ordering = Sort.by("updatedAt").descending();
+        else if ("name".equals(sort)) ordering = Sort.by("name");
+        else ordering = Sort.by("createdAt").descending();
+        if (admin
+                && chat
+                && groups.findQueryableAdminPin()
+                        .filter(g -> !operations.deletionPending(g.getId()))
+                        .isPresent()) {
+            ordering = Sort.by("adminQueryPin").descending().and(ordering);
+        }
+        var paging = PageRequest.of(page, size, ordering.and(Sort.by("id")));
+        if (excludeExamples)
+            return groups.findAccessible(
+                    userId, admin, manageOnly, normalizedSearch, false, activeOnly, true, paging);
         if (activeOnly)
             return groups.findAccessible(
-                    userId,
-                    isAdmin(userId),
-                    manageOnly,
-                    term.toLowerCase(Locale.ROOT),
-                    false,
-                    true,
-                    paging);
-        return groups.findAccessible(
-                userId, isAdmin(userId), manageOnly, term.toLowerCase(Locale.ROOT), false, paging);
+                    userId, admin, manageOnly, normalizedSearch, false, true, paging);
+        return groups.findAccessible(userId, admin, manageOnly, normalizedSearch, false, paging);
     }
 
-    /** Published candidates in creation order, including shared and public query grants. */
+    /** The default for new chat prefers the pin within the caller's queryable candidates. */
     public Page<DatasetGroupEntity> publishedPage(String userId, int page) {
         requireUser(userId);
+        boolean admin = isAdmin(userId);
         return groups.findAccessible(
                 userId,
-                isAdmin(userId),
+                admin,
                 false,
                 "",
                 true,
-                PageRequest.of(page, 20, Sort.by("createdAt").descending().and(Sort.by("id"))));
+                false,
+                admin,
+                PageRequest.of(
+                        page,
+                        20,
+                        Sort.by("adminQueryPin", "updatedAt").descending().and(Sort.by("id"))));
     }
 
     public List<DatasetGroupEntity> visible(String userId, List<String> selected) {

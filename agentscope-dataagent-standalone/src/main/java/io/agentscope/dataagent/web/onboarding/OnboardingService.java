@@ -289,8 +289,13 @@ public class OnboardingService {
         else stage = Stage.collapsed;
         int daysLeft = stage == Stage.hidden ? 0 : (int) (DAYS - Math.max(day, 0));
 
+        boolean hideExamples = access.isAdmin(userId);
+        List<DatasetGroupEntity> discoveryPublished =
+                hideExamples
+                        ? published.stream().filter(g -> !g.isExampleKnowledgeBase()).toList()
+                        : published;
         List<Starter> starters =
-                published.stream()
+                discoveryPublished.stream()
                         .filter(
                                 g ->
                                         g.getRecommendedQuestion() != null
@@ -306,6 +311,7 @@ public class OnboardingService {
                         .toList();
         List<String> unpublished =
                 groups.stream()
+                        .filter(g -> !hideExamples || !g.isExampleKnowledgeBase())
                         .filter(g -> g.getMdlVersion() <= 0 && userId.equals(g.getOwnerId()))
                         .map(DatasetGroupEntity::getName)
                         .limit(MAX_STARTERS)
@@ -318,7 +324,7 @@ public class OnboardingService {
                 dismissed,
                 List.copyOf(split(user.getOnboardingTipsSeen())),
                 starters,
-                !published.isEmpty(),
+                !discoveryPublished.isEmpty(),
                 unpublished,
                 decode(user.getOnboardingTour()),
                 demo.samples(),

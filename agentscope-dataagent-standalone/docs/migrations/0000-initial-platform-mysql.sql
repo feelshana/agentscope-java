@@ -154,6 +154,8 @@ CREATE TABLE `dataagent_dataset_group` (
   `group_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
   `created_at` datetime(6) DEFAULT NULL,
   `description` varchar(1000) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `example_knowledge_base` bit(1) DEFAULT NULL,
+  `admin_query_pin` tinyint DEFAULT NULL,
   `fact_query_window_days` int DEFAULT NULL,
   `knowledge_mode` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `mdl_last_error` varchar(2000) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -169,6 +171,7 @@ CREATE TABLE `dataagent_dataset_group` (
   `updated_at` datetime(6) DEFAULT NULL,
   PRIMARY KEY (`group_id`),
   UNIQUE KEY `ix_dataagent_group_owner_name` (`owner_id`,`name`),
+  UNIQUE KEY `ux_dataagent_group_admin_query_pin` (`admin_query_pin`),
   KEY `ix_dataagent_group_owner` (`owner_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

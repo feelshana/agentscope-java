@@ -134,7 +134,7 @@ class CaliberSelectionTest {
         write("calibers/active.yml", ACTIVE);
         assertThat(CaliberCompiler.sync(root)).isEmpty();
         String rules = Files.readString(root.resolve(CaliberCompiler.RULES_FILE));
-        // spec154: the index tells tables apart; how to query one stays in its Cube.
+        // spec155: the index tells tables apart; how to query one stays in its Cube.
         assertThat(rules)
                 .contains(
                         "| 咪咕视频（视频） | 会员（会员数、订购用户） | 咪咕视频会员规模 | vip_metrics | 月 |"
@@ -258,7 +258,7 @@ class CaliberSelectionTest {
         assertThat(compiled.view()).contains("单位：人");
         write("calibers/active.yml", mtd);
         CaliberCompiler.sync(root);
-        // spec154: month-to-date reading and units live in the Cube, not in the selection index.
+        // spec155: month-to-date reading and units live in the Cube, not in the selection index.
         assertThat(CaliberCompiler.rules(root))
                 .contains("mau_total（月累计活跃）")
                 .doesNotContain("按月问时按日查询该月");
@@ -410,7 +410,7 @@ class CaliberSelectionTest {
         assertThat(CaliberCompiler.rules(root))
                 .contains("多天、多月的结果也不能相加或平均")
                 .doesNotContain("time_dimension");
-        // spec154: how the period is written stays in the Cube.
+        // spec155: how the period is written stays in the Cube.
         assertThat(CaliberCompiler.compile(root, "calibers/active.yml", ACTIVE).cube())
                 .contains("period:eq:20261001");
     }

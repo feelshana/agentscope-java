@@ -8,6 +8,30 @@
 
 用户本轮截图已确认：Git1.8.3.1、Docker客户端/服务端26.1.4、Compose2.27.1；runtime/sandbox两镜像均存在。GitHub HTTPS200，实际git ls-remote读取目标分支成功，提交为b82bb7f48220889436e0efd49d515651f900d717。默认HEAD为另一提交，不以默认分支代替目标分支。此结果不代表clone、构建依赖或新应用镜像已验。
 
+## 一次性准备 Wren 0.18.0 运行镜像
+
+正式源码构建默认使用 `dataagent/runtime:20261128-wren018`。66 上已准备该镜像时，直接使用[日常发布入口](66-daily-release.md)。需要补建时，从已经获取的 `develop-2.0` 源码读取依赖锁定文件和预检脚本，在 66 执行下面的命令。新镜像使用独立标签。
+
+```bash
+(
+  set -e
+  module="$HOME/dataagent-source/agentscope-java/agentscope-dataagent-standalone"
+  context="$(mktemp -d)"
+  trap 'rm -f -- "$context/requirements-wren.txt" "$context/check-wren.py"; rmdir -- "$context"' EXIT
+  cp -- "$module/requirements-wren.txt" "$module/src/main/bin/check-wren.py" "$context/"
+  sudo docker build --pull=false --platform linux/amd64 \
+    -t dataagent/runtime:20261128-wren018 -f - "$context" <<'DOCKERFILE'
+FROM dataagent/runtime:20261028
+COPY requirements-wren.txt /tmp/wren-upgrade/
+COPY check-wren.py /tmp/wren-upgrade/bin/
+RUN python -m pip install --no-cache-dir --timeout 30 --retries 2 \
+    -i https://pypi.tuna.tsinghua.edu.cn/simple -r /tmp/wren-upgrade/requirements-wren.txt \
+    && python -m pip check \
+    && python /tmp/wren-upgrade/bin/check-wren.py dependencies /usr/local/bin/wren
+DOCKERFILE
+)
+```
+
 ## 一、在66当前普通账号检查
 
 逐条执行，不用sudo bash，不安装软件或启停服务：
@@ -18,7 +42,7 @@ command -v git curl timeout
 git --version
 sudo docker version
 sudo docker compose version
-sudo docker image inspect dataagent/runtime:20261028 --format '{{.Id}}'
+sudo docker image inspect dataagent/runtime:20261128-wren018 --format '{{.Id}}'
 sudo docker image inspect agentscope/dataagent-sandbox:20261028 --format '{{.Id}}'
 curl -I --connect-timeout 10 --max-time 20 https://github.com
 GIT_TERMINAL_PROMPT=0 timeout 30s git ls-remote https://github.com/feelshana/agentscope-java.git HEAD refs/heads/develop-2.0

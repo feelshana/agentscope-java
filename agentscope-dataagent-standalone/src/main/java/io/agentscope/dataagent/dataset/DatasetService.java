@@ -35,6 +35,8 @@ import io.agentscope.dataagent.web.persistence.jpa.ExternalDataSourceRepository;
 import io.agentscope.dataagent.web.persistence.jpa.SemanticBusinessRuleRepository;
 import io.agentscope.dataagent.web.persistence.jpa.SemanticViewRepository;
 import jakarta.annotation.PostConstruct;
+import java.io.BufferedInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -146,7 +148,7 @@ public class DatasetService implements DatasetContextProvider {
 
     public void requireUploadAccess(String userId, String groupId) {
         DatasetGroupEntity group = access.requireManage(userId, groupId);
-        validateUploadSourceCombination(group.getId());
+        validateUploadSourceCombination(repository.findByGroupId(group.getId()));
     }
 
     @Transactional
@@ -162,7 +164,8 @@ public class DatasetService implements DatasetContextProvider {
         }
         DatasetGroupEntity group = access.requireManage(ownerId, groupId);
         ownerId = group.getOwnerId();
-        validateUploadSourceCombination(group.getId());
+        var existingDatasets = repository.findByGroupId(group.getId());
+        validateUploadSourceCombination(existingDatasets);
         repository
                 .findByOwnerIdAndGroupIdAndName(ownerId, group.getId(), name.trim())
                 .ifPresent(
@@ -174,6 +177,19 @@ public class DatasetService implements DatasetContextProvider {
         if (!lower.endsWith(".xlsx") && !lower.endsWith(".xls") && !lower.endsWith(".csv")) {
             throw new DatasetException(
                     "Unsupported file type: " + fileName + " (expected .xlsx / .xls / .csv)");
+        }
+
+        boolean bundledExample = false;
+        if (!group.hasExampleClassification()
+                && existingDatasets.isEmpty()
+                && lower.endsWith(".xlsx")) {
+            var buffered = new BufferedInputStream(data);
+            try {
+                bundledExample = DemoDataService.matchesSample(buffered);
+            } catch (IOException e) {
+                throw new DatasetException("读取上传文件失败", e);
+            }
+            data = buffered;
         }
 
         String id = UUID.randomUUID().toString();
@@ -249,6 +265,7 @@ public class DatasetService implements DatasetContextProvider {
             entity.setSourceFileName(fileName);
             entity.setCreatedAt(Instant.now());
             entity.setUpdatedAt(Instant.now());
+            if (bundledExample) groupRepository.markExampleOnFirstImport(group.getId());
             repository.save(entity);
             registry.add(toDataSource(entity));
             markMdlDirty(group.getId());
@@ -514,9 +531,9 @@ public class DatasetService implements DatasetContextProvider {
             String description,
             DatasetSampling.Summary sampling) {}
 
-    private void validateUploadSourceCombination(String groupId) {
+    private void validateUploadSourceCombination(List<DatasetEntity> existingDatasets) {
         boolean hasExternal =
-                repository.findByGroupId(groupId).stream()
+                existingDatasets.stream()
                         .anyMatch(dataset -> "datasource".equals(dataset.getOrigin()));
         if (hasExternal) {
             throw new DatasetException("此库通过数据源接入。上传文件需在未关联数据源的知识库中进行。");

@@ -24,6 +24,10 @@ public class PublicKnowledgeBaseController {
 
     public record Update(boolean publicQuery) {}
 
+    public record ExampleUpdate(Boolean example) {}
+
+    public record PinUpdate(Boolean pinned) {}
+
     @GetMapping
     public Mono<PublicKnowledgeBaseService.Page> list(
             Authentication auth,
@@ -37,6 +41,28 @@ public class PublicKnowledgeBaseController {
             Authentication auth, @PathVariable String id, @RequestBody Update request) {
         return call(() -> {
                     service.set((String) auth.getPrincipal(), id, request.publicQuery());
+                    return true;
+                })
+                .then();
+    }
+
+    @PutMapping("/{id}/example")
+    public Mono<Void> setExample(
+            Authentication auth, @PathVariable String id, @RequestBody ExampleUpdate request) {
+        return call(() -> {
+                    if (request.example() == null) throw new DatasetException("缺少示例标记");
+                    service.setExample((String) auth.getPrincipal(), id, request.example());
+                    return true;
+                })
+                .then();
+    }
+
+    @PutMapping("/{id}/pin")
+    public Mono<Void> setPinned(
+            Authentication auth, @PathVariable String id, @RequestBody PinUpdate request) {
+        return call(() -> {
+                    if (request.pinned() == null) throw new DatasetException("缺少置顶状态");
+                    service.setPinned((String) auth.getPrincipal(), id, request.pinned());
                     return true;
                 })
                 .then();

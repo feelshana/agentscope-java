@@ -18,6 +18,7 @@
 }
 .kb-toolbar-end { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-left: auto; }
 .kb-select { display: grid; }
+.kb-example-toggle { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; white-space: nowrap; }
 .kb-select > .da-icon {
   grid-area: 1 / 1; justify-self: end; align-self: center; margin-right: 10px;
   pointer-events: none; color: var(--overview-muted); transform: rotate(90deg);

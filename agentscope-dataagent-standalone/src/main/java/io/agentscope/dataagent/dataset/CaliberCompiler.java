@@ -608,7 +608,7 @@ public final class CaliberCompiler {
     public static final String RULES_FILE = "knowledge/rules/calibers.md";
 
     /**
-     * spec149 P5 / spec154: the selection index over every compiling list, read first through the
+     * spec149 P5 / spec155: the selection index over every compiling list, read first through the
      * official instructions. It answers only "which table": question routes, then one row per
      * table with what tells tables apart (business, audience, measure and caliber wordings, what
      * it does not answer). How to query a chosen table (measure meanings, scope defaults, period
@@ -852,7 +852,7 @@ public final class CaliberCompiler {
     }
 
     /**
-     * spec154: a question route is the platform's own answer to "which table", so a wording routed
+     * spec155: a question route is the platform's own answer to "which table", so a wording routed
      * to two tables, twice in one table, or to a table that lists it as not answered would make
      * the answer a guess. Problems are keyed by list path; publishing is blocked by {@link #check}.
      */

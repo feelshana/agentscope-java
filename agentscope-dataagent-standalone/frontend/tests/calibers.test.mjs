@@ -178,7 +178,7 @@ test('the publish check blocks unfinished lists and only hints at missing values
   assert.ok(!overlap.ready.some(i => i.title === '选表目录无重叠'));
 });
 
-test('question routes read in business words and their conflicts block publishing (spec154)', async () => {
+test('question routes read in business words and their conflicts block publishing (spec155)', async () => {
   const { publishCheck, routeText } = await import('../src/components/modeling/caliberPresentation.ts');
   const measures = [
     { column: 'cnt_zd', name: 'members', label: '主动订购数', isDefault: true, synonyms: [] },

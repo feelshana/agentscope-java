@@ -70,6 +70,7 @@ class BiAccountKnowledgeHttpTest {
         KnowledgeBaseAccessService.class,
         KnowledgeBaseMembershipService.class,
         PublicKnowledgeBaseService.class,
+        io.agentscope.dataagent.dataset.MdlCatalog.class,
         UserDirectoryImportService.class,
         io.agentscope.dataagent.dataset.KnowledgeBaseBrowseService.class,
         io.agentscope.dataagent.web.api.KnowledgeBaseBrowseController.class,

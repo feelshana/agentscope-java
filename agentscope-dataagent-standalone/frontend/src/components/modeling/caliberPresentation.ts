@@ -252,7 +252,7 @@ export function publishCheck(tables: CaliberTable[]): { blocking: CheckItem[]; h
   return { blocking, hints, ready };
 }
 
-/** spec154: one route in business words, e.g. "问“会员活跃”时：订购数（cnt_zd）、全场景… · 并列展示". */
+/** spec155: one route in business words, e.g. "问“会员活跃”时：订购数（cnt_zd）、全场景… · 并列展示". */
 export function routeText(route: CaliberRoute, measures: CaliberMeasure[]): string {
   const named = route.measures.map(n => {
     const m = measures.find(x => x.name === n);
