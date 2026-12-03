@@ -389,7 +389,7 @@ class OfficialWrenToolkitTest {
                         new io.agentscope.dataagent.dataset.ModelingTurnPurpose(
                                 io.agentscope.dataagent.dataset.ModelingTurnPurpose.AUTO));
         assertThat(files.write(alice, "knowledge/rules/general.md", "# 规则\n").error())
-                .contains("口径问数知识库不写业务规则");
+                .contains("本轮不写业务规则与术语");
         assertThat(files.write(alice, "relationships.yml", "relationships: []\n").error())
                 .contains("表间关系");
         // Trial questions stay writable.
@@ -442,6 +442,102 @@ class OfficialWrenToolkitTest {
                         io.agentscope.dataagent.runtime.session.WrenProjectContextMiddleware
                                 .pendingQuestions(root, "auto"))
                 .isEmpty();
+    }
+
+    /**
+     * spec157 (ADR0158): the user's own chat in a caliber knowledge base writes soft knowledge to
+     * Wren rules and glossary, never a row condition; the generated index and relationships stay
+     * closed.
+     */
+    @Test
+    void caliberKnowledgeBasesWriteSoftKnowledgeToRulesButNeverConditions() throws Exception {
+        DatasetGroupEntity caliberKb = new DatasetGroupEntity("a", "alice", "销售", "");
+        caliberKb.setKnowledgeMode(DatasetGroupEntity.MODE_CALIBER);
+        when(groups.getGroup("alice", "a")).thenReturn(caliberKb);
+        var chat = RuntimeContext.builder().userId("alice").build();
+        chat.put(DatasetScope.class, new DatasetScope("alice", List.of("a")));
+        var root = access.resolve(chat).root();
+        Files.createDirectories(root.resolve("models/vip_m"));
+        Files.writeString(
+                root.resolve("models/vip_m/metadata.yml"),
+                """
+                name: vip_m
+                columns:
+                  - {name: period_id, type: INTEGER}
+                  - {name: cnt_zd, type: BIGINT}
+                  - {name: province_name, type: VARCHAR}
+                  - {name: vip_type_4, type: VARCHAR}
+                """);
+        Files.createDirectories(root.resolve("calibers"));
+        Files.writeString(
+                root.resolve("calibers/vip.yml"),
+                """
+                model: vip_m
+                name: vip
+                scenario:
+                  subject: 会员规模
+                  time: {column: period_id, grain: month, format: yyyymm}
+                  measures:
+                    - {column: cnt_zd, name: members}
+                  scope:
+                    - {column: province_name, name: province, total: 全国, default: 全国}
+                calibers:
+                  - {name: 篮球通, where: {vip_type_4: 篮球}}
+                """);
+
+        assertThat(
+                        files.write(
+                                        chat,
+                                        "knowledge/rules/general.md",
+                                        "## Canonical tables\n- 问“会员活跃”时查会员规模，并列展示 `members`\n")
+                                .isSuccess())
+                .isTrue();
+        assertThat(files.write(chat, "knowledge/glossary/terms.md", "- 入端：会员订购\n").isSuccess())
+                .isTrue();
+        // Conditions on the lists' columns are refused, also with backticks or IN.
+        for (String rule :
+                List.of(
+                        "- 篮球会员指 vip_type_4 = '篮球'\n",
+                        "- 只看 `province_name`='浙江'\n",
+                        "- 账期 period_id IN (202610)\n")) {
+            var refused = files.write(chat, "knowledge/rules/bad.md", rule);
+            assertThat(refused.isSuccess()).isFalse();
+            assertThat(refused.error()).contains("不能写取数条件", "口径清单");
+        }
+        assertThat(Files.exists(root.resolve("knowledge/rules/bad.md"))).isFalse();
+        // An edit that adds a condition is rolled back.
+        assertThat(
+                        files.edit(
+                                        chat,
+                                        "knowledge/rules/general.md",
+                                        "并列展示 `members`",
+                                        "并列展示 `members`，vip_type_4 = '篮球'",
+                                        false)
+                                .isSuccess())
+                .isFalse();
+        assertThat(Files.readString(root.resolve("knowledge/rules/general.md")))
+                .doesNotContain("vip_type_4");
+        assertThat(files.write(chat, "knowledge/rules/calibers.md", "x\n").error())
+                .contains("由平台按口径清单生成");
+        assertThat(files.write(chat, "relationships.yml", "relationships: []\n").error())
+                .contains("不写表间关系");
+        assertThat(files.write(chat, "knowledge/metrics/x.md", "x\n").error())
+                .contains("只能写 knowledge/rules/ 与 knowledge/glossary/");
+
+        // The publish check: conditions already in rules block, unknown quoted names are hints.
+        Files.writeString(
+                root.resolve("knowledge/rules/old.md"),
+                "- 旧规则 vip_type_4 = '篮球'\n- 看 `order_cnt` 与 口径「NBA通」\n");
+        assertThat(io.agentscope.dataagent.dataset.CaliberCompiler.ruleConditions(root))
+                .singleElement()
+                .satisfies(m -> assertThat(m).contains("knowledge/rules/old.md 写了取数条件"));
+        assertThat(io.agentscope.dataagent.dataset.CaliberCompiler.ruleReferences(root))
+                .singleElement()
+                .satisfies(
+                        m ->
+                                assertThat(m)
+                                        .contains("knowledge/rules/old.md 引用的 `order_cnt`、口径「NBA通」")
+                                        .doesNotContain("members"));
     }
 
     @Test

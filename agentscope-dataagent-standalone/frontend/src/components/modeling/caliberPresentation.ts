@@ -238,6 +238,11 @@ export function publishCheck(tables: CaliberTable[]): { blocking: CheckItem[]; h
     for (const w of t.ruleWarnings) hints.push({ title: `${name}：规则提示`, detail: w, model: t.model, step: 'review' });
     if (caliberStage(t) === 'ready') ready.push({ title: `${name}：口径已完成`, detail: `${t.rows.length} 个口径已核对并验证。` });
   }
+  // spec157: knowledge-base wide rule checks, shown once.
+  const conditions = new Set(tables.flatMap(t => t.ruleConditions ?? []));
+  const references = new Set(tables.flatMap(t => t.ruleReferences ?? []));
+  for (const c of conditions) blocking.push({ title: '业务规则写了取数条件', detail: c });
+  for (const r of references) hints.push({ title: '业务规则引用的名称不存在', detail: r });
   const seen = new Map<string, string>();
   let overlap = false;
   for (const d of selectionDirectory(tables)) {

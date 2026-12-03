@@ -180,6 +180,27 @@ class CaliberRoutesTest {
                 .noneMatch(p -> p.contains("问题路由"));
     }
 
+    /** 2026-12-03: a caliber leaving out a column every sibling conditions on is a hint. */
+    @Test
+    void aCaliberMissingAColumnItsSiblingsUseIsHinted() throws Exception {
+        String gap =
+                CaliberSelectionTest.VIP.replace(
+                        "  - {name: 足球通, where: {vip_type_6: 足球通会员}}",
+                        "  - {name: 足球通, where: {vip_type_6: 足球通会员}}\n"
+                                + "  - {name: 篮球会员, where: {province_name: 全国}}");
+        var list = CaliberList.parse("calibers/vip.yml", gap).list();
+        assertThat(CaliberCompiler.conditionGaps(list))
+                .singleElement()
+                .satisfies(m -> assertThat(m).contains("口径「篮球会员」没有写 vip_type_6 的条件", "不加条件请写“不限”"));
+        assertThat(
+                        CaliberCompiler.conditionGaps(
+                                CaliberList.parse("calibers/vip.yml", CaliberSelectionTest.VIP)
+                                        .list()))
+                .isEmpty();
+        write("calibers/vip.yml", gap.replace("province_name: 全国", "vip_type_6: 不限"));
+        assertThat(CaliberCompiler.ruleWarnings(root)).noneMatch(i -> i.message().contains("没有写"));
+    }
+
     private void write(String relative, String content) throws Exception {
         Path file = root.resolve(relative);
         Files.createDirectories(file.getParent());

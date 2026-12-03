@@ -679,6 +679,7 @@ public final class CaliberCompiler {
         }
         out.append("\n## 通用规则\n\n")
                 .append("- 先看“问题路由”：用户的说法命中时按该行选表和指标；命中多行、或与问题明显不符时，先向用户确认。\n")
+                .append("- knowledge/rules/ 下其他文件（如 general.md）是人写的业务规则，同样适用；与本索引不一致时先向用户确认。\n")
                 .append(
                         "- 没有命中时按总表选表：业务、统计对象、指标说法、口径说法共同确定一张表；对应多张表时先问是哪一个；总表里没有这类业务、统计对象或指标时，说明当前没有这类数据，不用其他表凑数，也不用“不适用”所列的表回答。\n")
                 .append("- 指标：用户只说统计对象、没说具体指标时用默认指标；默认指标为“无，先问”时先问；指标标注“待业务确认”时，回答中如实说明含义未确认。\n")
@@ -996,6 +997,41 @@ public final class CaliberCompiler {
      * left behind (or a caliber written into rules instead of the list); it is reported as a
      * warning, never rewritten by the platform.
      */
+    /**
+     * 2026-12-03: a caliber added in chat named only one of the six levels its siblings all set,
+     * so it met summary and detail rows at once. A caliber leaving out a column every other
+     * caliber of the list conditions on is a hint (writing the "unrestricted" word makes the
+     * choice explicit); it never blocks, since a list may mean it.
+     */
+    static List<String> conditionGaps(CaliberList list) {
+        List<String> out = new ArrayList<>();
+        if (list.calibers().size() < 2) return out;
+        for (CaliberList.Caliber c : list.calibers()) {
+            Set<String> shared = null;
+            for (CaliberList.Caliber other : list.calibers()) {
+                if (other == c) continue;
+                Set<String> cols = new java.util.LinkedHashSet<>();
+                other.where().keySet().forEach(k -> cols.add(k.toLowerCase(Locale.ROOT)));
+                if (shared == null) shared = cols;
+                else shared.retainAll(cols);
+            }
+            if (shared == null) continue;
+            Set<String> own = new java.util.HashSet<>();
+            c.where().keySet().forEach(k -> own.add(k.toLowerCase(Locale.ROOT)));
+            List<String> missing = shared.stream().filter(k -> !own.contains(k)).toList();
+            if (!missing.isEmpty())
+                out.add(
+                        "口径「"
+                                + c.name()
+                                + "」没有写 "
+                                + String.join("、", missing)
+                                + " 的条件（同表其他口径都写了），查询可能同时命中汇总行和明细行；不加条件请写“"
+                                + list.unrestricted()
+                                + "”");
+        }
+        return out;
+    }
+
     public static List<MdlIssue> ruleWarnings(Path root) {
         List<MdlIssue> issues = new ArrayList<>(indexWarnings(root));
         Map<String, String> rules = new TreeMap<>();
@@ -1017,6 +1053,14 @@ public final class CaliberCompiler {
         for (Map.Entry<String, String> list : lists(root).entrySet()) {
             CaliberList.Parsed parsed = CaliberList.parse(list.getKey(), list.getValue());
             if (parsed.list() == null) continue;
+            conditionGaps(parsed.list())
+                    .forEach(
+                            g ->
+                                    issues.add(
+                                            new MdlIssue(
+                                                    "warning",
+                                                    g + "；口径清单 " + list.getKey(),
+                                                    "calibers")));
             java.util.Set<String> columns = new java.util.LinkedHashSet<>();
             parsed.list().calibers().forEach(c -> columns.addAll(c.where().keySet()));
             if (columns.isEmpty()) continue;
@@ -1056,6 +1100,165 @@ public final class CaliberCompiler {
                 }
         }
         return issues;
+    }
+
+    /** spec157: knowledge files people and the assistant write; the generated index is not one. */
+    static final java.util.regex.Pattern KNOWLEDGE_FILE =
+            java.util.regex.Pattern.compile("knowledge/(rules|glossary)/[^/]+\\.md");
+
+    /** spec157: whether a workspace path is a rule or glossary file written by hand. */
+    public static boolean isKnowledgeFile(String relative) {
+        String path = relative.replace('\\', '/');
+        return KNOWLEDGE_FILE.matcher(path).matches() && !path.equals(RULES_FILE);
+    }
+
+    /** Columns a list selects rows by: conditions, scope, fixed scope and the period column. */
+    private static Set<String> conditionColumns(CaliberList list) {
+        Set<String> out = new java.util.LinkedHashSet<>();
+        list.calibers().forEach(c -> out.addAll(c.where().keySet()));
+        list.scenario().scope().forEach(d -> out.add(d.column()));
+        out.addAll(list.scenario().fixedScope().keySet());
+        if (list.scenario().time() != null) out.add(list.scenario().time().column());
+        return out;
+    }
+
+    /**
+     * spec157 (ADR0158): lines of a rule or glossary text that spell out a row condition ("列 =
+     * 取值", "列 IN (…)", also with backticks) on a column the caliber lists select rows by.
+     * Conditions belong only to the lists.
+     */
+    public static List<String> conditionLines(Path root, String text) {
+        if (text == null || text.isBlank()) return List.of();
+        Set<String> columns = new java.util.LinkedHashSet<>();
+        for (Map.Entry<String, String> list : lists(root).entrySet()) {
+            CaliberList.Parsed parsed = CaliberList.parse(list.getKey(), list.getValue());
+            if (parsed.list() != null) columns.addAll(conditionColumns(parsed.list()));
+        }
+        if (columns.isEmpty()) return List.of();
+        java.util.regex.Pattern condition =
+                java.util.regex.Pattern.compile(
+                        "(?i)(?<![\\p{L}\\p{N}_])`?("
+                                + String.join(
+                                        "|",
+                                        columns.stream()
+                                                .map(java.util.regex.Pattern::quote)
+                                                .toList())
+                                + ")`?\\s*(=|IN\\s*\\()");
+        List<String> out = new ArrayList<>();
+        for (String line : text.split("\\R"))
+            if (condition.matcher(line).find()) out.add(line.strip());
+        return out;
+    }
+
+    /** Condition lines {@code after} adds to {@code before}; old ones are reported at publish. */
+    public static List<String> newConditionLines(Path root, String before, String after) {
+        Set<String> old = new java.util.HashSet<>(conditionLines(root, before));
+        return conditionLines(root, after).stream().filter(l -> !old.contains(l)).toList();
+    }
+
+    /** Hand-written rule and glossary files by workspace path, in path order. */
+    private static Map<String, String> knowledgeFiles(Path root) {
+        Map<String, String> out = new TreeMap<>();
+        for (String dir : List.of("knowledge/rules", "knowledge/glossary")) {
+            Path d = root.resolve(dir);
+            if (!Files.isDirectory(d, LinkOption.NOFOLLOW_LINKS)) continue;
+            try (Stream<Path> files = Files.list(d)) {
+                for (Path f : files.filter(x -> x.toString().endsWith(".md")).sorted().toList()) {
+                    String path = dir + "/" + f.getFileName();
+                    if (isKnowledgeFile(path))
+                        out.put(path, Files.readString(f, StandardCharsets.UTF_8));
+                }
+            } catch (IOException e) {
+                // A file that cannot be read is reported by the official validation.
+            }
+        }
+        return out;
+    }
+
+    /** spec157: rule and glossary lines that spell out a row condition; they block publishing. */
+    public static List<String> ruleConditions(Path root) {
+        List<String> out = new ArrayList<>();
+        for (Map.Entry<String, String> f : knowledgeFiles(root).entrySet())
+            for (String line : conditionLines(root, f.getValue()))
+                out.add(
+                        f.getKey()
+                                + " 写了取数条件：“"
+                                + (line.length() > 80 ? line.substring(0, 80) + "…" : line)
+                                + "”；取数条件只写口径清单，规则里只写口径名和说法");
+        return out;
+    }
+
+    private static final Set<String> TOOL_WORDS =
+            Set.of(
+                    "query_cube",
+                    "run_sql",
+                    "get_instructions",
+                    "describe_cube",
+                    "recall_queries",
+                    "dry_run",
+                    "filters",
+                    "dimensions",
+                    "measures",
+                    "time_dimension",
+                    "caliber",
+                    "caliber_system",
+                    "caliber_rule",
+                    "period");
+
+    /**
+     * spec157: names a rule or glossary file quotes that no caliber list or model has: a
+     * backticked identifier (measure, Cube, dimension, column) or 口径「…」. A renamed or misspelt
+     * name is shown as a hint, never blocking.
+     */
+    public static List<String> ruleReferences(Path root) {
+        List<CaliberList> lists = compiledLists(root);
+        if (lists.isEmpty()) return List.of();
+        Set<String> known = new java.util.HashSet<>(TOOL_WORDS);
+        Set<String> calibers = new java.util.HashSet<>();
+        for (CaliberList l : lists) {
+            known.add(l.model().toLowerCase(Locale.ROOT));
+            known.add(l.cubeName().toLowerCase(Locale.ROOT));
+            known.add(l.viewName().toLowerCase(Locale.ROOT));
+            for (CaliberList.Measure m : l.scenario().measures()) {
+                known.add(m.name().toLowerCase(Locale.ROOT));
+                known.add(m.column().toLowerCase(Locale.ROOT));
+            }
+            for (CaliberList.Scope d : l.scenario().scope())
+                known.add(d.name().toLowerCase(Locale.ROOT));
+            conditionColumns(l).forEach(c -> known.add(c.toLowerCase(Locale.ROOT)));
+            for (CaliberList.Caliber c : l.calibers()) {
+                calibers.add(c.name());
+                calibers.addAll(c.synonyms());
+            }
+        }
+        Path models = root.resolve("models");
+        if (Files.isDirectory(models, LinkOption.NOFOLLOW_LINKS))
+            try (Stream<Path> dirs = Files.list(models)) {
+                for (Path d : dirs.toList()) {
+                    known.add(d.getFileName().toString().toLowerCase(Locale.ROOT));
+                    ModelColumns cols = modelColumns(root, d.getFileName().toString());
+                    if (cols != null) known.addAll(cols.types().keySet());
+                }
+            } catch (IOException e) {
+                // Unreadable models only weaken the hint.
+            }
+        java.util.regex.Pattern quoted =
+                java.util.regex.Pattern.compile("`([A-Za-z_][A-Za-z0-9_]*)`");
+        java.util.regex.Pattern caliber = java.util.regex.Pattern.compile("口径「([^」]+)」");
+        List<String> out = new ArrayList<>();
+        for (Map.Entry<String, String> f : knowledgeFiles(root).entrySet()) {
+            Set<String> missing = new java.util.LinkedHashSet<>();
+            var m = quoted.matcher(f.getValue());
+            while (m.find())
+                if (!known.contains(m.group(1).toLowerCase(Locale.ROOT)))
+                    missing.add("`" + m.group(1) + "`");
+            var c = caliber.matcher(f.getValue());
+            while (c.find())
+                if (!calibers.contains(c.group(1))) missing.add("口径「" + c.group(1) + "」");
+            if (!missing.isEmpty())
+                out.add(f.getKey() + " 引用的 " + String.join("、", missing) + " 不在口径清单或模型中，可能已改名或写错");
+        }
+        return out;
     }
 
     /** Whether a workspace path is a file generated from a caliber list (never hand-edited). */

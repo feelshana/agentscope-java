@@ -98,6 +98,9 @@ export interface CaliberTable {
   columns: CaliberColumn[];
   /** spec155: question-route conflicts; they block publishing. */
   routeIssues?: string[];
+  /** spec157: rule lines spelling out row conditions (blocking) and unknown quoted names (hint); knowledge-base wide. */
+  ruleConditions?: string[];
+  ruleReferences?: string[];
 }
 
 export async function getCalibers(groupId: string): Promise<CaliberTable[]> {

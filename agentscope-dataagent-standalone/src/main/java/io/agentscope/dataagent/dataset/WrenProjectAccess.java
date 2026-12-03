@@ -304,18 +304,31 @@ public final class WrenProjectAccess {
             if (project.caliberTurn() && !caliberFile) {
                 throw new DatasetException("本轮只起草口径清单：只能写 calibers/<名称>.yml。", 403);
             }
-            // spec149 P7-3 (ADR0156): in a caliber knowledge base the lists are the only place
-            // for calibers, metrics and scope; rules and relationships would compete with them
-            // (2026-11-25: an answer wrote a non-existent vip_type_6 value into the rules).
-            if (project.caliberKb()
-                    && (lowerPath.equals("relationships.yml")
-                            || (lowerPath.startsWith("knowledge/")
-                                    && !lowerPath.startsWith("knowledge/questions/")))) {
+            // spec149 P4: the selection index is generated from the lists.
+            if (relative.equals(CaliberCompiler.RULES_FILE))
                 throw new DatasetException(
-                        "口径问数知识库不写业务规则、术语和表间关系：口径、指标、统计范围和使用场景都只写在 calibers/"
-                                + " 的口径清单里（只能在起草口径清单、用户对话或写入用户确定的轮次修改），平台据此生成选表规则；列含义写在模型列描述。",
+                        "knowledge/rules/calibers.md 由平台按口径清单生成，不能直接修改；问题路由、回答要求等写在"
+                                + " knowledge/rules/general.md 等其他规则文件。",
                         403);
-            }
+            // spec149 P7-3 (ADR0156) / spec157 (ADR0158): a caliber knowledge base writes
+            // conditions, scope and periods only in its lists. Rules and glossary hold the soft
+            // knowledge (routes, answer requirements, wordings), written from the user's own
+            // words in chat or answers; base and document turns still only describe columns.
+            boolean knowledge =
+                    lowerPath.startsWith("knowledge/")
+                            && !lowerPath.startsWith("knowledge/questions/");
+            if (project.caliberKb() && lowerPath.equals("relationships.yml"))
+                throw new DatasetException("口径问数知识库各表按口径指标独立问数，不写表间关系。", 403);
+            if (project.caliberKb()
+                    && knowledge
+                    && !(project.chatTurn() && CaliberCompiler.isKnowledgeFile(relative)))
+                throw new DatasetException(
+                        project.chatTurn()
+                                ? "口径问数知识库只能写 knowledge/rules/ 与 knowledge/glossary/ 下的 Markdown"
+                                        + " 文件。"
+                                : "本轮不写业务规则与术语：口径、指标、统计范围写在口径清单里，问题路由、回答要求和说法解释在用户对话中按用户原话写入"
+                                        + " knowledge/rules/。",
+                        403);
             if (project.questionId() != null
                     && !relative.equals("knowledge/questions/" + project.questionId() + ".yml")) {
                 throw new DatasetException("本轮只可修改选中的问数优化题目，需要更新共享口径时请先提议方案", 403);

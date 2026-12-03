@@ -128,7 +128,12 @@ public class CaliberService {
             // spec153 P1.5: the columns the list uses, for the row edit form.
             List<Column> columns,
             // spec155: question-route conflicts; they block publishing.
-            List<String> routeIssues) {}
+            List<String> routeIssues,
+            // spec157: rule or glossary lines spelling out row conditions (blocking) and names
+            // they quote that no list or model has (hint). Knowledge-base wide, the same on every
+            // table.
+            List<String> ruleConditions,
+            List<String> ruleReferences) {}
 
     /**
      * A column a list uses: its display name from the model and the values the platform counted
@@ -175,6 +180,8 @@ public class CaliberService {
             Map<String, CaliberReviews.ListReview> reviews,
             Map<String, List<String>> ruleWarnings,
             Map<String, List<String>> routeIssues,
+            List<String> ruleConditions,
+            List<String> ruleReferences,
             Map<String, String> draftLists,
             Map<String, String> publishedLists) {}
 
@@ -222,15 +229,19 @@ public class CaliberService {
                 datasetMapping(root),
                 readValues(root),
                 CaliberReviews.read(root),
-                ruleWarnings(root),
+                ruleWarnings(root, allTables),
                 CaliberCompiler.routeConflicts(root),
+                allTables ? CaliberCompiler.ruleConditions(root) : List.of(),
+                allTables ? CaliberCompiler.ruleReferences(root) : List.of(),
                 CaliberCompiler.lists(root),
                 CaliberCompiler.lists(root.getParent().resolve("published")));
     }
 
-    private static Map<String, List<String>> ruleWarnings(Path root) {
+    private static Map<String, List<String>> ruleWarnings(Path root, boolean caliberKb) {
         Map<String, List<String>> out = new TreeMap<>();
         for (MdlTypes.MdlIssue issue : CaliberCompiler.ruleWarnings(root)) {
+            // spec157: in a caliber knowledge base these are blocking rule conditions instead.
+            if (caliberKb && issue.message().contains("疑似口径漏进规则")) continue;
             int at = issue.message().lastIndexOf("口径清单 ");
             String list = at < 0 ? "" : issue.message().substring(at + "口径清单 ".length()).strip();
             out.computeIfAbsent(list, k -> new ArrayList<>()).add(issue.message());
@@ -298,7 +309,9 @@ public class CaliberService {
                     null,
                     List.of(),
                     List.of(),
-                    List.of());
+                    List.of(),
+                    s.ruleConditions(),
+                    s.ruleReferences());
         Map<String, String> drafted = s.sources().documents().getOrDefault(listPath, Map.of());
         List<String> changed = new ArrayList<>();
         docs.forEach(
@@ -357,7 +370,9 @@ public class CaliberService {
                 list == null ? null : list.scenario(),
                 list == null ? List.of() : scopeIssues(list, values),
                 list == null ? List.of() : columns(s.root(), list, values),
-                s.routeIssues().getOrDefault(listPath, List.of()));
+                s.routeIssues().getOrDefault(listPath, List.of()),
+                s.ruleConditions(),
+                s.ruleReferences());
     }
 
     /** Columns the list uses, in list order, with display names and counted values. */

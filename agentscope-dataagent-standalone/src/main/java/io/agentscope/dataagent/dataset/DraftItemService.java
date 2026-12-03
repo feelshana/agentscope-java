@@ -500,7 +500,8 @@ public class DraftItemService {
 
     private List<Item> mutate(
             String userId, String groupId, String path, Change change, Gate gate) {
-        groups.getGroup(userId, groupId);
+        var group = groups.getGroup(userId, groupId);
+        boolean caliberKb = group != null && group.isCaliberMode();
         activity.requireIdle(groupId);
         workspace.withWorkspaceLock(
                 groupId,
@@ -509,7 +510,21 @@ public class DraftItemService {
                     groups.getGroup(userId, groupId);
                     Path file = workspace.resolveWritable(groupId, path);
                     try {
-                        String next = change.apply(read(file));
+                        String previous = read(file);
+                        String next = change.apply(previous);
+                        // spec157 (ADR0158): a caliber knowledge base keeps row conditions only
+                        // in its caliber lists, also for a person editing a rule on the page.
+                        if (caliberKb && CaliberCompiler.isKnowledgeFile(path)) {
+                            List<String> added =
+                                    CaliberCompiler.newConditionLines(
+                                            workspace.workspaceRoot(groupId), previous, next);
+                            if (!added.isEmpty())
+                                throw new DatasetException(
+                                        "口径问数知识库的规则里不能写取数条件（"
+                                                + String.join("；", added)
+                                                + "），请在口径页修改对应口径；规则里只写口径名和说法。",
+                                        400);
+                        }
                         String invalid =
                                 path.endsWith(".yml")
                                         ? DraftReviewService.yamlError(path, next)

@@ -86,8 +86,6 @@ public final class ModelingTurnRules {
               fixed_scope: {列: 取值}   # 文档要求所有口径都只取一个固定值、且问数不会按它细分的列；已写进 scope 的列不要再写
               use_for: [适合回答的问题类型]
               not_for: [不适合回答的问题类型]
-              routes:   # 文档写明"问到某些说法时查本表、取哪些指标"时才写，ask 照抄文档原话
-                - {ask: [用户问法], measures: [指标 name], calibers: [口径名], note: 展示要求}
             conventions: {unrestricted: 不限}   # 文档中表示"该列不加条件"的词
             calibers:
               - name: 口径名（照抄文档）
@@ -105,7 +103,7 @@ public final class ModelingTurnRules {
             - 写完清单后，把会改变取数结果的待定项（合并方式、范围取值写法、指标定义等）用 request_user_confirmation 一次性提问，每项一个问题，选项照抄文档给出的方案；用户确定后平台会发来答复，由那一轮改清单。文档已写清的不问；本会话此前轮次已经提出的同一事项不再重复提问。
             - 每张表一份清单；文档同时声明多张表时分别写。已有清单时只改与文档有差异的口径，其余保持原样；平台提示某些口径由用户修改过、不能覆盖时，保持它们原样再写一次。
             - 写入后平台立即按模型校验列名并生成查询模板与指标；校验失败会返回原因，按原因修正后重写，不要改动生成的文件。
-            - 问题路由（spec155）：说明“问到某些说法时查这张表、取哪些指标”的要求写进该表清单的 scenario.routes，每条 {ask: [说法原话], measures: [指标 name], calibers: [口径名，指定口径时才写], note: 展示要求（如并列展示、不相加）}；“默认指标”换成具体指标 name，表还没有默认指标时先用 request_user_confirmation 问清；不把这类要求写进 description、指标说明或 synonyms。路由到本表的说法不能同时留在本表 not_for 里，有冲突时先问；同一说法只能路由到一张表。
+            - 文档写明“问到某些说法时查本表”的内容，照抄进 scenario.use_for；不写 scenario.routes。
             - 范围的 values 只写文档列出的明细取值；文档没列明细取值时不写 values（只有汇总值的 values 会被拒绝）。
             - 键值类表（一列是指标名、一列是指标值）：每个指标名一个口径，where 写 {指标名列: 指标名}，各指标单位不同时写口径的 unit；文档没列全的指标名不自行补，在 scenario.description 末尾以"待业务确认："注明需要补充的指标。
             不查询任何表数据。最终回复 3–6 行：为哪些表起草了多少个口径、提了哪些待确认问题，并提示到口径页查看。
@@ -156,14 +154,14 @@ public final class ModelingTurnRules {
     static final String CALIBER_KB_CONFIRM =
             """
             # 本轮任务要求：写入用户的确定（口径问数知识库）
-            答复只写进对应表的口径清单 calibers/<名称>.yml：口径条件、合并方式、指标定义与单位、统计范围取值、表说明，按文件已有格式修改，删去已确定的 pending 和 scenario.description 中对应的"待业务确认"内容。不写 knowledge/ 下的规则、不写表间关系（工具会拒绝），也不改列描述。问题路由（spec155）：说明“问到某些说法时查这张表、取哪些指标”的要求写进该表清单的 scenario.routes，每条 {ask: [说法原话], measures: [指标 name], calibers: [口径名，指定口径时才写], note: 展示要求（如并列展示、不相加）}；“默认指标”换成具体指标 name，表还没有默认指标时先用 request_user_confirmation 问清；不把这类要求写进 description、指标说明或 synonyms。路由到本表的说法不能同时留在本表 not_for 里，有冲突时先问；同一说法只能路由到一张表。答复涉及还没有清单的表时不新建，在回复中说明待起草口径清单后再确定。不再就已确定的内容提问。
+            答复涉及口径条件、合并方式、指标定义与单位、统计范围取值、表说明时写进对应表的口径清单 calibers/<名称>.yml，按文件已有格式修改，删去已确定的 pending 和 scenario.description 中对应的"待业务确认"内容；不改列描述。分流（ADR0158）：会改变取哪一行数的内容——口径的新增、修改、删除及其取数条件、合并方式、范围取值与默认值、账期、指标对应的列、默认指标——只改该表已有的口径清单 calibers/<名称>.yml，取值只用用户原话或业务文档原文，缺条件或有歧义先用 request_user_confirmation 提问；其余软知识按用户原话写 Wren 规则：问题路由与选表补充（如“问××时查哪张表、并列展示哪些指标”）写 knowledge/rules/general.md 的“## Canonical tables”小节，回答与展示要求写 knowledge/rules/general.md 的“## Answer rules”小节，业务说法与术语解释写 knowledge/glossary/。规则和术语只写口径名、指标名和说法，不写“列 = 取值”这类取数条件（工具会拒绝）；指标名、口径名照抄清单，用反引号标出指标名，口径写成 口径「名称」；规则提到“默认指标”而表还没有默认指标时先问清。不写 scenario.routes 与范围的 description、synonyms 字段（已有的保持原样），不写 knowledge/rules/calibers.md（平台生成）和表间关系。软知识也不写进口径清单的任何说明文字（表说明 description、指标 description、口径 note）；清单说明里已有这类内容（如“问××时并列展示××”）时，写进规则后从清单删掉，同一要求只留一处。新增口径时先对照同表已有口径写了哪些条件列，每一列都写取值，或写 conventions 里表示不加条件的词（如“不限”）；用户没说的列先用 request_user_confirmation 问清，不自行补全，也不省略。用户已明确说出某个说法查哪张表、哪个指标时，这就是用户的决定，直接按原话写规则，不再就说法的业务含义提问；只有对应的表、指标或口径没说清时才提问。答复涉及还没有清单的表时不新建，在回复中说明待起草口径清单后再确定。不再就已确定的内容提问。
             最终回复 1–2 行：改了哪张表清单的哪些内容，并提示到"口径"页核查并验证。
             """;
 
     static final String CALIBER_KB_CHAT =
             """
             # 口径问数知识库
-            本知识库按口径问数：口径、指标、统计范围和使用场景只改 calibers/ 下已有的口径清单，不写 knowledge/ 下的规则与术语、不写表间关系（工具会拒绝）；列含义改模型列描述。问题路由（spec155）：说明“问到某些说法时查这张表、取哪些指标”的要求写进该表清单的 scenario.routes，每条 {ask: [说法原话], measures: [指标 name], calibers: [口径名，指定口径时才写], note: 展示要求（如并列展示、不相加）}；“默认指标”换成具体指标 name，表还没有默认指标时先用 request_user_confirmation 问清；不把这类要求写进 description、指标说明或 synonyms。路由到本表的说法不能同时留在本表 not_for 里，有冲突时先问；同一说法只能路由到一张表。下面"用户对话"中关于规则、计算字段、默认过滤和试问 SQL 的要求在本知识库不适用。
+            本知识库按口径问数：列含义改模型列描述；该表还没有口径清单时不新建，告诉用户上传写明“适用模型”的业务文档后页面会自动起草。分流（ADR0158）：会改变取哪一行数的内容——口径的新增、修改、删除及其取数条件、合并方式、范围取值与默认值、账期、指标对应的列、默认指标——只改该表已有的口径清单 calibers/<名称>.yml，取值只用用户原话或业务文档原文，缺条件或有歧义先用 request_user_confirmation 提问；其余软知识按用户原话写 Wren 规则：问题路由与选表补充（如“问××时查哪张表、并列展示哪些指标”）写 knowledge/rules/general.md 的“## Canonical tables”小节，回答与展示要求写 knowledge/rules/general.md 的“## Answer rules”小节，业务说法与术语解释写 knowledge/glossary/。规则和术语只写口径名、指标名和说法，不写“列 = 取值”这类取数条件（工具会拒绝）；指标名、口径名照抄清单，用反引号标出指标名，口径写成 口径「名称」；规则提到“默认指标”而表还没有默认指标时先问清。不写 scenario.routes 与范围的 description、synonyms 字段（已有的保持原样），不写 knowledge/rules/calibers.md（平台生成）和表间关系。软知识也不写进口径清单的任何说明文字（表说明 description、指标 description、口径 note）；清单说明里已有这类内容（如“问××时并列展示××”）时，写进规则后从清单删掉，同一要求只留一处。新增口径时先对照同表已有口径写了哪些条件列，每一列都写取值，或写 conventions 里表示不加条件的词（如“不限”）；用户没说的列先用 request_user_confirmation 问清，不自行补全，也不省略。用户已明确说出某个说法查哪张表、哪个指标时，这就是用户的决定，直接按原话写规则，不再就说法的业务含义提问；只有对应的表、指标或口径没说清时才提问。下面"用户对话"中关于计算字段、默认过滤（写进 ## Default filters 的取数条件）、试问 SQL 和口径清单的要求在本知识库不适用，以本段分流为准。
             """;
 
     static String coachQuestion(String id) {

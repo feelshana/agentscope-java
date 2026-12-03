@@ -968,3 +968,9 @@ Codex 实施对象「更多」单条移除与目录「批量处理」。目录�
 ## 2026-12-03 Asia/Shanghai · 口径问题路由（spec155）
 
 实测问数确认 LLM 看不到清单文件，但清单业务内容经 `wren://mdl`（系统上下文，约 2.1 万字符/表）与 `get_instructions` 全部可见。实测建模对话“问会员活跃时同时展示默认指标和 cnt_zd_qcj”只能写进表说明和指标说明，选表规则未变。按用户要求写 spec155 并实现（原编号 154 与远程示例知识库 spec154 冲突，合并时改号）：清单 `scenario.routes`、选表规则重构为“问题路由、总表、通用规则”（表内细节只在 Cube）、路由冲突阻断发布、照抄校验与核查摘要纳入路由、轮次规则更新、口径页展示与发布检查。口径相关后端测试 + CaliberRoutesTest 通过，DataAgentConfigTest 加本机 loopback 参数后通过，前端 17 项、tsc、构建通过。真实验收待用户。
+
+## 2026-12-03 Asia/Shanghai · ADR0158 与 spec157
+
+评估口径库“所有知识都进清单”的做法：一周内新增三类软字段，门禁并不使用，信息在 Cube、calibers.md、注入的 MDL 三处重复。用户确认 ADR0158：硬约束进清单、软知识进 Wren 规则。实现 spec157：口径库对话与答复轮可写 rules/glossary；`CaliberCompiler#conditionLines` 检测取数条件，助手写入、编辑与页面编辑拒绝新增，已有的发布阻断；`ruleReferences` 提示不存在的名称；口径页发布检查各显示一次；轮次规则分流。试合并 `codex/architecture-phase1`：13 文件冲突、spec 撞号，未合并。后端相关 152 项 + DraftItemServiceTest 10 项通过（本机 loopback 参数），前端 18 项、tsc、构建通过。真实验收待用户。
+实测（12-03 下午，本机“分析”知识库）：首轮问题路由写入 general.md，但同时把软知识写进清单说明；新增“篮球会员”只写 vip_type_4、未先问。修复：轮次规则禁止软知识进清单说明、新增口径逐列写全或先问、用户已说清的问法直接写规则；平台新增 `conditionGaps` 提示。恢复清单、视图、Cube 与来源记录为已发布版本（保留 general.md 规则）。复测：“会员入端”直接写入 `## Canonical tables`、清单不变；条件不全的新口径先发确认卡。测试遗留 3 张待答确认卡未处理。问数验收待用户发布后进行。
+用户发布后问数验收：“会员活跃度”读到 general.md 规则，一次 query_cube 并列取 order_count 187,657,138 与 order_count_all_scene 45,200,579；“会员入端”取 45,200,579。回答把单位写成“笔”（来自模型列描述，文档未定义），属已知的列描述来源问题。

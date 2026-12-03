@@ -728,10 +728,19 @@ public class MdlPublishService {
         // spec149 P7-2 (ADR0156): a caliber knowledge base answers every table from its list.
         // The draft is checked: staging holds unreviewed lists back, which the stage step already
         // reports, and a table with a draft list is not "without a list".
-        if (group.isCaliberMode())
+        if (group.isCaliberMode()) {
             issues.addAll(CaliberReviews.coverage(workspace.workspaceRoot(groupId)));
+            // spec157 (ADR0158): row conditions live only in the lists; rules quoting unknown
+            // names are a hint.
+            CaliberCompiler.ruleConditions(projectDir)
+                    .forEach(m -> issues.add(issue("error", m, "calibers")));
+            CaliberCompiler.ruleReferences(projectDir)
+                    .forEach(m -> issues.add(issue("warning", m, "calibers")));
+        }
         if (hasErrors(issues)) return failure(group, issues, "");
-        issues.addAll(CaliberCompiler.ruleWarnings(projectDir));
+        CaliberCompiler.ruleWarnings(projectDir).stream()
+                .filter(i -> !(group.isCaliberMode() && i.message().contains("疑似口径漏进规则")))
+                .forEach(issues::add);
         snapshot = shipped(snapshot, projectDir);
 
         WrenCli.Result validation =

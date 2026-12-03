@@ -352,4 +352,43 @@ class DraftItemServiceTest {
                 () -> guarded.updateColumn("u3", "g1", "orders", change, null));
         assertEquals(before, read(root, "models/orders/metadata.yml"));
     }
+
+    /** spec157 (ADR0158): a person editing a caliber knowledge base's rule keeps conditions out. */
+    @Test
+    void caliberKnowledgeBaseRulesRefuseRowConditionsOnThePage() throws Exception {
+        var groups = mock(DatasetGroupService.class);
+        var group =
+                new io.agentscope.dataagent.web.persistence.jpa.DatasetGroupEntity(
+                        "g1", "u1", "口径", "");
+        group.setKnowledgeMode(
+                io.agentscope.dataagent.web.persistence.jpa.DatasetGroupEntity.MODE_CALIBER);
+        org.mockito.Mockito.when(groups.getGroup("u1", "g1")).thenReturn(group);
+        var workspace =
+                new MdlWorkspaceService(
+                        new WrenProperties("wren", home.toString(), "dataagent", "mysql", 30),
+                        (path, timeout, args) -> new WrenCli.Result(0, ""));
+        var guarded = new DraftItemService(groups, workspace, activity);
+        write(
+                root,
+                "calibers/vip.yml",
+                "model: vip_m\nname: vip\nscenario:\n  subject: 会员\n  measures:\n"
+                        + "    - {column: cnt_zd, name: members}\ncalibers:\n"
+                        + "  - {name: 篮球通, where: {vip_type_4: 篮球}}\n");
+        var refused =
+                assertThrows(
+                        DatasetException.class,
+                        () ->
+                                guarded.appendBullet(
+                                        "u1",
+                                        "g1",
+                                        "knowledge/rules/general.md",
+                                        "Answer rules",
+                                        "篮球会员指 vip_type_4 = '篮球'"));
+        assertTrue(refused.getMessage().contains("不能写取数条件"));
+        assertFalse(read(root, "knowledge/rules/general.md").contains("vip_type_4"));
+        // Wording without a condition is kept, and old lines are left to the publish check.
+        guarded.appendBullet(
+                "u1", "g1", "knowledge/rules/general.md", "Answer rules", "问 NBA 会员时列出口径「篮球通」");
+        assertTrue(read(root, "knowledge/rules/general.md").contains("口径「篮球通」"));
+    }
 }

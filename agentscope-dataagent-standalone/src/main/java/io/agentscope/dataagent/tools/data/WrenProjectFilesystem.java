@@ -214,6 +214,25 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
     }
 
     /**
+     * spec157 (ADR0158): in a caliber knowledge base a rule or glossary file must not spell out a
+     * row condition; conditions live only in the caliber lists. Lines already there are left to
+     * the publish check. Returns null when accepted.
+     */
+    static String conditionGuard(Project p, String relative, String before, String after) {
+        if (!p.caliberKb()
+                || !io.agentscope.dataagent.dataset.CaliberCompiler.isKnowledgeFile(relative))
+            return null;
+        List<String> added =
+                io.agentscope.dataagent.dataset.CaliberCompiler.newConditionLines(
+                        p.root(), before, after);
+        if (added.isEmpty()) return null;
+        return "未写入：规则和术语里不能写取数条件（"
+                + String.join("；", added)
+                + "）。口径条件、范围取值、账期只写口径清单 calibers/<名称>.yml；规则里只写口径名、指标名和说法，例如“问 NBA"
+                + " 会员时列出口径「NBA球队通」和「NBA联盟通」”。";
+    }
+
+    /**
      * spec149: a caliber list is the single source of its generated View and Cube. A change must
      * compile against the models, must not take over a hand-written asset's name, and must not
      * overwrite rows a person set (recorded as conflicts instead). Returns null when accepted.
@@ -371,6 +390,8 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
                         if (refused == null)
                             refused =
                                     caliberGuard(context, p, relative, readQuietly(file), content);
+                        if (refused == null)
+                            refused = conditionGuard(p, relative, readQuietly(file), content);
                         if (refused == null && p.questionId() != null)
                             refused = questionTextGuard(p, readQuietly(file), content);
                         if (refused != null) return WriteResult.fail(refused);
@@ -425,6 +446,8 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
                             invalid = modelColumnGuard(p.root(), relative, original, edited);
                         if (invalid == null)
                             invalid = caliberGuard(context, p, relative, original, edited);
+                        if (invalid == null)
+                            invalid = conditionGuard(p, relative, original, edited);
                         if (invalid == null) invalid = questionTextGuard(p, original, edited);
                         if (invalid != null) {
                             // Restore the previous bytes so a broken edit never lands on disk.

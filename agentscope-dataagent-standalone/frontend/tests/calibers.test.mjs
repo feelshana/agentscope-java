@@ -194,3 +194,13 @@ test('question routes read in business words and their conflicts block publishin
   assert.deepEqual(check.blocking.map(i => [i.title, i.step]), [['会员规模：问题路由冲突', 'review']]);
   assert.match(check.blocking[0].detail, /同时路由到多张表/);
 });
+
+test('rule conditions block and unknown rule names hint once for the whole knowledge base (spec157)', async () => {
+  const { publishCheck } = await import('../src/components/modeling/caliberPresentation.ts');
+  const shared = { ruleConditions: ['knowledge/rules/old.md 写了取数条件：“vip_type_4 = 篮球”'], ruleReferences: ['knowledge/rules/old.md 引用的 `order_cnt` 不在口径清单或模型中'] };
+  const a = listed({ model: 'vip', subject: '会员规模', scenario: scenario(), rows: [row('x', 'PASSED')], ...shared });
+  const b = listed({ model: 'active', subject: '活跃用户', scenario: scenario({ audience: { name: '活跃用户', synonyms: [] } }), rows: [row('y', 'PASSED')], ...shared });
+  const check = publishCheck([a, b]);
+  assert.deepEqual(check.blocking.map(i => i.title), ['业务规则写了取数条件']);
+  assert.deepEqual(check.hints.filter(i => i.title.startsWith('业务规则')).map(i => i.title), ['业务规则引用的名称不存在']);
+});
