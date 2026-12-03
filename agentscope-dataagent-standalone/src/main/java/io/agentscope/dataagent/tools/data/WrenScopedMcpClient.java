@@ -3,6 +3,7 @@ package io.agentscope.dataagent.tools.data;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.mcp.McpClientWrapper;
+import io.agentscope.dataagent.dataset.CaliberQueryGate;
 import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.FactQueryWindowPolicy;
 import io.agentscope.dataagent.dataset.MdlCatalog;
@@ -23,6 +24,7 @@ import reactor.core.scheduler.Schedulers;
 public final class WrenScopedMcpClient extends McpClientWrapper {
     private static final Logger log = LoggerFactory.getLogger(WrenScopedMcpClient.class);
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final Set<String> DATA_QUERIES = Set.of("run_sql", "query_cube");
 
     /** The official query's own ceiling; analysis turns always ask for all of it. */
     static final int ANALYSIS_QUERY_LIMIT = 10000;
@@ -66,6 +68,18 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
     private final FactQueryWindowPolicy windowPolicy;
     private volatile boolean closed;
     private QueryDataFiles dataFiles;
+    private QueryCheck pendingCheck;
+    private String maintenanceEvidence;
+    private int evidenceVersion;
+    private boolean dimensionChecked;
+
+    public record UserQuestion(String text) {}
+
+    private record QueryCheck(
+            int version,
+            String tool,
+            Map<String, Object> args,
+            CaliberQueryGate.RegistrationGap gap) {}
 
     /** Attaches the CSV handoff for {@code run_python}; without it results carry no data file. */
     public WrenScopedMcpClient withDataFiles(QueryDataFiles files) {
@@ -204,6 +218,8 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                     arguments == null
                                             ? Map.of()
                                             : new java.util.LinkedHashMap<>(arguments);
+                            boolean query = DATA_QUERIES.contains(tool);
+                            if (query) clearEvidence();
                             if (Set.of("run_sql", "dry_run", "dry_plan").contains(tool)) {
                                 if (!(args.get("sql") instanceof String sql))
                                     throw new DatasetException("官方 sql 参数不能为空", 400);
@@ -235,9 +251,12 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                 if (emptyRange != null) throw new DatasetException(emptyRange, 400);
                             }
                             if ("query_cube".equals(tool) && projects != null) {
+                                int version = access.resolve(context, groupId).getMdlVersion();
                                 String refused =
-                                        io.agentscope.dataagent.dataset.CaliberQueryGate.check(
-                                                projects.publishedRoot(groupId), args);
+                                        CaliberQueryGate.check(
+                                                projects.publishedRoot(groupId),
+                                                args,
+                                                gap -> recordGap(version, args, gap));
                                 if (refused != null) throw new DatasetException(refused, 400);
                             }
                             // Analysis scripts need the whole result, so the row limit is not
@@ -256,7 +275,6 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                             synchronized (successfulQueries) {
                                 authorize();
                                 int version = access.resolve(context, groupId).getMdlVersion();
-                                boolean query = Set.of("run_sql", "query_cube").contains(tool);
                                 String cacheKey =
                                         version
                                                 + ":"
@@ -264,8 +282,12 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                                 + ":"
                                                 + JSON.writeValueAsString(
                                                         new java.util.TreeMap<>(args));
-                                if (query && successfulQueries.containsKey(cacheKey))
-                                    return successfulQueries.get(cacheKey);
+                                if (query && successfulQueries.containsKey(cacheKey)) {
+                                    var cached = successfulQueries.get(cacheKey);
+                                    if (emptyQueries.contains(cacheKey))
+                                        pendingCheck = new QueryCheck(version, tool, args, null);
+                                    return cached;
+                                }
                                 long started = System.nanoTime();
                                 var result =
                                         gateway.callAuthorized(
@@ -292,6 +314,17 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                         query && result.ok()
                                                 ? compactRows(result.payload())
                                                 : result.payload();
+                                if (query
+                                        && result.ok()
+                                        && analysis == null
+                                        && emptyRows(payload)) {
+                                    emptyQueries.add(cacheKey);
+                                    pendingCheck = new QueryCheck(version, tool, args, null);
+                                    payload +=
+                                            "\n\n"
+                                                + "**取数核查（平台）：** 本次筛选没有返回记录。若一个明确的范围值需要核实，可调用"
+                                                + " check_query_dimension，保留本次账期、指标及其余条件。空结果本身不构成口径配置问题。";
+                                }
                                 boolean partial =
                                         analysis != null
                                                 && query
@@ -352,6 +385,174 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                             }
                         })
                 .subscribeOn(Schedulers.boundedElastic());
+    }
+
+    private final Set<String> emptyQueries = new java.util.HashSet<>();
+
+    private void clearEvidence() {
+        synchronized (successfulQueries) {
+            pendingCheck = null;
+            maintenanceEvidence = null;
+        }
+    }
+
+    private void recordGap(
+            int version, Map<String, Object> args, CaliberQueryGate.RegistrationGap gap) {
+        synchronized (successfulQueries) {
+            if (gap.caliber() && explicitlyRequested(gap.value())) {
+                maintenanceEvidence = "已核对发布版本。所选指标的口径清单未登记「" + gap.value() + "」。";
+                evidenceVersion = version;
+            } else if (!gap.caliber())
+                pendingCheck = new QueryCheck(version, "query_cube", args, gap);
+        }
+    }
+
+    private boolean explicitlyRequested(String value) {
+        var question = context.get(UserQuestion.class);
+        return question != null
+                && question.text()
+                        .toLowerCase(java.util.Locale.ROOT)
+                        .contains(value.toLowerCase(java.util.Locale.ROOT));
+    }
+
+    String maintenanceEvidence(String selectedGroup) {
+        synchronized (successfulQueries) {
+            if (!groupId.equals(selectedGroup) || maintenanceEvidence == null || closed)
+                return null;
+            return access.resolve(context, groupId).getMdlVersion() == evidenceVersion
+                    ? maintenanceEvidence
+                    : null;
+        }
+    }
+
+    String checkDimension(String dimension)
+            throws com.fasterxml.jackson.core.JsonProcessingException {
+        synchronized (successfulQueries) {
+            authorize();
+            if (context.get(AnalysisTurn.class) != null || pendingCheck == null || dimensionChecked)
+                return "当前没有可核查的空结果或未登记取值，或本轮已经完成核查。请按现有证据说明限制。";
+            if (dimension == null || !dimension.matches("[\\p{L}_][\\p{L}\\p{N}_]{0,127}"))
+                return "请指定原查询中需要核查的一个范围维度。";
+            var check = pendingCheck;
+            if (access.resolve(context, groupId).getMdlVersion() != check.version())
+                return "知识库已经发布新版本，请重新提出查询。";
+            if (check.gap() != null && !check.gap().dimension().equals(dimension))
+                return "请核查被校验拦截的那个范围维度。";
+
+            boolean cube = check.tool().equals("query_cube");
+            var root = projects.publishedRoot(groupId);
+            var scope =
+                    cube
+                            ? CaliberQueryGate.scopeDimension(
+                                    root, check.args().get("cube"), dimension)
+                            : null;
+            if (cube && scope == null) return "该维度不支持在原范围内核查。";
+            var probe =
+                    cube
+                            ? QueryDimensionProbe.cube(check.args(), dimension)
+                            : QueryDimensionProbe.sql(check.args(), dimension);
+            if (probe == null) return "原查询无法安全保留其余条件进行核查。请说明当前查无记录。";
+            if (cube) {
+                String refusal = CaliberQueryGate.check(root, probe.args());
+                if (refusal != null) return "核查仍需满足原口径的筛选要求。";
+            } else {
+                String sql = (String) probe.args().get("sql");
+                OfficialWrenToolkit.requireReadOnly(sql);
+                if (access.resolve(context, groupId).isCaliberMode()
+                        || CaliberQueryGate.checkSql(root, sql) != null) return "这个知识库需用口径指标核查。";
+                validateQueryBoundary("run_sql", sql);
+            }
+            dimensionChecked = true;
+            var result =
+                    gateway.callAuthorized(
+                            groupId,
+                            check.tool(),
+                            probe.args(),
+                            () -> {
+                                authorize();
+                                if (access.resolve(context, groupId).getMdlVersion()
+                                        != check.version())
+                                    throw new DatasetException("知识库已发布新版本，本次核查已停止", 409);
+                            });
+            if (!result.ok()) return "范围取值核查未成功，当前无法判断空结果的原因。";
+            return observedValues(
+                    check,
+                    dimension,
+                    probe.requestedValue(),
+                    cube ? dimension : "probe_value",
+                    result.payload());
+        }
+    }
+
+    private String observedValues(
+            QueryCheck check,
+            String dimension,
+            String requested,
+            String resultColumn,
+            String payload)
+            throws com.fasterxml.jackson.core.JsonProcessingException {
+        var root = JSON.readTree(compactRows(payload));
+        if (root == null || !root.path("rows").isArray()) return "核查结果无法确认实际取值。";
+        var rows = root.path("rows");
+        int index = -1;
+        var columns = root.path("columns");
+        for (int i = 0; i < columns.size(); i++) {
+            var col = columns.get(i);
+            if (resultColumn.equalsIgnoreCase(
+                    col.isTextual() ? col.asText() : col.path("name").asText())) index = i;
+        }
+        if (index < 0) return "核查结果没有返回所查的维度。";
+        var values = new java.util.LinkedHashSet<String>();
+        boolean complete =
+                rows.size() <= QueryDimensionProbe.LIMIT && !root.path("truncated").asBoolean();
+        for (int i = 0; i < Math.min(rows.size(), QueryDimensionProbe.LIMIT); i++) {
+            var row = rows.get(i);
+            var value = row.get(index);
+            if (value != null && (value.isTextual() || value.isNumber()))
+                values.add(value.asText());
+        }
+        boolean matched = values.contains(requested);
+        boolean gapConfirmed =
+                matched
+                        && check.gap() != null
+                        && requested.equals(check.gap().value())
+                        && explicitlyRequested(requested);
+        if (gapConfirmed) {
+            var gap = check.gap();
+            maintenanceEvidence =
+                    "已在保留原账期和其他条件的查询中查到「" + gap.value() + "」，当前发布口径的「" + gap.label() + "」可选值尚未登记它。";
+            evidenceVersion = check.version();
+        }
+        return JSON.writeValueAsString(
+                Map.of(
+                        "dimension",
+                        dimension,
+                        "requested_value",
+                        requested,
+                        "observed_values",
+                        values,
+                        "coverage_complete",
+                        complete,
+                        "requested_value_observed",
+                        matched,
+                        "configuration_gap_confirmed",
+                        gapConfirmed,
+                        "message",
+                        "结果仅反映原查询其他条件下的范围取值。只在取值明确等价时可以用实际取值重查。汇总行不能代替用户要求的明细。"));
+    }
+
+    private static boolean emptyRows(String payload) {
+        if (payload == null) return false;
+        try {
+            var root = JSON.readTree(payload);
+            return root != null
+                    && root.path("rows").isArray()
+                    && root.path("rows").isEmpty()
+                    && root.path("row_count").asInt(0) == 0
+                    && !root.path("truncated").asBoolean();
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ignored) {
+            return false;
+        }
     }
 
     /**

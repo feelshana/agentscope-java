@@ -59,10 +59,11 @@ class QueryGuidanceToolkitTest {
                 .thenReturn(Map.of("kb-cal", KnowledgeBaseAccessService.Role.MANAGE));
 
         QueryGuidanceToolkit toolkit = new QueryGuidanceToolkit(access, groups);
-        JsonNode managerCard =
-                JSON.readTree(
-                        toolkit.suggestModelingUpdate(
-                                managerCtx, "渠道范围目前仅登记了「省测渠道」，尚未登记「省侧渠道」", "rules"));
+        assertThat(toolkit.suggestModelingUpdate(managerCtx)).contains("尚无证据");
+        WrenScopedMcpClient client = mock(WrenScopedMcpClient.class);
+        when(managerCtx.get(WrenScopedMcpClient.class)).thenReturn(client);
+        when(client.maintenanceEvidence("kb-cal")).thenReturn("本轮查到「省侧渠道」，发布口径尚未登记。");
+        JsonNode managerCard = JSON.readTree(toolkit.suggestModelingUpdate(managerCtx));
         assertThat(managerCard.path("type").asText()).isEqualTo("modeling_handoff");
         assertThat(managerCard.path("kbMode").asText()).isEqualTo("CALIBER");
         assertThat(managerCard.path("canManage").asBoolean()).isTrue();
@@ -75,9 +76,9 @@ class QueryGuidanceToolkitTest {
         when(access.visible(viewerCtx)).thenReturn(List.of(caliberKb));
         when(groups.roles("viewer", List.of(caliberKb)))
                 .thenReturn(Map.of("kb-cal", KnowledgeBaseAccessService.Role.QUERY));
+        when(viewerCtx.get(WrenScopedMcpClient.class)).thenReturn(client);
 
-        JsonNode viewerCard =
-                JSON.readTree(toolkit.suggestModelingUpdate(viewerCtx, "尚未登记「省侧渠道」取值", null));
+        JsonNode viewerCard = JSON.readTree(toolkit.suggestModelingUpdate(viewerCtx));
         assertThat(viewerCard.path("canManage").asBoolean()).isFalse();
         assertThat(viewerCard.path("message").asText()).contains("知识库管理员");
     }

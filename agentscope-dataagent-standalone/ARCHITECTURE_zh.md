@@ -280,6 +280,8 @@ recall_queries、describe_model 与 describe_cube 均由官方 MCP 提供，平�
 分析轮次的 `run_sql` 由 `WrenScopedMcpClient#callTool` 固定使用官方最大行数；结果超过阈值时模型只看摘要，完整数据写入文件；被截断的结果不生成文件，脚本不会用不完整的数据计算。普通问数不受影响。
 问题范围、时间粒度、JOIN、DISTINCT、视图与 Cube 的选择遵循官方技能，不由平台正则路由。
 
+取数核查由 `QueryGuidanceToolkit#checkQueryDimension` 使用本轮官方查询的空结果或发布清单的取值拒绝。`WrenScopedMcpClient#checkDimension` 在同库同版本内最多调用一次官方工具，保留原查询的账期和其他筛选。口径模式只核查单账期、单口径下已定义的范围维度。普通模式只核查带其他筛选的单表等值条件，派生查询仍过原只读和时间检查。核查结果只用于说明范围，不生成业务查询回执。`QueryGuidanceToolkit#suggestModelingUpdate` 依据本轮平台证据出卡。用户明确提到的口径经发布清单校验确认缺失，或实际数据含有用户所问但发布清单未登记的取值时，才提供维护入口。
+
 问答正文由 `DataAgentConfig#QUERY_EFFICIENCY_RULES` 的回答呈现要求约束。普通问数首段直接给结论，仅对少量关键数字和对应对象、单位加粗，图表与明细之后简述必要口径、并列规则及实际数据边界。用户要求详细报告时按请求展开。前端沿用原有 Markdown 渲染，格式提示在服务重新加载后生效。
 
 继续分析的日期识别也接受 `dt` 等日期列中的 `yyyyMMdd` 分区值。前端按有效日期归一化后计算点数，决定是否展示归因、异常检测或趋势预测入口。

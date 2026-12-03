@@ -78,6 +78,7 @@ const TC_TOOL_LABELS: Record<string, string> = {
   propose_analysis: '确认分析参数',
   suggest_dashboard: '生成仪表盘创建卡片',
   suggest_modeling_update: '生成口径维护引导',
+  check_query_dimension: '核查范围取值',
 };
 
 const TC_TOOL_ICONS: Record<string, IconName> = {

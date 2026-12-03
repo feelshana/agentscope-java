@@ -26,8 +26,17 @@ public final class CaliberQueryGate {
 
     private CaliberQueryGate() {}
 
+    public record RegistrationGap(String dimension, String label, String value, boolean caliber) {}
+
     /** Returns the refusal message, or null when the call may run. */
     public static String check(Path published, Map<String, Object> args) {
+        return check(published, args, gap -> {});
+    }
+
+    public static String check(
+            Path published,
+            Map<String, Object> args,
+            java.util.function.Consumer<RegistrationGap> onRegistrationGap) {
         String cube = CaliberList.text(args == null ? null : args.get("cube"));
         if (cube == null || !cube.matches("[A-Za-z0-9_]{1,128}")) return null;
         Map<String, Object> meta =
@@ -70,7 +79,7 @@ public final class CaliberQueryGate {
                     + " 按口径分别列出。可用口径："
                     + String.join("、", names(list))
                     + "。";
-        String scope = scope(cube, list, args);
+        String scope = scope(cube, list, args, onRegistrationGap);
         if (scope != null) return scope;
         List<String> unknown = new ArrayList<>();
         List<String> hints = new ArrayList<>();
@@ -93,6 +102,9 @@ public final class CaliberQueryGate {
             }
         }
         if (unknown.isEmpty()) return null;
+        if (named.size() == 1
+                && list.calibers().stream().noneMatch(c -> c.synonyms().contains(named.get(0))))
+            onRegistrationGap.accept(new RegistrationGap(dimension, "口径", named.get(0), true));
         return "指标 "
                 + cube
                 + " 中没有口径 "
@@ -107,7 +119,11 @@ public final class CaliberQueryGate {
      * spec149 P5: summary and detail rows of a scope dimension coexist, so each one is filtered to
      * values or grouped; listed values are the only ones allowed.
      */
-    private static String scope(String cube, CaliberList list, Map<String, Object> args) {
+    private static String scope(
+            String cube,
+            CaliberList list,
+            Map<String, Object> args,
+            java.util.function.Consumer<RegistrationGap> onRegistrationGap) {
         if (list.scenario().scope().isEmpty()) return null;
         List<String> dimensions = CaliberList.texts(args.get("dimensions"));
         List<String> filters = CaliberList.texts(args.get("filters"));
@@ -141,6 +157,9 @@ public final class CaliberQueryGate {
             if (d.values().isEmpty()) continue;
             for (String v : values)
                 if (!d.values().contains(v)) {
+                    if (values.size() == 1)
+                        onRegistrationGap.accept(
+                                new RegistrationGap(d.name(), CaliberCompiler.label(d), v, false));
                     List<String> near = nearestValues(d.values(), v);
                     return "指标 "
                             + cube
@@ -152,8 +171,7 @@ public final class CaliberQueryGate {
                             + (near.isEmpty()
                                     ? "可选取值：" + String.join("、", d.values())
                                     : "可能对应：" + String.join("、", near))
-                            + "。请用取值原文；对应不上时先向用户确认，确认需在知识库补充该取值或修正错别字时调用"
-                            + " suggest_modeling_update，不要编造页面菜单路径。";
+                            + "。请用取值原文。若一个明确的业务取值未登记，可调用 check_query_dimension 核查该范围维度的实际数据后再判断。";
                 }
         }
         if (missing.isEmpty()) return null;
@@ -265,6 +283,24 @@ public final class CaliberQueryGate {
                 read(published.resolve("cubes").resolve(cube).resolve("metadata.yml"));
         Map<String, Object> props = meta == null ? null : CaliberList.map(meta.get("properties"));
         return props != null && CaliberList.text(props.get(CaliberCompiler.GENERATED_BY)) != null;
+    }
+
+    /** Only published scope dimensions can be probed; the period and caliber stay fixed. */
+    public static CaliberList.Scope scopeDimension(
+            Path published, Object cubeArgument, String dimension) {
+        String cube = CaliberList.text(cubeArgument);
+        if (published == null || cube == null || !cube.matches("[A-Za-z0-9_]{1,128}")) return null;
+        var meta = read(published.resolve("cubes").resolve(cube).resolve("metadata.yml"));
+        var props = meta == null ? null : CaliberList.map(meta.get("properties"));
+        String path =
+                props == null ? null : CaliberList.text(props.get(CaliberCompiler.GENERATED_BY));
+        var list = path == null ? null : list(published, path);
+        return list == null
+                ? null
+                : list.scenario().scope().stream()
+                        .filter(scope -> scope.name().equals(dimension))
+                        .findFirst()
+                        .orElse(null);
     }
 
     /**

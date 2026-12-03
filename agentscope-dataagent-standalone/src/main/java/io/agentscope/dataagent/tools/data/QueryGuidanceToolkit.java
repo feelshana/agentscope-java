@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
+import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.DatasetGroupService;
 import io.agentscope.dataagent.dataset.KnowledgeBaseAccessService;
 import io.agentscope.dataagent.dataset.WrenQueryAccess;
@@ -12,6 +13,8 @@ import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupEntity;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 /**
  * spec155: read-only navigation and semantic maintenance handoff cards for {@code data-agent}.
@@ -22,6 +25,7 @@ public final class QueryGuidanceToolkit {
 
     public static final String SUGGEST_DASHBOARD = "suggest_dashboard";
     public static final String SUGGEST_MODELING_UPDATE = "suggest_modeling_update";
+    public static final String CHECK_QUERY_DIMENSION = "check_query_dimension";
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final int MAX_TITLE = 60;
@@ -90,39 +94,51 @@ public final class QueryGuidanceToolkit {
     }
 
     @Tool(
+            name = CHECK_QUERY_DIMENSION,
+            description =
+                    "本轮问数筛选无记录或明确取值未登记时，核查原查询中一个范围维度的实际取值。平台固定原账期、指标及其他条件，至多核查一次。仅用于核查，不替用户改变口径。")
+    public Mono<String> checkQueryDimension(
+            RuntimeContext context,
+            @ToolParam(name = "dimension", description = "原查询中需要核查的范围字段或维度名") String dimension) {
+        return Mono.fromCallable(
+                        () -> {
+                            var client =
+                                    context == null ? null : context.get(WrenScopedMcpClient.class);
+                            return client == null
+                                    ? "本轮没有可核查的知识库查询。"
+                                    : client.checkDimension(dimension);
+                        })
+                .subscribeOn(Schedulers.boundedElastic())
+                .onErrorResume(DatasetException.class, e -> Mono.just(e.getMessage()))
+                .onErrorReturn("范围取值核查未完成，当前无法确定原因。");
+    }
+
+    @Tool(
             name = SUGGEST_MODELING_UPDATE,
             description =
                     """
-                    当问数遇到当前知识库的口径定义缺失、范围维度取值未登记、登记取值存在错别字（如口径登记值与用户说法不一致）\
-                    或业务规则待补充，需要维护知识库的「口径」或「业务规则」才能准确回答时调用，由页面按当前用户权限展示对应的修改入口或管理员反馈卡片。\
-                    普通查无数据（如某日期确实无记录）、缺少日期条件或 SQL 语法错误不要调用。\
-                    调用后用 1～2 句如实说明差异原因即可，禁止自行编造前端菜单路径或按钮名称。\
+                    用户明确要查询的口径已由本轮发布清单校验确认缺失，或 check_query_dimension 返回 configuration_gap_confirmed=true 时调用。\
+                    平台按实际证据出卡。取值歧义先澄清，空结果、数据覆盖不足、日期缺失、权限或查询失败都不构成配置缺口。\
+                    有卡片时按返回证据说明差异；无证据时说明核查结果或限制。\
                     """)
-    public String suggestModelingUpdate(
-            RuntimeContext context,
-            @ToolParam(
-                            name = "issue_summary",
-                            description = "用一两句业务语言概括需要核对或补充的口径/规则问题，如：渠道范围目前仅登记了「省测渠道」，尚未登记「省侧渠道」")
-                    String issueSummary,
-            @ToolParam(
-                            name = "target",
-                            description = "建议维护的对象：calibers（口径/范围取值）或 rules（业务规则/字段说明），不确定可省略",
-                            required = false)
-                    String target) {
+    public String suggestModelingUpdate(RuntimeContext context) {
         DatasetGroupEntity group = selectedGroup(context);
         if (group == null) {
             return "error: 当前对话未选择知识库，无法生成口径与规则维护引导。";
         }
-        String summary = cap(blankTo(issueSummary, "当前知识库的口径或业务规则需补充核对后再查询"), MAX_SUMMARY);
+        var client = context.get(WrenScopedMcpClient.class);
+        String evidence;
+        try {
+            evidence = client == null ? null : client.maintenanceEvidence(group.getId());
+        } catch (DatasetException e) {
+            evidence = null;
+        }
+        if (evidence == null) return "本轮尚无证据确认口径配置缺口。请根据实际查询结果说明情况，不引导修改口径。";
+        String summary = cap(evidence, MAX_SUMMARY);
         String userId = context == null ? null : context.getUserId();
         boolean canManage = canManage(userId, group);
         boolean caliberMode = group.isCaliberMode();
-        String resolvedTarget =
-                caliberMode
-                        ? "calibers"
-                        : ("calibers".equalsIgnoreCase(target == null ? "" : target.strip())
-                                ? "calibers"
-                                : "rules");
+        String resolvedTarget = caliberMode ? "calibers" : "rules";
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("type", "modeling_handoff");
         out.put("groupId", group.getId());
