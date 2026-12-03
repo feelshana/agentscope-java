@@ -48,13 +48,15 @@ test('modelingHandoffLinks routes caliber vs normal KBs for managers and hides l
     }),
   );
   assert.ok(caliberManager && caliberManager.type === 'modeling_handoff');
-  const calLinks = modelingHandoffLinks(caliberManager);
-  assert.deepEqual(calLinks, {
-    primaryLabel: '前往「口径」核对修改',
-    primaryHref: '/configure/datasets/kb-cal/modeling?asset=calibers&mode=board',
-    chatLabel: '打开建模对话',
-    chatHref: '/configure/datasets/kb-cal/modeling?asset=calibers&mode=chat',
-  });
+  const calLinks = modelingHandoffLinks(caliberManager, '查一下省侧渠道会员数');
+  assert.equal(calLinks?.primaryLabel, '前往「口径」核对修改');
+  assert.equal(calLinks?.primaryHref, '/configure/datasets/kb-cal/modeling?asset=calibers&mode=board');
+  assert.equal(calLinks?.chatLabel, '打开建模对话');
+  assert.ok(calLinks?.chatHref.startsWith('/configure/datasets/kb-cal/modeling?asset=calibers&mode=chat&prompt='));
+  const decodedPrompt = new URLSearchParams(calLinks.chatHref.split('?')[1]).get('prompt');
+  assert.ok(decodedPrompt?.includes('渠道范围尚未登记「省侧渠道」'));
+  assert.ok(decodedPrompt?.includes('原提问：查一下省侧渠道会员数'));
+  assert.ok(decodedPrompt?.includes('我的处理意见是：'));
 
   const normalManager = parseGuidancePayload(
     'suggest_modeling_update',

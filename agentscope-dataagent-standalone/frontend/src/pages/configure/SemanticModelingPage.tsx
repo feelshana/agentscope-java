@@ -141,9 +141,11 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
   // spec093: tables waiting for field screening; null until loaded.
   const screeningPending = !!screening?.some(t => !t.confirmed);
   const preparationKey = `modeling-prepare:${groupId}`;
+  const resumeConversation = params.get('resume') === '1';
   const [setupPhase, setSetupPhase] = useState<'fields' | 'prepare' | null>(() => {
     if (params.get('start') === '1') return 'prepare';
-    if (params.get('mode') === 'board' || explicitTab === 'engineering') return null;
+    if ((group.publishedVersion ?? 0) > 0 && params.get('mode') === 'chat') return null;
+    if (resumeConversation || params.get('mode') === 'board' || explicitTab === 'engineering') return null;
     try { return sessionStorage.getItem(preparationKey) === '1' ? 'prepare' : null; } catch { return null; }
   });
   const [fieldEditor, setFieldEditor] = useState<ScreeningSelection | null>(null);
@@ -152,7 +154,7 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
   const initializingBaseline = useRef(false);
   const [caliberPreparationDone, setCaliberPreparationDone] = useState(false);
   const [startSignal, setStartSignal] = useState(0);
-  const setupFields = explicitTab !== 'engineering' && (((params.get('mode') !== 'board' || setupPhase !== null) && screeningPending) || (screening === null && setupPhase !== null) || setupPhase === 'fields' || fieldEditor !== null);
+  const setupFields = !resumeConversation && explicitTab !== 'engineering' && (((params.get('mode') !== 'board' || setupPhase !== null) && screeningPending) || (screening === null && setupPhase !== null) || setupPhase === 'fields' || fieldEditor !== null);
   const setupActive = setupFields || setupPhase !== null;
   const setupLeaveGuard = useRef<(() => Promise<boolean>) | null>(null);
   const [adjusting, setAdjusting] = useState<string | null>(null);
@@ -312,7 +314,18 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
   }, [groupId, refreshGraph]);
   useEffect(() => {
     if (params.get('start') === '1') setSetupPhase('prepare');
-  }, [params]);
+    else if (resumeConversation) { setSetupPhase(null); setFieldEditor(null); }
+  }, [params, resumeConversation]);
+  useEffect(() => {
+    const prompt = params.get('prompt')?.trim();
+    if (!prompt) return;
+    setPrefill({ id: ++sequence.current, text: prompt.slice(0, 2000) });
+    setParams(previous => {
+      const next = new URLSearchParams(previous);
+      next.delete('prompt');
+      return next;
+    }, { replace: true });
+  }, [params, setParams]);
   // spec105: the guided tour follows what this page really reports.
   useEffect(() => { tourSignal('data-ready', { groupId }); }, [groupId]);
   useEffect(() => { if (screening !== null && !screeningPending) tourSignal('screening-done', { groupId }); }, [screening, screeningPending, groupId]);
@@ -600,6 +613,7 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
     setScreening(tables);
     setConfirmingScreening(false);
     setSetupPhase('prepare');
+    if (hasPublished && params.get('mode') === 'chat') setParams({ asset: 'modeling', start: '1' }, { replace: true });
     try { sessionStorage.setItem(preparationKey, '1'); } catch { /* Resume is optional. */ }
     void refresh();
   };

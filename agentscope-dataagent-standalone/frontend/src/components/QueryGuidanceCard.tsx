@@ -23,16 +23,24 @@ export default function QueryGuidanceCard({
   if (payload.type === 'dashboard_handoff') {
     const createHref = dashboardCreateHref(payload);
     return (
-      <section className="da-guidance-card" aria-label="前往创建仪表盘">
+      <section className="da-guidance-card is-dashboard" aria-label="前往创建仪表盘">
         <div className="da-guidance-head">
           <span className="da-guidance-icon" aria-hidden="true">
             <Icon name="chart" size="sm" />
           </span>
           <div className="da-guidance-title-wrap">
+            <div className="da-guidance-meta-row">
+              <span className="da-guidance-eyebrow">仪表盘工作台</span>
+              {payload.groupName && (
+                <span className="da-guidance-badge" title={payload.groupName}>
+                  <Icon name="book" size="sm" />
+                  <span>{payload.groupName}</span>
+                </span>
+              )}
+            </div>
             <strong>{payload.title}</strong>
-            <span>独立「仪表盘」工作台支持多图表整页布局、自动核查与发布共享</span>
+            <p className="da-guidance-desc">独立工作台支持多图表整页布局、自动校验与发布共享，点击即可自动带入当前知识库与需求。</p>
           </div>
-          {payload.groupName && <span className="da-guidance-badge" title={payload.groupName}>{payload.groupName}</span>}
         </div>
         {payload.highlights && payload.highlights.length > 0 && (
           <ul className="da-guidance-tags" aria-label="建议看板板块">
@@ -42,15 +50,15 @@ export default function QueryGuidanceCard({
         <div className="da-guidance-actions">
           <button
             type="button"
-            className="da-btn da-btn-primary da-btn-sm"
+            className="da-guidance-btn is-primary"
             onClick={() => navigate(createHref)}
           >
-            前往创建仪表盘
+            <span>前往创建仪表盘</span>
             <Icon name="chevron" size="sm" />
           </button>
           <button
             type="button"
-            className="da-btn da-btn-sm"
+            className="da-guidance-btn is-secondary"
             onClick={() => navigate('/dashboards')}
           >
             查看已有看板
@@ -60,7 +68,7 @@ export default function QueryGuidanceCard({
     );
   }
 
-  const links = modelingHandoffLinks(payload);
+  const links = modelingHandoffLinks(payload, userQuestion);
   const openWorkspaceLink = (href: string) => {
     if (!openKnowledgeWorkspace(href)) {
       navigate(href);
@@ -86,14 +94,24 @@ export default function QueryGuidanceCard({
           <Icon name={payload.target === 'calibers' ? 'list' : 'model'} size="sm" />
         </span>
         <div className="da-guidance-title-wrap">
+          <div className="da-guidance-meta-row">
+            <span className="da-guidance-eyebrow">
+              {payload.target === 'calibers' ? '口径配置引导' : '业务规则引导'}
+            </span>
+            {payload.groupName && (
+              <span className="da-guidance-badge" title={payload.groupName}>
+                <Icon name="book" size="sm" />
+                <span>{payload.groupName}</span>
+              </span>
+            )}
+          </div>
           <strong>
             {payload.canManage
               ? payload.target === 'calibers' ? '需核对或补充知识库「口径」配置' : '需核对或补充知识库「业务规则」'
               : '当前口径或取值需由知识库管理员补充'}
           </strong>
-          <span>{payload.issueSummary}</span>
+          <p className="da-guidance-desc">{payload.issueSummary}</p>
         </div>
-        {payload.groupName && <span className="da-guidance-badge" title={payload.groupName}>{payload.groupName}</span>}
       </div>
       {!payload.canManage && (
         <p className="da-guidance-note">
@@ -105,30 +123,30 @@ export default function QueryGuidanceCard({
           <>
             <button
               type="button"
-              className="da-btn da-btn-primary da-btn-sm"
+              className="da-guidance-btn is-primary"
               onClick={() => openWorkspaceLink(links.primaryHref)}
             >
-              {links.primaryLabel}
-              <span aria-hidden="true">↗</span>
+              <span>{links.primaryLabel}</span>
+              <span className="da-guidance-ext" aria-hidden="true">↗</span>
             </button>
             <button
               type="button"
-              className="da-btn da-btn-sm"
+              className="da-guidance-btn is-secondary"
               onClick={() => openWorkspaceLink(links.chatHref)}
             >
               <Icon name="chat" size="sm" />
-              {links.chatLabel}
-              <span aria-hidden="true">↗</span>
+              <span>{links.chatLabel}</span>
+              <span className="da-guidance-ext" aria-hidden="true">↗</span>
             </button>
           </>
         ) : (
           <button
             type="button"
-            className="da-btn da-btn-sm"
+            className="da-guidance-btn is-secondary"
             onClick={() => void copyFeedback()}
           >
             <Icon name={copied ? 'check' : 'copy'} size="sm" />
-            {copied ? '已复制问题说明' : '复制问题说明发给管理员'}
+            <span>{copied ? '已复制问题说明' : '复制问题说明发给管理员'}</span>
           </button>
         )}
       </div>

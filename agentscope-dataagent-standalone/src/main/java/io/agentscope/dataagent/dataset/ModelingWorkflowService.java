@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.springframework.stereotype.Service;
 
 /** Derives the user journey from tenant-owned assets; no independent mutable stage state. */
@@ -61,7 +62,8 @@ public class ModelingWorkflowService {
             List<Blocker> blockers,
             Action nextAction,
             boolean canPublish,
-            List<String> affectedQuestionIds) {}
+            List<String> affectedQuestionIds,
+            List<String> unpublishedDatasetIds) {}
 
     public Workflow snapshot(DatasetScope scope, String groupId) {
         if (scope == null || scope.ownerId() == null || scope.ownerId().isBlank())
@@ -78,11 +80,23 @@ public class ModelingWorkflowService {
         boolean hasData = !datasets.isEmpty();
         boolean hasBaseline = hasData && seeder.hasBaselineModels(groupId, datasets);
         var preview = publisher.preview(groupId);
-        boolean available =
-                hasData
-                        && !group.isModelingPending()
-                        && group.getMdlVersion() > 0
-                        && catalog.load(groupId).isPresent();
+        var published =
+                group.getMdlVersion() > 0
+                        ? catalog.load(groupId)
+                        : Optional.<MdlCatalog.GroupMdl>empty();
+        boolean available = hasData && !group.isModelingPending() && published.isPresent();
+        var unpublishedDatasets =
+                published
+                        .filter(mdl -> mdl.version() == group.getMdlVersion())
+                        .map(
+                                mdl -> {
+                                    var covered = mdl.coveredDatasetIds();
+                                    return datasets.stream()
+                                            .map(dataset -> dataset.getId())
+                                            .filter(id -> !covered.contains(id))
+                                            .toList();
+                                })
+                        .orElse(null);
         List<Change> changes = changes(preview);
         var reviews = questions.list(groupId);
         // spec092: confirmations bind to the question; a model changed since confirmation only
@@ -189,7 +203,8 @@ public class ModelingWorkflowService {
                 blockers,
                 action,
                 hasBaseline && blockers.isEmpty(),
-                affected);
+                affected,
+                unpublishedDatasets);
     }
 
     private static List<Change> changes(MdlTypes.MdlPreview preview) {

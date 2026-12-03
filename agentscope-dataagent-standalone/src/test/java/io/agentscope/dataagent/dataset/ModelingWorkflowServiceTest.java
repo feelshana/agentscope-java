@@ -2,6 +2,7 @@ package io.agentscope.dataagent.dataset;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -65,12 +66,20 @@ class ModelingWorkflowServiceTest {
         when(groups.getGroup("alice", "g")).thenReturn(group);
         when(orders.getId()).thenReturn("orders");
         when(groups.listDatasets("alice", "g")).thenReturn(List.of(orders));
+        publishedSnapshot(1, List.of("orders"));
+        preview(false);
+    }
+
+    private void publishedSnapshot(int version, List<String> datasetIds) {
+        var models =
+                datasetIds.stream()
+                        .map(id -> new MdlCatalog.Model(id, id, null, List.of()))
+                        .toList();
         when(catalog.load("g"))
                 .thenReturn(
                         Optional.of(
                                 new MdlCatalog.GroupMdl(
-                                        "g", "orders", 1, List.of(), List.of(), List.of())));
-        preview(false);
+                                        "g", "orders", version, models, List.of(), List.of())));
     }
 
     private void preview(boolean changed) {
@@ -132,6 +141,30 @@ class ModelingWorkflowServiceTest {
         assertEquals("COMPLETE", state.stage());
         assertEquals("MODEL", state.nextAction().type());
         assertEquals(0, state.questionSummary().total());
+    }
+
+    @Test
+    void unpublishedDatasetsFollowLiveIdsAndTheCurrentPublishedSnapshot() {
+        var customers = mock(DatasetEntity.class);
+        when(customers.getId()).thenReturn("customers");
+        var products = mock(DatasetEntity.class);
+        when(products.getId()).thenReturn("products");
+
+        when(groups.listDatasets("alice", "g")).thenReturn(List.of(orders, customers, products));
+        assertEquals(
+                List.of("customers", "products"),
+                service.snapshot(scope, "g").unpublishedDatasetIds());
+
+        when(groups.listDatasets("alice", "g")).thenReturn(List.of(orders, products));
+        assertEquals(List.of("products"), service.snapshot(scope, "g").unpublishedDatasetIds());
+        when(groups.listDatasets("alice", "g")).thenReturn(List.of(orders));
+        assertEquals(List.of(), service.snapshot(scope, "g").unpublishedDatasetIds());
+
+        when(groups.listDatasets("alice", "g")).thenReturn(List.of(orders, customers, products));
+        group.setMdlVersion(2);
+        assertNull(service.snapshot(scope, "g").unpublishedDatasetIds());
+        publishedSnapshot(2, List.of("orders", "customers", "products"));
+        assertEquals(List.of(), service.snapshot(scope, "g").unpublishedDatasetIds());
     }
 
     @Test

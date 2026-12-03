@@ -400,6 +400,7 @@ class ModelingToolkitTest {
                                         "QUESTION_CONFIRMATION", "sales", "请确认结果")),
                         new ModelingWorkflowService.Action("CONFIRM", "审阅结果", "执行成功仍需确认"),
                         false,
+                        List.of(),
                         List.of());
         when(workflow.snapshot(any(), eq(GROUP))).thenReturn(state);
         var guided =

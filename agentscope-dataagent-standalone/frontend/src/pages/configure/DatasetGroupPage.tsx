@@ -49,6 +49,7 @@ import KnowledgeWorkspaceSettings from './KnowledgeWorkspaceSettings';
 import KnowledgeSourceConnection from './KnowledgeSourceConnection';
 import DatasetDetailPage from './DatasetDetailPage';
 import { datasetPath, knowledgePath, modelingParams, modelingPath, modelingPreparationPath, modelingReviewPath, modelingSection, type KnowledgeModelingHost, type KnowledgeSection, type ModelingHeaderActivity } from './knowledgeWorkspaceRoutes';
+import { hasIncrementalModelingResult } from '../../components/modeling/incrementalModeling';
 import './DatasetGroupPage.css';
 import './SemanticModelingPage.css';
 import '../../detail-surfaces.css';
@@ -483,8 +484,11 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
   const pendingFields = release.screening?.filter(table => !table.confirmed && currentDatasetIds.has(table.datasetId)).length ?? 0;
   const linkedTables = association?.phase === 'done'
     ? association.tables.filter(table => table.status === 'done' && table.datasetId && currentDatasetIds.has(table.datasetId)).length : 0;
-  const continueCaliberSetup = canManage && publishedVersion > 0 && detail?.group.mode === 'CALIBER'
-    && !importing && association?.phase !== 'failed' && (pendingFields > 0 || linkedTables > 0);
+  const caliberKb = detail?.group.mode === 'CALIBER';
+  const unpublishedIds = workflow?.unpublishedDatasetIds;
+  const unpublishedDatasets = detail?.datasets.filter(dataset => unpublishedIds?.includes(dataset.id)) ?? [];
+  const unpublishedDatasetCount = unpublishedIds ? unpublishedDatasets.length : pendingFields || (caliberKb ? linkedTables : 0);
+  const addedDataModeled = hasIncrementalModelingResult(unpublishedDatasets, release.review?.changes ?? [], release.checkedAutoAt);
   useEffect(() => {
     if (importing) setImportHistoryOpen(true);
   }, [importing]);
@@ -563,16 +567,62 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
     void go(`${modelPath}?asset=calibers&mode=board&check=1`);
   };
   const showImport = () => { setImportHistoryOpen(true); select('datasets'); };
+  const openPreparation = () => void go(modelingPreparationPath(groupId));
+  const openModelingResult = () => void go(`${modelPath}?asset=semantic&mode=chat&resume=1`);
+  const addedDataStep = (() => {
+    if (!canManage || importing || singleViewTour || publishedVersion <= 0 || !unpublishedDatasetCount) return null;
+    const title = `已新增 ${unpublishedDatasetCount} 张数据表`;
+    if (release.review?.assistantRunning) return {
+      title, detail: '助手正在完善模型草稿，完成后可以审阅改动。',
+      label: '查看建模进度', action: openModelingResult,
+    };
+    if (release.error) return {
+      title, detail: '建模状态读取失败，请重试后继续。',
+      label: '重试读取状态', action: () => void reloadRelease(),
+    };
+    if (pendingFields) return {
+      title, detail: `还有 ${pendingFields} 张表待确认字段。${caliberKb ? '完成建模准备后，到口径页逐表处理。' : '确认后继续建模，发布新版本后即可用新增表问数。'}`,
+      label: '去确认字段', action: openPreparation,
+    };
+    if (release.assistantAwaiting) return {
+      title, detail: '建模助手还有待确认项。打开本次对话继续处理。',
+      label: '去建模对话确认', action: openModelingResult,
+    };
+    if (decision.blocker?.kind === 'model') return {
+      title, detail: '还有数据表的基础模型待准备。', label: '继续建模', action: openPreparation,
+    };
+    if (decision.blocker?.kind === 'engineering') return {
+      title, detail: '当前模型需要处理校验问题。处理后再审阅并发布。',
+      label: '查看校验问题', action: () => review('checks'),
+    };
+    if (decision.blocker?.kind === 'asset' || decision.blocker?.kind === 'incomplete' || release.confirmations?.length) return {
+      title, detail: '草稿还有待处理项。完成后再审阅并发布。',
+      label: '查看待办', action: () => review('tasks'),
+    };
+    const draftReady = workflow?.draftChanged && (workflow.canPublish || addedDataModeled);
+    if (caliberKb && draftReady && (!release.calibers || decision.blocker?.kind === 'caliber')) return {
+      title, detail: '在口径页逐表起草、核对和验证，完成后再发布。',
+      label: '去口径页', action: () => select('calibers'),
+    };
+    if (draftReady) return {
+      title: `${unpublishedDatasetCount} 张新增表待发布`, detail: '模型草稿已保存。审阅变更后发布，发布时会校验。',
+      label: '审阅并发布', action: () => review(),
+    };
+    return {
+      title, detail: '字段已确认。继续准备并完善模型，发布新版本后即可用新增表问数。',
+      label: '继续建模', action: openPreparation,
+    };
+  })();
   const statusAction = (() => {
     if (detail?.group.deletionPending) return <span className="kbw-flow-status" role="status">正在清理知识库</span>;
     if (activity?.setup || singleViewTour) return null;
     if (activity?.publishing) return <span className="kbw-flow-status" role="status">正在检查并发布…</span>;
     if (canManage && importing) return { label: '正在导入 · 查看进度', action: showImport };
     if (canManage && activity?.assistant === 'awaiting') return {
-      label: '查看助手待处理项', action: release.confirmations?.length ? () => review('tasks') : () => void go(modelPath + '?asset=modeling&mode=chat'),
+      label: '查看助手待处理项', action: release.confirmations?.length ? () => review('tasks') : openModelingResult,
     };
     if (canManage && (activity?.assistant === 'running' || release.review?.assistantRunning)) {
-      return { label: '正在建模 · 查看进度', action: () => void go(modelPath + '?asset=modeling&mode=chat') };
+      return { label: '正在建模 · 查看进度', action: openModelingResult };
     }
     if (preparing) return <span className="kbw-flow-status" role="status" title={preparing}>正在准备问数…</span>;
     if (!canManage) return queryAllowed && queryPreparation === undefined
@@ -581,7 +631,8 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
     if (releaseStatus === 'failed') return { label: '重试读取状态', action: () => { void reloadRelease(); coach.reload(); } };
     if (!fileCount) return { label: '添加数据集', action: () => current === 'datasets' && !datasetId ? openUpload() : select('datasets') };
     if (decision.blocker?.kind === 'data') return { label: '检查数据集', action: () => select('datasets') };
-    if (decision.blocker?.kind === 'model') return { label: '继续建模', action: () => void go(modelingPreparationPath(groupId)) };
+    if (current === 'datasets' && !datasetId && addedDataStep) return { label: addedDataStep.label, action: addedDataStep.action };
+    if (decision.blocker?.kind === 'model') return { label: '继续建模', action: openPreparation };
     if (decision.blocker?.kind === 'incomplete') return { label: '处理未完成视图', action: () => review('tasks'), tone: 'blocked' };
     if (decision.blocker?.kind === 'asset') {
       const target = decision.blocker.target;
@@ -629,7 +680,10 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
       modelingAction={!modelRoute && canManage && fileCount > 0 && (
         <button type="button" className="da-btn da-btn-sm mw-view-switch"
           aria-label="建模对话" title={release.review?.assistantRunning ? '建模助手正在处理' : '打开建模对话'}
-          onClick={() => void go(`${modelPath}?asset=${detail?.group.mode === 'CALIBER' ? 'calibers' : 'semantic'}&mode=chat`)}>
+          onClick={() => {
+            if (addedDataModeled || release.assistantAwaiting || release.review?.assistantRunning) { openModelingResult(); return; }
+            void go(`${modelPath}?asset=${caliberKb ? 'calibers' : 'semantic'}&mode=chat`);
+          }}>
           <Icon name="chat" size="sm" /><span>建模对话</span>
           {release.review?.assistantRunning && <i className="mw-dot" aria-label="建模助手正在处理" />}
         </button>
@@ -720,12 +774,11 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
           ]} />}
         </WorkspaceHeading>
         {error && <div className="kw-alert" role="alert">{error}</div>}
-        {continueCaliberSetup && <section className="kbw-card kbw-data-next" aria-label="新增数据表下一步">
+        {addedDataStep && <section className="kbw-card kbw-data-next" aria-label="新增数据表下一步">
           <span className="kbw-empty-icon"><Icon name="model" size="sm" /></span>
-          <div><h2>{linkedTables ? `已关联 ${linkedTables} 张数据表` : `${pendingFields} 张数据表待确认字段`}</h2>
-            <p>核对新增表的字段、查询范围和业务文档。准备完成后，在口径页逐表起草、核对和验证。</p></div>
-          <button type="button" className="da-btn da-btn-primary" onClick={() => void go(modelingPreparationPath(groupId))}>
-            {pendingFields ? '去确认字段' : '继续准备'}<Icon name="chevron" size="sm" />
+          <div><h2>{addedDataStep.title}</h2><p>{addedDataStep.detail}</p></div>
+          <button type="button" className="da-btn da-btn-primary" onClick={addedDataStep.action}>
+            {addedDataStep.label}<Icon name="chevron" size="sm" />
           </button>
         </section>}
         {canManage && fileCount > 0 && !publishedVersion && !importing && <section className="kbw-card kbw-data-next" aria-label="首次建模下一步">

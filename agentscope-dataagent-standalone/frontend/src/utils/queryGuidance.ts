@@ -90,22 +90,33 @@ export interface ModelingHandoffLinks {
   chatHref: string;
 }
 
-export function modelingHandoffLinks(payload: ModelingHandoffPayload): ModelingHandoffLinks | null {
+export function formatModelingChatPrefill(payload: ModelingHandoffPayload, userQuestion?: string): string {
+  const scope = payload.kbMode === 'CALIBER' || payload.target === 'calibers' ? '口径配置' : '业务规则';
+  const lines = [`问数时遇到${scope}问题，请帮我核对并调整：${payload.issueSummary}`];
+  if (userQuestion && userQuestion.trim()) {
+    lines.push(`原提问：${userQuestion.trim().slice(0, 160)}`);
+  }
+  lines.push('我的处理意见是：');
+  return lines.join('\n');
+}
+
+export function modelingHandoffLinks(payload: ModelingHandoffPayload, userQuestion?: string): ModelingHandoffLinks | null {
   if (!payload.canManage || !payload.groupId) return null;
   const base = modelingPath(payload.groupId);
+  const promptQuery = `&prompt=${encodeURIComponent(formatModelingChatPrefill(payload, userQuestion))}`;
   if (payload.kbMode === 'CALIBER' || payload.target === 'calibers') {
     return {
       primaryLabel: '前往「口径」核对修改',
       primaryHref: `${base}?asset=calibers&mode=board`,
       chatLabel: '打开建模对话',
-      chatHref: `${base}?asset=calibers&mode=chat`,
+      chatHref: `${base}?asset=calibers&mode=chat${promptQuery}`,
     };
   }
   return {
     primaryLabel: '前往「业务规则」修改',
     primaryHref: `${base}?asset=semantic&view=rules&mode=board`,
     chatLabel: '打开建模对话',
-    chatHref: `${base}?asset=semantic&mode=chat`,
+    chatHref: `${base}?asset=semantic&mode=chat${promptQuery}`,
   };
 }
 

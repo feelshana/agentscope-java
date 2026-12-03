@@ -559,6 +559,8 @@ ADOPTED 状态）；文件写入失败则整个采纳中止，DB 不留已采纳
 `ModelingWorkflowController#snapshot` 提供 `GET /api/dataset-groups/{groupId}/modeling/workflow`：principal → modeling-agent RUN 鉴权 → DatasetScope → ownerId 校验，文件/JPA 调用位于 boundedElastic。scope 缺失、会话范围之外或他人知识库均拒绝。工程校验状态是平台文件，agent 不能通过 write_file/patch_file 写入。
 `ModelingWorkflowService#snapshot` 逐表核对映射和基础模型文件。关联中断时，工作台引导继续准备，开始自动建模前通过 `MdlPublicationController#mdlInitialize` 重试生成基础草稿。
 
+已发布的知识库按当前数据集 ID 与发布目录对比，工作流返回未进入发布版本的表。数据集页与页头用同一个增量入口。自动建模产生模型草稿或当前批次的建模对话记录了结构校验通过时，普通问数进入草稿审阅，口径问数继续逐表起草、核对和验证。对话有待确认工具调用时直接恢复本轮对话。发布按钮仍执行完整发布校验。返回或刷新后按当前状态恢复，删除新增表时重新计算范围，发布覆盖全部新增表后收起指引。历史导入记录独立保留。
+
 ### 管理员表同步
 
 全局管理员经 `AdminTableSyncController` 配置单表同步。`TableSyncWorker` 调度任务，`TableSyncTargetStore` 保存目标连接。目标表由人工建表，Python 执行器只向源发送固定 SELECT。按日或按月的任务可在配置 JSON 中保存一个源端等值条件。筛选字段由源表元数据校验，值绑定参数，目标 DDL 只使用勾选列。日期试查用实际筛选条件取所选日期列的至多三条样本。执行器逐期查询匹配行，日期列无索引时查询可能扫描源表。专用目标镜像按业务周期替换，目标行和进度按全量或单个日／月分别事务提交，行数和体积上限也按事务计算。目标表按照既有授权流程关联到知识库。执行边界见 [ADR0154](docs/adr/0154-table-sync-manual-ddl.md)。

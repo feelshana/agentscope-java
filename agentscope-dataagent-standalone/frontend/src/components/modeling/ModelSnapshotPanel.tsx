@@ -6,9 +6,9 @@ import EngineeringDirectory from './EngineeringDirectory';
 import type { EngineeringVersion } from './EngineeringDialog';
 import Icon from '../Icon';
 
-const order = (path: string) => path.startsWith('models/') ? 0 : path === 'relationships.yml' ? 1 : path.startsWith('views/') ? 2 : path.startsWith('cubes/') ? 3 : 4;
+const order = (path: string) => path.startsWith('calibers/') ? 0 : path.startsWith('models/') ? 1 : path === 'relationships.yml' ? 2 : path.startsWith('views/') ? 3 : path.startsWith('cubes/') ? 4 : 5;
 export const fileLanguage = (path: string) => path.endsWith('.sql') ? 'sql' : path.endsWith('.json') ? 'json' : /\.ya?ml$/.test(path) ? 'yaml' : 'text';
-const visible = (path: string) => !path.endsWith('/.gitkeep') && (/^(models|views|cubes|knowledge)\//.test(path) || path === 'relationships.yml');
+const visible = (path: string) => !path.endsWith('/.gitkeep') && (/^(calibers|models|views|cubes|knowledge)\//.test(path) || path === 'relationships.yml');
 type EngineeringFile = { draft?: string; published?: string; status: 'added' | 'removed' | 'modified' | 'unchanged' };
 const labels = { added: '新增', removed: '删除', modified: '修改', unchanged: '无改动' };
 

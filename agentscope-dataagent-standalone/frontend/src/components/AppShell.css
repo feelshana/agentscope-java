@@ -111,8 +111,6 @@
 .rail-account-actions { display: flex; flex-direction: column; gap: 2px; padding-top: 8px; border-top: 1px solid #efedf5; }
 .rail-account-action { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border: 0; border-radius: 7px; background: transparent; color: var(--da-text); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .rail-account-action:hover { background: #f3f2f9; color: var(--da-primary); }
-.rail-account-action.is-danger { color: #b44651; }
-.rail-account-action.is-danger:hover { background: #fff2f3; color: #9f2c39; }
 .rail-collapsed-wrap { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .rail-collapsed-footer { margin-top: auto; padding: 0 0 58px; display: flex; justify-content: center; }
 .rail-account.is-compact { flex: 0 0 auto; }

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   dismissOnboarding, markTipSeen, OnboardingStatus, OnboardingTaskId, OnboardingTipId,
-  refreshOnboarding, reopenOnboarding, resetOnboarding, setHelpOpen, useHelpOpen, useHelpSection, useOnboarding,
+  refreshOnboarding, resetOnboarding, setHelpOpen, useHelpOpen, useHelpSection, useOnboarding,
 } from '../api/onboarding';
 import { forgetTour, resumeTour, startTour, useTour } from '../state/guidedTour';
 import Icon from './Icon';
@@ -267,8 +267,6 @@ function HelpDrawer() {
   const status = useOnboarding();
   const initialSection = useHelpSection();
   const navigate = useNavigate();
-  const tour = useTour();
-  const begin = useBeginTour();
   const dialog = useRef<HTMLDialogElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -286,13 +284,12 @@ function HelpDrawer() {
     }
     return () => element?.close();
   }, [initialSection]);
-  async function changeTasks(reset: boolean) {
+  async function resetTasks() {
     if (busy) return;
-    if (reset && !window.confirm('重置后新手任务回到第一步，可以重新体验一遍。已有的知识库和数据都会保留，也照常可用，只是不再计入新手任务。确定重置吗？')) return;
+    if (!window.confirm('重置后新手任务回到第一步，可以重新体验一遍。已有的知识库和数据都会保留，也照常可用，只是不再计入新手任务。确定重置吗？')) return;
     setBusy(true); setError('');
     try {
-      if (reset) { await resetOnboarding(); forgetTour(); }
-      else await reopenOnboarding();
+      await resetOnboarding(); forgetTour();
       close(); navigate('/chat');
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -317,14 +314,14 @@ function HelpDrawer() {
         <div className="help-segments" aria-label={status ? '已完成 ' + status.completed + ' / 4 步' : '读取任务进度中'}>{steps.map(id => <span key={id} className={done.has(id) ? 'done' : ''} />)}</div>
         <ol className="help-steps">{steps.map(id => <li key={id} className={done.has(id) ? 'done' : id === next ? 'current' : ''}><i />{id === 'publish' ? '建模发布' : id === 'ask' ? '去问数' : id === 'analyze' ? '做分析' : '准备数据'}</li>)}</ol>
         {!status && <p className="help-note">暂未读取到任务进度，<button className="am-text" onClick={() => void refreshOnboarding(true)}>重新加载</button></p>}
-        <div className="help-task-actions"><button className="am-btn primary small" disabled={busy} onClick={() => { close(); begin(); }}>{tour?.paused ? '继续逐步指引' : '开始逐步指引'}<Icon name="chevron" /></button><button className="am-btn small" disabled={busy} onClick={() => void changeTasks(false)}>重新打开新手任务</button><button className="am-text danger" disabled={busy} onClick={() => void changeTasks(true)}>重置新手任务</button></div>
-        <p className="help-note">重新打开会保留已有进度，并从今天起重新计 7 天；重置只重置任务记录，保留已有知识库和数据。</p>
+        <div className="help-task-actions"><button type="button" className="am-btn small" disabled={busy} onClick={() => void resetTasks()}>重置</button></div>
+        <p className="help-note">重置只重置任务记录，保留已有知识库和数据。</p>
         {error && <p className="am-error" role="alert">{error}</p>}
       </section>
       {query && <p className="help-result-count" role="status">找到 {matches.length} 项使用说明</p>}
       {matches.map(section => <section key={section.id} id={'help-' + section.id} className={`help-section${active === section.id && !query ? ' is-active' : ''}`}><header><span className="help-section-icon"><Icon name={section.icon} /></span><h3>{section.title}</h3>{section.path && <button className="am-text help-go" onClick={() => { close(); navigate(section.path!); }}>{section.link}<Icon name="chevron" /></button>}</header><p>{section.body}</p></section>)}
       {!matches.length && <div className="am-feedback">没有找到相关说明，试试“问数”“建模”或“权限”。</div>}
-      <footer className="help-foot"><Icon name="info" /><span>开始逐步指引，可体验创建知识库、上传示例数据到问答分析的完整流程。</span></footer>
+      <footer className="help-foot"><Icon name="info" /><span>按步骤完成新手任务，可体验创建知识库、上传示例数据到问答分析的完整流程。</span></footer>
     </div>
   </dialog>;
 }

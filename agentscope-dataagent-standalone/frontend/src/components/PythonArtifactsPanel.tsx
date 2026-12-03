@@ -35,15 +35,20 @@ export default function PythonArtifactsPanel({ tools, onInspect }: Props) {
   return (
     <button
       type="button"
-      className="da-btn da-btn-sm da-artifact-btn"
+      className="da-artifact-chip is-file da-artifact-btn"
       onClick={() => onInspect?.({ id: '__python_artifacts__', name: 'run_python', pythonTools })}
       title="在右侧栏预览或下载分析文件"
       aria-label="查看分析文件"
       disabled={!onInspect}
     >
-      <Icon name="file" size="sm" />
-      <span>分析文件（{allArtifacts.length} 个文件）</span>
-      <Icon name="chevron" size="sm" />
+      <span className="da-artifact-chip-icon" aria-hidden="true">
+        <Icon name="file" size="sm" />
+      </span>
+      <span className="da-artifact-chip-label">分析文件</span>
+      <span className="da-artifact-chip-meta">{allArtifacts.length} 个文件</span>
+      <span className="da-artifact-chip-tail" aria-hidden="true">
+        <Icon name="chevron" size="sm" />
+      </span>
     </button>
   );
 }

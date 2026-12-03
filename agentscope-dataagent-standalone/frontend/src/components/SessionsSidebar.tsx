@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import Brand, { BrandMark } from './Brand';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ACTIVE_AGENT_ID } from '../api/activeAgent';
-import { apiFetch, clearToken, getEntryOptions, getToken, isAdmin } from '../api/auth';
+import { apiFetch, getToken, isAdmin } from '../api/auth';
 import { InboxEntry, deleteSession, inboxPage } from '../api/sessions';
 import { setHelpOpen } from '../api/onboarding';
 import Icon, { IconName } from './Icon';
@@ -428,7 +428,6 @@ function UserMenu({ username, compact = false }: { username: string; compact?: b
     .then(r => r.ok ? r.json() : null).then(p => { if (!controller.signal.aborted) setProfile(p); }).catch(() => {});
     return () => controller.abort(); }, [username]);
   const location = useLocation();
-  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -443,7 +442,6 @@ function UserMenu({ username, compact = false }: { username: string; compact?: b
   const displayName = profile?.displayName?.trim() || username || '用户';
   const showHandle = !!username && displayName !== username;
   const orgText = [profile?.company?.trim(), profile?.department?.trim()].filter(Boolean).join(' · ');
-  const canLogout = getEntryOptions().passwordLoginEnabled;
   return <div ref={ref} className={`rail-account${compact ? ' is-compact' : ''}`}>
     <button ref={trigger} type="button" className="rail-account-button" onClick={() => setOpen(value => !value)}
       aria-label="查看当前用户" title={compact ? displayName : undefined} aria-expanded={open}>
@@ -463,11 +461,6 @@ function UserMenu({ username, compact = false }: { username: string; compact?: b
         <button type="button" className="rail-account-action" onClick={() => { setOpen(false); setHelpOpen(true); }}>
           <Icon name="book" size="sm" />帮助与引导
         </button>
-        {canLogout && (
-          <button type="button" className="rail-account-action is-danger" onClick={() => { setOpen(false); clearToken(); navigate('/login', { replace: true }); }}>
-            <Icon name="close" size="sm" />退出登录
-          </button>
-        )}
       </div>
     </div>}
   </div>;

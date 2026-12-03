@@ -4,6 +4,7 @@ import { engineeringEntryDisplay, engineeringGroupOf } from '../src/components/m
 import { columnGroupOf } from '../src/components/DatasetReadOnlyTables.tsx';
 
 test('F32: engineering files group by directory and show distinguishing path before filename', () => {
+  assert.equal(engineeringGroupOf('calibers/sync_hhweb_video_vip_more_dimension_d.yml').id, 'calibers');
   assert.equal(engineeringGroupOf('models/用户/metadata.yml').id, 'models');
   assert.equal(engineeringGroupOf('relationships.yml').id, 'relationships');
   assert.equal(engineeringGroupOf('knowledge/calibers/用户.yml').id, 'knowledge');

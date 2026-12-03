@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 
 export interface EngineeringGroupMeta {
-  id: 'models' | 'relationships' | 'views' | 'cubes' | 'knowledge' | 'other';
+  id: 'calibers' | 'models' | 'relationships' | 'views' | 'cubes' | 'knowledge' | 'other';
   label: string;
   prefix: string;
 }
 
 const GROUPS: readonly EngineeringGroupMeta[] = [
+  { id: 'calibers', label: '口径清单 · calibers/', prefix: 'calibers/' },
   { id: 'models', label: '模型 · models/', prefix: 'models/' },
   { id: 'relationships', label: '模型关系', prefix: '' },
   { id: 'views', label: '公共视图 · views/', prefix: 'views/' },
@@ -16,12 +17,13 @@ const GROUPS: readonly EngineeringGroupMeta[] = [
 ];
 
 export function engineeringGroupOf(path: string): EngineeringGroupMeta {
-  if (path.startsWith('models/')) return GROUPS[0];
-  if (path === 'relationships.yml') return GROUPS[1];
-  if (path.startsWith('views/')) return GROUPS[2];
-  if (path.startsWith('cubes/')) return GROUPS[3];
-  if (path.startsWith('knowledge/')) return GROUPS[4];
-  return GROUPS[5];
+  if (path.startsWith('calibers/')) return GROUPS[0];
+  if (path.startsWith('models/')) return GROUPS[1];
+  if (path === 'relationships.yml') return GROUPS[2];
+  if (path.startsWith('views/')) return GROUPS[3];
+  if (path.startsWith('cubes/')) return GROUPS[4];
+  if (path.startsWith('knowledge/')) return GROUPS[5];
+  return GROUPS[6];
 }
 
 /** Path-first label for engineering files so repeated filenames like metadata.yml stay distinguishable. */
