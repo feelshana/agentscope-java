@@ -7,6 +7,7 @@ import Icon from '../../components/Icon';
 import { WorkspaceHeading } from './KnowledgeWorkspaceOverview';
 import type { KnowledgeModelingHost } from './knowledgeWorkspaceRoutes';
 import { datasetPath } from './knowledgeWorkspaceRoutes';
+import { copyText } from '../../utils/clipboard';
 
 export default function KnowledgeWorkspaceSettings({ detail, version, draftObjectCount, workflow, leave, onChanged, onPublish }: {
   detail: GroupDetail;
@@ -137,7 +138,7 @@ export default function KnowledgeWorkspaceSettings({ detail, version, draftObjec
               {group.mode === 'CALIBER' ? '仅按核查验证后的口径清单精准取数 · 创建后不可更改' : '按模型、关系与业务规则自由分析 · 创建后不可更改'}
             </span>
           </dd></div><div><dt>知识库 ID</dt><dd className="kbw-copy-id"><code>{group.id}</code><button type="button" className="kbw-field-link" onClick={async () => {
-            try { await navigator.clipboard.writeText(group.id); setCopyNotice('已复制'); } catch { setCopyNotice('复制失败'); }
+            try { await copyText(group.id); setCopyNotice('已复制'); } catch { setCopyNotice('复制失败'); }
           }}>{copyNotice || '复制'}</button></dd></div><div><dt>创建信息</dt>
             <dd>{[group.createdAt ? new Date(group.createdAt).toLocaleDateString('zh-CN') : '', group.ownerUsername, `${datasets.length} 个数据集`].filter(Boolean).join(' · ')}</dd></div></dl>
           {canManage && (dirty || busy) && <footer className="kbw-settings-inline-save" role="region" aria-label="基本信息保存操作">

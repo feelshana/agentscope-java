@@ -7,6 +7,7 @@ import 'prismjs/components/prism-json';
 import Icon from './Icon';
 import { formatReadableSql } from './formatReadableSql';
 import './ReadableCode.css';
+import { copyText } from '../utils/clipboard';
 
 /** Coloured spans for Prism tokens; shared with the SQL editor so both read the same. */
 export function highlightTokens(value: string | Prism.Token | (string | Prism.Token)[]): ReactNode {
@@ -45,7 +46,7 @@ export default function ReadableCode({ text, language = 'yaml', title = '完整�
       <div className="rc-actions">
         {actions}{modes}
         <button type="button" title={language === 'sql' ? '复制原始内容，保留原始 SQL' : '复制原始内容，保留原文格式'}
-          onClick={() => { void navigator.clipboard.writeText(text).then(() => setCopyStatus('已复制')).catch(() => setCopyStatus('复制失败，请选中文本复制')); }}
+          onClick={() => { void copyText(text).then(() => setCopyStatus('已复制')).catch(() => setCopyStatus('复制失败，请选中文本复制')); }}
           aria-label="复制原始内容"><Icon name="copy" size="sm" /></button>
         {!fill && <button type="button" onClick={() => dialog.current?.showModal()}><Icon name="fit" size="sm" />放大阅读</button>}
       </div>

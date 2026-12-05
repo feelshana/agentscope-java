@@ -1153,6 +1153,11 @@ export default function ModelingChatPanel({
                   </div>
                 )}
               </div>
+              {m.role === 'user' && <div className="mc-user-copy">
+                <CopyAnswerButton label="问题" text={m.intent
+                  ? [m.intent.summary, ...(m.intent.details ?? [])].join('\n')
+                  : m.segments.map(seg => (seg.kind === 'text' ? seg.text : '')).join('')} />
+              </div>}
             </div>
             );
           })}

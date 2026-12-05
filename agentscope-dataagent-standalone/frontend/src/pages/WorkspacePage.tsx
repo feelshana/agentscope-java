@@ -4,6 +4,7 @@ import { summary as fetchSummary, WorkspaceSummary } from '../api/workspace';
 import { KnowledgeBreadcrumb } from '../components/KnowledgeWorkspace';
 import WorkspaceFileTree from '../components/WorkspaceFileTree';
 import WorkspaceEditor from '../components/WorkspaceEditor';
+import { copyText } from '../utils/clipboard';
 
 const pathBar: React.CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 8,
@@ -42,7 +43,7 @@ export default function WorkspacePage() {
   async function copyPath() {
     if (!summary?.workspacePath) return;
     try {
-      await navigator.clipboard.writeText(summary.workspacePath);
+      await copyText(summary.workspacePath);
     } catch {
       // ignore — clipboard unavailable
     }

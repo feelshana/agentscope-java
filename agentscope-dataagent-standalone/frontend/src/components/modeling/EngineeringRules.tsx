@@ -3,6 +3,7 @@ import type { MdlPreview } from '../../api/semanticModeling';
 import Icon from '../Icon';
 import EngineeringDirectory from './EngineeringDirectory';
 import type { EngineeringVersion } from './EngineeringDialog';
+import { copyText } from '../../utils/clipboard';
 
 const sectionLabels: Record<string, string> = {
   'Default filters': '默认过滤', 'Naming conventions': '术语', 'External identifiers': '外部标识',
@@ -21,7 +22,7 @@ export default function EngineeringRules({ preview, version }: { preview: MdlPre
     <EngineeringDirectory paths={files.map(candidate => candidate.path)} current={file.path} onSelect={path => { setSelected(path); setCopyStatus(''); }} />
     <section className="eng-document">
       <div className="eng-filebar"><strong title={file.path}>{file.path}</strong><span className="da-small" aria-live="polite">{copyStatus}</span>
-        <button type="button" className="da-btn da-btn-sm" onClick={() => void navigator.clipboard.writeText(file.content)
+        <button type="button" className="da-btn da-btn-sm" onClick={() => void copyText(file.content)
           .then(() => setCopyStatus('已复制'), () => setCopyStatus('复制失败'))}><Icon name="copy" size="sm" />复制内容</button>
       </div>
       <div key={file.path} className="eng-doc-text" tabIndex={0} aria-label="业务规则正文">

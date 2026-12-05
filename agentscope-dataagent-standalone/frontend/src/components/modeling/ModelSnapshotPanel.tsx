@@ -5,6 +5,7 @@ import ReadableCode from '../ReadableCode';
 import EngineeringDirectory, { engineeringNames } from './EngineeringDirectory';
 import type { EngineeringVersion } from './EngineeringDialog';
 import Icon from '../Icon';
+import { copyText } from '../../utils/clipboard';
 
 const order = (path: string) => path.startsWith('calibers/') ? 0 : path.startsWith('models/') ? 1 : path === 'relationships.yml' ? 2 : path.startsWith('views/') ? 3 : path.startsWith('cubes/') ? 4 : 5;
 export const fileLanguage = (path: string) => path.endsWith('.sql') ? 'sql' : path.endsWith('.json') ? 'json' : /\.ya?ml$/.test(path) ? 'yaml' : 'text';
@@ -82,7 +83,7 @@ export default function ModelSnapshotPanel({ files, loading, version, compare, o
           <div className="eng-filebar"><strong title={path}>{path}</strong>{badge}
             <button className="da-btn da-btn-sm eng-copy" type="button" disabled={file.draft === undefined && file.published === undefined}
               aria-label="复制工程文件" onClick={async () => {
-                try { await navigator.clipboard.writeText(file.draft ?? file.published ?? ''); setCopyState({ path, message: '已复制' }); }
+                try { await copyText(file.draft ?? file.published ?? ''); setCopyState({ path, message: '已复制' }); }
                 catch { setCopyState({ path, message: '复制失败' }); }
               }}><Icon name="copy" size="sm" /></button>{copyState?.path === path && <small role="status">{copyState.message}</small>}</div>
           <div className="eng-compare">

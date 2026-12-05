@@ -307,3 +307,11 @@
   .da-guidance-btn,.da-artifact-chip,.da-artifact-chip-tail { transition:none; }
   .da-guidance-btn:hover,.da-artifact-chip:hover { transform:none; }
 }
+
+/* Copy a question: a small, quiet button under the user's turn, clear on hover or focus. */
+.da-user-meta { display:flex; align-items:center; justify-content:flex-end; gap:6px; flex-wrap:wrap; }
+.mc-user-copy { align-self:flex-end; margin-top:2px; }
+.da-user-meta .answer-action-button, .mc-user-copy .answer-action-button { width:26px; height:26px; opacity:.55; transition:opacity .15s ease; }
+.da-user-meta .answer-action-button .da-icon, .mc-user-copy .answer-action-button .da-icon { width:15px; height:15px; }
+.da-user-turn:hover .da-user-meta .answer-action-button, .da-user-meta .answer-action-button:focus-visible,
+.mc-user-copy .answer-action-button:hover, .mc-user-copy .answer-action-button:focus-visible { opacity:1; }

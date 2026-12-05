@@ -24,6 +24,7 @@ import {
 } from './ruleText';
 import type { RuleItem, RuleSection } from './ruleText';
 import './SemanticWorkbench.css';
+import { copyText } from '../../utils/clipboard';
 
 const CalculatedColumnDialog = lazy(() => import('./CalculatedColumnDialog'));
 
@@ -1327,7 +1328,7 @@ function ModelDrawer({ groupId, model, snapshot, files, baselineFiles, rules, ed
             ...(source !== undefined ? [{ label: '查看 YAML', icon: 'code' as const, onClick: () => openYaml('view') }] : []),
             ...(canEdit && source !== undefined ? [{ label: '编辑 YAML', icon: 'edit' as const, onClick: () => openYaml('edit') }] : []),
             { label: '复制技术名', icon: 'copy', onClick: async () => {
-              try { await navigator.clipboard.writeText(model.name); setCopyStatus('已复制技术名'); }
+              try { await copyText(model.name); setCopyStatus('已复制技术名'); }
               catch { setCopyStatus('复制失败，可选中技术名复制'); }
             } },
             ...(source !== undefined && modelPath && onEngineering ? [{ label: '在工程中打开', icon: 'folder' as const, onClick: () => onEngineering(modelPath) }] : []),

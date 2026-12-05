@@ -9,6 +9,7 @@ import {
   modelingHandoffLinks,
   type QueryGuidancePayload,
 } from '../utils/queryGuidance';
+import { copyText } from '../utils/clipboard';
 
 export default function QueryGuidanceCard({
   payload,
@@ -78,7 +79,7 @@ export default function QueryGuidanceCard({
   const copyFeedback = async () => {
     const text = formatModelingFeedbackText(payload, userQuestion);
     try {
-      await navigator.clipboard.writeText(text);
+      await copyText(text);
       setCopied(true);
       toast('已复制问题说明，可发送给知识库管理员维护发布。');
       window.setTimeout(() => setCopied(false), 2000);

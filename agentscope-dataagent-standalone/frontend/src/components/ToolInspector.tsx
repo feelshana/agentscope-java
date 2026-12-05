@@ -9,6 +9,7 @@ import { toolIcon, type ToolInspectPayload } from './ToolCallBlock';
 import { officialToolName, record, wrenToolLabel } from '../utils/wrenToolPresentation';
 import { decodeToolValue, displayText, inputFields, inspectResult, parseUserToolNote, tableData, valueText } from '../utils/toolInspectorPresentation';
 import './ToolInspector.css';
+import { copyText } from '../utils/clipboard';
 
 const EChartsBlock = lazy(() => import('./EChartsBlock'));
 export interface ToolInspectorProps { tool: ToolInspectPayload; onClose: () => void }
@@ -31,7 +32,7 @@ function CopyButton({ text, label = '复制' }: { text: string; label?: string }
   const [status, setStatus] = useState('');
   useEffect(() => { if (!status) return; const timer = setTimeout(() => setStatus(''), 2500); return () => clearTimeout(timer); }, [status]);
   return <span className="da-ti-copy"><button type="button" disabled={!text} onClick={async () => {
-    try { await navigator.clipboard.writeText(text); setStatus('已复制'); }
+    try { await copyText(text); setStatus('已复制'); }
     catch { setStatus('复制失败，请选择原文复制'); }
   }}>{status === '已复制' ? status : label}</button>{status && status !== '已复制' && <small role="status">{status}</small>}</span>;
 }

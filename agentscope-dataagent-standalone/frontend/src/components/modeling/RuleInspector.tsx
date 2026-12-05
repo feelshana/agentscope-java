@@ -8,6 +8,7 @@ import BusinessDocumentReader from './BusinessDocumentReader';
 import { brokenRefs, canonicalText, filterText, normalizeLegacyTerm, readRule, ruleWorkspaceTitle, rulePath, ruleRefs, SECTIONS, sectionsFor, splitList, termText } from './ruleText';
 import type { RuleItem, RuleKind, RuleSection } from './ruleText';
 import type { SemanticSnapshot } from './semanticSnapshot';
+import { copyText } from '../../utils/clipboard';
 
 function fieldsOf(rule?: RuleItem) {
   return {
@@ -160,7 +161,7 @@ export default function RuleInspector({ groupId, rule, rules, section, snapshot,
   const canOrganize = invalidShape && canEdit;
   const sourceCaption = before ? '与线上对照' : '草稿变更';
   const copy = async () => {
-    try { await navigator.clipboard.writeText(text); setCopyStatus('已复制'); }
+    try { await copyText(text); setCopyStatus('已复制'); }
     catch { setCopyStatus('复制失败'); }
   };
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import Markdown from './Markdown';
 import { parseWrenResult, record } from '../utils/wrenToolPresentation';
 import './WrenToolResult.css';
+import { copyText } from '../utils/clipboard';
 
 const LABELS: Record<string, string> = {
   name: '名称', base_object: '基础模型 / 视图', measures: '指标', dimensions: '维度',
@@ -108,7 +109,7 @@ export default function WrenToolResult({ result }: { result: string }) {
     </>}
     <details className="da-wren-raw"><summary>查看原始结果</summary>
       <button type="button" className="da-wren-more" onClick={async () => {
-        try { await navigator.clipboard.writeText(result); setCopied(true); setCopyFailed(false); }
+        try { await copyText(result); setCopied(true); setCopyFailed(false); }
         catch { setCopyFailed(true); }
       }}>{copied ? '已复制' : '复制原文'}</button>
       {copyFailed && <span role="status">复制失败，请选择下方原文复制。</span>}
