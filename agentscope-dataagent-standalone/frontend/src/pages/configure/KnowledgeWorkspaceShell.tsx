@@ -92,7 +92,7 @@ export default function KnowledgeWorkspaceShell({ detail, version, draftCount, c
   useEffect(() => {
     if (!group?.name) return;
     const previous = document.title;
-    document.title = `${group.name} · 知识库`;
+    document.title = `${group.name} · 分析主题`;
     return () => { document.title = previous; };
   }, [group?.name]);
   const row = (id: KnowledgeSection, label: string, dim = false) => (
@@ -106,9 +106,9 @@ export default function KnowledgeWorkspaceShell({ detail, version, draftCount, c
   return <div className="kbw" data-mode={isCaliber ? 'caliber' : 'normal'}>
     <header className="kbw-header">
       <div className="kbw-identity">
-        <button ref={trigger} type="button" className="kbw-mobile-trigger da-btn" aria-label="知识库目录" aria-expanded={menu} aria-controls="kbw-directory" onClick={() => setMenu(value => !value)}><Icon name="menu" size="sm" /></button>
-        <nav className="kbw-crumb" aria-label="知识库位置">
-          <button type="button" onClick={onLibrary}><Icon name="chevron" size="sm" />知识库</button><span aria-hidden="true">/</span>
+        <button ref={trigger} type="button" className="kbw-mobile-trigger da-btn" aria-label="分析主题目录" aria-expanded={menu} aria-controls="kbw-directory" onClick={() => setMenu(value => !value)}><Icon name="menu" size="sm" /></button>
+        <nav className="kbw-crumb" aria-label="分析主题位置">
+          <button type="button" onClick={onLibrary}><Icon name="chevron" size="sm" />分析主题</button><span aria-hidden="true">/</span>
           <strong title={group?.name}>{group?.name ?? '加载中…'}</strong>
         </nav>
         {group && <span className="kbw-mode-badge" data-mode={isCaliber ? 'caliber' : 'normal'}
@@ -127,8 +127,8 @@ export default function KnowledgeWorkspaceShell({ detail, version, draftCount, c
         {queryAction}
       </div>
     </header>
-    {menu && <button type="button" tabIndex={-1} aria-label="关闭知识库目录" className="kbw-backdrop" onClick={() => setMenu(false)} />}
-    <aside ref={drawer} className={`kbw-sidebar${menu ? ' is-open' : ''}`} id="kbw-directory" aria-label="知识库目录"
+    {menu && <button type="button" tabIndex={-1} aria-label="关闭分析主题目录" className="kbw-backdrop" onClick={() => setMenu(false)} />}
+    <aside ref={drawer} className={`kbw-sidebar${menu ? ' is-open' : ''}`} id="kbw-directory" aria-label="分析主题目录"
       onKeyDown={event => { if (menu && event.key === 'Escape') { event.stopPropagation(); setMenu(false); trigger.current?.focus(); } }}>
       <nav className="kbw-nav" aria-label="工作区功能">
         <div className="kbw-nav-group"><h2>工作区</h2>{row('overview', '概览')}</div>

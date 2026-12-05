@@ -51,7 +51,7 @@ export default function AdministratorPicker({ admins, close, grant }: {
       })}</fieldset>
         : <p className="am-feedback">{!term.trim() ? '输入姓名或账号，搜索结果会自动显示。' : items.length ? '匹配用户已拥有全局管理员权限。' : error ? '搜索未完成，请重试。' : '没有找到匹配用户，请尝试完整账号。'}</p>}
     </div>
-    <div className="am-grant-note"><Icon name="shield" /><span>{selected ? `将授予 ${selected.displayName || selected.username}（${selected.username}）全局管理权限。` : '添加前请确认对方职责范围。'} 管理员可管理全部知识库、维护权限并查看用户对话历史。</span></div>
+    <div className="am-grant-note"><Icon name="shield" /><span>{selected ? `将授予 ${selected.displayName || selected.username}（${selected.username}）全局管理权限。` : '添加前请确认对方职责范围。'} 管理员可管理全部分析主题、维护权限并查看用户对话历史。</span></div>
     {error && <p className="am-error" role="alert">{error}</p>}
     <footer className="am-dialog-foot"><button className="am-btn" disabled={busy} onClick={close}>取消</button><button className="am-btn primary" disabled={!selected || busy} onClick={() => void submit()}>{busy ? '正在添加…' : '确认添加管理员'}</button></footer>
   </dialog>;

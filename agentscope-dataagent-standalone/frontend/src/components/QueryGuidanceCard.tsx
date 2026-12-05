@@ -40,7 +40,7 @@ export default function QueryGuidanceCard({
               )}
             </div>
             <strong>{payload.title}</strong>
-            <p className="da-guidance-desc">独立工作台支持多图表整页布局、自动校验与发布共享，点击即可自动带入当前知识库与需求。</p>
+            <p className="da-guidance-desc">独立工作台支持多图表整页布局、自动校验与发布共享，点击即可自动带入当前分析主题与需求。</p>
           </div>
         </div>
         {payload.highlights && payload.highlights.length > 0 && (
@@ -81,7 +81,7 @@ export default function QueryGuidanceCard({
     try {
       await copyText(text);
       setCopied(true);
-      toast('已复制问题说明，可发送给知识库管理员维护发布。');
+      toast('已复制问题说明，可发送给分析主题管理员维护发布。');
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
       toast('复制失败，请手动选中文字复制。');
@@ -108,15 +108,15 @@ export default function QueryGuidanceCard({
           </div>
           <strong>
             {payload.canManage
-              ? payload.target === 'calibers' ? '需核对或补充知识库「口径」配置' : '需核对或补充知识库「业务规则」'
-              : '当前口径或取值需由知识库管理员补充'}
+              ? payload.target === 'calibers' ? '需核对或补充分析主题「口径」配置' : '需核对或补充分析主题「业务规则」'
+              : '当前口径或取值需由分析主题管理员补充'}
           </strong>
           <p className="da-guidance-desc">{payload.issueSummary}</p>
         </div>
       </div>
       {!payload.canManage && (
         <p className="da-guidance-note">
-          当前账号拥有该知识库的问数权限；口径清单与业务规则由知识库管理员维护并发布后生效。
+          当前账号拥有该分析主题的问数权限；口径清单与业务规则由分析主题管理员维护并发布后生效。
         </p>
       )}
       <div className="da-guidance-actions">

@@ -30,7 +30,7 @@ export function friendlyError(raw: string, context: ErrorContext, secrets: strin
   } else if (/(?:status\s+402\b|http\s*[:/]?\s*402\b|insufficient[_ ]?balance|余额不足|额度不足)/i.test(detail)) {
     summary = '模型服务额度不足'; action = '当前模型接口余额或配额不足，已有草稿未受损。充值或切换模型后可重试。';
   } else if (/(?:(?:http|请求失败)\s*[:：/]?\s*403\b|forbidden|权限不足|没有.*权限|无权|permission denied)/i.test(detail)) {
-    summary = '当前账号没有访问权限'; action = '请联系知识库或数据源管理员确认授权。';
+    summary = '当前账号没有访问权限'; action = '请联系分析主题或数据源管理员确认授权。';
   } else if (context === 'datasource' && /access denied|password authentication failed|authentication failed|密码.*错误|认证失败/i.test(detail)) {
     summary = '数据库拒绝了登录'; action = '请核对用户名、密码，以及数据库对应用服务器的连接授权。';
   } else if (context === 'datasource' && /communications link failure|connection refused|no route to host|unknownhost|unknown host|connect.*timed? ?out|连接.*(?:拒绝|超时|失败)|无法连接/i.test(detail)) {

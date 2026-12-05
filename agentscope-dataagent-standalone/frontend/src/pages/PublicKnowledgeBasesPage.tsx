@@ -65,37 +65,37 @@ export default function PublicKnowledgeBasesPage() {
   const loading = !data && !error;
 
   return <div className="kw-page am-page pkb-page">
-    <KnowledgeBreadcrumb items={[{ label: '更多', to: '/more' }, { label: '公共知识库' }]} />
+    <KnowledgeBreadcrumb items={[{ label: '更多', to: '/more' }, { label: '公共分析主题' }]} />
     <div className="kw-scroll"><div className="am-content">
       <header className="am-page-head">
         <div>
-          <h1>公共知识库</h1>
-          <p>设置全体已登录用户（包括未来新增用户）默认可使用的知识库。</p>
-          <p>示例库默认从管理员的问数选库和知识库列表隐藏。可置顶一个已发布、可用的非示例库。有问数权限的用户新建对话时优先选中它，管理员的问数下拉将它排在首位。</p>
+          <h1>公共分析主题</h1>
+          <p>设置全体已登录用户（包括未来新增用户）默认可使用的分析主题。</p>
+          <p>示例库默认从管理员的问数选库和分析主题列表隐藏。可置顶一个已发布、可用的非示例库。有问数权限的用户新建对话时优先选中它，管理员的问数下拉将它排在首位。</p>
         </div>
       </header>
       {error && <p className="am-error" role="alert">{error} <button type="button" className="am-text" onClick={() => setRevision(n => n + 1)}>重试</button></p>}
       {notice && <p className="am-notice" role="status">{notice}</p>}
-      <section className="am-card am-list-card" aria-label="公共知识库列表" aria-busy={loading}>
+      <section className="am-card am-list-card" aria-label="公共分析主题列表" aria-busy={loading}>
         <div className="am-list-toolbar">
           <label className="am-search">
             <Icon name="search" size="sm" />
             <input
               type="search"
-              aria-label="搜索知识库"
-              placeholder="搜索知识库名称"
+              aria-label="搜索分析主题"
+              placeholder="搜索分析主题名称"
               disabled={busy}
               value={search}
               onChange={e => { setSearch(e.target.value); setPage(0); setConfirming(null); setError(''); }}
             />
           </label>
-          <span className="am-count">{data ? `共 ${total} 个知识库` : '—'}</span>
+          <span className="am-count">{data ? `共 ${total} 个分析主题` : '—'}</span>
           <button
             type="button"
             className="am-close"
             disabled={loading || busy}
-            aria-label="刷新知识库列表"
-            title="刷新知识库列表"
+            aria-label="刷新分析主题列表"
+            title="刷新分析主题列表"
             onClick={() => setRevision(n => n + 1)}
           >
             <Icon name="refresh" size="sm" />
@@ -105,7 +105,7 @@ export default function PublicKnowledgeBasesPage() {
           <table className="am-table pkb-table">
             <thead>
               <tr>
-                <th>知识库</th>
+                <th>分析主题</th>
                 <th>已发布版本</th>
                 <th>开放范围</th>
                 <th>问数展示</th>
@@ -143,7 +143,7 @@ export default function PublicKnowledgeBasesPage() {
                         type="button"
                         className="am-btn small"
                         disabled={busy || (!item.publicQuery && !item.publishedVersion)}
-                        title={!item.publicQuery && !item.publishedVersion ? '需先发布知识库后再开放全员使用' : undefined}
+                        title={!item.publicQuery && !item.publishedVersion ? '需先发布分析主题后再开放全员使用' : undefined}
                         onClick={() => { setError(''); setNotice(''); setConfirming(isConfirming ? null : item); }}
                       >
                         {item.publicQuery ? '取消全员使用' : '设为全员使用'}
@@ -189,8 +189,8 @@ export default function PublicKnowledgeBasesPage() {
             </tbody>
           </table>
         </div>
-        {loading && <div className="am-feedback" role="status">正在加载知识库…</div>}
-        {data && !data.items.length && <div className="am-feedback" role="status">{search.trim() ? '没有匹配的知识库，试试其他关键词。' : '暂无可配置的知识库。'}</div>}
+        {loading && <div className="am-feedback" role="status">正在加载分析主题…</div>}
+        {data && !data.items.length && <div className="am-feedback" role="status">{search.trim() ? '没有匹配的分析主题，试试其他关键词。' : '暂无可配置的分析主题。'}</div>}
         <footer className="am-list-foot pkb-foot">
           <span className="pkb-foot-note">
             <Icon name="info" size="sm" />

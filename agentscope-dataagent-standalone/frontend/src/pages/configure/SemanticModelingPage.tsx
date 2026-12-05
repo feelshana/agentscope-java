@@ -678,8 +678,8 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
       if (!workflow) return '草稿状态尚未就绪，请稍后再试。';
       setReviewDraftSignal(n => n + 1);
       return phase === 'CONFIRMED'
-        ? '已打开知识库草稿检查。请核对本次发布的改动，再确认发布。'
-        : '已打开知识库草稿检查。这道题仍待验收，确认后才可随草稿发布。';
+        ? '已打开分析主题草稿检查。请核对本次发布的改动，再确认发布。'
+        : '已打开分析主题草稿检查。这道题仍待验收，确认后才可随草稿发布。';
     }
     if (intent?.action === 'CONFIRM_SQL') {
       if (!comparingCoach || coachSelection !== id) {

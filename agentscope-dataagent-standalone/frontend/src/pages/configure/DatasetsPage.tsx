@@ -91,7 +91,7 @@ function FilterDropdown<T extends string>({ label, value, options, onChange }: {
   </div>;
 }
 
-const TOUR_GROUP_NAME = '我的第一个知识库';
+const TOUR_GROUP_NAME = '我的第一个分析主题';
 const PAGE_SIZE = 20;
 const PERMISSIONS = [
   ['all', '全部'],
@@ -215,7 +215,7 @@ export default function DatasetsPage() {
     if (creating.current) return;
     const trimmed = name.trim();
     if (!trimmed) {
-      setNameError('请输入知识库名称');
+      setNameError('请输入分析主题名称');
       setFormError(null);
       nameInputRef.current?.focus();
       return;
@@ -241,7 +241,7 @@ export default function DatasetsPage() {
       setFormOpen(false);
       setName('');
       setDescription('');
-      toast(editGroup ? '知识库已更新' : '知识库已创建', 'success');
+      toast(editGroup ? '分析主题已更新' : '分析主题已创建', 'success');
       await refresh();
       if (!editGroup) { tourSignal('kb-created', { groupId: g.id }); navigate(`${knowledgePath(g.id)}?section=datasets`); }
     } catch (e) {
@@ -259,11 +259,11 @@ export default function DatasetsPage() {
 
   async function handleDelete(id: string, ev?: React.MouseEvent) {
     ev?.stopPropagation();
-    if (!window.confirm('删除该知识库？将停止相关执行，清理导入数据表、建模文件和库内配置。外部数据库原表、历史回答及附件保留。')) return;
+    if (!window.confirm('删除该分析主题？将停止相关执行，清理导入数据表、建模文件和库内配置。外部数据库原表、历史回答及附件保留。')) return;
     setBusy(true);
     try {
       await deleteGroup(id);
-      toast('知识库已删除', 'success');
+      toast('分析主题已删除', 'success');
       await refresh();
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
@@ -321,23 +321,23 @@ export default function DatasetsPage() {
   };
   return (
     <div className="kw-page workspace-overview kb-library">
-      <KnowledgeBreadcrumb items={[{ label: '返回对话', to: '/chat' }, { label: '知识库' }]} />
+      <KnowledgeBreadcrumb items={[{ label: '返回对话', to: '/chat' }, { label: '分析主题' }]} />
       <div className="kw-scroll"><div className="kw-content">
         <div className="kw-pagehead">
-          <div className="kw-heading"><h1>知识库</h1><p>管理业务数据，选择知识库开始问数。</p></div>
+          <div className="kw-heading"><h1>分析主题</h1><p>管理业务数据，选择分析主题开始问数。</p></div>
           <div className="kw-actions">
             <button className="da-btn" onClick={() => navigate('/configure/datasources')}><Icon name="database" size="sm" />数据源管理</button>
-            <button className="da-btn da-btn-primary" onClick={openCreate} disabled={busy}><Icon name="plus" size="sm" />创建知识库</button>
+            <button className="da-btn da-btn-primary" onClick={openCreate} disabled={busy}><Icon name="plus" size="sm" />创建分析主题</button>
           </div>
         </div>
         {error && <div className="kw-alert" role="alert">{error}<button className="da-btn da-btn-sm" onClick={refresh}>重试</button></div>}
         <div className="kw-toolbar">
           <label className="kw-search">
             <Icon name="search" size="sm" />
-            <input type="search" aria-label="搜索知识库" placeholder="搜索知识库名称或说明…" maxLength={100}
+            <input type="search" aria-label="搜索分析主题" placeholder="搜索分析主题名称或说明…" maxLength={100}
               value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} />
           </label>
-          <div className="kb-permission-filter" role="group" aria-label="按知识库权限筛选">
+          <div className="kb-permission-filter" role="group" aria-label="按分析主题权限筛选">
             {PERMISSIONS.map(([value, label]) => (
               <button key={value} type="button" aria-pressed={permission === value}
                 onClick={() => { setPermission(value); setPage(0); }}>
@@ -362,7 +362,7 @@ export default function DatasetsPage() {
               onChange={next => { setModeFilter(next); setPage(0); }}
             />
             <FilterDropdown
-              label="按知识库状态筛选"
+              label="按分析主题状态筛选"
               value={status}
               options={[
                 { value: 'all', label: '状态 · 全部' },
@@ -371,7 +371,7 @@ export default function DatasetsPage() {
               onChange={next => { setStatus(next); setPage(0); }}
             />
             <FilterDropdown
-              label="知识库排序"
+              label="分析主题排序"
               value={sort}
               options={[
                 { value: 'date', label: '最近创建' },
@@ -379,13 +379,13 @@ export default function DatasetsPage() {
               ]}
               onChange={next => { setSort(next); setPage(0); }}
             />
-            <div className="kw-viewtoggle" role="group" aria-label="知识库视图">
+            <div className="kw-viewtoggle" role="group" aria-label="分析主题视图">
               <button type="button" aria-label="卡片视图" aria-pressed={viewMode === 'grid'} onClick={() => setViewMode('grid')}><Icon name="table" size="sm" /></button>
               <button type="button" aria-label="列表视图" aria-pressed={viewMode === 'rows'} onClick={() => setViewMode('rows')}><Icon name="list" size="sm" /></button>
             </div>
           </div>
         </div>
-        <p className="kb-result-count" role="status">{loading ? '加载中…' : error ? null : <>共 <strong>{total}</strong> 个知识库</>}</p>
+        <p className="kb-result-count" role="status">{loading ? '加载中…' : error ? null : <>共 <strong>{total}</strong> 个分析主题</>}</p>
         <div className={viewMode === 'grid' ? 'kw-grid kb-grid' : 'kw-rows kb-list'}
           hidden={!loading && !total && !showCreateCard}>
           {loading && [0, 1, 2, 3].map(i => <div key={i} className="kw-card kb-card kb-skeleton" aria-hidden="true"><div className="da-skeleton da-skeleton-line" /><div className="da-skeleton da-skeleton-line" style={{ marginTop: 20 }} /></div>)}
@@ -437,7 +437,7 @@ export default function DatasetsPage() {
                 { label: '查看详情', icon: 'book', disabled: g.deletionPending, onClick: () => openCard(g) },
                 { label: '编辑名称和说明', icon: 'edit', disabled: busy || g.deletionPending, onClick: () => openEdit(g) },
                 { label: '成员与权限', icon: 'user', disabled: g.deletionPending, onClick: () => setMemberGroup(g) },
-                { label: g.deletionPending ? '重试删除' : '删除知识库', icon: 'trash', danger: true, disabled: busy, onClick: () => void handleDelete(g.id) },
+                { label: g.deletionPending ? '重试删除' : '删除分析主题', icon: 'trash', danger: true, disabled: busy, onClick: () => void handleDelete(g.id) },
                 ] : [{ label: '查看详情', icon: 'book', disabled: g.deletionPending, onClick: () => openCard(g) }]} />
               </div>
             </div>
@@ -463,7 +463,7 @@ export default function DatasetsPage() {
                 <button type="button" className="kb-ask"
                   aria-label={preparing ? `${action.label}：${g.name}` : `基于${g.name}提问`}
                   disabled={!preparing && !g.canQuery}
-                  title={!preparing && !g.canQuery ? '当前知识库暂不可提问' : undefined}
+                  title={!preparing && !g.canQuery ? '当前分析主题暂不可提问' : undefined}
                   onClick={e => { e.stopPropagation(); navigate(action.path); }}>
                   <Icon name={action.icon} size="sm" />{action.label}
                 </button>
@@ -474,17 +474,17 @@ export default function DatasetsPage() {
           {showCreateCard && <button type="button" className="kw-card kb-card kb-create-card"
             aria-labelledby="kb-create-card-label" aria-describedby="kb-create-card-hint" onClick={openCreate} disabled={busy}>
             <span className="kb-create-card-icon"><Icon name="plus" /></span>
-            <strong id="kb-create-card-label">创建知识库</strong>
+            <strong id="kb-create-card-label">创建分析主题</strong>
             <small id="kb-create-card-hint">上传 Excel / CSV，或连接数据库</small>
           </button>}
         </div>
         {!loading && !error && !total && !showCreateCard && (
           <div className="kw-empty kb-empty">
             {hasFilters ? <>
-              <strong>没有匹配的知识库</strong>
+              <strong>没有匹配的分析主题</strong>
               <p>换个关键词，或清除筛选条件。</p>
               <button type="button" className="da-btn" onClick={clearFilters}>清除筛选</button>
-            </> : <EmptyIllustration variant="table" caption="还没有知识库，点击「创建知识库」开始" />}
+            </> : <EmptyIllustration variant="table" caption="还没有分析主题，点击「创建分析主题」开始" />}
           </div>
         )}
         {!loading && pages > 1 && <div className="kw-pagination"><span>每页 {PAGE_SIZE} 个</span><span className="kw-spacer" />
@@ -500,7 +500,7 @@ export default function DatasetsPage() {
             style={{ width: editGroup ? 'min(520px, 92vw)' : 'min(760px, 94vw)' }} onClick={e => e.stopPropagation()}>
             <div className="da-modal-head">
               <div className="kb-modal-heading">
-                <div id="kb-modal-title" className="da-modal-title">{editGroup ? '编辑知识库' : '创建知识库'}</div>
+                <div id="kb-modal-title" className="da-modal-title">{editGroup ? '编辑分析主题' : '创建分析主题'}</div>
                 {!editGroup && <p className="kb-modal-subtitle">根据你的数据形态选择问数方式</p>}
               </div>
               <button type="button" className="kb-modal-close" aria-label="关闭弹窗" disabled={busy} onClick={() => setFormOpen(false)}>
@@ -510,7 +510,7 @@ export default function DatasetsPage() {
             <div className="da-modal-body">
               {formError && <div id="create-kb-error" role="alert" className="kb-form-error">{formError}</div>}
               <div className="da-form-grid">
-                <label className="da-label" htmlFor="create-kb-name">知识库名称 *</label>
+                <label className="da-label" htmlFor="create-kb-name">分析主题名称 *</label>
                 <div>
                   <input
                     ref={nameInputRef}
@@ -522,7 +522,7 @@ export default function DatasetsPage() {
                     aria-invalid={!!nameError}
                     aria-describedby={nameError ? 'create-kb-name-error' : undefined}
                     onChange={e => { setName(e.target.value); setNameError(null); setFormError(null); }}
-                    placeholder="请输入知识库名称"
+                    placeholder="请输入分析主题名称"
                   />
                   {nameError ? (
                     <div id="create-kb-name-error" role="alert" className="kb-field-error">{nameError}</div>
@@ -541,7 +541,7 @@ export default function DatasetsPage() {
                     style={{ minHeight: 72, resize: 'vertical' }}
                     value={description}
                     onChange={e => { setDescription(e.target.value); setFormError(null); }}
-                    placeholder="简述知识库涵盖的业务域与适用场景（可选）"
+                    placeholder="简述分析主题涵盖的业务域与适用场景（可选）"
                   />
                   <div className="da-small" style={{ marginTop: 4 }}>
                     限制 1000 个字符
@@ -594,7 +594,7 @@ export default function DatasetsPage() {
               </button>
               <button className={`da-btn da-btn-primary${!editGroup && mode === 'CALIBER' ? ' kb-btn-caliber' : ''}`}
                 data-tour="kb-create" onClick={handleSave} disabled={busy}>
-                {busy ? '保存中…' : editGroup ? '保存' : mode === 'CALIBER' ? '创建口径问数知识库' : '创建普通问数知识库'}
+                {busy ? '保存中…' : editGroup ? '保存' : mode === 'CALIBER' ? '创建口径问数分析主题' : '创建普通问数分析主题'}
               </button>
             </div>
           </div>

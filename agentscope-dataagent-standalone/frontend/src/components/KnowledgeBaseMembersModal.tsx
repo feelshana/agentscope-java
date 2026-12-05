@@ -202,14 +202,14 @@ export default function KnowledgeBaseMembersModal({ groupId, name, onClose, onCh
   </div>;
 
   if (inline) return <div className="kbw-page kbw-members"><div className="kbw-members-frame">
-    <header className="kbw-page-heading"><div><h1>成员与权限</h1><p>查看谁可以使用这个知识库，以及谁能管理数据和模型。</p></div>
+    <header className="kbw-page-heading"><div><h1>成员与权限</h1><p>查看谁可以使用这个分析主题，以及谁能管理数据和模型。</p></div>
       <div className="kbw-page-actions">{tab === 'members'
         ? <button type="button" className="da-btn" disabled={busy} onClick={() => selectTab('add')}><Icon name="plus" size="sm" />邀请成员</button>
         : <button type="button" className="da-btn" disabled={busy} onClick={() => selectTab('members')}>返回成员</button>}</div>
     </header>
     <div className="kbw-members-layout">
       <section className="kbw-card kbw-members-column">
-        <div className="kbw-card-head"><h2>{tab === 'members' ? '知识库成员' : '邀请成员'}</h2></div>
+        <div className="kbw-card-head"><h2>{tab === 'members' ? '分析主题成员' : '邀请成员'}</h2></div>
         {body}
         {tab === 'members' && members && <footer className="kbw-members-total">共 {total} 位成员</footer>}
       </section>

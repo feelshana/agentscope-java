@@ -5,4 +5,4 @@ export function singleKnowledgeSelection(ids: string[] | undefined, allGroups = 
   return { groupIds: needsSelection ? [] : unique, needsSelection };
 }
 
-export const SINGLE_KNOWLEDGE_NOTICE = '此会话原先选择了多个知识库，请重新选择一个，或明确清空选择进行普通聊天。';
+export const SINGLE_KNOWLEDGE_NOTICE = '此会话原先选择了多个分析主题，请重新选择一个，或明确清空选择进行普通聊天。';

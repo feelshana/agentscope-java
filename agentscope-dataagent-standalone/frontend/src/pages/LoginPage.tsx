@@ -72,7 +72,7 @@ export default function LoginPage() {
               opacity: 0.9,
             }}
           >
-            <li>· 知识库：表格 / 文本随意传，数据知识一起用</li>
+            <li>· 分析主题：表格 / 文本随意传，数据知识一起用</li>
             <li>· 语义模型：统一字段含义与业务口径，问数先查口径</li>
             <li>· 多租户隔离：每人只见自己的数据与知识</li>
           </ul>
@@ -97,7 +97,7 @@ export default function LoginPage() {
           <div>
             <span className="da-eyebrow">Sign in</span>
             <div className="da-page-title" style={{ fontSize: 22 }}>
-              登录红海 DataAgent
+              登录智能分析
             </div>
           </div>
           <div>

@@ -69,7 +69,7 @@ export function parseGuidancePayload(toolName: string, result?: string): QueryGu
       target,
       issueSummary: typeof obj.issueSummary === 'string' && obj.issueSummary.trim()
         ? obj.issueSummary.trim()
-        : '当前知识库的口径或业务规则需核对补充后再查询。',
+        : '当前分析主题的口径或业务规则需核对补充后再查询。',
     };
   }
   return null;

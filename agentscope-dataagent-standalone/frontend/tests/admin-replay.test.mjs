@@ -21,7 +21,7 @@ test('knowledge snapshots preserve names and distinguish ordinary chat from miss
   const label = scope => renderToStaticMarkup(React.createElement(KnowledgeScopeLabel, { scope, showUnknown: true }));
   assert.match(label({ groupIds: ['old'], groupNames: { old: '当时的知识库' }, allGroups: false }), /当时的知识库/);
   assert.match(label({ groupIds: [], groupNames: {}, allGroups: false }), /普通聊天/);
-  assert.match(label(undefined), /知识库未记录/);
+  assert.match(label(undefined), /分析主题未记录/);
 });
 
 test('history image authorization uses only the dedicated endpoint at each deployment prefix', () => {

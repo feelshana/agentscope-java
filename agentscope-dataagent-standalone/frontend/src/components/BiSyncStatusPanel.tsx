@@ -30,7 +30,7 @@ export function BiSyncStatusPanel({ data }: { data: BiSyncStatus }) {
   return <>
     <section className="bi-sync-overview" aria-label="同步概览">
       <div className="bi-sync-overview-title"><span className="bi-sync-mark"><Icon name="database" /></span>
-        <div><h2>BI公共知识库数据</h2><p>7 张业务表 · 基础表每日刷新，日志按进度补齐</p></div>
+        <div><h2>BI公共分析主题数据</h2><p>7 张业务表 · 基础表每日刷新，日志按进度补齐</p></div>
         <span className={`bi-sync-badge ${tone}`}>
           {stateLabels[data.state] || '待核对'}
         </span>

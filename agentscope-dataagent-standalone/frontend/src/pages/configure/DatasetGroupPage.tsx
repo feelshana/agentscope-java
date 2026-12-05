@@ -614,7 +614,7 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
     };
   })();
   const statusAction = (() => {
-    if (detail?.group.deletionPending) return <span className="kbw-flow-status" role="status">正在清理知识库</span>;
+    if (detail?.group.deletionPending) return <span className="kbw-flow-status" role="status">正在清理分析主题</span>;
     if (activity?.setup || singleViewTour) return null;
     if (activity?.publishing) return <span className="kbw-flow-status" role="status">正在检查并发布…</span>;
     if (canManage && importing) return { label: '正在导入 · 查看进度', action: showImport };
@@ -627,7 +627,7 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
     if (preparing) return <span className="kbw-flow-status" role="status" title={preparing}>正在准备问数…</span>;
     if (!canManage) return queryAllowed && queryPreparation === undefined
       ? <span className="kbw-flow-status" role="status">正在读取问数状态…</span> : null;
-    if (releaseStatus === 'loading') return <span className="kbw-flow-status" role="status">正在读取知识库状态…</span>;
+    if (releaseStatus === 'loading') return <span className="kbw-flow-status" role="status">正在读取分析主题状态…</span>;
     if (releaseStatus === 'failed') return { label: '重试读取状态', action: () => { void reloadRelease(); coach.reload(); } };
     if (!fileCount) return { label: '添加数据集', action: () => current === 'datasets' && !datasetId ? openUpload() : select('datasets') };
     if (decision.blocker?.kind === 'data') return { label: '检查数据集', action: () => select('datasets') };
@@ -695,7 +695,7 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
       onLibrary={() => void go('/configure/datasets')}
       onSelect={select} onDataset={openDataset} versionRef={setVersionTarget} actionsRef={setActionsTarget}>
       {error && current !== 'datasets' && <div className="kbw-error kw-alert" role="alert">{error}</div>}
-      {!detail && !error && <div className="kbw-loading" role="status">正在打开知识库…</div>}
+      {!detail && !error && <div className="kbw-loading" role="status">正在打开分析主题…</div>}
       {detail && current === 'overview' && <KnowledgeWorkspaceOverview detail={detail} decision={decision} releaseStatus={releaseStatus}
         calibers={release.calibers} draftFiles={release.review?.changes}
         pendingReviewCount={reviewQuestions.length} pendingConfirmations={release.confirmations?.length ?? 0}
@@ -721,11 +721,11 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
           <p>上传数据文件或关联数据库表后，可以在这里查看模型、关系和业务规则。</p>
           <button type="button" className="da-btn da-btn-primary" onClick={() => select('datasets')}>前往数据集<Icon name="chevron" size="sm" /></button></section>
       </div>}
-      {detail?.group.deletionPending && modelRoute && <div className="kbw-page"><p className="kw-alert" role="status">知识库正在清理。</p>
+      {detail?.group.deletionPending && modelRoute && <div className="kbw-page"><p className="kw-alert" role="status">分析主题正在清理。</p>
         {detail.group.canManage && <button type="button" className="da-btn" onClick={() => select('settings')}>查看删除状态</button>}</div>}
       {detail && current === 'members' && (canManage
         ? <KnowledgeBaseMembersModal key={groupId} groupId={groupId} name={detail.group.name} onChanged={() => void refresh()} inline />
-        : <div className="kbw-page"><WorkspaceHeading title="成员与权限" /><section className="kbw-card kbw-card-pad"><h2>使用权限</h2><p>你可以查看数据集、浏览已发布的语义模型并基于此库提问。联系知识库管理者变更授权。</p></section></div>)}
+        : <div className="kbw-page"><WorkspaceHeading title="成员与权限" /><section className="kbw-card kbw-card-pad"><h2>使用权限</h2><p>你可以查看数据集、浏览已发布的语义模型并基于此库提问。联系分析主题管理者变更授权。</p></section></div>)}
       {detail && current === 'settings' && <KnowledgeWorkspaceSettings key={groupId} detail={detail} version={publishedVersion}
         draftObjectCount={releaseStatus === 'ready' ? decision.objectCount : undefined} workflow={workflow}
         leave={leave} onChanged={refreshDetail}
@@ -870,8 +870,8 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
             </div>
             <div className="kd-empty-aside"><section><h3><Icon name="database" size="sm" />或者关联数据库表</h3><p>连接已有数据源，选择需要分析的表，原始数据保留在数据库中。</p><button className="da-btn" disabled={busy} onClick={openAssociate}>关联数据源<Icon name="chevron" size="sm" /></button><button className="dw-text" onClick={() => navigate('/configure/datasources')}>管理数据源</button></section>
             <section><h3><Icon name="file" size="sm" />没有文件？用示例数据</h3><p>使用内置演示文件，体验从建模到问数的完整过程。</p><button className="da-btn" disabled={busy || sampleBusy} onClick={openUpload}>查看示例数据<Icon name="chevron" size="sm" /></button></section></div>
-          </div> : <div className="kw-empty"><EmptyIllustration variant="table" caption="这个知识库还没有数据" /></div>)}
-          {detail && fileCount > 0 && <div className="kw-tablebox dw-tablebox"><div className="kw-table-scroll"><table className="kw-table dw-table" aria-label="知识库数据集"><thead><tr><th scope="col">数据集</th><th scope="col">来源</th><th scope="col">字段</th><th scope="col">业务说明</th><th scope="col" className="end">操作</th></tr></thead><tbody>
+          </div> : <div className="kw-empty"><EmptyIllustration variant="table" caption="这个分析主题还没有数据" /></div>)}
+          {detail && fileCount > 0 && <div className="kw-tablebox dw-tablebox"><div className="kw-table-scroll"><table className="kw-table dw-table" aria-label="分析主题数据集"><thead><tr><th scope="col">数据集</th><th scope="col">来源</th><th scope="col">字段</th><th scope="col">业务说明</th><th scope="col" className="end">操作</th></tr></thead><tbody>
             {visibleDatasets.map(d => <tr key={d.id}>
               <td><button className="dw-name" title={d.description?.trim() ? `${d.name} · ${d.description.trim()}` : d.name} onClick={() => openDataset(d.id)}><span className="dw-table-icon" aria-hidden="true"><Icon name="table" size="sm" /></span><span className="dw-name-body"><span className="dw-name-row"><span className="dw-name-text">{d.name}</span>{(d.currentVersion ?? 1) > 1 && <span className="kw-badge">v{d.currentVersion}</span>}</span>{d.description?.trim() && <small className="dw-name-desc">{d.description.trim()}</small>}</span></button></td>
               <td><span className="kd-source-badge"><Icon name={d.origin === 'datasource' ? 'database' : 'file'} size="sm" />{d.origin === 'datasource' ? '数据源' : d.origin === 'derived' ? '派生' : '文件'}</span></td>
@@ -882,7 +882,7 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
           </tbody></table></div><div className="kw-tablebottom"><span>{query.trim() ? `找到 ${visibleDatasets.length} 个，共 ${fileCount} 个数据集` : `共 ${fileCount} 个数据集`}</span><span className="dw-table-note"><Icon name="info" size="sm" />{hasUncountedExternalTables ? '外部数据表总行数未统计 · 按需采样，完整数据保留在源库' : '点击名称查看数据与字段'}</span></div></div>}
         </>}
       </div>}
-      {canManage && uploadOpen && <div className="da-modal-overlay" onClick={() => setUploadOpen(false)}><div className="da-modal-shell" style={{ width: 'min(560px, 92vw)' }} onClick={e => e.stopPropagation()}><div className="da-modal-head"><div className="da-modal-title">上传数据文件</div></div><div className="da-modal-body">{error && <div className="kw-alert" role="alert">{error}</div>}<div className="da-dropzone" role="button" tabIndex={0} style={dragOver ? { borderColor: 'var(--da-primary)' } : undefined} onClick={() => fileRef.current?.click()} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }} onDragOver={e => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={e => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); }}><Icon name="upload" /><div style={{ marginTop: 12 }}>点击选择或拖入 Excel / CSV 文件</div><div className="da-small" style={{ marginTop: 8 }}>支持 .xlsx / .xls / .csv；单文件 {uploadPolicy ? uploadPolicy.maxFileBytes / 1024 ** 2 : 50} MB，最多 {uploadPolicy?.maxFiles ?? 10} 个，总计 {uploadPolicy ? uploadPolicy.maxSelectionBytes / 1024 ** 2 : 100} MB</div>{(busy || sheetPickerBusy) && <div className="da-small" style={{ marginTop: 12 }}>{sheetPickerBusy ? '检测工作表…' : '上传并解析中…'}</div>}</div>{!!onboarding?.samples.length && <div className="kw-samples"><strong>没有文件？用示例数据</strong><span className="da-small">系统内置，不用下载，点一下就会导入到这个知识库</span><ul>{onboarding.samples.map(name => <li key={name}><Icon name="file" size="sm" />{name}</li>)}</ul><button type="button" className="da-btn da-btn-primary" data-tour="sample-use" disabled={busy || sampleBusy} onClick={() => void uploadSamples()}>{sampleBusy ? '正在读取示例文件…' : '使用示例文件'}</button></div>}</div><div className="da-modal-foot"><button className="da-btn" onClick={() => setUploadOpen(false)}>关闭</button></div></div></div>}
+      {canManage && uploadOpen && <div className="da-modal-overlay" onClick={() => setUploadOpen(false)}><div className="da-modal-shell" style={{ width: 'min(560px, 92vw)' }} onClick={e => e.stopPropagation()}><div className="da-modal-head"><div className="da-modal-title">上传数据文件</div></div><div className="da-modal-body">{error && <div className="kw-alert" role="alert">{error}</div>}<div className="da-dropzone" role="button" tabIndex={0} style={dragOver ? { borderColor: 'var(--da-primary)' } : undefined} onClick={() => fileRef.current?.click()} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click(); } }} onDragOver={e => { e.preventDefault(); setDragOver(true); }} onDragLeave={() => setDragOver(false)} onDrop={e => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files.length) uploadFiles(e.dataTransfer.files); }}><Icon name="upload" /><div style={{ marginTop: 12 }}>点击选择或拖入 Excel / CSV 文件</div><div className="da-small" style={{ marginTop: 8 }}>支持 .xlsx / .xls / .csv；单文件 {uploadPolicy ? uploadPolicy.maxFileBytes / 1024 ** 2 : 50} MB，最多 {uploadPolicy?.maxFiles ?? 10} 个，总计 {uploadPolicy ? uploadPolicy.maxSelectionBytes / 1024 ** 2 : 100} MB</div>{(busy || sheetPickerBusy) && <div className="da-small" style={{ marginTop: 12 }}>{sheetPickerBusy ? '检测工作表…' : '上传并解析中…'}</div>}</div>{!!onboarding?.samples.length && <div className="kw-samples"><strong>没有文件？用示例数据</strong><span className="da-small">系统内置，不用下载，点一下就会导入到这个分析主题</span><ul>{onboarding.samples.map(name => <li key={name}><Icon name="file" size="sm" />{name}</li>)}</ul><button type="button" className="da-btn da-btn-primary" data-tour="sample-use" disabled={busy || sampleBusy} onClick={() => void uploadSamples()}>{sampleBusy ? '正在读取示例文件…' : '使用示例文件'}</button></div>}</div><div className="da-modal-foot"><button className="da-btn" onClick={() => setUploadOpen(false)}>关闭</button></div></div></div>}
       {canManage && associateOpen && (
         <AssociateTablesModal
           groupId={groupId}

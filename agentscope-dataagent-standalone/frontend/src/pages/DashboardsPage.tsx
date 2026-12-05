@@ -103,8 +103,8 @@ function DashboardWorkbench({ id }: { id: string }) {
   useEffect(() => {
     let disposed = false;
     if (dashboard?.groupId) listGroups().then(groups => {
-      if (!disposed) setGroupName(groups.find(group => group.id === dashboard.groupId)?.name || '当前知识库');
-    }).catch(() => { if (!disposed) setGroupName('当前知识库'); });
+      if (!disposed) setGroupName(groups.find(group => group.id === dashboard.groupId)?.name || '当前分析主题');
+    }).catch(() => { if (!disposed) setGroupName('当前分析主题'); });
     return () => { disposed = true; };
   }, [dashboard?.groupId]);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; active.current?.abort(); }; }, []);
@@ -259,7 +259,7 @@ function DashboardWorkbench({ id }: { id: string }) {
   const publish = async () => {
     if (!dashboard || publishHint || publishing || !confirming || confirming !== dashboard.revision) return;
     setPublishing(true); setError(''); setNotice('');
-    try { setDashboard(await publishDashboard(id, confirming)); setConfirming(null); setNotice('已发布。有此知识库查询权限的成员现在可以查看。'); }
+    try { setDashboard(await publishDashboard(id, confirming)); setConfirming(null); setNotice('已发布。有此分析主题查询权限的成员现在可以查看。'); }
     catch (e) { setConfirming(null); setError(errorText(e)); await reload().catch(err => setError(errorText(err))); }
     finally { setPublishing(false); }
   };
@@ -293,7 +293,7 @@ function DashboardWorkbench({ id }: { id: string }) {
   const needsAttention = dashboard.fileCheck?.status === 'FAILED' || dashboard.fileCheck?.status === 'MODEL_CHANGED' || !!currentReport?.issues.length;
   const canCheck = !!dashboard.html && dashboard.canEdit && !dashboard.verified && dashboard.fileCheck?.status !== 'MODEL_CHANGED';
   const saving = busy ? activity || '正在生成…' : status.kind === 'published' && !published ? '草稿与已发布版一致'
-    : published ? '成员查看页面 · 沿用知识库访问权限' : dashboard.verified ? '草稿已保存 · 修改不会影响已发布版' : '修改仅影响草稿 · 完成文件检查和预览后可发布';
+    : published ? '成员查看页面 · 沿用分析主题访问权限' : dashboard.verified ? '草稿已保存 · 修改不会影响已发布版' : '修改仅影响草稿 · 完成文件检查和预览后可发布';
   return <div style={{ '--dashboard-chat-width': `${chatWidth}px` } as React.CSSProperties} className={`dashboard-workbench${published ? ' viewing' : ''}${collapsed ? ' conversation-collapsed' : ''}${expanded ? ' preview-expanded' : ''} mobile-${mobilePanel}`}>
     <header className="dashboard-workbench-header dashboard-compact-header"><div className="dashboard-header-frame">
       <div className="dashboard-header-main"><ShellNavigationToggle />
@@ -307,7 +307,7 @@ function DashboardWorkbench({ id }: { id: string }) {
       </div>
     </div></header>
     {!published && <div className="dashboard-mobile-panels dashboard-segment" aria-label="工作区切换"><button aria-pressed={mobilePanel === 'chat'} onClick={() => setMobilePanel('chat')}>对话</button><button aria-pressed={mobilePanel === 'preview'} onClick={() => setMobilePanel('preview')}>预览</button></div>}
-    {infoOpen && <DataSourceDialog className="dashboard-dialog" title="看板信息" onClose={() => setInfoOpen(false)}><div className="dashboard-dialog-body dashboard-readonly-info"><dl><dt>看板名称</dt><dd>{dashboard.title}</dd><dt>描述</dt><dd>{dashboard.description?.trim() || '暂无描述'}</dd><dt>知识库</dt><dd>{groupName || '当前知识库'}</dd></dl></div><footer className="dashboard-dialog-foot"><button type="button" className="dashboard-secondary" onClick={() => setInfoOpen(false)}>关闭</button></footer></DataSourceDialog>}
+    {infoOpen && <DataSourceDialog className="dashboard-dialog" title="看板信息" onClose={() => setInfoOpen(false)}><div className="dashboard-dialog-body dashboard-readonly-info"><dl><dt>看板名称</dt><dd>{dashboard.title}</dd><dt>描述</dt><dd>{dashboard.description?.trim() || '暂无描述'}</dd><dt>分析主题</dt><dd>{groupName || '当前分析主题'}</dd></dl></div><footer className="dashboard-dialog-foot"><button type="button" className="dashboard-secondary" onClick={() => setInfoOpen(false)}>关闭</button></footer></DataSourceDialog>}
     {metadataOpen && <DashboardMetadataDialog dashboard={dashboard} onClose={() => setMetadataOpen(false)} onSaved={next => { setDashboard(previous => previous ? { ...previous, title: next.title, description: next.description, createdAt: next.createdAt, updatedAt: next.updatedAt } : previous); setMetadataOpen(false); setNotice('基本信息已保存。页面内容和发布版本保持不变。'); }} />}
     {permissionsOpen && <DashboardPermissions dashboard={dashboard} name={groupName} onClose={() => setPermissionsOpen(false)} />}
     {!published && <div className={`dashboard-release-state${needsAttention ? ' needs-attention' : ''}`} role="status">
@@ -351,7 +351,7 @@ function DashboardWorkbench({ id }: { id: string }) {
                 if (mode === 'replace' && pendingPrompt) setPromptDraft(pendingPrompt, true);
                 if (mode === 'append' && canAppendPrompt && appendedPrompt !== null) setPromptDraft(appendedPrompt, false);
               }} />
-            <span className="dashboard-composer-note">{dashboard.canPublish ? '仅修改草稿 · 发布由管理者确认' : '仅修改草稿 · 需知识库管理者发布'}</span>
+            <span className="dashboard-composer-note">{dashboard.canPublish ? '仅修改草稿 · 发布由管理者确认' : '仅修改草稿 · 需分析主题管理者发布'}</span>
             {busy ? <button type="button" className="dashboard-stop" disabled={stopping || checking || !generationActive(generation)} onClick={() => void stop()} aria-label="停止生成">{checking ? '检查中' : stopping ? '正在停止' : '停止'}</button>
               : <button type="submit" className="dashboard-send" disabled={!input.trim() || composerDisabled} aria-label="发送看板需求"><Icon name="arrowUp" size="sm" /></button>}
           </div>
@@ -363,10 +363,10 @@ function DashboardWorkbench({ id }: { id: string }) {
         <button className="dashboard-icon-button" title="刷新数据与预览" aria-label="刷新数据与预览" disabled={busy || publishing || undoing} onClick={() => { void reload().then(() => { setReport(null); setPreviewKey(n => n + 1); }).catch(e => setError(errorText(e))); }}><Icon name="refresh" size="sm" /></button>
         <button className="dashboard-icon-button" title={expanded ? '退出展开预览' : '展开预览'} aria-label={expanded ? '退出展开预览' : '展开预览'} aria-pressed={expanded} onClick={() => setExpanded(value => !value)}><Icon name="fit" size="sm" /></button>
       </div></div>
-        {dashboard.html ? <React.Suspense fallback={<div className="dashboard-loading" role="status">正在准备图表预览…</div>}><DashboardPreview key={`${id}-${published}-${previewKey}`} dashboard={dashboard} draft={!published} onReport={acceptReport} onSelect={acceptSelection} onRepair={!published && dashboard.canEdit ? repair : undefined} repairDisabled={busy || restoring || operationPending} /></React.Suspense> : <div className="dashboard-canvas-empty"><span className="dashboard-feature-icon"><Icon name="chart" /></span><h2>你的业务全景，即将在这里呈现</h2><p>{busy ? '助手正在梳理指标和数据，生成后会自动更新。' : '在对话中描述想法，开始生成第一版看板。'}</p><span>按知识库权限查询 · 对话修改 · 管理者发布</span></div>}
+        {dashboard.html ? <React.Suspense fallback={<div className="dashboard-loading" role="status">正在准备图表预览…</div>}><DashboardPreview key={`${id}-${published}-${previewKey}`} dashboard={dashboard} draft={!published} onReport={acceptReport} onSelect={acceptSelection} onRepair={!published && dashboard.canEdit ? repair : undefined} repairDisabled={busy || restoring || operationPending} /></React.Suspense> : <div className="dashboard-canvas-empty"><span className="dashboard-feature-icon"><Icon name="chart" /></span><h2>你的业务全景，即将在这里呈现</h2><p>{busy ? '助手正在梳理指标和数据，生成后会自动更新。' : '在对话中描述想法，开始生成第一版看板。'}</p><span>按分析主题权限查询 · 对话修改 · 管理者发布</span></div>}
       </section>
     </div>
-    {confirming && <DataSourceDialog className="dashboard-dialog" title={dashboard.publishedRevision ? '发布这次更新？' : '发布这张看板？'} description="发布后，有权限的知识库成员将看到这个版本。" busy={publishing} onClose={() => setConfirming(null)}><div className="dashboard-dialog-body"><div className="dashboard-publish-summary"><strong>{dashboard.title}</strong><span>知识库：{groupName}</span><span>访问范围：沿用知识库查询权限</span><span>草稿修改在发布前不会影响当前版本</span></div></div><footer className="dashboard-dialog-foot"><button className="dashboard-secondary clear" disabled={publishing} onClick={() => setConfirming(null)}>继续编辑</button><button className="dashboard-primary" disabled={publishing || Boolean(publishHint) || confirming !== dashboard.revision} onClick={() => void publish()}>{publishing ? '正在检查并发布…' : '确认发布'}</button></footer></DataSourceDialog>}
+    {confirming && <DataSourceDialog className="dashboard-dialog" title={dashboard.publishedRevision ? '发布这次更新？' : '发布这张看板？'} description="发布后，有权限的分析主题成员将看到这个版本。" busy={publishing} onClose={() => setConfirming(null)}><div className="dashboard-dialog-body"><div className="dashboard-publish-summary"><strong>{dashboard.title}</strong><span>分析主题：{groupName}</span><span>访问范围：沿用分析主题查询权限</span><span>草稿修改在发布前不会影响当前版本</span></div></div><footer className="dashboard-dialog-foot"><button className="dashboard-secondary clear" disabled={publishing} onClick={() => setConfirming(null)}>继续编辑</button><button className="dashboard-primary" disabled={publishing || Boolean(publishHint) || confirming !== dashboard.revision} onClick={() => void publish()}>{publishing ? '正在检查并发布…' : '确认发布'}</button></footer></DataSourceDialog>}
   </div>;
 }
 

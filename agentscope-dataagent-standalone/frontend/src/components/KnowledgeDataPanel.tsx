@@ -75,7 +75,7 @@ export default function KnowledgeDataPanel({ groupId, onClose, onOpenDatasets, o
   useEffect(() => {
     const controller = new AbortController();
     const timeout = window.setTimeout(() => {
-      controller.abort(); setLoading(false); setError('知识库资料加载超时，请稍后重试。');
+      controller.abort(); setLoading(false); setError('分析主题资料加载超时，请稍后重试。');
     }, 15000);
     setLoading(true); setError(''); setDetail(null);
     getGroupDetail(groupId, controller.signal).then(value => { if (!controller.signal.aborted) setDetail(value); })
@@ -93,7 +93,7 @@ export default function KnowledgeDataPanel({ groupId, onClose, onOpenDatasets, o
     <header className="kdp-header">
       <div className="kdp-library">
         <Icon name="book" size="sm" />
-        <h2 id={headingId} title={detail?.group.name}>{detail?.group.name || '查看知识库数据'}</h2>
+        <h2 id={headingId} title={detail?.group.name}>{detail?.group.name || '查看分析主题数据'}</h2>
         <span className="kdp-readonly">只读</span>
       </div>
       <div className="kdp-header-actions">
@@ -110,17 +110,17 @@ export default function KnowledgeDataPanel({ groupId, onClose, onOpenDatasets, o
             查看数据集<span aria-hidden="true">↗</span>
           </button>
         )}
-        <button ref={closeRef} type="button" className="kdp-icon-button" aria-label="关闭知识库数据" title="关闭（Esc）" onClick={onClose}><Icon name="close" size="sm" /></button>
+        <button ref={closeRef} type="button" className="kdp-icon-button" aria-label="关闭分析主题数据" title="关闭（Esc）" onClick={onClose}><Icon name="close" size="sm" /></button>
       </div>
     </header>
     <div className={`kdp-body${dataset ? ' has-dataset' : ''}`} ref={scrollRef}>
-      {loading ? <div className="kdp-state" role="status"><span className="da-spinner da-spinner-sm" />加载知识库资料…</div> : error ? <div className="kdp-state" role="alert"><Icon name="info" /><h3>暂时无法查看知识库</h3><p>{error}</p><button className="da-btn" onClick={() => setRetry(n => n + 1)}>重新加载资料</button></div> : detail && (dataset ?
+      {loading ? <div className="kdp-state" role="status"><span className="da-spinner da-spinner-sm" />加载分析主题资料…</div> : error ? <div className="kdp-state" role="alert"><Icon name="info" /><h3>暂时无法查看分析主题</h3><p>{error}</p><button className="da-btn" onClick={() => setRetry(n => n + 1)}>重新加载资料</button></div> : detail && (dataset ?
         <DatasetContent key={dataset.id} dataset={dataset} onBack={back} />
-        : <><p className="kdp-description">{detail.group.description || '这个知识库还没有业务说明，可从下方数据集了解包含的数据。'}</p>
+        : <><p className="kdp-description">{detail.group.description || '这个分析主题还没有业务说明，可从下方数据集了解包含的数据。'}</p>
           <div className="kdp-section-heading"><h3>数据集 <small>{detail.datasets.length}</small></h3><span>查看样例与字段</span></div>
-          {detail.datasets.length > 0 && <label className="kdp-search"><Icon name="search" size="sm" /><input type="search" aria-label="搜索知识库数据集" placeholder="搜索数据集名称或说明" value={search} onChange={e => setSearch(e.target.value)} /></label>}
+          {detail.datasets.length > 0 && <label className="kdp-search"><Icon name="search" size="sm" /><input type="search" aria-label="搜索分析主题数据集" placeholder="搜索数据集名称或说明" value={search} onChange={e => setSearch(e.target.value)} /></label>}
           <div className="kdp-datasets">{visible.map(d => <button type="button" className="kdp-dataset" key={d.id} onClick={() => { listScroll.current = scrollRef.current?.scrollTop ?? 0; setDatasetId(d.id); if (scrollRef.current) scrollRef.current.scrollTop = 0; }}><span className="kdp-tile"><Icon name="table" size="sm" /></span><span className="kdp-dataset-text"><strong>{d.name}</strong><span>{d.description || d.sourceFileName || '查看数据集内容'}</span><small>{d.columns.length} 个字段 · {d.rowCount == null ? '总行数未统计' : `${d.rowCount.toLocaleString()} 行`}</small></span><Icon name="chevron" size="sm" /></button>)}</div>
-          {!visible.length && <div className="kdp-state"><Icon name={search ? 'search' : 'table'} /><h3>{search ? '没有匹配的数据集' : '这个知识库还没有数据集'}</h3><p>{search ? '试试其他名称或关键词。' : '添加数据后，可以在这里查看样例和字段。'}</p>{search && <button className="kdp-back" onClick={() => setSearch('')}>清除搜索</button>}</div>}</>)}
+          {!visible.length && <div className="kdp-state"><Icon name={search ? 'search' : 'table'} /><h3>{search ? '没有匹配的数据集' : '这个分析主题还没有数据集'}</h3><p>{search ? '试试其他名称或关键词。' : '添加数据后，可以在这里查看样例和字段。'}</p>{search && <button className="kdp-back" onClick={() => setSearch('')}>清除搜索</button>}</div>}</>)}
     </div>
     <footer className="kdp-footer"><Icon name="info" size="sm" /><span>当前数据集资料仅供浏览，问数使用已发布的语义模型。</span></footer>
   </aside>;

@@ -900,9 +900,9 @@ export default function ChatPanel({
     return () => ac.abort();
   }, [analysisGroup]);
   const analysisDisabledReason = !analysisGroup
-    ? '分析方法一次只针对一个知识库，请只选择一个知识库'
-    : analysisCaps?.groupId !== analysisGroup ? '正在读取知识库信息…'
-      : !analysisCaps.caps ? '暂时无法读取知识库信息'
+    ? '分析方法一次只针对一个分析主题，请只选择一个分析主题'
+    : analysisCaps?.groupId !== analysisGroup ? '正在读取分析主题信息…'
+      : !analysisCaps.caps ? '暂时无法读取分析主题信息'
         : analysisCaps.caps.reason;
   useEffect(() => { if (analysisDisabledReason) setAnalysisMethod('auto'); }, [analysisDisabledReason]);
 
@@ -963,7 +963,7 @@ export default function ChatPanel({
       } catch { return; }
       if (signal.aborted) return;
       if (!phase) { if (round > 0) setPreparing(undefined); return; }
-      setPreparing(`正在加载最新发布的知识库（${phase}），准备完成后继续问数…`);
+      setPreparing(`正在加载最新发布的分析主题（${phase}），准备完成后继续问数…`);
       await new Promise(resolve => setTimeout(resolve, 2000));
     }
   }
@@ -1263,7 +1263,7 @@ export default function ChatPanel({
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={() => { composing.current = false; }}
         onBlur={() => { composing.current = false; }}
-        placeholder={restoring ? '加载会话…' : ordinaryChat ? '输入问题；选择知识库后可查询数据…' : METHOD_PLACEHOLDERS[analysisMethod] ?? '输入查询、分析、预测数据问题…'}
+        placeholder={restoring ? '加载会话…' : ordinaryChat ? '输入问题；选择分析主题后可查询数据…' : METHOD_PLACEHOLDERS[analysisMethod] ?? '输入查询、分析、预测数据问题…'}
         disabled={restoring}
       />
       {showingRecommendation && (
@@ -1282,7 +1282,7 @@ export default function ChatPanel({
               onAnimationEnd={() => setHighlightedGroupId(null)}
             />
           )}
-          {browseGroupId && onBrowseKnowledge && <button type="button" className="da-kb-view" data-tooltip="查看知识库详情" aria-label="查看知识库详情" aria-expanded={browsingKnowledgeId === browseGroupId} aria-controls="chat-knowledge-data" onClick={() => { setGroupPickerOpen(false); onBrowseKnowledge(browsingKnowledgeId === browseGroupId ? null : browseGroupId); }}><Icon name="book" size="sm" /></button>}
+          {browseGroupId && onBrowseKnowledge && <button type="button" className="da-kb-view" data-tooltip="查看分析主题详情" aria-label="查看分析主题详情" aria-expanded={browsingKnowledgeId === browseGroupId} aria-controls="chat-knowledge-data" onClick={() => { setGroupPickerOpen(false); onBrowseKnowledge(browsingKnowledgeId === browseGroupId ? null : browseGroupId); }}><Icon name="book" size="sm" /></button>}
           <button
             type="button"
             className={`da-kb-select${!kbFrozen && (selectedGroups.length || selectAllGroups || selectedOntology) ? ' is-selected' : ''}${groupPickerOpen ? ' is-open' : ''}`}
@@ -1294,16 +1294,16 @@ export default function ChatPanel({
             disabled={kbSelectionLocked || restoring || scopeRestoring || busy}
             aria-expanded={groupPickerOpen}
             aria-controls="chat-knowledge-picker"
-            title={kbSelectionLocked ? '建模会话使用当前知识库' : busy ? '回答完成后可调整知识库' : kbFrozen ? '点击切换回知识库模式' : '最多选一个知识库；未选时仅普通聊天'}
+            title={kbSelectionLocked ? '建模会话使用当前分析主题' : busy ? '回答完成后可调整分析主题' : kbFrozen ? '点击切换回分析主题模式' : '最多选一个分析主题；未选时仅普通聊天'}
           >
             {!(browseGroupId && onBrowseKnowledge) && <span className="da-kb-select-icon"><Icon name="book" size="sm" /></span>}
             <span className="da-kb-select-label">
             {selectedOntology
-              ? '知识库'
-              : selectAllGroups ? '全部知识库'
-                : selectedGroups.length > 1 ? '知识库'
-                  : selectedGroups.length ? groupNames[selectedGroups[0]] || '已选知识库'
-                  : defaultGroupPending ? '正在选择知识库…' : '选择知识库'}</span>
+              ? '分析主题'
+              : selectAllGroups ? '全部分析主题'
+                : selectedGroups.length > 1 ? '分析主题'
+                  : selectedGroups.length ? groupNames[selectedGroups[0]] || '已选分析主题'
+                  : defaultGroupPending ? '正在选择分析主题…' : '选择分析主题'}</span>
             {!kbFrozen && !selectAllGroups && selectedGroups.length === 1 && groupModes[selectedGroups[0]] === 'CALIBER' && (
               <span className="da-kb-mode-badge is-caliber" title="口径问数：严格按已发布口径回答">口径</span>
             )}
@@ -1313,10 +1313,10 @@ export default function ChatPanel({
           </button>
           </div>
           {groupPickerOpen && createPortal(
-            <div ref={groupPopoverRef} id="chat-knowledge-picker" className="da-kb-picker" style={groupPickerPosition} role="dialog" aria-label="选择本轮知识库" onKeyDown={e => { if (e.key === 'Escape') { setGroupPickerOpen(false); groupPickerRef.current?.querySelector<HTMLButtonElement>('[aria-controls="chat-knowledge-picker"]')?.focus(); } }}>
+            <div ref={groupPopoverRef} id="chat-knowledge-picker" className="da-kb-picker" style={groupPickerPosition} role="dialog" aria-label="选择本轮分析主题" onKeyDown={e => { if (e.key === 'Escape') { setGroupPickerOpen(false); groupPickerRef.current?.querySelector<HTMLButtonElement>('[aria-controls="chat-knowledge-picker"]')?.focus(); } }}>
               {scopeNotice && <div className="da-small" role="alert" style={{ padding: 8, color: 'var(--da-danger)' }}>{scopeNotice}</div>}
-              <div className="da-kb-picker-heading"><span>查询范围</span><small>单知识库</small></div>
-              <div className="da-kb-picker-search"><Icon name="search" size="sm" /><input autoFocus aria-label="搜索可使用的知识库" placeholder="搜索知识库" value={groupSearch} onChange={e => { setGroupSearch(e.target.value); setGroupPage(0); }} /></div>
+              <div className="da-kb-picker-heading"><span>查询范围</span><small>单分析主题</small></div>
+              <div className="da-kb-picker-search"><Icon name="search" size="sm" /><input autoFocus aria-label="搜索可使用的分析主题" placeholder="搜索分析主题" value={groupSearch} onChange={e => { setGroupSearch(e.target.value); setGroupPage(0); }} /></div>
               {groupError && <div className="da-small" role="alert" style={{ padding: 8, color: 'var(--da-danger)' }}>{groupError}</div>}
               <div className="da-kb-picker-list">
               {!groupLoading && groups.map(g => (
@@ -1346,7 +1346,7 @@ export default function ChatPanel({
               </div>}
               {!groupLoading && groups.length === 0 && (
                 <div className="da-small" style={{ padding: 6 }}>
-                  暂无知识库
+                  暂无分析主题
                 </div>
               )}
               </div>
@@ -1372,7 +1372,7 @@ export default function ChatPanel({
             <span>{webSearchAvailable === false ? '联网搜索不可用' : '联网搜索'}</span>
           </button>
         )}
-        {scopeNotice && <button className="da-btn da-btn-sm" onClick={openGroupPicker}>重新选择知识库</button>}
+        {scopeNotice && <button className="da-btn da-btn-sm" onClick={openGroupPicker}>重新选择分析主题</button>}
         {effectiveAgentId === 'data-agent' && !ordinaryChat && (
           <span className="da-chat-composer-analysis">
             <AnalysisMenu value={analysisMethod} onChange={setAnalysisMethod} disabledReason={analysisDisabledReason}
@@ -1407,8 +1407,8 @@ export default function ChatPanel({
             </div>
             <h1 className="da-landing-title">{landingGreeting(greetingProfile?.token === token ? greetingProfile.displayName : undefined)}</h1>
             <p aria-live="polite">{browseGroupId
-              ? groupNames[browseGroupId] ? `今天想了解「${groupNames[browseGroupId]}」里的什么数据？` : '今天想了解当前知识库里的什么数据？'
-              : '选择知识库，用自然语言查询数据、分析变化或生成报告'}</p>
+              ? groupNames[browseGroupId] ? `今天想了解「${groupNames[browseGroupId]}」里的什么数据？` : '今天想了解当前分析主题里的什么数据？'
+              : '选择分析主题，用自然语言查询数据、分析变化或生成报告'}</p>
           </div>
           <div className="da-composer-glow">
             <div className="da-composer-shell da-composer">

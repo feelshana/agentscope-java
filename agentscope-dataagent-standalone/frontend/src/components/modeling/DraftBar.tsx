@@ -574,8 +574,8 @@ export default function DraftBar({ groupId, release, decision, assistantActive, 
     {compact ? null : terms ? <div className="terms-publish-bar">
       <span className="terms-publish-icon"><Icon name="file" /></span>
       <div className="terms-publish-copy">
-        <strong>{terms.pending > 0 ? `有 ${terms.pending} 项术语修改待发布` : changes.length > 0 || republish ? '知识库有修改待发布' : review ? (workflow?.publishedVersion ? '术语已与线上版本同步' : '暂无待发布修改') : error ? '暂时无法读取草稿状态' : '正在检查知识库草稿…'}</strong>
-        <p>发布会一并包含该知识库的其他建模修改。</p>
+        <strong>{terms.pending > 0 ? `有 ${terms.pending} 项术语修改待发布` : changes.length > 0 || republish ? '分析主题有修改待发布' : review ? (workflow?.publishedVersion ? '术语已与线上版本同步' : '暂无待发布修改') : error ? '暂时无法读取草稿状态' : '正在检查分析主题草稿…'}</strong>
+        <p>发布会一并包含该分析主题的其他建模修改。</p>
         {terms.editing && <p role="status">请先保存或取消正在编辑的术语。</p>}
         {blocked && changes.length > 0 && <p role="status">{blocked}</p>}
         {republish && !running && <p role="status">有修改尚未生效，重新发布后才能问数。</p>}
@@ -584,7 +584,7 @@ export default function DraftBar({ groupId, release, decision, assistantActive, 
       <div className="terms-publish-actions">
         <button className="da-btn" aria-expanded={drawerOpen} disabled={drawerLocked} title={drawerHint} onClick={() => setOpen(!open)}>{drawerOpen ? '收起建模草稿' : '查看建模草稿'}</button>
         <button className="da-btn da-btn-primary" data-tour="draft-publish" disabled={busy !== null || !!blocked || terms.editing || !review} onClick={() => void publish()}>
-          {busy === 'publish' ? '检查并发布中…' : republish ? '重新发布知识库' : '发布知识库'}
+          {busy === 'publish' ? '检查并发布中…' : republish ? '重新发布分析主题' : '发布分析主题'}
         </button>
       </div>
     </div> : <div className="modeling-draft-status">

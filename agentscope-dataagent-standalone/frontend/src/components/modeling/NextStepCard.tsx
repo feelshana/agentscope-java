@@ -28,7 +28,7 @@ export default function NextStepCard({ summary, nextVersion, firstPublishedVersi
   const title = summary.publishing ? '模型正在发布' : released && progressing ? '模型已发布，正在准备问数' : complete ? '模型已发布' : draftTitle;
   const detail = summary.publishing ? '正在校验草稿并生成线上版本…'
     : progressing ? `${preparing ?? '正在确认问数服务是否就绪'}…`
-      : complete ? queryHeldHint ?? '现在可以用这个知识库问数。' : draftDetail;
+      : complete ? queryHeldHint ?? '现在可以用这个分析主题问数。' : draftDetail;
   const ctaClass = quietCta ? 'da-btn' : 'da-btn da-btn-primary';
 
   return <section className={`mw-publish-card${complete ? ' is-published' : ''}`} aria-label="模型发布下一步">

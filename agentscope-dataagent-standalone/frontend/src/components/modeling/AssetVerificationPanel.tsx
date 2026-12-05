@@ -142,7 +142,7 @@ export default function AssetVerificationPanel({ groupId, detail, published, loc
         <button type="button" className="da-btn da-btn-primary" disabled={disabled || !!saveError}
           onClick={() => void saveQuestion(replacement.evidence, replacement.current)}>确认替换</button></>}>
       <strong>{replacement.current.question.question}</strong>
-      <p>将以上面的验证 SQL 和视图口径替换草稿中的同名问答。发布知识库后生效。</p>
+      <p>将以上面的验证 SQL 和视图口径替换草稿中的同名问答。发布分析主题后生效。</p>
       {saveError && <p role="alert">{saveError}</p>}
     </AssetActionDialog>}
   </section>;

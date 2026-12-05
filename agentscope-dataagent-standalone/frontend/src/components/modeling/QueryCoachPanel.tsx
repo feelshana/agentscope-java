@@ -58,7 +58,7 @@ const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 export function coachRequest(questions: string[], ids: string[], documents: string[] = []): string {
   // spec114: the documents are named outright; a prompt-only "also read raw/docs/" was skipped.
   const docs = documents.length
-    ? `本知识库有 ${documents.length} 份业务文档：${documents.map(d => `raw/docs/${d}`).join('、')}。分析前先用 read_file 逐份读取；口径在文档里写明的，按文档提议规则并注明出处，不要再提问。\n`
+    ? `本分析主题有 ${documents.length} 份业务文档：${documents.map(d => `raw/docs/${d}`).join('、')}。分析前先用 read_file 逐份读取；口径在文档里写明的，按文档提议规则并注明出处，不要再提问。\n`
     : '';
   return docs + '请以"问数优化"的方式分析以下常用问题。每题先判断现有模型、关系和业务规则能否稳定答对，'
     + `再写入 knowledge/questions/<ID>.yml（question 原文不改写、definition、sql、analysis；${DEFINITION_FORMAT}），`
@@ -900,14 +900,14 @@ export default function QueryCoachPanel({ groupId, assistantIdle, available, onR
         <button type="button" className="da-btn da-btn-sm" aria-label="关闭" disabled={recommendationBusy}
           onClick={() => recommendDialog.current?.close()}><Icon name="close" size="sm" /></button></header>
       <div className="mo-dialog-body">
-        <p className="da-small">用户在问数页新建对话并选择此知识库时，空输入框会预填这道题。用户可以修改后再发送。</p>
+        <p className="da-small">用户在问数页新建对话并选择此分析主题时，空输入框会预填这道题。用户可以修改后再发送。</p>
         {recommendationDialog?.mode === 'settings' ? <input className="da-input" aria-label="问数首页推荐问题"
           value={recommendationDialog.question} maxLength={200} disabled={recommendationBusy}
           onChange={event => { setRecommendationError(''); setRecommendationDialog({ mode: 'settings', question: event.target.value }); }} />
           : recommendationDialog && <dl className="qc-recommend-compare">
             <div><dt>当前推荐</dt><dd>{recommended?.question ?? candidate ?? '暂无推荐'}</dd></div>
             <div><dt>{recommendationDialog.mode === 'reset' ? '恢复后' : '新推荐'}</dt>
-              <dd>{recommendationDialog.mode === 'reset' ? '由系统为此知识库生成推荐问题' : recommendationDialog.question}</dd></div>
+              <dd>{recommendationDialog.mode === 'reset' ? '由系统为此分析主题生成推荐问题' : recommendationDialog.question}</dd></div>
           </dl>}
         {invalidRecommendation && <p className="mo-error" role="status">推荐问题须为一行，最多 200 字。</p>}
         {recommendationError && <p role="alert" className="mo-error">{recommendationError}</p>}

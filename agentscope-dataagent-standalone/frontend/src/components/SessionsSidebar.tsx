@@ -16,7 +16,7 @@ interface UtilityItem {
 
 /** Primary nav (新建对话 and 更多 are rendered separately). */
 const NAV_ITEMS: UtilityItem[] = [
-  { label: '知识库', path: '/configure/datasets', icon: 'book' },
+  { label: '分析主题', path: '/configure/datasets', icon: 'book' },
   { label: '仪表盘', path: '/dashboards', icon: 'chart' },
   { label: '例行任务', path: '/configure/scheduled-tasks', icon: 'calendar' },
 ];
@@ -245,7 +245,7 @@ export default function SessionsSidebar({ refreshKey, collapsed = false, onNewCh
       </button>;
     return (
       <div id="app-sidebar-content" className="rail-collapsed-wrap">
-        <div className="rail-brand-mark"><BrandMark label="红海 DataAgent" /></div>
+        <div className="rail-brand-mark"><BrandMark label="智能分析" /></div>
         <nav className="rail-icon-nav" aria-label="主导航">
           {rail('新建对话', 'compose', newChatActive, handleNewChat)}
           {navigationItems.map(item => rail(item.label, item.icon, isNavigationActive(item.path), () => navigate(item.path)))}

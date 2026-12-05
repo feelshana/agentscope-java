@@ -93,7 +93,7 @@ export default function DataSourceFormModal({ source, onClose, onSaved }: {
     <form onSubmit={save} noValidate>
       <div className="ds-dialog-body">
         <fieldset className="ds-form-fields" disabled={busy}>
-          {source?.targetLocked && <p className="ds-feedback ds-binding-note"><Icon name="shield" size="sm" />该连接正在被知识库使用，主机、数据库和账号保持不变；可更新名称、密码及连接选项。</p>}
+          {source?.targetLocked && <p className="ds-feedback ds-binding-note"><Icon name="shield" size="sm" />该连接正在被分析主题使用，主机、数据库和账号保持不变；可更新名称、密码及连接选项。</p>}
           <section className="ds-form-section" aria-labelledby={`${id}-connection`}><h3 id={`${id}-connection`}>连接信息</h3><div className="ds-fields">
           <label className="ds-field ds-full">数据源名称<input autoFocus value={form.name} placeholder="例如：业务报表数据库" maxLength={64} required onChange={e => update({ name: e.target.value })} /></label>
           <label className="ds-field ds-full">接入方式<select disabled={source?.targetLocked} value={form.kind} onChange={e => update({ kind: e.target.value, port: e.target.value === 'mysql' ? '3306' : '5432', sslMode: e.target.value === 'mysql' ? 'DISABLED' : 'disable' })}>
@@ -122,7 +122,7 @@ export default function DataSourceFormModal({ source, onClose, onSaved }: {
         {testResult && (testResult.connected
           ? <div className="ds-feedback ds-connected" role="status"><Icon name="check" size="sm" />连接成功，可以保存</div>
           : <ErrorNotice error={testResult.error || '请检查连接配置'} context="datasource" secrets={[form.password]}>
-            <span>没有平台能访问到的数据库时，可以先在知识库里上传 Excel / CSV 文件体验问数。</span>
+            <span>没有平台能访问到的数据库时，可以先在分析主题里上传 Excel / CSV 文件体验问数。</span>
           </ErrorNotice>)}
       </div>
       <footer className="ds-dialog-foot"><span className={`ds-test-state${testResult?.connected ? ' is-connected' : ''}`} role="status">{testing ? '正在检测连接…' : testResult?.connected ? '连接成功，可以保存' : testResult ? '连接未成功' : '尚未检测连接'}</span><button type="button" className="da-btn" onClick={test} disabled={busy || testing}><Icon name="refresh" size="sm" />{testing ? '检测中…' : '检测连接'}</button>

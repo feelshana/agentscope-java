@@ -67,8 +67,8 @@ export function publishBlockers(table: Pick<CaliberTable, 'rows' | 'conflicts' |
 /** What query uses for this table now, in the person's words. */
 export function publishedText(table: Pick<CaliberTable, 'published' | 'publishable'>): string {
   if (table.published === 'CURRENT') return '已发布 · 问数严格按口径清单精准取数';
-  if (table.published === 'OLDER') return table.publishable ? '有改动待发布 · 线上暂用已发布的上一版口径' : '有改动未完成核查验证，补完前知识库不能发布，问数继续用已发布的上一版口径';
-  return table.publishable ? '尚未发布，下次发布后问数按口径取数' : '尚未发布，补完核查验证前知识库不能发布';
+  if (table.published === 'OLDER') return table.publishable ? '有改动待发布 · 线上暂用已发布的上一版口径' : '有改动未完成核查验证，补完前分析主题不能发布，问数继续用已发布的上一版口径';
+  return table.publishable ? '尚未发布，下次发布后问数按口径取数' : '尚未发布，补完核查验证前分析主题不能发布';
 }
 
 /** Detects when a row's free-text condition merely repeats its structured `where` conditionLines. */
@@ -229,7 +229,7 @@ export function publishCheck(tables: CaliberTable[]): { blocking: CheckItem[]; h
     const name = t.subject ?? t.model;
     const p = stepProgress(t);
     if (t.status === 'NO_DOCUMENT') {
-      blocking.push({ title: `${name}：还没有业务文档`, detail: '口径问数知识库的每张表都要有口径清单；上传写明“适用模型”的业务文档后由助手起草。', model: t.model, step: 'document' });
+      blocking.push({ title: `${name}：还没有业务文档`, detail: '口径问数分析主题的每张表都要有口径清单；上传写明“适用模型”的业务文档后由助手起草。', model: t.model, step: 'document' });
       continue;
     }
     if (!t.listPath) {

@@ -28,7 +28,7 @@ export default function CaliberOverview({ tables, assistantIdle, manualDraft, on
     <header className="cw-head">
       <div className="mo-grow">
         <h2>口径</h2>
-        <p>每张表一份口径清单，问数只按清单取数。每张表依次完成 起草 → 核对 → 验证，全部完成后知识库才能发布。</p>
+        <p>每张表一份口径清单，问数只按清单取数。每张表依次完成 起草 → 核对 → 验证，全部完成后分析主题才能发布。</p>
       </div>
       {tables.length > 0 && <button type="button" className={`da-btn ${primaryCheck ? 'da-btn-primary' : ''}${blocking ? ' cw-check-blocked' : ''}`} onClick={onCheck}>
         发布检查{blocking ? `（${blocking} 项阻断）` : ''}</button>}

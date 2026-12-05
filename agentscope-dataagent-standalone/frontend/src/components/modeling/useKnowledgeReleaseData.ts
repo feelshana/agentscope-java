@@ -80,7 +80,7 @@ export function useKnowledgeReleaseData(groupId: string, enabled: boolean, hasWo
       calibers: calibers.status === 'fulfilled' ? calibers.value : previous.calibers,
       publishedViews: catalog.status === 'fulfilled' ? catalog.value?.published.length : previous.publishedViews,
       loading: false,
-      error: error ? (error.reason instanceof Error ? error.reason.message : '无法读取知识库状态') : null,
+      error: error ? (error.reason instanceof Error ? error.reason.message : '无法读取分析主题状态') : null,
     }));
   }, [enabled, groupId, hasWorkspace, caliberKb]);
   useEffect(() => {

@@ -87,7 +87,7 @@ export default function KnowledgeWorkspaceOverview({ detail, decision, releaseSt
       : (version ? '业务口径可持续完善，问数使用已发布版本。' : '添加数据集后即可准备语义模型。'))}>
       {canManage && <button type="button" className="da-btn" onClick={() => onGo('settings')}><Icon name="edit" size="sm" />编辑说明</button>}
     </WorkspaceHeading>
-    <div className="kbw-steps" aria-label="知识库准备状态">
+    <div className="kbw-steps" aria-label="分析主题准备状态">
       {progress('数据', count ? `已就绪 · ${count} 张表` : '上传文件或关联数据表', 1, count > 0, !count, () => onGo('datasets'), '数据集')}
       {isCaliber
         ? progress(
@@ -106,7 +106,7 @@ export default function KnowledgeWorkspaceOverview({ detail, decision, releaseSt
       {progress('问数', preparing ?? (onAsk ? '已启用' : queryAvailable ? '' : '待启用'), 3, !!onAsk, queryAvailable && !preparing, onAsk ?? (() => onGo(isCaliber ? 'calibers' : 'coach')), onAsk ? '去问数' : isCaliber ? '完成口径' : canManage ? '问数优化' : '已确认问答')}
     </div>
     <div className="kbw-metrics">
-      {metric('数据集', count, external === count && count ? '全部来自数据源关联' : count ? '知识库已接入的数据' : '上传或关联数据表', 'table', () => onGo('datasets'))}
+      {metric('数据集', count, external === count && count ? '全部来自数据源关联' : count ? '分析主题已接入的数据' : '上传或关联数据表', 'table', () => onGo('datasets'))}
       {isCaliber ? <>
         {canManage && metric('口径完成度', caliberList.length ? `${caliberStats.ready} / ${caliberList.length}` : '—',
           caliberList.length ? `待起草 ${caliberStats.draft} · 待核对 ${caliberStats.review} · 待验证 ${caliberStats.verify}` : '上传文档后按表起草', 'terms', () => onGo('calibers'))}

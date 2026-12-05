@@ -92,7 +92,7 @@ function DashboardCard({ item, group, onPermissions, onDelete, onEdit, onKnowled
     </Link>
     <div className="dashboard-card-body"><div className="dashboard-card-heading"><h3 title={item.title}>{item.title}</h3><WorkspaceMenu label={`${item.title}的操作`} items={[...(item.canEdit && !item.deletionPending ? [{ label: '编辑基本信息', icon: 'edit' as const, onClick: onEdit }] : []), { label: '访问权限', icon: 'shield', onClick: onPermissions }, ...(item.canEdit ? [{ label: item.deletionPending ? '重试清理' : '删除看板', icon: 'trash' as const, danger: true, onClick: onDelete }] : [])]} /></div><div className="dashboard-card-badges"><span className={`dashboard-badge ${status.kind}`}>{status.label}</span><span className="dashboard-access-badge">{item.canPublish ? '可管理' : '可使用'}</span></div>
       {item.description?.trim() && <p className="dashboard-card-description" title={item.description}>{item.description}</p>}
-      <div className="dashboard-card-meta"><div className="dashboard-card-provenance"><button type="button" className="dashboard-card-source" disabled={!group?.canQuery || group.deletionPending} title={group?.name ? `查看知识库资料：${group.name}` : '知识库暂不可用'} aria-label={`查看知识库资料：${group?.name || '知识库暂不可用'}`} onClick={onKnowledge}><Icon name="book" size="sm" /><span className="dashboard-card-source-name">{group?.name || '知识库暂不可用'}</span><Icon name="chevron" size="sm" /></button><span className="dashboard-card-creator" title={`创建人：${item.creatorName || '暂不可用'}`}><Icon name="user" size="sm" /><span>{item.creatorName || '创建人暂不可用'}</span></span></div><div className="dashboard-card-dates"><span className="dashboard-card-updated" title={item.updatedAt}>{updated(item.updatedAt)}</span>{hasCreatedAt && <span className="dashboard-card-created">{`创建于 ${new Date(item.createdAt!).toLocaleDateString('zh-CN')}`}</span>}</div></div>
+      <div className="dashboard-card-meta"><div className="dashboard-card-provenance"><button type="button" className="dashboard-card-source" disabled={!group?.canQuery || group.deletionPending} title={group?.name ? `查看分析主题资料：${group.name}` : '分析主题暂不可用'} aria-label={`查看分析主题资料：${group?.name || '分析主题暂不可用'}`} onClick={onKnowledge}><Icon name="book" size="sm" /><span className="dashboard-card-source-name">{group?.name || '分析主题暂不可用'}</span><Icon name="chevron" size="sm" /></button><span className="dashboard-card-creator" title={`创建人：${item.creatorName || '暂不可用'}`}><Icon name="user" size="sm" /><span>{item.creatorName || '创建人暂不可用'}</span></span></div><div className="dashboard-card-dates"><span className="dashboard-card-updated" title={item.updatedAt}>{updated(item.updatedAt)}</span>{hasCreatedAt && <span className="dashboard-card-created">{`创建于 ${new Date(item.createdAt!).toLocaleDateString('zh-CN')}`}</span>}</div></div>
     </div>
     <footer className="dashboard-card-bottom">{item.deletionPending ? <button onClick={onDelete}>重试清理</button> : <><Link to={viewing}><Icon name="chart" size="sm" />{item.publishedRevision ? '查看看板' : '预览草稿'}</Link>{item.canEdit && <Link to={path}><Icon name="edit" size="sm" />继续编辑</Link>}</>}</footer>
   </article>;
@@ -170,7 +170,7 @@ export default function DashboardLibrary() {
   const useSourceName = () => {
     if (!selectedSource) return;
     setTitle(dashboardNameFromKnowledgeBase(selectedSource.name));
-    setFillNotice(selectedSource.name.trim().length > 80 ? '已填入知识库名称，超出80字的部分已截取，可继续修改。' : '已填入知识库名称，可继续修改。');
+    setFillNotice(selectedSource.name.trim().length > 80 ? '已填入分析主题名称，超出80字的部分已截取，可继续修改。' : '已填入分析主题名称，可继续修改。');
   };
   const create = async (event: React.FormEvent) => {
     event.preventDefault(); if (!selectedSource || !title.trim() || creating) return;
@@ -189,7 +189,7 @@ export default function DashboardLibrary() {
     <header className="kw-pagehead"><div className="kw-heading"><h1>仪表盘</h1><p>查看业务看板，或新建看板开始对话创作。</p></div><div className="kw-actions"><button className="dashboard-secondary" aria-label="刷新看板列表" disabled={loading} onClick={() => void refresh()}><Icon name="refresh" size="sm" /></button><button className="dashboard-primary" onClick={open} disabled={loading}><Icon name="plus" size="sm" />新建看板</button></div></header>
     {error && <div className="dashboard-notice error" role="alert">{error}</div>}
     <div className="dashboard-library-toolbar">
-      <label className="dashboard-search"><Icon name="search" size="sm" /><input type="search" aria-label="搜索看板" placeholder="搜索看板名称、描述或知识库…" maxLength={160} value={query} onChange={e => setQuery(e.target.value)} /></label>
+      <label className="dashboard-search"><Icon name="search" size="sm" /><input type="search" aria-label="搜索看板" placeholder="搜索看板名称、描述或分析主题…" maxLength={160} value={query} onChange={e => setQuery(e.target.value)} /></label>
       <div className="dashboard-segment" role="group" aria-label="看板范围">{filters.map(([value, label]) => <button type="button" key={value} aria-pressed={filter === value} onClick={() => setFilter(value)}>{label}</button>)}</div>
       <div className="dashboard-toolbar-end">
         <DashboardSelectMenu
@@ -210,19 +210,19 @@ export default function DashboardLibrary() {
     {knowledgeId && <DashboardKnowledgeDrawer key={knowledgeId} groupId={knowledgeId} onClose={() => setKnowledgeId(null)} />}
     {!loading && !error && <p className="dashboard-result-count" role="status">共 <strong>{visible.length}</strong> 个看板{filtered && <button className="dashboard-secondary clear" onClick={clearFilters}>重置筛选</button>}</p>}
     {loading ? <div className="dashboard-loading" role="status">正在读取看板…</div> : visible.length ? <div className={view === 'grid' ? 'dashboard-grid' : 'dashboard-rows'}>{visible.map(item => <DashboardCard key={item.id} item={item} group={groupMap.get(item.groupId)} onPermissions={() => setPermissions(item)} onDelete={() => setRemoving(item)} onEdit={() => setEditing(item)} onKnowledge={() => setKnowledgeId(item.groupId)} />)}</div>
-      : <div className="dashboard-library-empty"><span className="dashboard-feature-icon"><Icon name="chart" /></span><h3>{items.length ? '没有找到匹配的看板' : '你的第一张看板，从一个问题开始'}</h3><p>{items.length ? '试试其他关键词，或调整看板范围和状态。' : '选好知识库，告诉助手你关心的指标、趋势和业务表现。'}</p>{filtered && <button className="dashboard-secondary" onClick={clearFilters}>重置筛选</button>}</div>}
+      : <div className="dashboard-library-empty"><span className="dashboard-feature-icon"><Icon name="chart" /></span><h3>{items.length ? '没有找到匹配的看板' : '你的第一张看板，从一个问题开始'}</h3><p>{items.length ? '试试其他关键词，或调整看板范围和状态。' : '选好分析主题，告诉助手你关心的指标、趋势和业务表现。'}</p>{filtered && <button className="dashboard-secondary" onClick={clearFilters}>重置筛选</button>}</div>}
     </div></div>
     {editing && <DashboardMetadataDialog dashboard={editing} onClose={() => setEditing(null)} onSaved={next => { setItems(previous => previous.map(item => item.id === next.id ? { ...item, ...next, html: null } : item)); setEditing(null); }} />}
-    {permissions && <DashboardPermissions dashboard={permissions} name={groupMap.get(permissions.groupId)?.name || '当前知识库'} onClose={() => setPermissions(null)} onChanged={() => void refresh()} />}
+    {permissions && <DashboardPermissions dashboard={permissions} name={groupMap.get(permissions.groupId)?.name || '当前分析主题'} onClose={() => setPermissions(null)} onChanged={() => void refresh()} />}
     {removing && <DashboardDeleteDialog dashboard={removing} onClose={() => setRemoving(null)} onChanged={() => void refresh()} onDeleted={() => { setItems(previous => previous.filter(item => item.id !== removing.id)); setRemoving(null); }} />}
-    {formOpen && <DataSourceDialog className="dashboard-dialog" title="新建看板" description="选择知识库并命名，也可以补充用途说明。进入创作页后再聊聊你的需求。" busy={creating} onClose={() => setFormOpen(false)}>
+    {formOpen && <DataSourceDialog className="dashboard-dialog" title="新建看板" description="选择分析主题并命名，也可以补充用途说明。进入创作页后再聊聊你的需求。" busy={creating} onClose={() => setFormOpen(false)}>
       <form onSubmit={create}><div className="dashboard-dialog-body">{formError && <p className="dashboard-notice error" role="alert">{formError}</p>}
-        <div className="dashboard-field"><label id="dashboard-group-label" htmlFor="dashboard-group">知识库 <span className="dashboard-required" aria-hidden="true">*</span></label>
+        <div className="dashboard-field"><label id="dashboard-group-label" htmlFor="dashboard-group">分析主题 <span className="dashboard-required" aria-hidden="true">*</span></label>
           <DashboardKnowledgePicker id="dashboard-group" sources={sources} value={group} disabled={creating} onChange={value => { setGroup(value); setSourceUnavailable(false); setFillNotice(''); }} />
-          {sourceUnavailable && <p className="dashboard-notice error" role="alert">问答使用的知识库当前不可用。请重新选择看板的数据来源。</p>}
-          <small>{sources.length ? '仅使用你有查询权限的已发布知识库' : <>还没有可用的已发布知识库。<Link to="/configure/datasets">前往知识库完成建模并发布</Link></>}</small>
+          {sourceUnavailable && <p className="dashboard-notice error" role="alert">问答使用的分析主题当前不可用。请重新选择看板的数据来源。</p>}
+          <small>{sources.length ? '仅使用你有查询权限的已发布分析主题' : <>还没有可用的已发布分析主题。<Link to="/configure/datasets">前往分析主题完成建模并发布</Link></>}</small>
         </div>
-        <div className="dashboard-field"><div className="dashboard-field-heading"><label htmlFor="dashboard-title">看板名称 <span className="dashboard-required" aria-hidden="true">*</span></label><button type="button" className="dashboard-use-source-name" disabled={creating || !selectedSource} title="用所选知识库名称替换当前名称，填入后可自行修改" onClick={useSourceName}><Icon name="copy" size="sm" />使用知识库名称</button></div>
+        <div className="dashboard-field"><div className="dashboard-field-heading"><label htmlFor="dashboard-title">看板名称 <span className="dashboard-required" aria-hidden="true">*</span></label><button type="button" className="dashboard-use-source-name" disabled={creating || !selectedSource} title="用所选分析主题名称替换当前名称，填入后可自行修改" onClick={useSourceName}><Icon name="copy" size="sm" />使用分析主题名称</button></div>
           <input id="dashboard-title" aria-label="看板名称" required value={title} disabled={creating} maxLength={80} placeholder="例如：业务经营概览" onChange={event => { setTitle(event.target.value); setFillNotice(''); }} />
           {fillNotice && <small role="status">{fillNotice}</small>}{duplicateName && <small className="dashboard-name-hint">已有可见看板使用此名称，仍可创建；建议补充用途便于区分。</small>}
         </div>

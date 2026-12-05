@@ -598,7 +598,7 @@ export default function SemanticWorkbench({
           </div>
           {editable && <div className="sw-relation-guide-actions">
             {onAsk && <button type="button" className="da-btn da-btn-sm sw-guide-action" disabled={!canEdit}
-              onClick={() => onAsk(`请自动识别本知识库的候选关系。待评估模型：${relationAdvice.map(model => model.name).join('、')}。${sharedFields.length ? '共同字段：' + sharedFields.join('、') + '。' : ''}核对字段含义、表粒度、已声明主键和业务规则，给出候选关系的两侧字段、建议基数、依据及待验证项。没有足够依据时说明哪些模型应独立使用。只给建议，等我确认后再改草稿。`)}>自动识别候选关系</button>}
+              onClick={() => onAsk(`请自动识别本分析主题的候选关系。待评估模型：${relationAdvice.map(model => model.name).join('、')}。${sharedFields.length ? '共同字段：' + sharedFields.join('、') + '。' : ''}核对字段含义、表粒度、已声明主键和业务规则，给出候选关系的两侧字段、建议基数、依据及待验证项。没有足够依据时说明哪些模型应独立使用。只给建议，等我确认后再改草稿。`)}>自动识别候选关系</button>}
             <button type="button" className="da-btn da-btn-sm" disabled={!canEdit}
               onClick={() => setSelection({ kind: 'newRelation', left: relationAdvice.find(model => model.name === selectedModel?.name)?.name ?? relationAdvice[0].name, fromCheck: true })}>手动新建</button>
           </div>}
@@ -1170,7 +1170,7 @@ function CheckDrawer({ problems, relationAdvice, editable, canEdit, blocked, onS
           <h4>未关联模型 <span className="sw-muted">{relationAdvice.length}</span></h4>
           <div className="sw-check-guidance">
             <p><strong>单表能回答</strong>，可独立使用。</p>
-            <p><strong>不确定该关联哪张表</strong>，可让助手评估当前知识库里的候选模型。</p>
+            <p><strong>不确定该关联哪张表</strong>，可让助手评估当前分析主题里的候选模型。</p>
             <p><strong>需要汇总多个同类来源</strong>，先核对粒度与口径，再评估用公共视图合并。</p>
           </div>
           <ul>{relationAdvice.map(model => <li key={model.name} className="sw-prob">
@@ -1184,7 +1184,7 @@ function CheckDrawer({ problems, relationAdvice, editable, canEdit, blocked, onS
                 onClick={() => onSelect({ kind: 'newRelation', left: model.name, fromCheck: true })}>配置关联</button>
               {onAsk && <button type="button" className="sw-link" disabled={!canEdit} title={blocked ?? undefined}
                 onClick={() => onAsk([
-                  `请评估当前未关联模型「${model.name}」适合与本知识库中的哪些模型关联。`,
+                  `请评估当前未关联模型「${model.name}」适合与本分析主题中的哪些模型关联。`,
                   '先查看候选模型的字段含义、表粒度、已声明的主键和现有关系，以及相关业务规则。逐项给出候选模型、关联的业务用途、两侧字段、建议的基数和依据。多对一要核对目标侧关联键的唯一性，源侧可以有重复。区分模型声明与实际数据中待核实的情况。',
                   '不要仅凭字段同名推荐关联。若涉及汇总表，说明直接关联会不会让指标重复计数，也不要据此推断人数可以跨期相加。没有足够依据时，明确建议保持独立或说明需补充哪项证据。',
                   '本轮只给评估建议，请不要修改草稿、建立关系或创建公共视图。',

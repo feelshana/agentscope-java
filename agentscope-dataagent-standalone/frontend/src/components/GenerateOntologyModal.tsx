@@ -212,7 +212,7 @@ export default function GenerateOntologyModal({
                     {datasets.length === 0 && (
                       <tr>
                         <td colSpan={5} style={{ ...tdStyle, color: 'var(--da-text-3)' }}>
-                          知识库暂无数据表，请先上传数据或改用本体文件生成。
+                          分析主题暂无数据表，请先上传数据或改用本体文件生成。
                         </td>
                       </tr>
                     )}
@@ -223,7 +223,7 @@ export default function GenerateOntologyModal({
           ) : (
             <>
               <div className="da-small">
-                上传本体 YAML 文件（必选）；业务规则文档（可选）独立保存到当前知识库。
+                上传本体 YAML 文件（必选）；业务规则文档（可选）独立保存到当前分析主题。
               </div>
               <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <span style={{ fontSize: '0.82rem', color: 'var(--da-text-2)' }}>

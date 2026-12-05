@@ -18,7 +18,7 @@ const STATUS: Record<BusinessDocument['status'], { label: string; color?: string
 const PENDING_HINT = {
   ADDED: '这份文档已加入草稿，可在建模对话中引用。',
   MODIFIED: '当前阅读的是替换后的草稿版本。',
-  DELETED: '发布后，这份文档将从知识库快照移除。',
+  DELETED: '发布后，这份文档将从分析主题快照移除。',
 };
 
 /**
@@ -157,7 +157,7 @@ export default function BusinessDocumentsPanel({ groupId, onChanged, variant = '
         onCancel={event => { if (busy) event.preventDefault(); }}>
         <header className="mo-dialog-head"><strong id={removalTitle}>移除业务文档</strong></header>
         {removal && <div className="mo-dialog-body"><strong className="mo-removal-name">{removal.name}</strong>
-          <p>{removal.status === 'ADDED' ? '这份文档将从当前草稿移除。' : '这份文档将从草稿移除。下一次发布后，知识库快照才会更新。'}</p>
+          <p>{removal.status === 'ADDED' ? '这份文档将从当前草稿移除。' : '这份文档将从草稿移除。下一次发布后，分析主题快照才会更新。'}</p>
           {error && <p className="mo-error" role="alert">{error}</p>}
         </div>}
         <footer className="mo-dialog-footer"><button type="button" className="da-btn" autoFocus disabled={!!busy}

@@ -63,7 +63,7 @@ export default function CaliberPublishDrawer({ tables, assistantIdle, onGo, onCl
       <footer className="cw-drawer-foot">
         <span className={blocking.length ? 'cw-danger-text' : 'cw-ok-text'} role="status">
           {blocking.length ? `还有 ${blocking.length} 项阻断，处理完后才能发布`
-            : allPublished ? '全部口径已发布生效，无需重复发布' : '口径已就绪，可以发布知识库'}</span>
+            : allPublished ? '全部口径已发布生效，无需重复发布' : '口径已就绪，可以发布分析主题'}</span>
         <span className="mo-grow" />
         <button type="button" className="da-btn" onClick={onClose}>关闭</button>
         {!blocking.length && !allPublished && <button type="button" className="da-btn da-btn-primary" onClick={onPublish}>去发布</button>}

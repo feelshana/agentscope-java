@@ -14,7 +14,7 @@ export function fileCheckLabel(dashboard: Dashboard, checking: boolean): string 
   switch (dashboard.fileCheck?.status) {
     case 'CHECKING': return '正在检查草稿文件';
     case 'FAILED': return '文件检查未通过';
-    case 'MODEL_CHANGED': return '知识库模型已更新';
+    case 'MODEL_CHANGED': return '分析主题模型已更新';
     case 'STALE': return '草稿已变化，需重新检查';
     default: return dashboard.verified ? '文件检查通过' : '草稿尚未检查';
   }
@@ -22,11 +22,11 @@ export function fileCheckLabel(dashboard: Dashboard, checking: boolean): string 
 
 export function dashboardPublishHint(dashboard: Dashboard, busy: boolean, preview?: PreviewReport | null): string {
   if (dashboard.deletionPending) return '请先完成看板清理';
-  if (!dashboard.canPublish) return '需要知识库管理权限才能发布';
+  if (!dashboard.canPublish) return '需要分析主题管理权限才能发布';
   if (busy) return '请等待本轮生成完成';
   if (!dashboard.html) return '先生成看板，再进行发布';
   if (dashboard.revision === dashboard.publishedRevision) return '与已发布版一致，没有需要发布的修改';
-  if (dashboard.fileCheck?.status === 'MODEL_CHANGED') return '知识库模型已更新，请新建看板';
+  if (dashboard.fileCheck?.status === 'MODEL_CHANGED') return '分析主题模型已更新，请新建看板';
   if (!dashboard.verified) return fileCheckLabel(dashboard, false);
   if (preview !== undefined) {
     if (preview?.revision === dashboard.revision && preview.issues.length) return '预览有错误，请修复后发布';

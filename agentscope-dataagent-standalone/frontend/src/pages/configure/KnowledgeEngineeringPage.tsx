@@ -109,7 +109,7 @@ export default function KnowledgeEngineeringPage({ groupId, canManage }: { group
           publishedLabel={publishedLabel} initialPath={requestedPath} initialDirectory={asset === 'views' || asset === 'cubes' ? asset + '/' : undefined}
           onSelect={path => changeParams(search => search.set('path', path))} />
         : tab === 'compiled' ? canManage ? <CompiledMdlPanel groupId={groupId} version={version} />
-          : <p className="am-empty">编译产物仅知识库管理者可查看。</p>
+          : <p className="am-empty">编译产物仅分析主题管理者可查看。</p>
         : <EngineeringRules preview={preview} version={version} />}
     </div>
   </section>;

@@ -118,7 +118,7 @@ export default function ModelingPreparation({ groupId, mode = 'NORMAL', tables, 
   return <div className="mp-wrap"><section className="mp-card" aria-label="建模准备清单">
     <header className="mp-heading"><span className="mp-complete"><Icon name="check" size="sm" /></span><div>
       <h2>{!tables.length ? '请先准备数据' : `字段整理完成${loading ? '' : setup.facts.length || setup.unknown.length ? '，请核对查询范围' : isCaliber ? '，请准备业务口径文档' : '，可以开始了'}`}</h2>
-      <p>{!tables.length ? '返回知识库上传文件或关联数据表，再来整理字段。' : <>{tables.length} 张表 · {included} 个字段已确认。{loading ? '正在读取准备信息…' : isCaliber
+      <p>{!tables.length ? '返回分析主题上传文件或关联数据表，再来整理字段。' : <>{tables.length} 张表 · {included} 个字段已确认。{loading ? '正在读取准备信息…' : isCaliber
         ? (setup.facts.length || setup.unknown.length ? '请核对查询范围，并在下方为数据表绑定上传口径文档。' : '口径问数依据业务文档起草口径清单，建议先在下方绑定上传。')
         : (setup.facts.length || setup.unknown.length ? '查询范围已按默认填好，业务文档可选。' : '没有需要配置的查询范围，业务文档可选。')}</>}</p>
     </div></header>

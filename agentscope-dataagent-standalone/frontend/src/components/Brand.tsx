@@ -9,6 +9,6 @@ export function BrandMark({ className = '', label }: { className?: string; label
 export default function Brand({ className = '' }: { className?: string }) {
   return <span className={`brand ${className}`}>
     <BrandMark />
-    <span className="brand-wordmark">红海 <span className="brand-wordmark-latin">DataAgent</span></span>
+    <span className="brand-wordmark">智能分析</span>
   </span>;
 }

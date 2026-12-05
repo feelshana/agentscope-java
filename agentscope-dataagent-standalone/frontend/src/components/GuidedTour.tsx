@@ -21,7 +21,7 @@ interface Copy {
 }
 
 const COPY: Record<TourStepId, Copy> = {
-  create: { no: 2, target: 'kb-create', head: '名称已填好，直接创建', text: '知识库是一份数据的家。名称可以改，以后也能在知识库详情里修改。' },
+  create: { no: 2, target: 'kb-create', head: '名称已填好，直接创建', text: '分析主题是一份数据的家。名称可以改，以后也能在分析主题详情里修改。' },
   source: { no: 3, target: 'kb-source', head: '选一种方式放入数据', text: '两种方式都内置了示例，不需要自己准备文件或数据库。第一次体验建议选“上传文件”。' },
   sample: { no: 4, target: 'sample-use', head: '点一下，直接用内置示例', text: '示例是完全虚构的订单和客户，共5万行，通过客户编号关联，可分析销售趋势、地区贡献和会员复购。', waiting: '点击“上传文件”，就能使用内置示例' },
   importing: { no: 4, head: '正在准备数据', text: '可以继续看看其他页面，完成后这里会带你进入下一步。' },
@@ -33,7 +33,7 @@ const COPY: Record<TourStepId, Copy> = {
   confirm: { no: 8, target: 'confirm-cards', head: '确定这几个口径', text: '助手拿不准的关系和口径需要你来定。选好后提交，助手修改完草稿后再去试问。', waiting: '助手正在按你的选择修改草稿' },
   publish: { no: 9, target: 'draft-confirm,confirm-cards,draft-publish', head: '发布后才能问数', text: '发布时系统会再检查一遍模型。问数只用已发布的版本，之后改草稿不影响线上，直到再次发布。', waiting: '助手完成后可以发布' },
   preparing: { no: 9, head: '发布成功，正在准备问数', text: '系统正在建立检索索引并预热，大约半分钟。准备好后会带你去问第一个问题，这样提问时不用再等。' },
-  ask: { no: 10, target: 'chat-send', head: '问第一个问题', text: '知识库已选好，有推荐问题时也已填好。发送后就能看到答案，回答下方还能继续深入分析。', waiting: '选好知识库并输入问题' },
+  ask: { no: 10, target: 'chat-send', head: '问第一个问题', text: '分析主题已选好，有推荐问题时也已填好。发送后就能看到答案，回答下方还能继续深入分析。', waiting: '选好分析主题并输入问题' },
 };
 
 function copyFor(tour: TourState): Copy {

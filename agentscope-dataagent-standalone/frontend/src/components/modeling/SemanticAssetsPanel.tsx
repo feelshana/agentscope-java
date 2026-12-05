@@ -310,10 +310,10 @@ export default function SemanticAssetsPanel({ groupId, assistantIdle, paired, pu
     {helpOpen && <AssetActionDialog title="公共视图使用指南" onClose={() => setHelpOpen(false)}>
       <p>当多个业务问题需要复用固定的表关联、窗口计算或多步 SQL，可以起草公共视图。字段含义、简单分类或默认过滤可在建模对话中处理。</p>
       <ol className="va-guide">
-        <li><strong>起草</strong><span>描述需求或粘贴已有 SQL，助手写入知识库草稿。</span></li>
+        <li><strong>起草</strong><span>描述需求或粘贴已有 SQL，助手写入分析主题草稿。</span></li>
         <li><strong>核查用途与口径</strong><span>检查粒度、来源、关联和过滤，依赖受限事实表时确认输出时间列。</span></li>
         <li><strong>验证业务问题</strong><span>展开 SQL 后逐题判定。通过的题可另存为问答。</span></li>
-        <li><strong>检查并发布</strong><span>确认本次知识库草稿范围后发布，线上问数使用新版本。</span></li>
+        <li><strong>检查并发布</strong><span>确认本次分析主题草稿范围后发布，线上问数使用新版本。</span></li>
       </ol>
     </AssetActionDialog>}
     {draftOpen && <AssetActionDialog title="起草公共视图" onClose={() => setDraftOpen(false)}
@@ -373,7 +373,7 @@ export default function SemanticAssetsPanel({ groupId, assistantIdle, paired, pu
                 <h3>{group === 'pending' ? '暂无待处理视图' : '暂无已发布视图'}</h3>
                 <p>{group === 'pending' && library.length
                   ? `已有 ${library.length} 个已发布视图服务线上问数，暂无待处理改动。`
-                  : '完成用途核查和问题验证后，公共视图可随知识库草稿一并发布生效。'}</p>
+                  : '完成用途核查和问题验证后，公共视图可随分析主题草稿一并发布生效。'}</p>
               </div>
             </div>
             <div className="va-empty-hero-actions">
@@ -442,7 +442,7 @@ export default function SemanticAssetsPanel({ groupId, assistantIdle, paired, pu
                 : readOnly ? '线上使用此版本，可以切换到当前草稿继续处理。'
                   : asset.status === 'REVIEW_PENDING' ? '核对粒度、来源、关联和过滤条件。'
                     : asset.status === 'VERIFY_PENDING' ? (asset.review?.verifiedAt ? '上次核对发现问题，修改后可重新验证。' : '展开 SQL，逐题判定取数逻辑是否符合预期。')
-                      : '检查本次知识库草稿包含的改动，再确认发布。'}</p></div>
+                      : '检查本次分析主题草稿包含的改动，再确认发布。'}</p></div>
             <div className="mo-work-actions">
               {task === 'REMOVAL_PENDING' || !readOnly && asset.status === 'VERIFIED'
                 ? <button type="button" className="da-btn da-btn-primary" disabled={waiting} onClick={onPublish}>检查并发布</button>

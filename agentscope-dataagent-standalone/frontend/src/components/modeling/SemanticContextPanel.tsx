@@ -25,7 +25,7 @@ export default function SemanticContextPanel({ groupId, question, preview, revie
     toolbar={<><div className="eng-tabs" role="group" aria-label="核对内容">
       {tabs.map(([key, label]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => { setTab(key); if (key === 'mdl') setOpenedMdl(true); }}>{label}</button>)}
     </div><EngineeringVersions version={version} publishedVersion={preview?.mdlVersion} onChange={setVersion} /></>}
-    footer={<span>展示该版本的知识库上下文。{tab === 'mdl' && version === 'draft' && '编译 MDL 来自草稿最近一次成功构建。'}</span>}>
+    footer={<span>展示该版本的分析主题上下文。{tab === 'mdl' && version === 'draft' && '编译 MDL 来自草稿最近一次成功构建。'}</span>}>
     <div className="eng-tab-view" hidden={tab !== 'rules'}><EngineeringRules preview={preview} version={version} /></div>
     {openedMdl && <div className="eng-tab-view" hidden={tab !== 'mdl'}><CompiledMdlPanel groupId={groupId} version={version} /></div>}
     {tab === 'examples' && (!example ? <p className="am-empty">当前版本没有已确认的问答示例。</p> : <div className="eng-browser">

@@ -22,7 +22,7 @@ export default function ScheduledTasksPage() {
         </ul>
         <div className="scheduled-actions">
           <Link className="da-btn overview-action is-primary" to="/chat"><Icon name="chart" size="sm" />发起分析</Link>
-          <Link className="scheduled-knowledge-link" to="/configure/datasets">查看知识库<Icon name="chevron" size="sm" /></Link>
+          <Link className="scheduled-knowledge-link" to="/configure/datasets">查看分析主题<Icon name="chevron" size="sm" /></Link>
         </div>
       </section>
     </div></div>

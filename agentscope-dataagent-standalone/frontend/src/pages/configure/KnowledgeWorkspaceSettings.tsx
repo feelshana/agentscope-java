@@ -79,13 +79,13 @@ export default function KnowledgeWorkspaceSettings({ detail, version, draftObjec
       await updateGroup(group.id, nextName, text);
       setName(nextName); setDescription(text);
       await onChanged();
-      setNotice('知识库信息已保存。');
+      setNotice('分析主题信息已保存。');
     } catch (e) { setError(e instanceof Error ? e.message : String(e)); }
     finally { setBusy(false); }
   }
   async function remove() {
     if (!group.canManage || busy) return;
-    if (!window.confirm('删除该知识库？将停止相关执行，清理导入数据表、建模文件和库内配置。外部数据库原表、历史回答及附件保留。')) return;
+    if (!window.confirm('删除该分析主题？将停止相关执行，清理导入数据表、建模文件和库内配置。外部数据库原表、历史回答及附件保留。')) return;
     setError(''); setBusy(true);
     try { await deleteGroup(group.id); navigate('/configure/datasets', { replace: true }); }
     catch (e) { setError(e instanceof Error ? e.message : String(e)); await onChanged(); }
@@ -119,7 +119,7 @@ export default function KnowledgeWorkspaceSettings({ detail, version, draftObjec
     </div>;
   };
   return <div className="kbw-page kbw-settings-page" data-fact-anchor={factAnchor || undefined}><div className="kbw-settings-column">
-      <WorkspaceHeading title="设置" description="管理知识库基本信息、查询范围和共享配置。" />
+      <WorkspaceHeading title="设置" description="管理分析主题基本信息、查询范围和共享配置。" />
       {error && <p className="kw-alert" role="alert">{error}</p>}
       <div className="kbw-settings-layout">
       <div className="kbw-settings-grid">
@@ -128,7 +128,7 @@ export default function KnowledgeWorkspaceSettings({ detail, version, draftObjec
             <h2><Icon name="settings" size="sm" />基本信息</h2>
             {notice && <span className="kbw-settings-saved-pill" role="status"><Icon name="check" size="sm" />{notice}</span>}
           </div>
-          <label>知识库名称<input className="da-input" required maxLength={100} value={name} readOnly={!canManage} disabled={busy} onChange={e => setName(e.target.value)} /></label>
+          <label>分析主题名称<input className="da-input" required maxLength={100} value={name} readOnly={!canManage} disabled={busy} onChange={e => setName(e.target.value)} /></label>
           <label>业务说明<textarea className="da-input" rows={3} maxLength={1000} value={description} readOnly={!canManage} disabled={busy} onChange={e => setDescription(e.target.value)} /></label>
           <dl className="kbw-meta-list"><div><dt>问数方式</dt><dd>
             <span className="kbw-mode-badge" data-mode={group.mode === 'CALIBER' ? 'caliber' : 'normal'}>
@@ -137,7 +137,7 @@ export default function KnowledgeWorkspaceSettings({ detail, version, draftObjec
             <span className="da-small" style={{ marginLeft: 8 }}>
               {group.mode === 'CALIBER' ? '仅按核查验证后的口径清单精准取数 · 创建后不可更改' : '按模型、关系与业务规则自由分析 · 创建后不可更改'}
             </span>
-          </dd></div><div><dt>知识库 ID</dt><dd className="kbw-copy-id"><code>{group.id}</code><button type="button" className="kbw-field-link" onClick={async () => {
+          </dd></div><div><dt>分析主题 ID</dt><dd className="kbw-copy-id"><code>{group.id}</code><button type="button" className="kbw-field-link" onClick={async () => {
             try { await copyText(group.id); setCopyNotice('已复制'); } catch { setCopyNotice('复制失败'); }
           }}>{copyNotice || '复制'}</button></dd></div><div><dt>创建信息</dt>
             <dd>{[group.createdAt ? new Date(group.createdAt).toLocaleDateString('zh-CN') : '', group.ownerUsername, `${datasets.length} 个数据集`].filter(Boolean).join(' · ')}</dd></div></dl>
@@ -152,7 +152,7 @@ export default function KnowledgeWorkspaceSettings({ detail, version, draftObjec
         {canManage && <section className="kbw-card kbw-card-pad" id="fact-window" ref={factCard}>
           <div className="kbw-settings-card-head"><h2><Icon name="clock" size="sm" />事实表时间范围</h2>
             <button type="button" className="da-btn da-btn-sm" disabled={!external}
-              title={!external ? '当前知识库均为文件导入表，无需批量配置查询时间范围' : undefined}
+              title={!external ? '当前分析主题均为文件导入表，无需批量配置查询时间范围' : undefined}
               onClick={() => {
               setScopeRequest(undefined);
               setBatchSignal(value => value + 1);
@@ -181,7 +181,7 @@ export default function KnowledgeWorkspaceSettings({ detail, version, draftObjec
         </section>}
         {group.canManage && <section className="kbw-card kbw-card-pad kbw-danger kbw-settings-danger"><h2><Icon name="warn" size="sm" />危险区</h2>
           <p>删除会清理导入数据、模型和库内配置。外部数据库原表、历史回答与附件保留。</p>
-          <button type="button" className="da-btn" disabled={busy} onClick={() => void remove()}>{group.deletionPending ? '重试删除' : '删除知识库'}</button>
+          <button type="button" className="da-btn" disabled={busy} onClick={() => void remove()}>{group.deletionPending ? '重试删除' : '删除分析主题'}</button>
         </section>}
       </div>
     <div className="kbw-side-cards">

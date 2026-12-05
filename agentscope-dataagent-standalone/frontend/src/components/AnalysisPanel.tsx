@@ -250,7 +250,7 @@ export function AnalysisParamsCard({ input, disabled, onStart, onCancel }: {
         </div>}
 
         {(proposal?.filters?.length ?? 0) > 0 && <div className="ap-section">
-          {head('默认过滤', '来自知识库业务规则')}
+          {head('默认过滤', '来自分析主题业务规则')}
           <div className="ap-filters">
             {proposal!.filters!.map(f => (
               <label key={f} className="ap-filter">

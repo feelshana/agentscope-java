@@ -100,7 +100,7 @@ export default function FieldScreeningReview({ groupId, tables, editorOpen, onOp
       <p>{tables === null ? '正在读取数据表…' : pending.length > 0 && hasConfirmedTables
         ? `还有 ${pending.length} 张表待确认字段，已确认的表可直接沿用。` : rows.length
         ? `已识别 ${rows.length} 张表、${total} 个字段。你可以采纳建议，也可以打开数据表调整。`
-        : '请回到知识库上传文件或关联数据表。'}</p>
+        : '请回到分析主题上传文件或关联数据表。'}</p>
     </header>
     <div className="mw-field-summary">
       <div className="mw-field-labels"><span>数据表</span><span>纳入 / 全部</span></div>

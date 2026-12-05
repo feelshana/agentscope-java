@@ -197,7 +197,7 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
   const sampleDate = sampling?.sampledAt ? new Date(sampling.sampledAt).toLocaleString('zh-CN') : '';
   const sampledRows = sampling?.status === 'SUCCESS' ? sampling.sampledRows : preview?.rows.length;
   const metadata = [
-    ['所属知识库', group.name], ['来源类型', datasetSource(dataset)], ['来源文件 / 表', dataset.sourceFileName || '—'],
+    ['所属分析主题', group.name], ['来源类型', datasetSource(dataset)], ['来源文件 / 表', dataset.sourceFileName || '—'],
     ['物理库表', [dataset.schemaName, dataset.tableName].filter(Boolean).join('.') || '—'],
     ['规模', scale + ' · ' + dataset.columns.length + ' 字段'], ['版本', 'v' + (dataset.currentVersion ?? 1)],
   ];
@@ -327,10 +327,10 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
           <p>{external ? (sampling?.status === 'SUCCESS' ? '已采样 ' + sampling.sampledRows + ' 行' + (sampleDate ? ' · ' + sampleDate : '') + '。' : '当前仅展示采样记录。') + '刷新样本不会修改外部数据库的原表。' : '文件导入后保留原始字段和数据值。更新数据请重新上传文件。'}</p>
           {sampleAction}{canManage && !external && <button type="button" className="da-btn" onClick={() => navigate(root + '?section=datasets&upload=1')}><Icon name="upload" size="sm" />上传更新文件</button>}
         </section>
-        <section className="kd-table-card"><h2><Icon name="graph" size="sm" />语义模型</h2><p>查看当前知识库的模型与关系。</p>
+        <section className="kd-table-card"><h2><Icon name="graph" size="sm" />语义模型</h2><p>查看当前分析主题的模型与关系。</p>
           <button type="button" className="da-btn" onClick={openModel}>查看关系图<Icon name="chevron" size="sm" /></button></section>
         {canManage && <section className="kd-table-card kd-danger"><h2><Icon name="info" size="sm" />{external ? '移除关联' : '删除数据集'}</h2>
-          <p>{external ? '从知识库移除关联，外部数据库中的原始表保留。' : '删除后将失去该数据集及其字段说明，请先确认相关模型和问答的依赖。'}</p>
+          <p>{external ? '从分析主题移除关联，外部数据库中的原始表保留。' : '删除后将失去该数据集及其字段说明，请先确认相关模型和问答的依赖。'}</p>
           <button type="button" className="da-btn" disabled={busy} onClick={() => void remove()}>{external ? '移除关联' : '删除数据集'}</button></section>}</aside>
       </div>}
     </section>

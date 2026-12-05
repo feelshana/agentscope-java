@@ -43,7 +43,7 @@ export default function ModelingNavigation({ name, version, current, readOnly, p
   return <>
     <header className="mw-workspace-header">
       <div className="mw-library-identity">
-        <button type="button" className="mw-library-link" title="返回当前知识库" aria-label="返回当前知识库" onClick={onLibrary} disabled={busy}>
+        <button type="button" className="mw-library-link" title="返回当前分析主题" aria-label="返回当前分析主题" onClick={onLibrary} disabled={busy}>
           <Icon name="book" />
         </button>
         {current && current !== 'graph' && <span className="mw-workspace-scope">语义模型</span>}

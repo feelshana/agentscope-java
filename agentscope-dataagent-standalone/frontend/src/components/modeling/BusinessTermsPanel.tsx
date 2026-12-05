@@ -130,7 +130,7 @@ export default function BusinessTermsPanel({ groupId, onEditingChange }: { group
         ))}
         {!editing && rows.length === 0 && <tr><td colSpan={5} style={{ textAlign: 'center', padding: '40px 20px', color: 'var(--da-text-muted)', fontSize: 13 }}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}><Icon name="file" size="sm" />
-            {editable ? '暂无业务术语，添加术语来说明你的业务说法' : '该知识库还没有已发布的业务术语'}</span>
+            {editable ? '暂无业务术语，添加术语来说明你的业务说法' : '该分析主题还没有已发布的业务术语'}</span>
         </td></tr>}
       </tbody>
     </table></div>

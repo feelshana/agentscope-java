@@ -30,10 +30,10 @@ export default function DataSourceAssociateChooser({ source, onClose, onAssociat
       }}
       onError={message => toast(message, 'error')} />;
   }
-  return <DataSourceDialog title="关联到知识库" description={`选择你可管理的知识库，再从「${source.name}」选择库表。`} onClose={onClose}>
-    <div className="ds-dialog-body"><label className="kw-search ds-chooser-search"><Icon name="search" size="sm" /><input aria-label="搜索目标知识库" placeholder="搜索知识库" value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} /></label>
+  return <DataSourceDialog title="关联到分析主题" description={`选择你可管理的分析主题，再从「${source.name}」选择库表。`} onClose={onClose}>
+    <div className="ds-dialog-body"><label className="kw-search ds-chooser-search"><Icon name="search" size="sm" /><input aria-label="搜索目标分析主题" placeholder="搜索分析主题" value={query} onChange={e => { setQuery(e.target.value); setPage(0); }} /></label>
       {error && <ErrorNotice error={error}><button className="da-btn" onClick={() => setRevision(v => v + 1)}>重试</button></ErrorNotice>}
-      <div className="ds-kb-choices" aria-busy={loading}>{loading ? <p role="status">正在读取知识库…</p> : data?.items.length ? data.items.map(g => <button type="button" key={g.id} onClick={() => setSelected(g.id)}><Icon name="book" /><span><strong>{g.name}</strong><small>{g.description || '暂无业务说明'}</small></span><Icon name="chevron" size="sm" /></button>) : <p>暂无可管理的知识库，可以先创建知识库后再关联。</p>}</div>
+      <div className="ds-kb-choices" aria-busy={loading}>{loading ? <p role="status">正在读取分析主题…</p> : data?.items.length ? data.items.map(g => <button type="button" key={g.id} onClick={() => setSelected(g.id)}><Icon name="book" /><span><strong>{g.name}</strong><small>{g.description || '暂无业务说明'}</small></span><Icon name="chevron" size="sm" /></button>) : <p>暂无可管理的分析主题，可以先创建分析主题后再关联。</p>}</div>
     </div><footer className="ds-dialog-foot"><button className="da-btn" disabled={loading || page === 0} onClick={() => setPage(p => p - 1)}>上一页</button><span className="da-small">{page + 1} / {Math.max(1, Math.ceil((data?.total || 0) / 10))}</span><button className="da-btn" disabled={loading || (page + 1) * 10 >= (data?.total || 0)} onClick={() => setPage(p => p + 1)}>下一页</button><button className="da-btn" onClick={onClose}>取消</button></footer>
   </DataSourceDialog>;
 }

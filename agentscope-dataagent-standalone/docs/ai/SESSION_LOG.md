@@ -1046,3 +1046,8 @@ Codex 实施对象「更多」单条移除与目录「批量处理」。目录�
 ## 2026-12-05 Asia/Shanghai · 考核目标轻量方案与单位必填
 
 用户决定：口径维度取值由写口径的人负责，平台不校验；单位必须正确；考核目标（来自业务文档，可能是近四个月月均与目标比较）先不做派生口径，由问数模型查多期后自己算。实现：`ModelingTurnRules` 规定目标写进口径 `note`（“考核目标：…；考核方式：…与目标比较；出处：…”），起草时文档没写单位进 pending 并提问，对话/答复轮新增或改动口径必须有单位；`WrenProjectFilesystem#caliberGuard` 对话轮用 `CaliberList#missingUnits` 拒绝无单位的新增或改动口径（原已无单位的不拦）；`CaliberCompiler` 有目标的清单在指标说明中写明比较步骤（读 caliber_info、一次查各期、run_python 取平均、期数不足说明）；`CaliberQueryGate` 多期提示与不能相加说明补“按考核方式取平均可以”。Caliber* 8 类、ModelingToolkitTest、WrenScopedMcpClientTest、RuntimeWindowContextTest、DataAgentConfigTest、DocsConsistencyTest、ArchitectureDependencyTest 共 176 项通过；真实问数未验证。
+
+## 2026-12-05 Asia/Shanghai · 品牌名与“知识库”入口改名
+
+按用户截图：品牌名“红海 DataAgent”改为“智能分析”（Brand、侧栏图标、登录页、index.html 标题与加载文字）；侧栏入口、知识库列表页标题/说明/搜索框/计数、工作区与数据源页返回面包屑的“知识库”改为“分析主题”。其他页面的“知识库”字样与英文设置页未改。前端 224 项、构建通过；未在浏览器中查看（本机服务未启动）。
+补充：按用户要求全部统一，前端 61 个文件中显示给用户的“知识库”改为“分析主题”（281 处），英文设置页的“红海DataAgent”与引导页“开始使用 DataAgent”改为“智能分析”。未改：发给模型的提示词（看板方向、建模提示、问数优化范围、文档规则提示、口径反馈文本）与代码注释，以及后端返回的错误/提示文字。tests/admin-replay 断言同步；前端 224 项、构建通过。

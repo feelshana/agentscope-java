@@ -26,7 +26,7 @@ export function wrenToolLabel(name: string, input?: string): string | undefined 
   if (name === 'wren_read_knowledge') return '读取知识内容';
   if (name !== 'wren_call_tool') return WREN_LABELS[name];
   const actual = officialToolName(name, input);
-  return WREN_LABELS[actual] ?? (actual === name ? '调用知识库工具' : `知识库工具 · ${actual}`);
+  return WREN_LABELS[actual] ?? (actual === name ? '调用分析主题工具' : `分析主题工具 · ${actual}`);
 }
 
 export function isWrenTool(name: string): boolean {

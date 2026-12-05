@@ -97,7 +97,7 @@ export default function ChatPage() {
         </div>
         {knowledgeId && (
           <div className="da-knowledge-panel-host">
-            <Suspense fallback={<div className="kdp-state" role="status">加载知识库面板…</div>}>
+            <Suspense fallback={<div className="kdp-state" role="status">加载分析主题面板…</div>}>
               <KnowledgeDataPanel key={knowledgeId} groupId={knowledgeId} onClose={closeKnowledge}
                 onOpenDatasets={() => openKnowledgeDatasets(knowledgeId)}
                 onOpenModeling={mode => openKnowledgeModeling(knowledgeId, mode)} />

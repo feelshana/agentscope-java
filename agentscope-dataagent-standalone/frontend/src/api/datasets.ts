@@ -183,7 +183,7 @@ export interface GroupListOptions {
 export async function listGroupCards(ids: string[], signal?: AbortSignal): Promise<DatasetGroup[]> {
   if (!ids.length) return [];
   const response = await apiFetch(`/api/dataset-groups/cards?${new URLSearchParams({ ids: ids.join(',') })}`, { headers: authHeaders(), signal });
-  if (!response.ok) throw new Error(await errorMessage(response, '所选知识库不存在或未授权'));
+  if (!response.ok) throw new Error(await errorMessage(response, '所选分析主题不存在或未授权'));
   return response.json();
 }
 
@@ -208,7 +208,7 @@ export async function listGroupPage(options: GroupListOptions = {}, signal?: Abo
   } catch (e) {
     if (signal?.aborted) throw e;
     if (e instanceof DOMException && e.name === 'AbortError') {
-      throw new Error('加载知识库列表超时，请刷新重试');
+      throw new Error('加载分析主题列表超时，请刷新重试');
     }
     throw e;
   } finally {
@@ -239,8 +239,8 @@ export async function createGroup(name: string, description: string, mode: Knowl
   });
   if (!res.ok) {
     const fallback = res.status === 409
-      ? `知识库「${name}」已存在，请更换名称，或取消后打开已有知识库。`
-      : `创建知识库失败（${res.status}），请稍后重试。`;
+      ? `分析主题「${name}」已存在，请更换名称，或取消后打开已有分析主题。`
+      : `创建分析主题失败（${res.status}），请稍后重试。`;
     throw new Error(await errorMessage(res, fallback));
   }
   return res.json();
@@ -252,7 +252,7 @@ export async function updateGroup(groupId: string, name: string, description: st
     headers: jsonHeaders(),
     body: JSON.stringify({ name, description }),
   });
-  if (!res.ok) throw new Error(await errorMessage(res, `知识库更新失败: ${res.status}`));
+  if (!res.ok) throw new Error(await errorMessage(res, `分析主题更新失败: ${res.status}`));
   return res.json();
 }
 

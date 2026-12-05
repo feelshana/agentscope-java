@@ -46,7 +46,7 @@ export default function SemanticReadOnlyWorkspace({ groupId, host }: { groupId: 
       {error && <div role="alert" className="da-alert da-alert-error">{error}</div>}
       {!browse && !error && <p className="mw-notice" role="status">正在读取线上版本…</p>}
       {tab === 'engineering' && <KnowledgeEngineeringPage groupId={groupId} canManage={false} />}
-      {tab !== 'engineering' && browse && !published && <div className="mw-notice">这个知识库还没有发布，发布后这里才有内容。</div>}
+      {tab !== 'engineering' && browse && !published && <div className="mw-notice">这个分析主题还没有发布，发布后这里才有内容。</div>}
       {published && tab === 'semantic' && view === 'graph' && <header className="kbw-graph-heading">
         <h2>关系图</h2><p>{snapshot.models.length} 个模型 · {snapshot.relations.length} 条关系</p>
       </header>}
