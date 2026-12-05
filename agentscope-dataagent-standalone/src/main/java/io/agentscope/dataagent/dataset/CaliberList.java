@@ -457,6 +457,7 @@ public record CaliberList(
                     "caliber",
                     "caliber_system",
                     "caliber_rule",
+                    "caliber_info",
                     "caliber_name",
                     "caliber_group",
                     "caliber_condition",
@@ -541,6 +542,30 @@ public record CaliberList(
         }
         String name = text(value);
         return name == null ? null : new Key(name, List.of());
+    }
+
+    /**
+     * 2026-12-05 (user decision): every value is shown in its caliber's unit, so a chat change may
+     * not leave a caliber without one (its own unit, or every measure's unit). Calibers that had
+     * no unit before the change are left to the reviewer, so an older list still saves. Returns
+     * the names of calibers the change leaves without a unit.
+     */
+    public static List<String> missingUnits(CaliberList before, CaliberList after) {
+        if (after == null) return List.of();
+        Set<String> already = new java.util.HashSet<>();
+        if (before != null)
+            for (Caliber c : before.calibers()) if (!before.hasUnit(c)) already.add(c.name());
+        List<String> out = new ArrayList<>();
+        for (Caliber c : after.calibers())
+            if (!after.hasUnit(c) && !already.contains(c.name())) out.add(c.name());
+        return out;
+    }
+
+    /** Whether a caliber's values have a unit: its own, or every measure's. */
+    public boolean hasUnit(Caliber c) {
+        if (c.unit() != null) return true;
+        List<Measure> measures = scenario().measures();
+        return !measures.isEmpty() && measures.stream().allMatch(m -> m.unit() != null);
     }
 
     private static Caliber caliber(Object row, int index, List<String> errors) {

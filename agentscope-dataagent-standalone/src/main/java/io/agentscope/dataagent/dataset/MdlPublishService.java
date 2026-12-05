@@ -280,6 +280,41 @@ public class MdlPublishService {
      * dry-run and per-cube {@code cube query --sql-only}. Local and wren issues are returned
      * without throwing.
      */
+    /**
+     * 2026-12-05: caliber Views and Cubes are compiled output, so after an upgrade changes the
+     * compiler every knowledge base regenerates them once at startup; the change then shows up as
+     * a draft to publish instead of a publish error.
+     */
+    @org.springframework.context.event.EventListener(
+            org.springframework.boot.context.event.ApplicationReadyEvent.class)
+    void refreshCaliberAssetsOnStartup() {
+        reactor.core.scheduler.Schedulers.boundedElastic()
+                .schedule(
+                        () -> {
+                            for (DatasetGroupEntity group : groupRepository.findAll()) {
+                                try {
+                                    workspace.withWorkspaceLock(
+                                            group.getId(),
+                                            () -> {
+                                                refreshCaliberAssets(group.getId());
+                                                return null;
+                                            });
+                                } catch (RuntimeException e) {
+                                    log.warn(
+                                            "Caliber asset refresh skipped for group {}: {}",
+                                            group.getId(),
+                                            e.getMessage());
+                                }
+                            }
+                        });
+    }
+
+    /** Regenerates the group's caliber assets; a changed file marks the draft as changed. */
+    private void refreshCaliberAssets(String groupId) {
+        if (CaliberCompiler.refresh(workspace.workspaceRoot(groupId)))
+            groupRepository.markDraftChanged(groupId);
+    }
+
     public MdlValidation validate(String groupId) {
         return withPublishLock(
                 groupId,
@@ -314,6 +349,7 @@ public class MdlPublishService {
                     if (hasErrors(issues)) {
                         return new MdlValidation(false, issues, "", reader.listFiles(groupId));
                     }
+                    refreshCaliberAssets(groupId);
                     MdlWorkspaceReader.Snapshot snapshot = reader.read(groupId);
                     issues.addAll(snapshot.issues());
                     if (hasErrors(issues)) {
@@ -709,6 +745,7 @@ public class MdlPublishService {
         // entry is guaranteed to exist for the next spawn (idempotent full rebuild, ADR 0021).
         profileHome.ensureAll(externalSources.findAll());
 
+        refreshCaliberAssets(groupId);
         MdlWorkspaceReader.Snapshot snapshot = reader.read(groupId);
         issues.addAll(snapshot.issues());
         if (hasErrors(issues)) {

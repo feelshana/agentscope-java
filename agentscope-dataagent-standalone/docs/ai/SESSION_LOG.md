@@ -1029,3 +1029,20 @@ Codex 实施对象「更多」单条移除与目录「批量处理」。目录�
 工程与快照目录改显示业务名称：`EngineeringDirectory#engineeringNames` 从文件内容取口径清单 subject、口径视图/指标（按 generated_by 对应清单）、模型 displayName 或说明首句及固定文件名（表间关系、业务规则、选表规则（平台生成）等），路径作第二行，搜索也匹配名称。`check.py frontend --files wave6-polish.test.mjs` 3 项、tsc、构建通过；静态包已复制到运行目录。
 口径库业务规则页改版：只给“问题路由”“术语”两类（有内容的其他分类仍显示），页首只读展示平台生成的选表规则；移到与新增菜单同步；`SemanticWorkbench` 经 Context 向抽屉传口径库标志。前端 221 项（全量）与 calibers 24 项、tsc、构建通过；内置浏览器以本机测试账号登录核对页面。
 补充：规则详情的“所属分类”在口径库显示为“问题路由/术语”；在本机“分析”知识库页面上把“会员活跃”规则从 `## Answer rules` 移到“问题路由”（草稿，待用户发布）。
+
+## 2026-12-04 Asia/Shanghai · 提问复制与 http 部署下的复制
+
+用户反馈建模和问数的问题不能复制。原因：提问气泡没有复制按钮；且全部复制按钮只用 `navigator.clipboard`，66 以 http 访问时该接口不可用。新增 `utils/clipboard#copyText`（非安全上下文或被拒时退回隐藏文本框 + execCommand），11 处复制改用它；`CopyAnswerButton` 支持 `label`，问数（`ChatPanel`）与建模（`ModelingChatPanel`，含意图卡片摘要与明细）的提问下方加“复制问题”。前端全量 224 项（含 clipboard 3 项）、tsc、构建通过；本机浏览器两处点击复制显示“已复制”（localhost 为安全上下文，退回路径由单元测试覆盖）。
+
+## 2026-12-04 Asia/Shanghai · 去掉问数输入框的指标/维度联想
+
+按用户要求删除 `ChatPanel` 输入框按已发布字段的指标、维度联想（下拉列表、方向键/回车选中、`getKnowledgeBaseBrowse` 加载）及 `.da-field-suggestions` 样式；ARCHITECTURE 相应描述改为“不做联想”。推荐问题、回答后的分析建议未动。前端 224 项、构建、DocsConsistencyTest 通过；本机选中知识库输入“会员”不再弹出列表。
+
+## 2026-12-05 Asia/Shanghai · 口径单位随 cube 交给模型
+
+66 上“日均总Token数-咪咕互娱”库值 284089.04（单位万）被答成 28.41 万：口径 `unit` 只进了 view 的 `caliber_note`，cube 不暴露，指标单位又是整表一个。`CaliberCompiler#cube`：`caliber` 取值逐个带“（单位：X）”，指标说明在有口径单位时写明“数值已按该口径单位存储，不要再换算或除以一万”，指标级单位注明“返回值已是该单位”；新增维度 `caliber_info`（映射 `caliber_note`，加入保留名）。复核哈希只覆盖清单行，不触发重新核查；已发布库需重新发布才生效。Caliber* 7 个测试类 + MdlPublishServiceTest + DocsConsistencyTest 共 77 项通过；66 实际问数未验证。
+补充：生成的 view/cube 原先只在清单保存时重写，发布只校验“生成文件与清单编译结果一致”，编译规则升级后已有库会被拦住发布。新增 `CaliberCompiler#refresh`，`MdlPublishService` 启动时（后台）与校验、发布前调用，有变化则 `markDraftChanged`；测试 `refreshRegeneratesAssetsLeftByAnOlderCompiler`。含 ArchitectureDependencyTest 共 85 项通过。
+
+## 2026-12-05 Asia/Shanghai · 考核目标轻量方案与单位必填
+
+用户决定：口径维度取值由写口径的人负责，平台不校验；单位必须正确；考核目标（来自业务文档，可能是近四个月月均与目标比较）先不做派生口径，由问数模型查多期后自己算。实现：`ModelingTurnRules` 规定目标写进口径 `note`（“考核目标：…；考核方式：…与目标比较；出处：…”），起草时文档没写单位进 pending 并提问，对话/答复轮新增或改动口径必须有单位；`WrenProjectFilesystem#caliberGuard` 对话轮用 `CaliberList#missingUnits` 拒绝无单位的新增或改动口径（原已无单位的不拦）；`CaliberCompiler` 有目标的清单在指标说明中写明比较步骤（读 caliber_info、一次查各期、run_python 取平均、期数不足说明）；`CaliberQueryGate` 多期提示与不能相加说明补“按考核方式取平均可以”。Caliber* 8 类、ModelingToolkitTest、WrenScopedMcpClientTest、RuntimeWindowContextTest、DataAgentConfigTest、DocsConsistencyTest、ArchitectureDependencyTest 共 176 项通过；真实问数未验证。

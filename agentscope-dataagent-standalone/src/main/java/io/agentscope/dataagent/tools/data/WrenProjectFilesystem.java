@@ -256,6 +256,22 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
                     return "未写入：" + generated + " 已是手工建设的资产，请在口径清单中另写 name 避免同名。";
             }
             model = compiled.list().model();
+            if (p.chatTurn()) {
+                var previous =
+                        before == null
+                                ? null
+                                : io.agentscope.dataagent.dataset.CaliberList.parse(
+                                                relative, before)
+                                        .list();
+                List<String> unitless =
+                        io.agentscope.dataagent.dataset.CaliberList.missingUnits(
+                                previous, compiled.list());
+                if (!unitless.isEmpty())
+                    return "未写入：口径「"
+                            + String.join("」「", unitless)
+                            + "」没有单位。请写口径的 unit（或为每个指标写 unit），只用用户原话或业务文档给出的单位；"
+                            + "用户没说时先用 request_user_confirmation 问清，不要猜。";
+            }
             // spec149 P7-3: a document draft copies its documents; the user's own words in chat
             // or answers are not held to them.
             if (!p.chatTurn()) {

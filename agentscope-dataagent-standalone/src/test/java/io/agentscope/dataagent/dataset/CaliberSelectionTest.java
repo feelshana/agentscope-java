@@ -238,6 +238,108 @@ class CaliberSelectionTest {
     }
 
     /**
+     * Units differ per caliber in one table (a value stored in 万 next to one stored in 户), so each
+     * caliber names its own unit in the Cube and the measure says values are shown as stored;
+     * otherwise a value already in 万 was divided by ten thousand again.
+     */
+    @Test
+    void mixedCaliberUnitsReachTheCube() throws Exception {
+        String mixed =
+                ACTIVE.replace(
+                        "- {name: 全部用户, where: {user_type: 全部}}",
+                        "- {name: 全部用户, where: {user_type: 全部}, unit: 万}\n"
+                                + "  - {name: 新用户, where: {user_type: 新用户}, unit: 户}\n"
+                                + "  - {name: 老用户, where: {user_type: 老用户}}");
+        var compiled = CaliberCompiler.compile(root, "calibers/active.yml", mixed);
+        assertThat(compiled.errors()).isEmpty();
+        assertThat(compiled.cube())
+                .contains(
+                        "全部用户（单位：万）",
+                        "新用户（单位：户）",
+                        "、老用户。",
+                        "已按该口径的单位存储",
+                        "不要再换算",
+                        "name: caliber_info",
+                        "expression: caliber_note");
+
+        var plain = CaliberCompiler.compile(root, "calibers/active.yml", ACTIVE);
+        assertThat(plain.cube()).doesNotContain("已按该口径的单位存储").contains("name: caliber_info");
+    }
+
+    /**
+     * A compiler upgrade changes what an unchanged list compiles to. Refreshing rewrites the stale
+     * generated Cube (so publishing does not fail with "与口径清单不一致") and reports the change
+     * once; a knowledge base without lists is left alone.
+     */
+    @Test
+    void refreshRegeneratesAssetsLeftByAnOlderCompiler() throws Exception {
+        assertThat(CaliberCompiler.refresh(root)).isFalse();
+        write("calibers/active.yml", ACTIVE);
+        CaliberCompiler.sync(root);
+        var compiled = CaliberCompiler.compile(root, "calibers/active.yml", ACTIVE);
+        java.nio.file.Path cube = root.resolve(compiled.cubePath());
+        java.nio.file.Files.writeString(
+                cube,
+                compiled.cube().replace("name: caliber_info", "name: caliber_old"),
+                java.nio.charset.StandardCharsets.UTF_8);
+        assertThat(CaliberCompiler.check(root))
+                .anyMatch(i -> i.message().contains("与口径清单 calibers/active.yml 不一致"));
+
+        assertThat(CaliberCompiler.refresh(root)).isTrue();
+        assertThat(java.nio.file.Files.readString(cube, java.nio.charset.StandardCharsets.UTF_8))
+                .isEqualTo(compiled.cube());
+        assertThat(CaliberCompiler.check(root)).noneMatch(i -> i.message().contains("不一致"));
+        assertThat(CaliberCompiler.refresh(root)).isFalse();
+    }
+
+    /**
+     * A target written in a caliber note (from documents) is compared by the query assistant: the
+     * Cube tells it to read the assessment method, fetch the periods in one query and average
+     * them with run_python, and to report missing periods instead of comparing a single month.
+     */
+    @Test
+    void targetInCaliberNoteTellsHowToCompare() throws Exception {
+        String withTarget =
+                ACTIVE.replace(
+                        "- {name: 全部用户, where: {user_type: 全部}}",
+                        "- {name: 全部用户, where: {user_type: 全部}, unit: 万, note:"
+                                + " 考核目标：30万；考核方式：近4个月月均与目标比较；出处：考核办法第3条}");
+        var compiled = CaliberCompiler.compile(root, "calibers/active.yml", withTarget);
+        assertThat(compiled.errors()).isEmpty();
+        assertThat(compiled.cube())
+                .contains("口径「全部用户」的说明写了考核目标和考核方式", "run_python 对同一口径各期取平均", "说明数据不足");
+        assertThat(compiled.view()).contains("考核目标：30万；考核方式：近4个月月均与目标比较");
+
+        var plain = CaliberCompiler.compile(root, "calibers/active.yml", ACTIVE);
+        assertThat(plain.cube()).doesNotContain("考核目标和考核方式");
+    }
+
+    /**
+     * A chat change may not leave a caliber without a unit (its own, or every measure's); a
+     * caliber that already had none is left to the reviewer, so older lists still save.
+     */
+    @Test
+    void chatChangesNeedUnitsOnlyForCalibersTheyTouch() {
+        CaliberList before = CaliberList.parse("active.yml", ACTIVE).list();
+        String added =
+                ACTIVE.replace(
+                        "- {name: 全部用户, where: {user_type: 全部}}",
+                        "- {name: 全部用户, where: {user_type: 全部}}\n"
+                                + "  - {name: 白银会员, where: {user_type: 白银}}\n"
+                                + "  - {name: 黄金会员, where: {user_type: 黄金}, unit: 人}");
+        CaliberList after = CaliberList.parse("active.yml", added).list();
+        assertThat(CaliberList.missingUnits(before, after)).containsExactly("白银会员");
+        assertThat(CaliberList.missingUnits(null, after)).contains("全部用户", "白银会员");
+
+        CaliberList measured =
+                CaliberList.parse(
+                                "active.yml",
+                                added.replace("default: true}", "default: true, unit: 人}"))
+                        .list();
+        assertThat(CaliberList.missingUnits(null, measured)).isEmpty();
+    }
+
+    /**
      * spec149 P7-4: units travel with measures and calibers, a month-to-date measure is read
      * from the month's last day, and scope values listing only the summary are refused.
      */

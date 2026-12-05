@@ -26,6 +26,11 @@ import java.util.stream.Stream;
  */
 public final class CaliberCompiler {
     public static final String GENERATED_BY = "generated_by";
+    static final String CALIBER_INFO = "caliber_info";
+
+    /** The fixed lead of a target written in a caliber note. */
+    public static final String TARGET_MARK = "考核目标：";
+
     static final Set<String> VIEW_COLUMNS =
             Set.of(
                     "caliber_name",
@@ -331,7 +336,11 @@ public final class CaliberCompiler {
                                             ? ""
                                             : "。常见说法：" + String.join("、", m.synonyms()))
                                     + (m.isDefault() ? "。默认指标：用户只说统计对象、没说具体指标时用它" : "")
-                                    + (m.unit() == null ? "" : "。单位：" + m.unit())
+                                    + (m.unit() == null
+                                            ? ""
+                                            : "。单位：" + m.unit() + "，返回值已是该单位，不要再换算")
+                                    + caliberUnits(list)
+                                    + targets(list)
                                     + (CaliberList.Measure.MONTH_TO_DATE.equals(m.period())
                                             ? "。月累计值：按月问时按日查询该月（filters 写 "
                                                     + monthToDateFilters(s.time())
@@ -351,7 +360,12 @@ public final class CaliberCompiler {
                                 + String.join(
                                         "、",
                                         list.calibers().stream()
-                                                .map(CaliberList.Caliber::name)
+                                                .map(
+                                                        c ->
+                                                                c.unit() == null
+                                                                        ? c.name()
+                                                                        : c.name() + "（单位："
+                                                                                + c.unit() + "）")
                                                 .toList())
                                 + "。"
                                 + synonyms(list)));
@@ -362,6 +376,12 @@ public final class CaliberCompiler {
                         "VARCHAR",
                         "口径所属体系，只用于展示和筛选，不能按它把不同口径相加。"));
         dimensions.add(member("caliber_rule", "caliber_condition", "VARCHAR", "该口径的取数条件说明。"));
+        dimensions.add(
+                member(
+                        CALIBER_INFO,
+                        "caliber_note",
+                        "VARCHAR",
+                        "该口径的说明、考核目标、考核方式与单位，每个口径只有一个取值；需要核对单位、说明或和目标比较时加入" + " dimensions。"));
         for (CaliberList.Scope d : s.scope()) dimensions.add(scopeMember(d));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("name", list.cubeName());
@@ -487,6 +507,38 @@ public final class CaliberCompiler {
         return d.toString();
     }
 
+    /**
+     * 2026-12-05: units differ per caliber in one table (万, 户, 款), so a measure-level unit cannot
+     * describe them; each value is stored in its caliber's unit and must be shown as is.
+     */
+    private static String caliberUnits(CaliberList list) {
+        boolean any = list.calibers().stream().anyMatch(c -> c.unit() != null);
+        return any
+                ? "。各口径的数值已按该口径的单位存储（单位见 caliber 取值后的括号，或 caliber_info），" + "展示时直接加上该单位，不要再换算或除以一万"
+                : "";
+    }
+
+    /**
+     * 2026-12-05 (user decision): targets come from documents and are compared over a period the
+     * document sets (e.g. the last four months' average). They are written in the caliber note
+     * ("考核目标：…；考核方式：…") and the model computes the comparison from the returned rows,
+     * instead of a compiled derived caliber.
+     */
+    private static String targets(CaliberList list) {
+        List<String> names =
+                list.calibers().stream()
+                        .filter(c -> c.note() != null && c.note().contains(TARGET_MARK))
+                        .map(c -> "「" + c.name() + "」")
+                        .toList();
+        if (names.isEmpty()) return "";
+        return "。口径"
+                + String.join("", names)
+                + "的说明写了考核目标和考核方式：和目标比较时先在 dimensions 中加入 caliber_info 读出考核方式，"
+                + "按考核方式一次查出所需的各期（period 用 gte、lte 筛选并在 dimensions 中加入 period），"
+                + "用 run_python 对同一口径各期取平均并计算完成率，回答列出各期数值、平均值、目标和完成率；"
+                + "返回的期数少于考核方式要求时说明数据不足，不用已有期数代替，也不要拿单期值和目标比较";
+    }
+
     private static String synonyms(CaliberList list) {
         List<String> parts = new ArrayList<>();
         for (CaliberList.Caliber c : list.calibers())
@@ -604,6 +656,19 @@ public final class CaliberCompiler {
         }
         writeRules(root);
         return issues;
+    }
+
+    /**
+     * Regenerates the caliber Views and Cubes and reports whether a generated file changed. A
+     * compiler upgrade changes what a list compiles to; without this, an existing knowledge base
+     * would fail the publish check ("与口径清单不一致") until someone edited one of its lists.
+     */
+    public static boolean refresh(Path root) {
+        if (!Files.isDirectory(root)) return false;
+        Map<String, String> before = generated(root);
+        if (before.isEmpty() && lists(root).isEmpty()) return false;
+        sync(root);
+        return !before.equals(generated(root));
     }
 
     /** spec149 P4: the generated selection rules, read through the official instructions. */
