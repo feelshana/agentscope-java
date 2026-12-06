@@ -4,9 +4,9 @@ import { editDraftItem, SOURCE_LABEL } from '../../api/draftReview';
 import type { DraftItem, DraftItemEdit } from '../../api/draftReview';
 
 const TABLE = '__table__';
-const ICON: Record<DraftItem['category'], string> = { MODEL: '▦', RELATIONSHIP: '⇄', SEMANTIC: '≡', NOTE: '!' };
-const GROUP: Record<DraftItem['category'], string> = { MODEL: '模型', RELATIONSHIP: '关系', SEMANTIC: '业务语义', NOTE: '注意事项' };
-const ORDER: DraftItem['category'][] = ['MODEL', 'RELATIONSHIP', 'SEMANTIC', 'NOTE'];
+const ICON: Record<DraftItem['category'], string> = { MODEL: '▦', RELATIONSHIP: '⇄', SEMANTIC: '≡', NOTE: '!', CALIBER: '◎' };
+const GROUP: Record<DraftItem['category'], string> = { MODEL: '模型', RELATIONSHIP: '关系', SEMANTIC: '业务语义', NOTE: '注意事项', CALIBER: '口径' };
+const ORDER: DraftItem['category'][] = ['CALIBER', 'MODEL', 'RELATIONSHIP', 'SEMANTIC', 'NOTE'];
 const TAG_LABEL: Record<string, string> = { enum: '取值', null: '空值', time: '时间', unit: '单位', pk: '主键', fk: '关联' };
 
 const S: Record<string, CSSProperties> = {
@@ -117,7 +117,7 @@ export default function DraftItemsList({ groupId, items, disabled, onChanged, li
       const expanded = open === item.id;
       const pill = changePill(item);
       const summary = item.category === 'MODEL' ? readable(item.text).body
-        : item.category === 'RELATIONSHIP' ? item.summary ?? '' : '';
+        : item.category === 'RELATIONSHIP' || item.category === 'CALIBER' ? item.summary ?? '' : '';
       const title = item.title;
       return <div key={item.id}>
         {heading && <div style={{ fontSize: 12, color: 'var(--da-text-muted)', padding: '8px 10px 2px' }}>
@@ -175,6 +175,24 @@ function Note({ text }: { text: string | null }) {
   </span>;
 }
 
+/** A caliber's changed attributes (before → after) and what the generated Cube will show. */
+export function CaliberDetail({ item }: { item: DraftItem }) {
+  return <div className="draft-caliber-detail">
+    {item.fields.length > 0 && <table style={{ width: '100%', borderCollapse: 'collapse' }}><tbody>
+      {item.fields.map(f => <tr key={f.name} style={{ verticalAlign: 'top' }}>
+        <td style={{ padding: '3px 10px 3px 0', whiteSpace: 'nowrap', width: 1, color: 'var(--da-text-muted)' }}>{f.name}</td>
+        <td style={{ padding: '3px 0' }}>
+          {f.before && f.after
+            ? <><span style={{ color: 'var(--da-text-muted)', textDecoration: 'line-through' }}>{f.before}</span> → {f.after}</>
+            : f.after ?? <span style={{ color: 'var(--da-text-muted)', textDecoration: 'line-through' }}>{f.before}</span>}
+        </td>
+      </tr>)}
+    </tbody></table>}
+    {item.text && <div style={{ marginTop: 4 }}>{item.text}</div>}
+    <div style={S.basis}>在「口径」页核查、验证后随知识库发布生效</div>
+  </div>;
+}
+
 function Detail({ item }: { item: DraftItem }) {
   const [before, setBefore] = useState(false);
   if (item.category === 'MODEL') {
@@ -195,6 +213,7 @@ function Detail({ item }: { item: DraftItem }) {
   }
   if (item.category === 'RELATIONSHIP')
     return <div><code>{item.title}</code>{item.summary ? ` · ${item.summary}` : ''}</div>;
+  if (item.category === 'CALIBER') return <CaliberDetail item={item} />;
   return <div style={{ whiteSpace: 'pre-wrap', textDecoration: item.kind === 'REMOVED' ? 'line-through' : undefined }}>{item.text}
     <div style={S.basis}>{item.path}</div></div>;
 }

@@ -33,7 +33,7 @@ export default function TurnResultCard({ groupId, since, disabled, onView, onCom
 
   if (!items?.length) return null;
   const count = (c: DraftItem['category']) => items.filter(i => i.category === c).length;
-  const parts = [['模型', count('MODEL')], ['关系', count('RELATIONSHIP')], ['业务语义', count('SEMANTIC')], ['注意事项', count('NOTE')]]
+  const parts = [['口径', count('CALIBER')], ['模型', count('MODEL')], ['关系', count('RELATIONSHIP')], ['业务语义', count('SEMANTIC')], ['注意事项', count('NOTE')]]
     .filter(([, n]) => n).map(([label, n]) => `${label} ${n}`);
   return <section className="mc-result" aria-label="AI建模结果" data-tour="turn-result">
     <div className="mc-result-head">

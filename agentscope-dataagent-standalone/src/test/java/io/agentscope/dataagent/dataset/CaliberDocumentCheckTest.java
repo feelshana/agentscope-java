@@ -78,4 +78,62 @@ class CaliberDocumentCheckTest {
                                 + " 全部}");
         assertThat(CaliberDocumentCheck.problems(undefined, DOC, COLUMNS)).isEmpty();
     }
+
+    private static final String KPI_DOC =
+            """
+            适用模型：`kpi_m`
+            | 口径名 | 主体 | 考核项 | 角色 | 对应主指标 | 取数条件 | 按账期分段条件 | 指标列 | 存储形态 | 展示单位 | 换算系数 | 考核方式 | 考核区间 | 目标 | 方向 |
+            | 游戏付费活跃 | 咪咕互娱 | 付费活跃规模 | 主指标 | | `index_name`=游戏付费活跃 | 202601–202607：`product_type`=咪咕快游；202608–202612：`product_type`=咪咕游戏 | `index_d` | 每期独立值 | 万户 | 0.0001 | 区间平均 | 202610–202612 | 1590 | 不低于 |
+            """;
+
+    private static final Set<String> KPI_COLUMNS =
+            Set.of("monthid", "index_name", "product_type", "index_d");
+
+    private static CaliberList kpi(String assess) {
+        return CaliberList.parse(
+                        "calibers/kpi.yml",
+                        """
+                        model: kpi_m
+                        name: kpi
+                        scenario:
+                          subject: 考核
+                          time: {column: monthid, grain: month, format: yyyymm}
+                          measures:
+                            - {column: index_d, name: index_value, label: index_d}
+                        calibers:
+                          - name: 游戏付费活跃
+                            where: {index_name: 游戏付费活跃}
+                            where_by_period:
+                              - {from: '202601', to: '202607', where: {product_type: 咪咕快游}}
+                              - {from: '202608', to: '202612', where: {product_type: 咪咕游戏}}
+                            value: {measure: index_d, stored: monthly, unit: 万户, scale: 0.0001}
+                            assess: %s
+                        """
+                                .formatted(assess))
+                .list();
+    }
+
+    @Test
+    void assessmentCellsAreCopiedFromTheDocument() {
+        var copied =
+                kpi(
+                        "{owner: 咪咕互娱, item: 付费活跃规模, role: main, method: avg, window: {from:"
+                                + " '202610', to: '202612'}, target: 1590.0, op: '>='}");
+        // Segment columns count as used condition columns; enum words are not text-checked.
+        assertThat(CaliberDocumentCheck.problems(copied, KPI_DOC, KPI_COLUMNS)).isEmpty();
+        var invented =
+                kpi(
+                        "{owner: 咪咕游戏公司, item: 付费活跃规模, role: main, method: avg, window: {from:"
+                                + " '202609', to: '202612'}, target: 1600, op: '>='}");
+        assertThat(CaliberDocumentCheck.problems(invented, KPI_DOC, KPI_COLUMNS))
+                .singleElement()
+                .satisfies(
+                        p ->
+                                assertThat(p)
+                                        .contains(
+                                                "考核主体「咪咕游戏公司」",
+                                                "目标「1600」",
+                                                "考核区间「202609」",
+                                                "逐格照抄文档考核表"));
+    }
 }

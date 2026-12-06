@@ -1,28 +1,20 @@
-# 当前任务 · 合并 codex/architecture-phase1 与口径规则改造
+# 当前任务 · 口径考核视图（spec159 / ADR0159，已确认，P0 MySQL 部分、P1、P3 完成）
 
-2026-12-03，develop-2.0 合并 `codex/architecture-phase1`（工作台改版、问数引导卡片、建模入口外露、已发布口径库加表修复等）。两条线的细节见 SESSION_LOG 同期条目。
+2026-12-06 考核指标问数验收（[报告](../test-reports/20261206-kpi-caliber-qa.md)）暴露了几类错误：单位、达标方向、季度/年度聚合，以及按账期变化的取数条件。用户确定方向：凡能由 SQL 确定算出的都下沉到平台生成的视图，模型只选口径、讲结论；验证可读数据，但先做 EXPLAIN 评估。
 
-## 分支带来的能力（已有，2026-12-01 至 12-03）
+## 状态
 
-- [spec154](../specs/154-knowledge-base-examples-and-chat-pin.md)：示例知识库标记与问数置顶；上线前在平台库执行 [0157](../migrations/0157-knowledge-base-presentation-mysql.sql)。
-- [spec155](../specs/155-query-handoff-and-caliber-chat-polish.md)：大屏需求分流、`suggest_modeling_update` 按权限的维护引导、`check_query_dimension` 有界取值核查、建模对话与口径入口外露；口径页逐表推荐下一张、验证等待提示。
-- 流程修复：业务文档超长不再静默截断（超长返回拆分建议）；增量建模、已发布库加表的进度恢复与指引；问数空结果先核查再提示维护。
-
-## 本分支（develop-2.0）口径改造
-
-- 账期原值筛选（`caliber_period`，`period:eq:202610`），口径页分步工作台（spec153）。
-- [spec156](../specs/156-caliber-question-routes.md)（原编号 155，合并时改号）：清单 `scenario.routes` 与选表规则重构（问题路由、总表、通用规则；表内细节只在 Cube）。
-- [ADR0158](../adr/0158-caliber-hard-constraints-and-wren-rules.md) / [spec157](../specs/157-caliber-kb-wren-rules.md)：硬约束只进清单，软知识写 `knowledge/rules/`、`glossary/`；规则写取数条件被拒、已有的阻断发布；本机真实验收通过。
-
-## 合并取舍
-
-- 分支的范围 `description`、`synonyms`：只被拼进说明文字，门禁与工具不用。保留解析与 Cube 维度说明以兼容已有清单；选表规则不再输出“范围说明”；建模提示改为说法解释写规则或术语（ADR0158 决策 3）。
-- 选表规则采用 spec156 格式；分支测试中依赖旧“每表说明”的断言随之调整。
+- [spec159](../specs/159-caliber-assessment-views.md) / [ADR0159](../adr/0159-caliber-deterministic-computation-in-generated-views.md) 已确认（ADR0156/0132/0135 状态行已标注部分取代）。P0 的 MySQL 部分完成，结论写入 spec 第 3 节，实验文件在 `docs/test-reports/artifacts/20261206-spec159-p0/`；Doris 待环境。P1 完成（`CaliberList` 新字段、`CaliberCompiler` 分段与换算、`CaliberAssessment` 考核视图与 Cube、`CaliberQueryGate` 门禁与回执），结论写在 spec 第 7 节后。P3 完成：考核文档模板与三份样例（`docs/samples/caliber-assessment/`）、起草规则与照抄校验支持新字段、修复模型文件被整份写成字符串的问题；本机新建知识库“P3考核文档验收2”（`7ed7ce7e…`）按新文档自动起草，68 个考核口径逐格一致；经用户授权核查、验证并发布 v1，问数验收第 1–4、6 条正确（[报告](../test-reports/20261206-spec159-p3-qa.md)），会员表 2 张确认卡跳过、待用户答复。下一步 P2。
+- 用户问数库（2026-12-06）：“咪咕考核会员活跃”（`8a1f6149…`，口径问数，已发布 v1，经用户授权代为核查验证）。7 张表：5 张考核表 + 用户新给建表语句的会员日表 `hhweb_video_vip_more_dimension_d`、活跃日表 `sync_hhweb_user_active_scene_index_2022_d`（`hhweb` 库，数据 20261204–05；咪咕数媒只有 1204）。文档：考核用 `docs/samples/caliber-assessment/咪咕26年考核指标.md`，会员、活跃用用户在 `E:\总部常规性分析` 写的两份（会员第 2 节经用户同意按建表注释改为当日值并补 6 个 `_mtd` 列）。跳过 1 张确认卡（202612 互娱产品字段），待用户答复。
+- 问数日志修正（2026-12-06，已提交）：考核状态改“已达标”、新增“平台无数据”、`main_group` 归组与 `offline` 线下考核项；优化后的三份文档已放 `E:\总部常规性分析`（考核文档第 4 节改为与主指标绑定的线下项表）。本机库 8a1f6149 尚未按新文档重新起草发布；线下项常量行已在草稿副本经 Wren 0.18 dry-plan + MySQL 执行验证（与主指标同组、平台无数据、目标原文）。已重新发布 v3，问数复验通过；之后按新文档重新起草（补线下项、写回规则修复“文档有更新”卡住），发布 v4，会员、活跃、考核问数复验通过，提交并推送。
+- 验收样本：本机 `hhweb` 的 5 张考核表、活跃表、会员表；旧库 `7c1be5d8…`（已发布 v1，旧文档）保持不变；新库 `7ed7ce7e…` 用新文档起草；`590a8105…`（P3考核文档验收）是修复前的失败尝试，可删除。
+- 已随 v4 验收一并提交的改动：spec158 A、C（口径改动进建模结果、口径卡与数字溯源），文本指标列 CAST，口径库提示调整，spec159 P1、P3，数字溯源读行内单位列并放过表格裸数字。
 
 ## 待办
 
-- 合并后完整验证与浏览器复核；本机“分析”知识库有 3 张测试遗留确认卡由用户处理。
-- ADR0158 后续：收紧问数上下文中 `wren://mdl` 的整份注入；Cube 问答记忆（问答对携带 `query_cube` 参数）。
-- 分支遗留：接入中断后“待发布”提示与实际模型不一致需复核；普通库维护工具误指向口径页。
-- 66 按新 requirements 重装 Wren 并回归；受限事实表 `query_cube` 时间维度门禁；键值类表指标名由平台补全；口径页“重新统计取值”。
-- 本机启动：JVM 需 `-Djdk.net.unixdomain.tmpdir=E:/jdk-tmp -Dfile.encoding=UTF-8`；后端测试加 `JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=E:/jdk-tmp` 规避 loopback 报错。
+- spec159 P2：问题验证试算（EXPLAIN 评估、只读执行、页面展示）与 `caliber.verify.*` 配置；Doris 验证。之后 P4 前端考核表格与问题集回归。
+- 缺陷单独修：同一维度多个 `eq` 过滤直接报错；数字溯源增加 10² 倍检查、抓不到小的转写错误（16.98→16.96）；问数输入框预填推荐问题导致拼接；**字段整理把 `period_id`、`province_name` 等标为“关联”并默认不纳入（第二次出现，需改代码）**；活跃清单把多产品写成一个业务加别名。
+- 业务待确认：科创累计类指标取最新值、健身精品无数据、互娱产品字段改名月份。
+- ADR0158 后续：收紧 `wren://mdl` 整份注入；Cube 问答记忆。
+- 66 按新 requirements 重装 Wren 并回归。
+- 本机启动：JVM 需 `-Djdk.net.unixdomain.tmpdir=E:/jdk-tmp -Dfile.encoding=UTF-8`；Docker 沙箱在本机因 Windows 容器不支持只读模式无法启动。

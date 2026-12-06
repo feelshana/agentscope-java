@@ -18,6 +18,7 @@ package io.agentscope.dataagent.web.config;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import io.agentscope.core.tool.Tool;
+import io.agentscope.dataagent.dataset.ModelingTurnPurpose;
 import io.agentscope.dataagent.runtime.session.ModelingTurnRules;
 import io.agentscope.dataagent.tools.data.DataAgentToolkit;
 import io.agentscope.dataagent.tools.data.WrenScopedMcpClient;
@@ -150,7 +151,7 @@ class DataAgentConfigTest {
     void questionAnswersLeadWithTheConclusion() {
         // This rule must still apply when dataagent.agent.sys-prompt replaces the default prompt.
         assertThat(DataAgentConfig.QUERY_EFFICIENCY_RULES)
-                .contains("首段用 1—2 句话直接回答问题", "不用问题原文作标题");
+                .contains("> 📌 **结论**", "先用 1—2 句话直接回答问题", "不用问题原文作标题", "### ⚠️ 需关注");
     }
 
     /**
@@ -211,6 +212,9 @@ class DataAgentConfigTest {
             assertThat(ModelingTurnRules.forPurpose(purpose))
                     .contains("不把各口径的取数条件写进规则", "答复会写回口径清单，不写进规则")
                     .doesNotContain("不就口径条件");
+        // 2026-12-06: an unchanged list is written back so the table stops reading as outdated.
+        assertThat(ModelingTurnRules.forPurpose(ModelingTurnPurpose.CALIBER))
+                .contains("没有任何差异时，也用 write_file 把清单原样写回一次", "offline:");
         assertThat(ModelingTurnRules.forPurpose(null))
                 .contains("该表已有清单就只改这份清单", "还没有清单时不新建", "与口径、指标及统计范围无关时不改清单");
         // 2026-11-25: the caliber turn asks about its pending items, and the answers go back into
@@ -252,6 +256,21 @@ class DataAgentConfigTest {
                             "用户没说的列先用 request_user_confirmation 问清")
                     .doesNotContain("不写 knowledge/ 下的规则");
         assertThat(ModelingTurnRules.forPurpose("confirm", true)).contains("不改列描述");
+        // spec159 P3 (ADR0159): assessments are drafted into value/assess from fixed document
+        // words; targets no longer go into note and the assistant computes nothing.
+        assertThat(ModelingTurnRules.forPurpose("caliber", true))
+                .contains(
+                        "where_by_period",
+                        "assess: {owner",
+                        "区间平均→avg",
+                        "年内累计值→ytd_cumulative",
+                        "不低于→\">=\"",
+                        "不写 value 或 assess，写进 pending")
+                .doesNotContain("考核目标：<数值>");
+        for (String purpose : new String[] {"confirm", null})
+            assertThat(ModelingTurnRules.forPurpose(purpose, true))
+                    .contains("写该口径的 value、assess", "问数助手不计算（ADR0159）")
+                    .doesNotContain("考核目标：<数值>", "由问数助手按考核方式查询各期后计算");
         assertThat(ModelingTurnRules.forPurpose(null, true))
                 .startsWith("# 口径问数知识库")
                 .contains("用户对话");

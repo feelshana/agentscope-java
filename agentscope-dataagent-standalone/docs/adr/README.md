@@ -8,6 +8,8 @@ ADR 记录"为什么这样做"。规则：
 
 ## 当前有效主线（按主题）
 
+[ADR0159](0159-caliber-deterministic-computation-in-generated-views.md)口径知识库把取数分段、单位换算、跨期聚合、目标比较等确定性计算下沉到平台生成的视图，模型只选口径与讲结论；口径验证在 EXPLAIN 评估后由平台试算真实数据，建模 Agent 仍不查询。
+
 [ADR0158](0158-caliber-hard-constraints-and-wren-rules.md) 口径知识库中，决定取哪一行数的硬约束只写口径清单（编译为 View/Cube、门禁检查）；问题路由、回答要求、说法与术语等软知识写 Wren 原生 `knowledge/rules/` 与 `glossary/`，规则不得写取数条件。模式、只走 Cube、一行一值仍按 [ADR0156](0156-caliber-knowledge-base-mode.md)。
 
 [ADR0154](0154-table-sync-manual-ddl.md) 同步控制表和目标表由 BI 数据开发手工建表，运行时仅对绑定的数据执行事务化读写。
@@ -217,3 +219,4 @@ ADR 记录"为什么这样做"。规则：
 | [0156](0156-caliber-knowledge-base-mode.md) | 知识库分普通与口径两种模式；口径知识库只经 Cube 问数，一个结果只来自一行 | 已接受，2026-11-25；实施 spec149 P7（P7-1 本地完成），实施后部分取代 ADR0155 第 15、18–21 条 | |
 | [0157](0157-knowledge-base-presentation.md) | 示例分类和问数置顶属于知识库展示元数据 | 已接受，2026-11-30；实施 spec154 | |
 | [0158](0158-caliber-hard-constraints-and-wren-rules.md) | 口径知识库按“硬约束进清单、软知识进 Wren 规则”分工；放开规则写入并加护栏 | 已接受，2026-12-03 | 部分取代 ADR0156 |
+| [0159](0159-caliber-deterministic-computation-in-generated-views.md) | 口径知识库确定性计算下沉到生成的视图；口径验证经 EXPLAIN 评估后试算 | 已接受，2026-12-06；实施 spec159；部分取代 ADR0156、ADR0132、ADR0135 | |

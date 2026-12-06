@@ -479,6 +479,11 @@ class WrenScopedMcpClientTest {
                         .map(c -> ((McpSchema.TextContent) c).text())
                         .collect(java.util.stream.Collectors.joining());
         assertThat(text).contains("足球通").doesNotContain("逐列合计");
+        // spec158 C: the receipt names the calibers read, for the card shown with the answer.
+        assertThat(text)
+                .contains("\"caliber\":{\"subject\":\"会员规模\"")
+                .contains("\"condition\":\"vip_type_6=足球通会员\"")
+                .doesNotContain("\"name\":\"篮球通\"");
         // The user decided calibers are never added, even on request.
         assertThat(text).contains("任何情况下都不能相加", "不要给出合计");
         assertThat(io.agentscope.dataagent.dataset.CaliberQueryGate.noSumNote("{\"rows\":[[1]]}"))

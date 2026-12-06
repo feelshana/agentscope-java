@@ -85,6 +85,47 @@ class CaliberSelectionTest {
                 """);
     }
 
+    /**
+     * A key-value table stores the measure as text; the View converts it to a number (blank
+     * becomes null) and sums the converted value when calibers combine, while condition and
+     * period columns stay raw. Numeric measure columns are left as they are.
+     */
+    @Test
+    void textMeasureColumnsAreConvertedToNumbers() throws Exception {
+        write(
+                "models/kpi_m/metadata.yml",
+                """
+                name: kpi_m
+                columns:
+                  - {name: period_id, type: VARCHAR}
+                  - {name: kpi_name, type: VARCHAR}
+                  - {name: kpi_value, type: varchar(64)}
+                """);
+        String kpi =
+                """
+                model: kpi_m
+                name: kpi
+                scenario:
+                  subject: 考核指标
+                  time: {column: period_id, grain: month, format: yyyymm}
+                  measures:
+                    - {column: kpi_value, name: kpi_amount, label: 指标值, default: true}
+                calibers:
+                  - {name: 日均总Token数, where: {kpi_name: 日均总Token数}, unit: 万}
+                  - {name: 内容量合计, where: {kpi_name: [内容量A, 内容量B]}, combine: sum, unit: 款}
+                """;
+        var compiled = CaliberCompiler.compile(root, "calibers/kpi.yml", kpi);
+        assertThat(compiled.errors()).isEmpty();
+        String cast = "CAST(NULLIF(TRIM(kpi_value), '') AS DECIMAL(38, 6))";
+        assertThat(compiled.view())
+                .contains(cast + " AS kpi_value", "SUM(" + cast + ") AS kpi_value")
+                .contains("period_id AS caliber_period", "kpi_name = '日均总Token数'")
+                .doesNotContain("CAST(NULLIF(TRIM(period_id)", "CAST(NULLIF(TRIM(kpi_name)");
+
+        var numeric = CaliberCompiler.compile(root, "calibers/active.yml", ACTIVE);
+        assertThat(numeric.view()).contains("dau AS dau").doesNotContain("CAST(");
+    }
+
     @Test
     void scopeDimensionsStayColumnsAndBecomeCubeDimensions() {
         var compiled = CaliberCompiler.compile(root, "calibers/vip.yml", VIP);

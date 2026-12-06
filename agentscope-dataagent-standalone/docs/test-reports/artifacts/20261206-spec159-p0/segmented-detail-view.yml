@@ -1,0 +1,7 @@
+name: p0_seg_detail
+statement: |
+  SELECT '咪咕游戏付费活跃规模' AS caliber_name, monthid AS caliber_period, province_name, city_name, index_d * 0.0001 AS caliber_value, '万户' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE index_name = '咪咕快游付费活跃'
+    AND ((monthid BETWEEN '202601' AND '202607' AND product_type = '咪咕快游')
+      OR (monthid BETWEEN '202608' AND '202612' AND product_type = '咪咕游戏'))

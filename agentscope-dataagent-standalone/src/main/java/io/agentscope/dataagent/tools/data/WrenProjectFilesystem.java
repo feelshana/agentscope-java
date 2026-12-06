@@ -88,8 +88,14 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
         String lower = path == null ? "" : path.toLowerCase(java.util.Locale.ROOT);
         if (!(lower.endsWith(".yml") || lower.endsWith(".yaml")) || content == null) return null;
         try {
-            for (Object ignored : new org.yaml.snakeyaml.Yaml().loadAll(content)) {
-                // Parsing every document is the check itself.
+            for (Object document : new org.yaml.snakeyaml.Yaml().loadAll(content)) {
+                // 2026-12-06: six model files were written as one quoted string, which parses
+                // as valid YAML but leaves the model without columns.
+                if (document != null
+                        && !(document instanceof java.util.Map)
+                        && !(document instanceof java.util.List))
+                    return "YAML 结构错误，未保存本次修改：整份内容被解析成一个字符串或数值，而不是键值结构。"
+                            + "直接写 `name: …`、`columns:` 等键，不要用引号包住整份内容，也不要写转义的 \\n；修正后在原文件上重新提交。";
             }
             return null;
         } catch (org.yaml.snakeyaml.error.MarkedYAMLException e) {

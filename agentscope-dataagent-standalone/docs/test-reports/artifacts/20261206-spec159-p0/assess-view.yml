@@ -1,0 +1,48 @@
+name: p0_assess_all
+statement: |
+  SELECT a.caliber_name AS a_caliber, a.owner AS a_owner, a.item AS a_item, a.role AS a_role, a.main_caliber AS a_main, a.unit AS a_unit, a.method AS a_method, a.window_periods AS a_window_periods, a.present AS a_present, a.available AS a_available, a.last_period AS a_last_period, a.actual AS a_actual, a.target AS a_target, a.op AS a_op,
+    CASE WHEN a.present = 0 THEN '无数据'
+         WHEN a.method LIKE '全年累计%' AND a.op = '>=' AND a.actual >= a.target THEN '已超目标'
+         WHEN a.available < a.window_periods THEN
+           CASE WHEN (a.op = '>=' AND a.actual >= a.target) OR (a.op = '<=' AND a.actual <= a.target) THEN '进行中·暂达标' ELSE '进行中·暂未达标' END
+         WHEN (a.op = '>=' AND a.actual >= a.target) OR (a.op = '<=' AND a.actual <= a.target) THEN '达标' ELSE '未达标' END AS status,
+    a.actual / a.target AS a_completion
+  FROM (
+    SELECT '咪咕视频付费活跃用户规模' AS caliber_name, '咪咕视频' AS owner, '付费活跃规模' AS item, '主指标' AS role, '' AS main_caliber, '万户' AS unit, '全年月均' AS method, 12 AS window_periods, 2151.0 AS target, '>=' AS op,
+      AVG(index_d * 0.0001) AS actual, COUNT(DISTINCT monthid) AS present, MAX(monthid) AS last_period,
+      (SELECT COUNT(DISTINCT monthid) FROM hhweb_2026_kpi_index_m WHERE monthid BETWEEN '202601' AND '202612') AS available
+    FROM hhweb_2026_kpi_index_m
+    WHERE product_type = '咪咕视频' AND index_name = '咪咕视频付费活跃（双计）' AND province_name = '全国' AND city_name = '全省' AND monthid BETWEEN '202601' AND '202612'
+    UNION ALL
+    SELECT '咪咕视频付费活跃播时用户', '咪咕视频', '付费活跃规模', '扣分项', '咪咕视频付费活跃用户规模', '万户', 'Q4月均', 3, 1705.0, '>=',
+      AVG(index_d * 0.0001), COUNT(DISTINCT monthid), MAX(monthid),
+      (SELECT COUNT(DISTINCT monthid) FROM hhweb_2026_kpi_index_m WHERE monthid BETWEEN '202610' AND '202612')
+    FROM hhweb_2026_kpi_index_m
+    WHERE product_type = '咪咕视频' AND index_name = '咪咕视频付费活跃播时（风控+双计）' AND province_name = '全国' AND city_name = '全省' AND monthid BETWEEN '202610' AND '202612'
+    UNION ALL
+    SELECT '咪咕音乐自制内容播放时长', '咪咕音乐', '内容播放时长', '主指标', '', '万小时', '全年累计', 12, 50.0, '>=',
+      SUM(sm_check_dur_h * 0.0001), COUNT(DISTINCT monthid), MAX(monthid),
+      (SELECT COUNT(DISTINCT monthid) FROM hhweb_content_kpi_2026_sm_play_m WHERE monthid BETWEEN '202601' AND '202612')
+    FROM hhweb_content_kpi_2026_sm_play_m
+    WHERE product_name = '咪咕音乐' AND monthid BETWEEN '202601' AND '202612'
+    UNION ALL
+    SELECT '咪咕新空AI转制3D内容总时长', '咪咕新空', 'AI转制3D内容总时长', '主指标', '', '万小时', '全年累计（年内累计值取最新期）', 12, 1.0, '>=',
+      MAX(CASE WHEN monthid = (SELECT MAX(monthid) FROM hhweb_sci_tech_innovat_indicator_m WHERE product_name = '大屏' AND index_name = '大屏3D内容累计时长(分钟)' AND monthid BETWEEN '202601' AND '202612')
+               THEN CAST(NULLIF(TRIM(index_value), '') AS DECIMAL(38, 6)) / 600000 END),
+      COUNT(DISTINCT monthid), MAX(monthid),
+      (SELECT COUNT(DISTINCT monthid) FROM hhweb_sci_tech_innovat_indicator_m WHERE monthid BETWEEN '202601' AND '202612')
+    FROM hhweb_sci_tech_innovat_indicator_m
+    WHERE product_name = '大屏' AND index_name = '大屏3D内容累计时长(分钟)' AND monthid BETWEEN '202601' AND '202612'
+    UNION ALL
+    SELECT '咪咕互娱新增AI互动健身内容精品', '咪咕互娱', '科创成效', '主指标', '', '款', '全年累计（年内累计值取最新期）', 12, 2.0, '>=',
+      MAX(CAST(NULLIF(TRIM(index_value), '') AS DECIMAL(38, 6))), COUNT(DISTINCT monthid), MAX(monthid),
+      (SELECT COUNT(DISTINCT monthid) FROM hhweb_sci_tech_innovat_indicator_m WHERE monthid BETWEEN '202601' AND '202612')
+    FROM hhweb_sci_tech_innovat_indicator_m
+    WHERE product_name = '咪咕互娱' AND index_name = '新增AI互动健身内容精品' AND monthid BETWEEN '202601' AND '202612'
+    UNION ALL
+    SELECT '社区化内容播放时长占比-咪咕视频', '咪咕视频', '内容播放时长', '扣分项', '咪咕视频客户端（手机APP）总播放时长', '%', 'Q4月均', 3, 10.0, '>=',
+      AVG(comm_dur_ratio * 100), COUNT(DISTINCT monthid), MAX(monthid),
+      (SELECT COUNT(DISTINCT monthid) FROM hhweb_content_kpi_2026_pay_split_m WHERE monthid BETWEEN '202610' AND '202612')
+    FROM hhweb_content_kpi_2026_pay_split_m
+    WHERE product_name = '咪咕视频' AND monthid BETWEEN '202610' AND '202612'
+  ) a

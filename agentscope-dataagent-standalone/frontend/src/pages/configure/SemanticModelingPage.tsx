@@ -479,7 +479,8 @@ function ModelingWorkbench({ group, host }: { group: DatasetGroup; host: Knowled
     const since = changeMark?.since;
     if (!since) { setMarked([]); return undefined; }
     let cancelled = false;
-    void getDraftItems(groupId, since).then(items => { if (!cancelled) setMarked(items); }).catch(() => undefined);
+    // Caliber items live on the caliber page, not on the model canvas.
+    void getDraftItems(groupId, since).then(items => { if (!cancelled) setMarked(items.filter(i => i.category !== 'CALIBER')); }).catch(() => undefined);
     return () => { cancelled = true; };
   }, [groupId, changeMark?.since, preview]);
   const isSeen = useCallback((item: DraftItem) => seen.has(changeKey(item)), [seen]);

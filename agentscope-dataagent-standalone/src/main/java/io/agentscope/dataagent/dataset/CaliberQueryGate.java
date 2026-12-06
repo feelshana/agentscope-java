@@ -45,6 +45,7 @@ public final class CaliberQueryGate {
         String listPath =
                 props == null ? null : CaliberList.text(props.get(CaliberCompiler.GENERATED_BY));
         if (listPath == null) return null;
+        if (CaliberAssessment.OWNER.equals(listPath)) return assessment(cube, args);
         String dimension = CaliberList.text(props.get("non_additive_dimension"));
         if (dimension == null) dimension = "caliber";
         CaliberList list = list(published, listPath);
@@ -113,6 +114,52 @@ public final class CaliberQueryGate {
                 + String.join("；", hints)
                 + "。筛选必须使用口径名原文；用户的说法可能对应多个口径或对不上任何口径时，先向用户确认是哪个口径，不要自行选择；确认知识库缺少该口径或登记名有误需补充时，调用"
                 + " suggest_modeling_update 展示维护引导卡片，不要编造页面菜单路径。";
+    }
+
+    /**
+     * spec159: the assessment Cube has one row per caliber, so a completion value, target or rate
+     * is read per caliber; counts of unmet items may be grouped by any column.
+     */
+    private static String assessment(String cube, Map<String, Object> args) {
+        List<String> measures = new ArrayList<>();
+        for (String m : CaliberList.texts(args.get("measures")))
+            for (String part : m.split(",")) if (!part.isBlank()) measures.add(part.strip());
+        if (measures.stream().noneMatch(CaliberAssessment.ROW_MEASURES::contains)) return null;
+        if (CaliberList.texts(args.get("dimensions")).contains("caliber")) return null;
+        for (String filter : CaliberList.texts(args.get("filters"))) {
+            String[] parts = filter.split(":", 3);
+            if (parts.length == 3
+                    && parts[0].equals("caliber")
+                    && SELECTING.contains(parts[1])
+                    && !parts[2].contains(",")) return null;
+        }
+        return "指标 "
+                + cube
+                + " 每个考核口径一行，actual_value、target_value、completion_rate 要按口径读取：请在 dimensions 中加入"
+                + " caliber（可同时加入 item、role、main、unit、state 等），或用 caliber:eq:口径名 筛选单个口径。"
+                + "比较各主体时用 not_met_count、no_data_count、item_count 并按 owner 分组。";
+    }
+
+    /** spec159: whether a Cube is the knowledge base's generated assessment Cube. */
+    public static boolean assessmentCube(Path published, Object cubeArgument) {
+        String cube = CaliberList.text(cubeArgument);
+        if (published == null || cube == null || !cube.matches("[A-Za-z0-9_]{1,128}")) return false;
+        Map<String, Object> meta =
+                read(published.resolve("cubes").resolve(cube).resolve("metadata.yml"));
+        Map<String, Object> props = meta == null ? null : CaliberList.map(meta.get("properties"));
+        return props != null
+                && CaliberAssessment.OWNER.equals(
+                        CaliberList.text(props.get(CaliberCompiler.GENERATED_BY)));
+    }
+
+    /** spec159: what the model is told with an assessment result, instead of {@link #noSumNote}. */
+    public static String assessmentNote(String payload) {
+        if (payload == null || payload.isBlank()) return "";
+        return "\n\n"
+                   + "**考核结果说明（平台）：**"
+                   + " 以上完成值、目标、单位和达标状态（state）都已由平台按口径清单声明的考核方式算好，回答直接引用，不要换算单位、相加、平均或自行判断是否达标；present_periods"
+                   + " 少于 window_periods 时注明已到几期、截至哪一期。主指标与扣分项按 main_group 一起列出；state"
+                   + " 为“平台无数据”时注明该指标数据不来源于平台、完成情况需业务另行提供，目标照引 target_text。";
     }
 
     /**
@@ -337,6 +384,9 @@ public final class CaliberQueryGate {
         Map<String, Object> props = meta == null ? null : CaliberList.map(meta.get("properties"));
         if (props == null || CaliberList.text(props.get(CaliberCompiler.GENERATED_BY)) == null)
             return null;
+        // spec159: an empty completion value is a caliber without data, reported by its state.
+        if (CaliberAssessment.OWNER.equals(
+                CaliberList.text(props.get(CaliberCompiler.GENERATED_BY)))) return null;
         List<String> measures = new ArrayList<>();
         for (String m : CaliberList.texts(args.get("measures")))
             for (String part : m.split(",")) if (!part.isBlank()) measures.add(part.strip());
@@ -369,6 +419,151 @@ public final class CaliberQueryGate {
         }
     }
 
+    /** The most calibers one card lists; a grouped query over a long list shows the first ones. */
+    static final int CARD_LIMIT = 20;
+
+    /**
+     * spec158 C: what a query on a generated caliber Cube read, for the card shown with the
+     * answer: each caliber's condition, unit, note (with the assessment target) and source, plus
+     * the period and scope values of the call. Read from the published list the query ran on, so
+     * a caller sees only calibers of a knowledge base it may already query. Null for other Cubes.
+     */
+    public static Map<String, Object> card(
+            Path published, Map<String, Object> args, String payload) {
+        String cube = CaliberList.text(args == null ? null : args.get("cube"));
+        if (published == null || cube == null || !cube.matches("[A-Za-z0-9_]{1,128}")) return null;
+        Map<String, Object> meta =
+                read(published.resolve("cubes").resolve(cube).resolve("metadata.yml"));
+        Map<String, Object> props = meta == null ? null : CaliberList.map(meta.get("properties"));
+        String listPath =
+                props == null ? null : CaliberList.text(props.get(CaliberCompiler.GENERATED_BY));
+        CaliberList list = listPath == null ? null : list(published, listPath);
+        if (list == null) return null;
+        List<String> filters = CaliberList.texts(args.get("filters"));
+        List<String> dimensions = CaliberList.texts(args.get("dimensions"));
+        LinkedHashSet<String> names = new LinkedHashSet<>(values(filters, "caliber"));
+        if (names.isEmpty() || dimensions.contains("caliber"))
+            names.addAll(rowValues(payload, "caliber"));
+        Map<String, CaliberList.Caliber> byName = new java.util.LinkedHashMap<>();
+        for (CaliberList.Caliber c : list.calibers()) byName.put(c.name(), c);
+        List<Map<String, Object>> calibers = new ArrayList<>();
+        for (String name : names) {
+            CaliberList.Caliber c = byName.get(name);
+            if (c == null) continue;
+            if (calibers.size() == CARD_LIMIT) break;
+            Map<String, Object> m = new java.util.LinkedHashMap<>();
+            m.put("name", c.name());
+            put(m, "system", c.group());
+            put(m, "condition", CaliberCompiler.condition(list, c));
+            put(m, "unit", unit(list, c));
+            put(m, "note", c.note());
+            put(m, "pending", c.pending());
+            put(m, "document", document(list, c));
+            calibers.add(m);
+        }
+        Map<String, Object> out = new java.util.LinkedHashMap<>();
+        String subject = list.scenario().subject();
+        out.put("subject", subject == null || subject.isBlank() ? list.model() : subject);
+        out.put("list", listPath);
+        List<String> measures = new ArrayList<>();
+        for (String m : CaliberList.texts(args.get("measures")))
+            for (String part : m.split(","))
+                for (CaliberList.Measure x : list.scenario().measures())
+                    if (x.name().equals(part.strip()))
+                        measures.add(
+                                (x.label() == null ? x.column() : x.label())
+                                        + (x.unit() == null ? "" : "（" + x.unit() + "）"));
+        if (!measures.isEmpty()) out.put("measures", measures);
+        out.put("calibers", calibers);
+        if (names.size() > calibers.size()) out.put("more", names.size() - calibers.size());
+        if (list.scenario().time() != null) {
+            String period = selection(filters, dimensions, CaliberCompiler.PERIOD);
+            if (period != null) out.put("period", period);
+        }
+        List<Map<String, String>> scopes = new ArrayList<>();
+        for (CaliberList.Scope d : list.scenario().scope()) {
+            String value = selection(filters, dimensions, d.name());
+            if (value != null)
+                scopes.add(Map.of("label", CaliberCompiler.label(d), "value", value));
+        }
+        if (!scopes.isEmpty()) out.put("scopes", scopes);
+        return out;
+    }
+
+    /** Readable filter of one dimension, e.g. "202610", "≥ 202607、≤ 202610" or "分组列出". */
+    private static String selection(
+            List<String> filters, List<String> dimensions, String dimension) {
+        List<String> parts = new ArrayList<>();
+        for (String filter : filters) {
+            String[] p = filter.split(":", 3);
+            if (p.length < 3 || !p[0].equals(dimension)) continue;
+            String op =
+                    switch (p[1]) {
+                        case "gte" -> "≥ ";
+                        case "gt" -> "> ";
+                        case "lte" -> "≤ ";
+                        case "lt" -> "< ";
+                        case "eq", "in" -> "";
+                        default -> p[1] + " ";
+                    };
+            parts.add(op + String.join("、", p[2].split(",")));
+        }
+        if (dimensions.contains(dimension)) parts.add("分组列出");
+        return parts.isEmpty() ? null : String.join("，", parts);
+    }
+
+    private static List<String> values(List<String> filters, String dimension) {
+        List<String> out = new ArrayList<>();
+        for (String filter : filters) {
+            String[] p = filter.split(":", 3);
+            if (p.length == 3 && p[0].equals(dimension) && SELECTING.contains(p[1]))
+                for (String v : p[2].split(",")) if (!v.isBlank()) out.add(v.strip());
+        }
+        return out;
+    }
+
+    private static List<String> rowValues(String payload, String column) {
+        List<String> out = new ArrayList<>();
+        if (payload == null) return out;
+        try {
+            com.fasterxml.jackson.databind.JsonNode root =
+                    new ObjectMapper().readTree(payload.strip());
+            List<String> columns = new ArrayList<>();
+            for (com.fasterxml.jackson.databind.JsonNode c : root.path("columns"))
+                columns.add(c.isTextual() ? c.asText() : c.path("name").asText());
+            int at = columns.indexOf(column);
+            for (com.fasterxml.jackson.databind.JsonNode row : root.path("rows")) {
+                com.fasterxml.jackson.databind.JsonNode v =
+                        row.isArray() ? row.path(at) : row.path(column);
+                if (v.isValueNode() && !v.isNull()) out.add(v.asText());
+            }
+        } catch (IOException | RuntimeException e) {
+            return out;
+        }
+        return out;
+    }
+
+    private static String unit(CaliberList list, CaliberList.Caliber c) {
+        if (c.unit() != null) return c.unit();
+        List<String> units =
+                list.scenario().measures().stream()
+                        .map(CaliberList.Measure::unit)
+                        .filter(java.util.Objects::nonNull)
+                        .distinct()
+                        .toList();
+        return units.isEmpty() ? null : String.join("、", units);
+    }
+
+    private static String document(CaliberList list, CaliberList.Caliber c) {
+        String declared = c.source() == null ? null : CaliberList.text(c.source().get("document"));
+        if (declared != null) return declared;
+        return list.documents().size() == 1 ? list.documents().keySet().iterator().next() : null;
+    }
+
+    private static void put(Map<String, Object> m, String key, String value) {
+        if (value != null && !value.isBlank()) m.put(key, value);
+    }
+
     private static List<String> nearestValues(List<String> values, String value) {
         record Scored(String value, int score) {}
         return values.stream()
@@ -395,6 +590,8 @@ public final class CaliberQueryGate {
             cubes.put(parsed.list().model(), parsed.list().cubeName());
             cubes.put(parsed.list().viewName(), parsed.list().cubeName());
         }
+        if (Files.isRegularFile(published.resolve(CaliberAssessment.VIEW_PATH)))
+            cubes.put(CaliberAssessment.VIEW, CaliberAssessment.CUBE);
         if (cubes.isEmpty()) return null;
         String code = stripLiterals(sql);
         for (Map.Entry<String, String> e : cubes.entrySet()) {

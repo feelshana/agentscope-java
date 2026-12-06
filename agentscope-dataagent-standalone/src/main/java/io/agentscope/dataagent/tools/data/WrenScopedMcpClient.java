@@ -356,7 +356,15 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                 if (finished && result.ok())
                                     payload +=
                                             io.agentscope.dataagent.dataset.CaliberQueryGate
-                                                    .noSumNote(compactRows(result.payload()));
+                                                            .assessmentCube(
+                                                                    projects.publishedRoot(groupId),
+                                                                    args.get("cube"))
+                                                    ? io.agentscope.dataagent.dataset
+                                                            .CaliberQueryGate.assessmentNote(
+                                                            compactRows(result.payload()))
+                                                    : io.agentscope.dataagent.dataset
+                                                            .CaliberQueryGate.noSumNote(
+                                                            compactRows(result.payload()));
                                 if (result.ok() && query) {
                                     Map<String, Object> receipt = new java.util.LinkedHashMap<>();
                                     receipt.put("groupId", groupId);
@@ -367,6 +375,19 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                     receipt.put(
                                             "queryType",
                                             analysis != null ? "ANALYSIS" : "BUSINESS");
+                                    // spec158 C: the calibers this query read, shown as a card.
+                                    if (finished) {
+                                        Map<String, Object> card =
+                                                io.agentscope.dataagent.dataset.CaliberQueryGate
+                                                        .card(
+                                                                projects.publishedRoot(groupId),
+                                                                args,
+                                                                compactRows(result.payload()));
+                                        if (card != null) {
+                                            card.put("version", version);
+                                            receipt.put("caliber", card);
+                                        }
+                                    }
                                     payload =
                                             "[WREN_QUERY_RECEIPT]"
                                                     + JSON.writeValueAsString(receipt)

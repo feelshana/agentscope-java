@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Markdown from './Markdown';
+import { CaliberCard, caliberCards } from './CaliberCards';
 import { parseWrenResult, record } from '../utils/wrenToolPresentation';
 import './WrenToolResult.css';
 import { copyText } from '../utils/clipboard';
@@ -88,6 +89,7 @@ function Matches({ items }: { items: unknown[] }) {
 
 export default function WrenToolResult({ result }: { result: string }) {
   const display = parseWrenResult(result);
+  const cards = caliberCards([result]);
   const data = display.data;
   const [copied, setCopied] = useState(false);
   const [copyFailed, setCopyFailed] = useState(false);
@@ -97,6 +99,7 @@ export default function WrenToolResult({ result }: { result: string }) {
         <strong>{valueText(display.receipt.question)}</strong>
         {typeof display.receipt.sql === 'string' && <details><summary>本次执行 SQL</summary><SourceCode text={display.receipt.sql} /></details>}
       </div>}
+      {cards.length > 0 && <div className="da-wren-caliber"><strong>本次取数口径</strong>{cards.map(c => <CaliberCard key={c.name} item={c} />)}</div>}
       {record(data) && Array.isArray(data.matches) ? <Matches items={data.matches} />
         : record(data) && Array.isArray(data.queries) ? <Matches items={data.queries} />
         : record(data) && Array.isArray(data.rows) ? <>

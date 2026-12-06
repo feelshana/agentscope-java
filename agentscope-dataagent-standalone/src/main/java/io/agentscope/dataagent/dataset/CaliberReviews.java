@@ -302,6 +302,7 @@ public final class CaliberReviews {
         }
         // The selection rules must describe the lists that actually ship.
         CaliberCompiler.writeRules(staging);
+        CaliberCompiler.writeAssessment(staging);
         return issues;
     }
 

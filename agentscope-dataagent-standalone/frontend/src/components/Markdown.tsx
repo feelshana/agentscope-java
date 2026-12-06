@@ -6,6 +6,7 @@ import { fileUrl, downloadFile } from '../api/artifacts';
 import AttachmentImage from './AttachmentImage';
 import ErrorNotice from './ErrorNotice';
 import { CHART_REF } from './answerRefs';
+import { isRateColumn, isSummary, percentOf, plainText, rehypeColumns, splitStatuses, statusOf, type StatusBadge } from '../utils/answerDecor';
 
 /**
  * Styles for rendered markdown inside chat bubbles. Kept light-themed on
@@ -104,7 +105,58 @@ const MD_STYLE = `
 .claw-md hr { border: none; border-top: 1px solid var(--da-border); margin: 1em 0; }
 .claw-md img { max-width: 100%; }
 .claw-md .claw-md-chart { margin: 14px 0; }
+/* Key words read like a highlighter mark rather than plain bold. */
+.claw-md strong {
+  font-weight: 650;
+  background: linear-gradient(transparent 62%, var(--da-primary-subtle, #e0e7ff) 62%);
+  padding: 0 1px;
+}
+.claw-md h3 {
+  display: flex; align-items: center; gap: 6px;
+  margin: 1.3em 0 0.55em; padding-bottom: 6px;
+  font-size: 1.02em; border-bottom: 1px solid var(--da-border, #e5e7eb);
+}
+.claw-md blockquote.claw-md-summary {
+  margin: 0 0 1.1em;
+  padding: 14px 18px 12px;
+  border: 1px solid var(--da-primary-line, #c7d2fe);
+  border-left: 4px solid var(--da-primary);
+  border-radius: 12px;
+  background: linear-gradient(135deg, var(--da-primary-subtle, #eef2ff) 0%, var(--da-surface, #fff) 85%);
+  color: var(--da-text);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06);
+  font-size: 1.02em;
+}
+.claw-md blockquote.claw-md-summary strong { background: none; color: var(--da-primary); font-weight: 700; }
+.claw-md blockquote.claw-md-summary > p:first-child { margin-top: 0; }
+.claw-md blockquote.claw-md-summary li { margin: 0.25em 0; }
+.claw-md blockquote.claw-md-summary ul { margin: 0.4em 0 0.2em; padding-left: 1.2em; }
+.claw-md blockquote.claw-md-summary li::marker { color: var(--da-primary); }
+.claw-status {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 1px 9px; border-radius: 999px;
+  font-size: 0.86em; font-weight: 600; line-height: 1.7; white-space: nowrap;
+  border: 1px solid transparent;
+}
+.claw-status-icon { font-size: 0.9em; }
+.claw-status-met { color: #047857; background: #ecfdf5; border-color: #a7f3d0; }
+.claw-status-unmet { color: #b91c1c; background: #fef2f2; border-color: #fecaca; }
+.claw-status-running-met { color: #1d4ed8; background: #eff6ff; border-color: #bfdbfe; }
+.claw-status-running-unmet { color: #b45309; background: #fffbeb; border-color: #fde68a; }
+.claw-status-none { color: #64748b; background: #f8fafc; border-color: #e2e8f0; }
+.claw-status-offline { color: #6d28d9; background: #f5f3ff; border-color: #ddd6fe; }
+.claw-md strong .claw-status, .claw-md td .claw-status { vertical-align: middle; }
+.claw-rate { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.claw-rate-track { flex: 0 0 44px; height: 6px; border-radius: 999px; background: #eef1f5; overflow: hidden; }
+.claw-rate-fill { display: block; height: 100%; border-radius: 999px; }
+.claw-rate-ok .claw-rate-fill { background: #10b981; }
+.claw-rate-low .claw-rate-fill { background: #f59e0b; }
+.claw-rate-text { font-weight: 600; }
 `;
+
+function Badge({ badge }: { badge: StatusBadge }) {
+  return <span className={`claw-status claw-status-${badge.tone}`}><span className="claw-status-icon" aria-hidden>{badge.icon}</span>{badge.status}</span>;
+}
 
 const keepChartUrls = (url: string) => (CHART_REF.test(url) ? url : defaultUrlTransform(url));
 
@@ -122,6 +174,28 @@ const MarkdownDisplayContext = createContext<MarkdownDisplay | null>(null);
 const components: Components = {
   table: ({ children }) => <div className="claw-md-table-wrap" tabIndex={0} role="region" aria-label="回答表格，可横向滚动"><table>{children}</table></div>,
   th: ({ children }) => <th scope="col">{children}</th>,
+  td: ({ node, children }) => {
+    const text = plainText(children);
+    if (text == null) return <td>{children}</td>;
+    const rate = percentOf(text);
+    if (rate != null && isRateColumn(node?.properties?.dataCol as string | undefined)) {
+      return <td><span className={`claw-rate ${rate >= 100 ? 'claw-rate-ok' : 'claw-rate-low'}`}>
+        <span className="claw-rate-track"><span className="claw-rate-fill" style={{ width: `${Math.max(0, Math.min(rate, 100))}%` }} /></span>
+        <span className="claw-rate-text">{text}</span>
+      </span></td>;
+    }
+    return <td>{splitStatuses(text).map((part, i) => typeof part === 'string' ? part : <Badge key={i} badge={part} />)}</td>;
+  },
+  strong: ({ children }) => {
+    const text = plainText(children);
+    const badge = text == null ? null : statusOf(text);
+    return badge ? <Badge badge={badge} /> : <strong>{children}</strong>;
+  },
+  blockquote: ({ node, children }) => {
+    const first = node?.children.find(child => child.type === 'element');
+    const text = first && 'children' in first ? first.children.map(c => (c.type === 'text' ? c.value : c.type === 'element' ? c.children.map(g => (g.type === 'text' ? g.value : '')).join('') : '')).join('') : '';
+    return <blockquote className={isSummary(text) ? 'claw-md-summary' : undefined}>{children}</blockquote>;
+  },
   a: function MarkdownLink({ href, children, title }) {
     const { setDownloadError, readOnly } = useContext(MarkdownDisplayContext)!;
     if (readOnly) return <span title="历史只读内容">{children}</span>;
@@ -187,7 +261,7 @@ export default function Markdown({ children, fontSize, charts, resolveImage, rea
     <MarkdownDisplayContext.Provider value={{ charts, resolveImage, setLightbox, setDownloadError, readOnly }}>
       <style>{MD_STYLE}</style>
       <div className="claw-md" style={fontSize != null ? { fontSize } : undefined}>
-        <ReactMarkdown remarkPlugins={[remarkGfm]} components={components} urlTransform={keepChartUrls}>{children}</ReactMarkdown>
+        <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeColumns]} components={components} urlTransform={keepChartUrls}>{children}</ReactMarkdown>
       </div>
       {downloadError && <ErrorNotice error={downloadError} context="file" />}
       {lightbox && createPortal(

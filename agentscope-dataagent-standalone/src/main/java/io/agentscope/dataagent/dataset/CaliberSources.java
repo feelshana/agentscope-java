@@ -195,6 +195,42 @@ public final class CaliberSources {
         m.put("combine", c.combine());
         // spec149 P7-4: only present when written, so earlier rows keep their reviewed hash.
         if (c.unit() != null) m.put("unit", c.unit());
+        // spec159: likewise only when written, so lists without them keep their hashes.
+        if (!c.whereByPeriod().isEmpty()) {
+            List<Map<String, Object>> segments = new java.util.ArrayList<>();
+            for (CaliberList.PeriodWhere p : c.whereByPeriod()) {
+                Map<String, Object> seg = new LinkedHashMap<>();
+                seg.put("from", p.from());
+                seg.put("to", p.to());
+                seg.put("where", new TreeMap<>(p.where()));
+                segments.add(seg);
+            }
+            m.put("where_by_period", segments);
+        }
+        if (c.value() != null) {
+            Map<String, Object> v = new LinkedHashMap<>();
+            v.put("measure", c.value().measure());
+            v.put("stored", c.value().stored());
+            v.put("unit", c.value().unit());
+            v.put("scale", c.value().scaleText());
+            m.put("value", v);
+        }
+        if (c.assess() != null) {
+            CaliberList.Assess a = c.assess();
+            Map<String, Object> v = new LinkedHashMap<>();
+            v.put("owner", a.owner());
+            v.put("item", a.item());
+            v.put("role", a.role());
+            v.put("main", a.main());
+            v.put("method", a.method());
+            v.put("from", a.from());
+            v.put("to", a.to());
+            v.put(
+                    "target",
+                    a.target() == null ? null : a.target().stripTrailingZeros().toPlainString());
+            v.put("op", a.op());
+            m.put("assess", v);
+        }
         return m;
     }
 

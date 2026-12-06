@@ -126,7 +126,8 @@ export const EDITABLE = (path: string) =>
 /** spec092 §7 "AI 建模结果": one table, relationship or rule bullet that differs from the published version. */
 export interface DraftItem {
   id: string;
-  category: 'MODEL' | 'RELATIONSHIP' | 'SEMANTIC' | 'NOTE';
+  /** CALIBER: one caliber (or the table description) of a caliber list; edited on the caliber page. */
+  category: 'MODEL' | 'RELATIONSHIP' | 'SEMANTIC' | 'NOTE' | 'CALIBER';
   kind: 'ADDED' | 'MODIFIED' | 'REMOVED';
   title: string;
   summary: string | null;

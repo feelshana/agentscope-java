@@ -100,6 +100,8 @@ public class DraftItemService {
                         else if (path.matches(
                                 "knowledge/(rules|caveats|glossary|metrics)/[^/]+\\.md"))
                             out.addAll(bulletItems(path, before, after, sources));
+                        else if (path.matches(CaliberList.DIRECTORY + "/[^/]+\\.yml"))
+                            out.addAll(caliberItems(root, path, before, after, sources));
                     }
                     return out;
                 });
@@ -825,6 +827,243 @@ public class DraftItemService {
     }
 
     /** Files that can carry modeling items, in either the draft or the snapshot. */
+    // ------------------------------------------------------------------ caliber lists
+
+    /**
+     * 2026-12-06: a caliber list edited in chat changes the generated View and Cube, so the
+     * turn's result lists each changed caliber with its before and after values, what the Cube
+     * will show, and the rules still naming a removed caliber. Edits stay on the caliber page.
+     */
+    static List<Item> caliberItems(
+            Path root, String path, String before, String after, List<String> sources) {
+        CaliberList old = before == null ? null : CaliberList.parse(path, before).list();
+        CaliberList now = after == null ? null : CaliberList.parse(path, after).list();
+        if (old == null && now == null) return List.of();
+        String subject = subject(now != null ? now : old);
+        List<Item> out = new ArrayList<>();
+        if (old != null && now != null) {
+            List<Field> table = changed(scenario(old), scenario(now));
+            if (!table.isEmpty())
+                out.add(
+                        caliberItem(
+                                path + "#" + TABLE,
+                                "MODIFIED",
+                                "表说明",
+                                subject,
+                                table,
+                                "表说明的改动会让该表的表说明核查失效，需在「口径」页重新核查。",
+                                path,
+                                sources));
+        }
+        Map<String, CaliberList.Caliber> was = byName(old);
+        Map<String, CaliberList.Caliber> is = byName(now);
+        List<String> removed =
+                new ArrayList<>(was.keySet().stream().filter(n -> !is.containsKey(n)).toList());
+        List<String> added =
+                new ArrayList<>(is.keySet().stream().filter(n -> !was.containsKey(n)).toList());
+        for (String name : is.keySet()) {
+            CaliberList.Caliber c = is.get(name);
+            if (was.containsKey(name)) {
+                List<Field> fields = changed(caliber(old, was.get(name)), caliber(now, c));
+                if (!fields.isEmpty())
+                    out.add(
+                            caliberItem(
+                                    path + "#" + name,
+                                    "MODIFIED",
+                                    name,
+                                    subject,
+                                    fields,
+                                    generated(now, c) + "；该口径需在「口径」页重新核查和验证后才能发布。",
+                                    path,
+                                    sources));
+                continue;
+            }
+            // A caliber renamed in place keeps its conditions; show it as one change.
+            String renamed =
+                    removed.stream()
+                            .filter(
+                                    n ->
+                                            CaliberCompiler.condition(old, was.get(n))
+                                                    .equals(CaliberCompiler.condition(now, c)))
+                            .findFirst()
+                            .orElse(null);
+            List<Field> fields =
+                    changed(
+                            renamed == null ? Map.of() : caliber(old, was.get(renamed)),
+                            caliber(now, c));
+            if (renamed != null) {
+                removed.remove(renamed);
+                added.remove(name);
+                fields = new ArrayList<>(fields);
+                fields.add(0, new Field("口径名", renamed, name));
+            }
+            String refs = renamed == null ? "" : references(root, renamed);
+            out.add(
+                    caliberItem(
+                            path + "#" + name,
+                            renamed == null ? "ADDED" : "MODIFIED",
+                            name,
+                            subject,
+                            fields,
+                            generated(now, c)
+                                    + (renamed == null
+                                            ? "；需在「口径」页核查和验证后才能发布。"
+                                            : "；该口径需在「口径」页重新核查和验证后才能发布。")
+                                    + refs,
+                            path,
+                            sources));
+        }
+        for (String name : removed)
+            out.add(
+                    caliberItem(
+                            path + "#-" + name,
+                            "REMOVED",
+                            name,
+                            subject,
+                            changed(caliber(old, was.get(name)), Map.of()),
+                            "生成结果：Cube 不再有口径「" + name + "」。" + references(root, name),
+                            path,
+                            sources));
+        return out;
+    }
+
+    private static Item caliberItem(
+            String key,
+            String kind,
+            String title,
+            String summary,
+            List<Field> fields,
+            String text,
+            String path,
+            List<String> sources) {
+        return new Item(
+                "CALIBER:" + key,
+                "CALIBER",
+                kind,
+                title,
+                summary,
+                fields,
+                text,
+                sources,
+                path,
+                false,
+                false);
+    }
+
+    private static String subject(CaliberList list) {
+        String s = list.scenario() == null ? null : list.scenario().subject();
+        return (s == null || s.isBlank() ? list.model() : s) + " 口径清单";
+    }
+
+    private static Map<String, CaliberList.Caliber> byName(CaliberList list) {
+        Map<String, CaliberList.Caliber> out = new LinkedHashMap<>();
+        if (list != null) for (CaliberList.Caliber c : list.calibers()) out.put(c.name(), c);
+        return out;
+    }
+
+    /** The readable attributes of one caliber, in display order; empty ones are left out. */
+    private static Map<String, String> caliber(CaliberList list, CaliberList.Caliber c) {
+        Map<String, String> m = new LinkedHashMap<>();
+        put(m, "条件", CaliberCompiler.condition(list, c));
+        put(m, "单位", unit(list, c));
+        put(m, "说明", c.note());
+        put(m, "合并方式", c.combine());
+        put(m, "所属体系", c.group());
+        put(m, "说法", String.join("、", c.synonyms()));
+        put(m, "待确认", c.pending());
+        return m;
+    }
+
+    private static Map<String, String> scenario(CaliberList list) {
+        CaliberList.Scenario s = list.scenario();
+        Map<String, String> m = new LinkedHashMap<>();
+        put(m, "表说明", s.description());
+        List<String> measures = new ArrayList<>();
+        for (CaliberList.Measure x : s.measures())
+            measures.add(
+                    (x.label() == null ? x.column() : x.label())
+                            + "（"
+                            + x.column()
+                            + (x.unit() == null ? "" : "，单位 " + x.unit())
+                            + (x.isDefault() ? "，默认" : "")
+                            + "）");
+        put(m, "指标", String.join("；", measures));
+        List<String> scope = new ArrayList<>();
+        for (CaliberList.Scope x : s.scope())
+            scope.add(
+                    (x.label() == null ? x.column() : x.label())
+                            + "（"
+                            + x.column()
+                            + (x.total() == null ? "" : "，汇总 " + x.total())
+                            + (x.defaultValue() == null ? "" : "，默认 " + x.defaultValue())
+                            + "）");
+        put(m, "统计范围", String.join("；", scope));
+        List<String> routes = new ArrayList<>();
+        for (CaliberList.Route r : s.routes())
+            routes.add(
+                    String.join("、", r.ask())
+                            + " → "
+                            + String.join("、", r.measures())
+                            + (r.calibers().isEmpty()
+                                    ? ""
+                                    : "（" + String.join("、", r.calibers()) + "）"));
+        put(m, "问题路由", String.join("；", routes));
+        return m;
+    }
+
+    private static void put(Map<String, String> m, String key, String value) {
+        if (value != null && !value.isBlank()) m.put(key, value);
+    }
+
+    private static List<Field> changed(Map<String, String> before, Map<String, String> after) {
+        Set<String> keys = new LinkedHashSet<>(before.keySet());
+        keys.addAll(after.keySet());
+        List<Field> out = new ArrayList<>();
+        for (String k : keys)
+            if (!Objects.equals(before.get(k), after.get(k)))
+                out.add(new Field(k, before.get(k), after.get(k)));
+        return out;
+    }
+
+    private static String unit(CaliberList list, CaliberList.Caliber c) {
+        if (c.unit() != null) return c.unit();
+        List<String> units =
+                list.scenario().measures().stream()
+                        .map(CaliberList.Measure::unit)
+                        .filter(Objects::nonNull)
+                        .distinct()
+                        .toList();
+        return units.isEmpty() ? null : String.join("、", units);
+    }
+
+    private static String generated(CaliberList list, CaliberList.Caliber c) {
+        String unit = unit(list, c);
+        return "生成结果：Cube 口径取值「" + c.name() + (unit == null ? "" : "（单位：" + unit + "）") + "」";
+    }
+
+    /** Rule and glossary files that still name a caliber, as a sentence; empty when none. */
+    private static String references(Path root, String name) {
+        List<String> files = new ArrayList<>();
+        for (String dir : List.of("knowledge/rules", "knowledge/glossary")) {
+            Path base = root.resolve(dir);
+            if (!Files.isDirectory(base, LinkOption.NOFOLLOW_LINKS)) continue;
+            try (Stream<Path> list = Files.list(base)) {
+                for (Path f :
+                        list.filter(p -> p.getFileName().toString().endsWith(".md"))
+                                .sorted()
+                                .toList()) {
+                    if (f.getFileName().toString().equals("calibers.md")) continue;
+                    String text = read(f);
+                    if (text != null && text.contains(name))
+                        files.add(dir.substring("knowledge/".length()) + "/" + f.getFileName());
+                }
+            } catch (IOException e) {
+                throw new DatasetException("读取规则失败：" + e.getMessage(), e);
+            }
+        }
+        return files.isEmpty() ? "" : "仍提到「" + name + "」的规则：" + String.join("、", files) + "，请同步修改。";
+    }
+
     private static Set<String> candidates(Path root, Path published) {
         Set<String> out = new LinkedHashSet<>();
         for (Path base : List.of(root, published)) {

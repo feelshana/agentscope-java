@@ -528,7 +528,11 @@ public class CaliberService {
                                                 c.name(),
                                                 CaliberSources.hash(c),
                                                 question(list, c),
-                                                CaliberCompiler.segment(list, c),
+                                                CaliberCompiler.segment(
+                                                        list,
+                                                        c,
+                                                        CaliberCompiler.modelColumns(
+                                                                root, list.model())),
                                                 query(list, c)));
                             }
                             return out;

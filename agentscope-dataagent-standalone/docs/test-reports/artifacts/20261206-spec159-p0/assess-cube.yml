@@ -1,0 +1,52 @@
+name: p0_assess
+base_object: p0_assess_all
+measures:
+- name: actual_value
+  expression: CASE WHEN COUNT(*) = 1 THEN MAX(a_actual) END
+  type: DOUBLE
+- name: target_value
+  expression: CASE WHEN COUNT(*) = 1 THEN MAX(a_target) END
+  type: DOUBLE
+- name: completion_rate
+  expression: CASE WHEN COUNT(*) = 1 THEN MAX(a_completion) END
+  type: DOUBLE
+- name: not_met_count
+  expression: SUM(CASE WHEN status IN ('未达标', '进行中·暂未达标') THEN 1 ELSE 0 END)
+  type: BIGINT
+dimensions:
+- name: owner
+  expression: a_owner
+  type: VARCHAR
+- name: item
+  expression: a_item
+  type: VARCHAR
+- name: role
+  expression: a_role
+  type: VARCHAR
+- name: main
+  expression: a_main
+  type: VARCHAR
+- name: caliber
+  expression: a_caliber
+  type: VARCHAR
+- name: unit
+  expression: a_unit
+  type: VARCHAR
+- name: method
+  expression: a_method
+  type: VARCHAR
+- name: op
+  expression: a_op
+  type: VARCHAR
+- name: state
+  expression: status
+  type: VARCHAR
+- name: present_periods
+  expression: a_present
+  type: BIGINT
+- name: window_periods
+  expression: a_window_periods
+  type: BIGINT
+- name: last_period
+  expression: a_last_period
+  type: VARCHAR

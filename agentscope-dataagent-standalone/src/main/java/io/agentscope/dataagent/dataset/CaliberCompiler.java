@@ -5,6 +5,7 @@ import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import com.fasterxml.jackson.dataformat.yaml.YAMLGenerator;
 import io.agentscope.dataagent.dataset.MdlTypes.MdlIssue;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -28,6 +29,11 @@ public final class CaliberCompiler {
     public static final String GENERATED_BY = "generated_by";
     static final String CALIBER_INFO = "caliber_info";
 
+    /** spec159: the detail Cube's measure and dimension of a caliber's converted value. */
+    static final String VALUE_MEASURE = "unit_value";
+
+    static final String VALUE_UNIT = "value_unit";
+
     /** The fixed lead of a target written in a caliber note. */
     public static final String TARGET_MARK = "考核目标：";
 
@@ -38,7 +44,11 @@ public final class CaliberCompiler {
                     "caliber_condition",
                     "caliber_note",
                     "caliber_period",
-                    "period_date");
+                    "period_date",
+                    "caliber_value",
+                    "caliber_unit",
+                    "unit_value",
+                    "value_unit");
     private static final ObjectMapper READER = new ObjectMapper(new YAMLFactory());
     private static final ObjectMapper WRITER =
             new ObjectMapper(
@@ -83,11 +93,15 @@ public final class CaliberCompiler {
         for (CaliberList.Scope d : s.scope()) {
             requireColumn(columns, d.column(), "范围列", errors);
             for (CaliberList.Caliber c : list.calibers())
-                if (c.where().keySet().stream().anyMatch(d.column()::equalsIgnoreCase))
+                if (c.conditionColumns().stream().anyMatch(d.column()::equalsIgnoreCase))
                     errors.add("口径「" + c.name() + "」的条件列 " + d.column() + " 已是范围维度，口径中不要再写");
         }
         for (CaliberList.Caliber c : list.calibers()) {
-            for (Map.Entry<String, List<String>> w : c.where().entrySet()) {
+            Map<String, List<String>> all = new LinkedHashMap<>(c.where());
+            for (CaliberList.PeriodWhere p : c.whereByPeriod())
+                p.where()
+                        .forEach((k, v) -> all.merge(k, v, (a, b) -> a.size() >= b.size() ? a : b));
+            for (Map.Entry<String, List<String>> w : all.entrySet()) {
                 requireColumn(columns, w.getKey(), "口径「" + c.name() + "」的条件列", errors);
                 // Pre-aggregated rows of several candidates add up; that must be a decision.
                 if (w.getValue().size() > 1 && !"sum".equalsIgnoreCase(c.combine()))
@@ -115,7 +129,7 @@ public final class CaliberCompiler {
         return new Compiled(
                 list,
                 viewPath,
-                write(view(list, listPath)),
+                write(view(list, listPath, columns)),
                 cubePath,
                 write(cube(list, listPath, columns)),
                 List.of());
@@ -123,9 +137,10 @@ public final class CaliberCompiler {
 
     // ------------------------------------------------------------------ rendering
 
-    private static Map<String, Object> view(CaliberList list, String listPath) {
+    private static Map<String, Object> view(
+            CaliberList list, String listPath, ModelColumns columns) {
         List<String> parts = new ArrayList<>();
-        for (CaliberList.Caliber c : list.calibers()) parts.add(select(list, c));
+        for (CaliberList.Caliber c : list.calibers()) parts.add(select(list, c, columns));
         Map<String, Object> props = new LinkedHashMap<>();
         props.put("displayName", list.scenario().subject() + "口径");
         props.put(
@@ -143,11 +158,11 @@ public final class CaliberCompiler {
     }
 
     /** One caliber's SELECT of the generated View, exactly as it is written into the View. */
-    public static String segment(CaliberList list, CaliberList.Caliber c) {
-        return select(list, c);
+    public static String segment(CaliberList list, CaliberList.Caliber c, ModelColumns columns) {
+        return select(list, c, columns);
     }
 
-    private static String select(CaliberList list, CaliberList.Caliber c) {
+    private static String select(CaliberList list, CaliberList.Caliber c, ModelColumns columns) {
         CaliberList.Scenario s = list.scenario();
         StringBuilder sql = new StringBuilder("SELECT ");
         sql.append(literal(c.name())).append(" AS caliber_name, ");
@@ -162,18 +177,74 @@ public final class CaliberCompiler {
             sql.append(", ").append(quote(d.column())).append(" AS ").append(quote(d.column()));
         // A caliber whose document adds several values (combine: sum) is summed here, so the View
         // still holds one row per caliber, period and scope and the Cube never adds rows itself.
-        boolean combined = c.where().values().stream().anyMatch(v -> v.size() > 1);
-        for (CaliberList.Measure m : s.measures())
+        boolean combined = c.combined();
+        for (CaliberList.Measure m : s.measures()) {
+            String value = measureValue(m.column(), columns);
             sql.append(", ")
-                    .append(combined ? "SUM(" + quote(m.column()) + ")" : quote(m.column()))
+                    .append(combined ? "SUM(" + value + ")" : value)
                     .append(" AS ")
                     .append(quote(m.column()));
+        }
+        // spec159: the value in the caliber's display unit, only when some caliber declares one,
+        // so a list without values compiles exactly as before.
+        if (hasValues(list)) {
+            if (c.value() == null) {
+                sql.append(", CAST(NULL AS DECIMAL(38, 6)) AS caliber_value, '' AS caliber_unit");
+            } else {
+                String value = scaledValue(list, c, columns);
+                // A fixed scale keeps float noise (1072.4370000000001) out of the answer.
+                sql.append(", CAST(")
+                        .append(combined ? "SUM(" + value + ")" : value)
+                        .append(" AS DECIMAL(38, 6)) AS caliber_value, ")
+                        .append(literal(c.value().unit()))
+                        .append(" AS caliber_unit");
+            }
+        }
         sql.append("\nFROM ").append(quote(list.model()));
+        List<String> where = filters(list, c, columns);
+        if (!where.isEmpty()) sql.append("\nWHERE ").append(String.join("\n  AND ", where));
+        if (combined) {
+            List<String> keys = new ArrayList<>();
+            if (s.time() != null) keys.add(quote(s.time().column()));
+            for (CaliberList.Scope d : s.scope()) keys.add(quote(d.column()));
+            if (!keys.isEmpty()) sql.append("\nGROUP BY ").append(String.join(", ", keys));
+        }
+        return sql.toString();
+    }
+
+    /**
+     * WHERE terms of a caliber: the fixed scope, its conditions and, when its conditions change
+     * with the period, one {@code (period BETWEEN a AND b AND …) OR …} term. The period column is
+     * compared raw so its index stays usable.
+     */
+    static List<String> filters(CaliberList list, CaliberList.Caliber c, ModelColumns columns) {
         List<String> where = new ArrayList<>();
         Map<String, List<String>> merged = new LinkedHashMap<>();
-        s.fixedScope().forEach((k, v) -> merged.put(k, List.of(v)));
+        list.scenario().fixedScope().forEach((k, v) -> merged.put(k, List.of(v)));
         merged.putAll(c.where());
-        for (Map.Entry<String, List<String>> e : merged.entrySet()) {
+        where.addAll(terms(list, merged));
+        if (!c.whereByPeriod().isEmpty()) {
+            CaliberList.Time t = list.scenario().time();
+            List<String> segments = new ArrayList<>();
+            for (CaliberList.PeriodWhere p : c.whereByPeriod()) {
+                List<String> parts = new ArrayList<>();
+                parts.add(
+                        quote(t.column())
+                                + " BETWEEN "
+                                + periodLiteral(t, columns, p.from())
+                                + " AND "
+                                + periodLiteral(t, columns, p.to()));
+                parts.addAll(terms(list, p.where()));
+                segments.add("(" + String.join(" AND ", parts) + ")");
+            }
+            where.add("(" + String.join(" OR ", segments) + ")");
+        }
+        return where;
+    }
+
+    private static List<String> terms(CaliberList list, Map<String, List<String>> conditions) {
+        List<String> where = new ArrayList<>();
+        for (Map.Entry<String, List<String>> e : conditions.entrySet()) {
             List<String> values = e.getValue();
             if (values.size() == 1 && values.get(0).equals(list.unrestricted())) continue;
             where.add(
@@ -186,14 +257,52 @@ public final class CaliberCompiler {
                                             values.stream().map(CaliberCompiler::literal).toList())
                                     + ")");
         }
-        if (!where.isEmpty()) sql.append("\nWHERE ").append(String.join("\n  AND ", where));
-        if (combined) {
-            List<String> keys = new ArrayList<>();
-            if (s.time() != null) keys.add(quote(s.time().column()));
-            for (CaliberList.Scope d : s.scope()) keys.add(quote(d.column()));
-            if (!keys.isEmpty()) sql.append("\nGROUP BY ").append(String.join(", ", keys));
-        }
-        return sql.toString();
+        return where;
+    }
+
+    /** A period value as SQL: bare for an integer column, quoted otherwise. */
+    static String periodLiteral(CaliberList.Time t, ModelColumns columns, String value) {
+        return "BIGINT".equals(periodType(t, columns)) && value.matches("\\d+")
+                ? value
+                : literal(value);
+    }
+
+    static boolean hasValues(CaliberList list) {
+        return list.calibers().stream().anyMatch(c -> c.value() != null);
+    }
+
+    /** The stored measure times the value's scale, e.g. {@code index_d * 0.0001}. */
+    static String scaledValue(CaliberList list, CaliberList.Caliber c, ModelColumns columns) {
+        CaliberList.Measure m = CaliberList.measure(list.scenario(), c.value().measure());
+        String value = measureValue(m.column(), columns);
+        BigDecimal scale = c.value().scale();
+        BigDecimal divisor = c.value().divisor();
+        if (scale.compareTo(BigDecimal.ONE) != 0)
+            value += " * " + scale.stripTrailingZeros().toPlainString();
+        if (divisor.compareTo(BigDecimal.ONE) != 0)
+            value += " / " + divisor.stripTrailingZeros().toPlainString();
+        return value;
+    }
+
+    /**
+     * 2026-12-06: key-value tables often store the measure as text ("284089.04"); the Cube
+     * declares measures numeric, so a text column is converted in the View (blank becomes null).
+     * Only measure columns are converted; the period and condition columns stay raw for indexes.
+     */
+    static String measureValue(String column, ModelColumns columns) {
+        String type =
+                columns == null
+                        ? ""
+                        : columns.types()
+                                .getOrDefault(column.toLowerCase(Locale.ROOT), "")
+                                .toUpperCase(Locale.ROOT);
+        return isText(type)
+                ? "CAST(NULLIF(TRIM(" + quote(column) + "), '') AS DECIMAL(38, 6))"
+                : quote(column);
+    }
+
+    private static boolean isText(String type) {
+        return type.contains("CHAR") || type.contains("TEXT") || type.contains("STRING");
     }
 
     /** Readable condition text for reviewers and the model, e.g. "vip_type_3=体育赛事；vip_type_2 不限". */
@@ -205,6 +314,17 @@ public final class CaliberCompiler {
                     v.size() == 1 && v.get(0).equals(list.unrestricted())
                             ? e.getKey() + " " + list.unrestricted()
                             : e.getKey() + "=" + String.join("或", v));
+        }
+        for (CaliberList.PeriodWhere p : c.whereByPeriod()) {
+            List<String> seg = new ArrayList<>();
+            for (Map.Entry<String, List<String>> e : p.where().entrySet())
+                seg.add(e.getKey() + "=" + String.join("或", e.getValue()));
+            parts.add(
+                    "账期 "
+                            + p.from()
+                            + "–"
+                            + p.to()
+                            + (seg.isEmpty() ? "" : "：" + String.join("，", seg)));
         }
         return String.join("；", parts);
     }
@@ -350,6 +470,17 @@ public final class CaliberCompiler {
                                     + "。统计结果已预先算好，每个结果只取一行：必须按 caliber 筛选单个口径或按 caliber 分组，时间用"
                                     + " period 筛选单个周期或按 period 分组，不能把多个口径、多天或多月相加；对应多行时返回空。"));
         }
+        if (hasValues(list))
+            measures.add(
+                    member(
+                            VALUE_MEASURE,
+                            single("caliber_value"),
+                            "DOUBLE",
+                            "口径值：口径声明了所取指标与展示单位时，已由平台换算为该单位（单位见 "
+                                    + VALUE_UNIT
+                                    + "），直接引用，不要再换算；未声明的口径为空，改用对应的指标。"
+                                    + "统计结果已预先算好，每个结果只取一行：必须按 caliber 筛选单个口径或按 caliber 分组，时间用"
+                                    + " period 筛选单个周期或按 period 分组，不能把多个口径、多天或多月相加。"));
         List<Map<String, Object>> dimensions = new ArrayList<>();
         dimensions.add(
                 member(
@@ -382,6 +513,13 @@ public final class CaliberCompiler {
                         "caliber_note",
                         "VARCHAR",
                         "该口径的说明、考核目标、考核方式与单位，每个口径只有一个取值；需要核对单位、说明或和目标比较时加入" + " dimensions。"));
+        if (hasValues(list))
+            dimensions.add(
+                    member(
+                            VALUE_UNIT,
+                            "caliber_unit",
+                            "VARCHAR",
+                            "口径值 " + VALUE_MEASURE + " 的单位。"));
         for (CaliberList.Scope d : s.scope()) dimensions.add(scopeMember(d));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("name", list.cubeName());
@@ -612,8 +750,15 @@ public final class CaliberCompiler {
     public static List<MdlIssue> sync(Path root) {
         List<MdlIssue> issues = new ArrayList<>();
         Map<String, String> expected = new LinkedHashMap<>();
+        List<CaliberAssessment.Source> sources = new ArrayList<>();
         for (Map.Entry<String, String> list : lists(root).entrySet()) {
             Compiled compiled = compile(root, list.getKey(), list.getValue());
+            if (compiled.ok())
+                sources.add(
+                        new CaliberAssessment.Source(
+                                list.getKey(),
+                                compiled.list(),
+                                modelColumns(root, compiled.list().model())));
             if (!compiled.ok()) {
                 compiled.errors()
                         .forEach(
@@ -628,6 +773,16 @@ public final class CaliberCompiler {
             }
             expected.put(compiled.viewPath(), compiled.view());
             expected.put(compiled.cubePath(), compiled.cube());
+        }
+        // spec159: the knowledge base's assessment rows; a failing one keeps its previous files.
+        CaliberAssessment.Result assessment = CaliberAssessment.compile(sources);
+        if (!assessment.ok()) {
+            assessment.errors().forEach(e -> issues.add(new MdlIssue("error", e, "local")));
+            expected.put(CaliberAssessment.VIEW_PATH, null);
+            expected.put(CaliberAssessment.CUBE_PATH, null);
+        } else if (!assessment.empty()) {
+            expected.put(CaliberAssessment.VIEW_PATH, assessment.view());
+            expected.put(CaliberAssessment.CUBE_PATH, assessment.cube());
         }
         try {
             for (String path : generated(root).keySet())
@@ -743,6 +898,28 @@ public final class CaliberCompiler {
                     .append(" | ")
                     .append(s.notFor().isEmpty() ? "—" : cell(String.join("；", s.notFor())))
                     .append(" |\n");
+        }
+        boolean assessed =
+                lists.stream()
+                        .anyMatch(
+                                l ->
+                                        !l.offline().isEmpty()
+                                                || l.calibers().stream()
+                                                        .anyMatch(c -> c.assess() != null));
+        if (assessed) {
+            models.add(CaliberAssessment.VIEW);
+            out.append("\n## 考核结果\n\n")
+                    .append("- 考核完成情况、是否达标、完成率、哪些产品或考核项危险等问题，先查考核结果指标 ")
+                    .append(CaliberAssessment.CUBE)
+                    .append("：完成值、目标、单位、达标状态和已到账期数都已由平台按口径清单声明的考核方式算好，一次查询即可，写法见该指标说明。\n")
+                    .append("- 回答直接引用返回的数值、单位和状态，不要换算、相加、平均，也不要自己判断是否达标；需要逐期明细时再查对应表的指标。\n")
+                    .append(
+                            "- 主指标与扣分项绑定：按 main_group"
+                                    + " 归组，每个主指标后紧跟它的全部扣分项；只问某一项或只列未达标项时，也列出同组的主指标和扣分项及其状态。\n")
+                    .append(
+                            "- 状态为“平台无数据”的口径，注明该指标数据不来源于平台、完成情况需业务另行提供，目标照引"
+                                    + " target_text；回答中不是本轮平台查询返回的数字（如业务文档、用户提供的数字），也要注明来源。\n")
+                    .append("- 考核结果给不出的计算（如还差多少才能达标、原因分析）如实说明目前不支持。\n");
         }
         out.append("\n## 通用规则\n\n")
                 .append("- 先看“问题路由”：用户的说法命中时按该行选表和指标；命中多行、或与问题明显不符时，先向用户确认。\n")
@@ -981,6 +1158,48 @@ public final class CaliberCompiler {
         return list.scenario().time() == null ? null : list.scenario().time().grain();
     }
 
+    /**
+     * spec159: writes or removes the assessment View and Cube so they match the lists under
+     * {@code root}, e.g. after held-back lists were restored in a publish staging copy. Leaves
+     * them as they are when the assessment does not compile; {@link #check} reports that.
+     */
+    public static void writeAssessment(Path root) {
+        List<CaliberAssessment.Source> sources = new ArrayList<>();
+        for (Map.Entry<String, String> list : lists(root).entrySet()) {
+            Compiled compiled = compile(root, list.getKey(), list.getValue());
+            if (compiled.ok())
+                sources.add(
+                        new CaliberAssessment.Source(
+                                list.getKey(),
+                                compiled.list(),
+                                modelColumns(root, compiled.list().model())));
+        }
+        CaliberAssessment.Result assessment = CaliberAssessment.compile(sources);
+        if (!assessment.ok()) return;
+        try {
+            for (String[] file :
+                    List.of(
+                            new String[] {CaliberAssessment.VIEW_PATH, assessment.view()},
+                            new String[] {CaliberAssessment.CUBE_PATH, assessment.cube()})) {
+                Path path = root.resolve(file[0]);
+                String existing =
+                        Files.isRegularFile(path)
+                                ? Files.readString(path, StandardCharsets.UTF_8)
+                                : null;
+                if (existing != null && !isGenerated(existing)) continue;
+                if (file[1] == null) {
+                    if (existing != null) deleteGenerated(root, file[0]);
+                    continue;
+                }
+                if (file[1].equals(existing)) continue;
+                Files.createDirectories(path.getParent());
+                Files.writeString(path, file[1], StandardCharsets.UTF_8);
+            }
+        } catch (IOException e) {
+            throw new DatasetException("生成考核结果视图失败：" + e.getMessage(), e);
+        }
+    }
+
     /** Writes or removes {@link #RULES_FILE} so it matches the lists. */
     public static void writeRules(Path root) {
         Path file = root.resolve(RULES_FILE);
@@ -1014,8 +1233,15 @@ public final class CaliberCompiler {
                                                                 "calibers"))));
         Map<String, String> generated = generated(root);
         Map<String, String> owners = new LinkedHashMap<>();
+        List<CaliberAssessment.Source> sources = new ArrayList<>();
         for (Map.Entry<String, String> list : lists(root).entrySet()) {
             Compiled compiled = compile(root, list.getKey(), list.getValue());
+            if (compiled.ok())
+                sources.add(
+                        new CaliberAssessment.Source(
+                                list.getKey(),
+                                compiled.list(),
+                                modelColumns(root, compiled.list().model())));
             if (!compiled.ok()) {
                 compiled.errors()
                         .forEach(
@@ -1040,6 +1266,20 @@ public final class CaliberCompiler {
                                     "local"));
             }
         }
+        CaliberAssessment.Result assessment = CaliberAssessment.compile(sources);
+        if (!assessment.ok())
+            assessment.errors().forEach(e -> issues.add(new MdlIssue("error", e, "local")));
+        else if (!assessment.empty())
+            for (String[] file :
+                    List.of(
+                            new String[] {CaliberAssessment.VIEW_PATH, assessment.view()},
+                            new String[] {CaliberAssessment.CUBE_PATH, assessment.cube()})) {
+                owners.put(file[0], CaliberAssessment.OWNER);
+                if (!file[1].equals(generated.get(file[0])))
+                    issues.add(
+                            new MdlIssue(
+                                    "error", file[0] + " 与口径清单的考核声明不一致，请修改口径清单而不是生成文件", "local"));
+            }
         for (String path : generated.keySet())
             if (!owners.containsKey(path) && generatedOwnerMissing(root, generated.get(path)))
                 issues.add(new MdlIssue("error", path + " 由已删除的口径清单生成，请重新生成", "local"));
@@ -1432,6 +1672,14 @@ public final class CaliberCompiler {
         if (!CaliberList.IDENTIFIER.matcher(identifier).matches())
             throw new DatasetException("口径清单中的名称不是合法标识符：" + identifier, 400);
         return identifier;
+    }
+
+    static String writeYaml(Map<String, Object> value) {
+        return write(value);
+    }
+
+    static String periodTypeOf(CaliberList.Time t, ModelColumns columns) {
+        return periodType(t, columns);
     }
 
     private static String write(Map<String, Object> value) {

@@ -96,6 +96,74 @@ class CaliberQueryGateTest {
         assertThat(rules).doesNotExist();
     }
 
+    /** spec159: the assessment Cube is read per caliber; empty values mean "no data". */
+    @Test
+    void assessmentCubeIsReadPerCaliberAndKeepsNoDataRows() throws Exception {
+        write(
+                "calibers/vip.yml",
+                """
+                model: vip_m
+                name: vip
+                scenario:
+                  subject: 会员规模
+                  time: {column: monthid, grain: month, format: yyyymm}
+                  measures:
+                    - {column: cnt_zd, name: members}
+                calibers:
+                  - name: 足球通
+                    where: {vip_type_6: 足球通会员}
+                    value: {measure: cnt_zd, stored: monthly, unit: 万户, scale: 0.0001}
+                    assess: {owner: 视频, item: 规模, role: main, method: avg, window: {from: 202610, to: 202612}, target: 1, op: ">="}
+                """);
+        write(
+                "models/vip_m/metadata.yml",
+                """
+                name: vip_m
+                columns:
+                  - {name: monthid, type: VARCHAR}
+                  - {name: cnt_zd, type: BIGINT}
+                  - {name: vip_type_6, type: VARCHAR}
+                """);
+        assertThat(CaliberCompiler.sync(published)).isEmpty();
+        String cube = CaliberAssessment.CUBE;
+        assertThat(CaliberQueryGate.assessmentCube(published, cube)).isTrue();
+        assertThat(CaliberQueryGate.assessmentCube(published, "vip_metrics")).isFalse();
+
+        Map<String, Object> perOwner =
+                Map.of(
+                        "cube", cube,
+                        "measures", List.of("actual_value", "target_value"),
+                        "filters", List.of("owner:eq:视频"),
+                        "dimensions", List.of("item"));
+        assertThat(CaliberQueryGate.check(published, perOwner)).contains("dimensions 中加入 caliber");
+        assertThat(
+                        CaliberQueryGate.check(
+                                published,
+                                Map.of(
+                                        "cube", cube,
+                                        "measures", List.of("actual_value"),
+                                        "dimensions", List.of("caliber", "state"))))
+                .isNull();
+        assertThat(
+                        CaliberQueryGate.check(
+                                published,
+                                Map.of(
+                                        "cube", cube,
+                                        "measures", List.of("not_met_count"),
+                                        "dimensions", List.of("owner"))))
+                .isNull();
+        // A caliber without data has an empty value; its state says so, nothing is refused.
+        assertThat(
+                        CaliberQueryGate.checkResult(
+                                published,
+                                Map.of("cube", cube, "measures", List.of("actual_value")),
+                                "{\"columns\":[\"caliber\",\"actual_value\"],\"rows\":[[\"足球通\",null]]}"))
+                .isNull();
+        assertThat(CaliberQueryGate.assessmentNote("{\"rows\":[[1]]}")).contains("不要换算");
+        assertThat(CaliberQueryGate.checkSql(published, "select * from assessment_view"))
+                .contains("assessment_results");
+    }
+
     private static Map<String, Object> args(List<String> filters, List<String> dimensions) {
         return Map.of(
                 "cube",

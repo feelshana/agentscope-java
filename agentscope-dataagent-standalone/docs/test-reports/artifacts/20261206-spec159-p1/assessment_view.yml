@@ -1,0 +1,190 @@
+name: assessment_view
+statement: |
+  SELECT a.caliber_name AS a_caliber, a.owner AS a_owner, a.item AS a_item, a.role AS a_role, a.main_caliber AS a_main, a.unit AS a_unit, a.method AS a_method, a.window_from AS a_window_from, a.window_to AS a_window_to, a.window_periods AS a_window_periods, a.present AS a_present, a.available AS a_available, a.last_period AS a_last_period, a.actual AS a_actual, a.target AS a_target, a.op AS a_op,
+    CASE WHEN a.present = 0 OR a.actual IS NULL THEN '无数据'
+         WHEN ((a.op = '>=' AND a.actual >= a.target) OR (a.op = '<=' AND a.actual <= a.target)) AND a.settle = 'reach' THEN '达标'
+         WHEN ((a.op = '>=' AND a.actual >= a.target) OR (a.op = '<=' AND a.actual <= a.target)) AND a.settle = 'grow' AND a.available < a.window_periods THEN '进行中·已超目标'
+         WHEN a.available < a.window_periods THEN CASE WHEN ((a.op = '>=' AND a.actual >= a.target) OR (a.op = '<=' AND a.actual <= a.target)) THEN '进行中·暂达标' ELSE '进行中·暂未达标' END
+         WHEN ((a.op = '>=' AND a.actual >= a.target) OR (a.op = '<=' AND a.actual <= a.target)) THEN '达标' ELSE '未达标' END AS a_status,
+    CASE WHEN a.op = '>=' AND a.target <> 0 THEN a.actual / a.target END AS a_completion
+  FROM (
+  SELECT '咪咕视频付费活跃用户规模' AS caliber_name, '咪咕视频' AS owner, '付费活跃规模' AS item, '主指标' AS role, '' AS main_caliber, '万户' AS unit, '区间平均' AS method, '202601' AS window_from, '202612' AS window_to, 12 AS window_periods, CAST(2151 AS DECIMAL(38, 6)) AS target, '>=' AS op, '' AS settle,
+    CAST(AVG(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_2026_kpi_index_m WHERE monthid BETWEEN '202601' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(index_d * 0.0001) END AS v
+    FROM hhweb_2026_kpi_index_m
+    WHERE product_type = '咪咕视频' AND index_name = '咪咕视频付费活跃（双计）' AND province_name = '全国' AND city_name = '全省' AND monthid BETWEEN '202601' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕视频付费活跃播时用户' AS caliber_name, '咪咕视频' AS owner, '付费活跃规模' AS item, '扣分项' AS role, '咪咕视频付费活跃用户规模' AS main_caliber, '万户' AS unit, '区间平均' AS method, '202610' AS window_from, '202612' AS window_to, 3 AS window_periods, CAST(1705 AS DECIMAL(38, 6)) AS target, '>=' AS op, '' AS settle,
+    CAST(AVG(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_2026_kpi_index_m WHERE monthid BETWEEN '202610' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(index_d * 0.0001) END AS v
+    FROM hhweb_2026_kpi_index_m
+    WHERE product_type = '咪咕视频' AND index_name = '咪咕视频付费活跃播时（风控+双计）' AND province_name = '全国' AND city_name = '全省' AND monthid BETWEEN '202610' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕视频市场化付费用户' AS caliber_name, '咪咕视频' AS owner, '市场化付费用户' AS item, '主指标' AS role, '' AS main_caliber, '万户' AS unit, '区间平均' AS method, '202610' AS window_from, '202612' AS window_to, 3 AS window_periods, CAST(408 AS DECIMAL(38, 6)) AS target, '>=' AS op, '' AS settle,
+    CAST(AVG(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_2026_kpi_index_m WHERE monthid BETWEEN '202610' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(index_d * 0.0001) END AS v
+    FROM hhweb_2026_kpi_index_m
+    WHERE product_type = '咪咕视频' AND index_name = '咪咕视频市场化付费用户（双计）' AND province_name = '全国' AND city_name = '全省' AND monthid BETWEEN '202610' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕视频体育会员付费用户' AS caliber_name, '咪咕视频' AS owner, '市场化付费用户' AS item, '扣分项' AS role, '咪咕视频市场化付费用户' AS main_caliber, '万户' AS unit, '区间平均' AS method, '202610' AS window_from, '202612' AS window_to, 3 AS window_periods, CAST(2321 AS DECIMAL(38, 6)) AS target, '>=' AS op, '' AS settle,
+    CAST(AVG(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_2026_kpi_index_m WHERE monthid BETWEEN '202610' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(index_d * 0.0001) END AS v
+    FROM hhweb_2026_kpi_index_m
+    WHERE product_type = '咪咕视频' AND index_name = '咪咕视频体育会员付费用户' AND province_name = '全国' AND city_name = '全省' AND monthid BETWEEN '202610' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕游戏付费活跃规模' AS caliber_name, '咪咕互娱' AS owner, '付费活跃规模' AS item, '主指标' AS role, '' AS main_caliber, '万户' AS unit, '区间平均' AS method, '202610' AS window_from, '202612' AS window_to, 3 AS window_periods, CAST(1590 AS DECIMAL(38, 6)) AS target, '>=' AS op, '' AS settle,
+    CAST(AVG(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_2026_kpi_index_m WHERE monthid BETWEEN '202610' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(index_d * 0.0001) END AS v
+    FROM hhweb_2026_kpi_index_m
+    WHERE index_name = '咪咕快游付费活跃' AND ((monthid BETWEEN '202601' AND '202607' AND product_type = '咪咕快游') OR (monthid BETWEEN '202608' AND '202612' AND product_type = '咪咕游戏')) AND province_name = '全国' AND city_name = '全省' AND monthid BETWEEN '202610' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕游戏市场化付费用户' AS caliber_name, '咪咕互娱' AS owner, '市场化付费用户' AS item, '主指标' AS role, '' AS main_caliber, '万户' AS unit, '区间平均' AS method, '202610' AS window_from, '202612' AS window_to, 3 AS window_periods, CAST(636 AS DECIMAL(38, 6)) AS target, '>=' AS op, '' AS settle,
+    CAST(AVG(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_2026_kpi_index_m WHERE monthid BETWEEN '202610' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(index_d * 0.0001) END AS v
+    FROM hhweb_2026_kpi_index_m
+    WHERE product_type = '咪咕游戏' AND index_name = '咪咕快游市场化付费用户' AND province_name = '全国' AND city_name = '全省' AND monthid BETWEEN '202610' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕视频客户端（手机APP）总播放时长' AS caliber_name, '咪咕视频' AS owner, '内容播放时长' AS item, '主指标' AS role, '' AS main_caliber, '万小时' AS unit, '区间平均' AS method, '202610' AS window_from, '202612' AS window_to, 3 AS window_periods, CAST(5777 AS DECIMAL(38, 6)) AS target, '>=' AS op, '' AS settle,
+    CAST(AVG(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_content_kpi_2026_pay_split_m WHERE monthid BETWEEN '202610' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(play_dur_m / 600000) END AS v
+    FROM hhweb_content_kpi_2026_pay_split_m
+    WHERE product_name = '咪咕视频' AND monthid BETWEEN '202610' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '运动生活内容播时占比' AS caliber_name, '咪咕视频' AS owner, '内容播放时长' AS item, '扣分项' AS role, '咪咕视频客户端（手机APP）总播放时长' AS main_caliber, '%' AS unit, '区间平均' AS method, '202610' AS window_from, '202612' AS window_to, 3 AS window_periods, CAST(54 AS DECIMAL(38, 6)) AS target, '>=' AS op, '' AS settle,
+    CAST(AVG(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_content_kpi_2026_pay_split_m WHERE monthid BETWEEN '202610' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(vert_dur_ratio * 100) END AS v
+    FROM hhweb_content_kpi_2026_pay_split_m
+    WHERE product_name = '咪咕视频' AND monthid BETWEEN '202610' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '社区化内容播放时长占比-咪咕视频' AS caliber_name, '咪咕视频' AS owner, '内容播放时长' AS item, '扣分项' AS role, '咪咕视频客户端（手机APP）总播放时长' AS main_caliber, '%' AS unit, '区间平均' AS method, '202610' AS window_from, '202612' AS window_to, 3 AS window_periods, CAST(10 AS DECIMAL(38, 6)) AS target, '>=' AS op, '' AS settle,
+    CAST(AVG(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_content_kpi_2026_pay_split_m WHERE monthid BETWEEN '202610' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(comm_dur_ratio * 100) END AS v
+    FROM hhweb_content_kpi_2026_pay_split_m
+    WHERE product_name = '咪咕视频' AND monthid BETWEEN '202610' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕视频自（定）制内容播放时长' AS caliber_name, '咪咕视频' AS owner, '自制内容播放时长' AS item, '主指标' AS role, '' AS main_caliber, '万小时' AS unit, '区间累计（各期相加）' AS method, '202601' AS window_from, '202612' AS window_to, 12 AS window_periods, CAST(3000 AS DECIMAL(38, 6)) AS target, '>=' AS op, 'grow' AS settle,
+    CAST(SUM(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_content_kpi_2026_sm_play_m WHERE monthid BETWEEN '202601' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(sm_check_dur_h * 0.0001) END AS v
+    FROM hhweb_content_kpi_2026_sm_play_m
+    WHERE product_name = '咪咕视频' AND monthid BETWEEN '202601' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕音乐客户端（手机APP）的自（定）制内容播放时长' AS caliber_name, '咪咕音乐' AS owner, '自制内容播放时长' AS item, '主指标' AS role, '' AS main_caliber, '万小时' AS unit, '区间累计（各期相加）' AS method, '202601' AS window_from, '202612' AS window_to, 12 AS window_periods, CAST(50 AS DECIMAL(38, 6)) AS target, '>=' AS op, 'grow' AS settle,
+    CAST(SUM(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_content_kpi_2026_sm_play_m WHERE monthid BETWEEN '202601' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(sm_check_dur_h * 0.0001) END AS v
+    FROM hhweb_content_kpi_2026_sm_play_m
+    WHERE product_name = '咪咕音乐' AND monthid BETWEEN '202601' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕悦看自（定）制内容播放时长' AS caliber_name, '咪咕数媒' AS owner, '自制内容播放时长' AS item, '主指标' AS role, '' AS main_caliber, '万小时' AS unit, '区间累计（各期相加）' AS method, '202601' AS window_from, '202612' AS window_to, 12 AS window_periods, CAST(20 AS DECIMAL(38, 6)) AS target, '>=' AS op, 'grow' AS settle,
+    CAST(SUM(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_content_kpi_2026_sm_play_m WHERE monthid BETWEEN '202601' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(sm_check_dur_h * 0.0001) END AS v
+    FROM hhweb_content_kpi_2026_sm_play_m
+    WHERE product_name = '咪咕悦看' AND monthid BETWEEN '202601' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕游戏客户端的自（定）制内容使用时长' AS caliber_name, '咪咕互娱' AS owner, '自制内容播放时长' AS item, '主指标' AS role, '' AS main_caliber, '万小时' AS unit, '区间累计（各期相加）' AS method, '202601' AS window_from, '202612' AS window_to, 12 AS window_periods, CAST(230 AS DECIMAL(38, 6)) AS target, '>=' AS op, 'grow' AS settle,
+    CAST(SUM(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_content_kpi_2026_sm_play_m WHERE monthid BETWEEN '202601' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(sm_check_dur_h * 0.0001) END AS v
+    FROM hhweb_content_kpi_2026_sm_play_m
+    WHERE product_name = '咪咕快游' AND monthid BETWEEN '202601' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕视频新增内容AI转制超高清内容占比' AS caliber_name, '咪咕视频' AS owner, '科创成效' AS item, '扣分项' AS role, '咪咕视频日均总Token数' AS main_caliber, '%' AS unit, '区间平均' AS method, '202610' AS window_from, '202612' AS window_to, 3 AS window_periods, CAST(60 AS DECIMAL(38, 6)) AS target, '>=' AS op, '' AS settle,
+    CAST(AVG(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_sci_tech_innovat_indicator_m WHERE monthid BETWEEN '202610' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(CAST(NULLIF(TRIM(index_value), '') AS DECIMAL(38, 6)) * 100) END AS v
+    FROM hhweb_sci_tech_innovat_indicator_m
+    WHERE product_name = '大屏' AND index_name = '超高清新增内容占比' AND monthid BETWEEN '202610' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕视频日均总Token数' AS caliber_name, '咪咕视频' AS owner, '科创成效' AS item, '主指标' AS role, '' AS main_caliber, '亿' AS unit, '区间平均' AS method, '202610' AS window_from, '202612' AS window_to, 3 AS window_periods, CAST(40 AS DECIMAL(38, 6)) AS target, '>=' AS op, '' AS settle,
+    CAST(AVG(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_sci_tech_innovat_indicator_m WHERE monthid BETWEEN '202610' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(CAST(NULLIF(TRIM(index_value), '') AS DECIMAL(38, 6)) * 0.0001) END AS v
+    FROM hhweb_sci_tech_innovat_indicator_m
+    WHERE product_name = '咪咕视频' AND index_name = '日均总Token数（万）' AND monthid BETWEEN '202610' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕视频智能体导流用户数' AS caliber_name, '咪咕视频' AS owner, '科创成效' AS item, '扣分项' AS role, '咪咕视频日均总Token数' AS main_caliber, '万户' AS unit, '区间平均' AS method, '202610' AS window_from, '202612' AS window_to, 3 AS window_periods, CAST(39 AS DECIMAL(38, 6)) AS target, '>=' AS op, '' AS settle,
+    CAST(AVG(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_sci_tech_innovat_indicator_m WHERE monthid BETWEEN '202610' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(CAST(NULLIF(TRIM(index_value), '') AS DECIMAL(38, 6)) * 0.0001) END AS v
+    FROM hhweb_sci_tech_innovat_indicator_m
+    WHERE product_name = '咪咕视频' AND index_name = '智能体导流用户数' AND monthid BETWEEN '202610' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕互娱新增AI互动健身内容精品' AS caliber_name, '咪咕互娱' AS owner, '科创成效' AS item, '主指标' AS role, '' AS main_caliber, '款' AS unit, '取最新一期' AS method, '202601' AS window_from, '202612' AS window_to, 12 AS window_periods, CAST(2 AS DECIMAL(38, 6)) AS target, '>=' AS op, '' AS settle,
+    CAST(MAX(CASE WHEN s.p = (SELECT MAX(monthid) FROM hhweb_sci_tech_innovat_indicator_m WHERE product_name = '咪咕互娱' AND index_name = '新增AI互动健身内容精品' AND monthid BETWEEN '202601' AND '202612') THEN s.v END) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_sci_tech_innovat_indicator_m WHERE monthid BETWEEN '202601' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(CAST(NULLIF(TRIM(index_value), '') AS DECIMAL(38, 6))) END AS v
+    FROM hhweb_sci_tech_innovat_indicator_m
+    WHERE product_name = '咪咕互娱' AND index_name = '新增AI互动健身内容精品' AND monthid BETWEEN '202601' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕互娱AI内容总量' AS caliber_name, '咪咕互娱' AS owner, '科创成效' AS item, '扣分项' AS role, '咪咕互娱新增AI互动健身内容精品' AS main_caliber, '个' AS unit, '区间累计（年内累计值，取最新一期）' AS method, '202601' AS window_from, '202612' AS window_to, 12 AS window_periods, CAST(1000 AS DECIMAL(38, 6)) AS target, '>=' AS op, 'grow' AS settle,
+    CAST(MAX(CASE WHEN s.p = (SELECT MAX(monthid) FROM hhweb_sci_tech_innovat_indicator_m WHERE product_name = '咪咕互娱' AND index_name = 'AI内容总量' AND monthid BETWEEN '202601' AND '202612') THEN s.v END) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_sci_tech_innovat_indicator_m WHERE monthid BETWEEN '202601' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(CAST(NULLIF(TRIM(index_value), '') AS DECIMAL(38, 6))) END AS v
+    FROM hhweb_sci_tech_innovat_indicator_m
+    WHERE product_name = '咪咕互娱' AND index_name = 'AI内容总量' AND monthid BETWEEN '202601' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕新空AI转制3D内容总时长' AS caliber_name, '咪咕新空' AS owner, '科创成效' AS item, '主指标' AS role, '' AS main_caliber, '万小时' AS unit, '区间累计（年内累计值，取最新一期）' AS method, '202601' AS window_from, '202612' AS window_to, 12 AS window_periods, CAST(1 AS DECIMAL(38, 6)) AS target, '>=' AS op, 'grow' AS settle,
+    CAST(MAX(CASE WHEN s.p = (SELECT MAX(monthid) FROM hhweb_sci_tech_innovat_indicator_m WHERE product_name = '大屏' AND index_name = '大屏3D内容累计时长(分钟)' AND monthid BETWEEN '202601' AND '202612') THEN s.v END) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_sci_tech_innovat_indicator_m WHERE monthid BETWEEN '202601' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(CAST(NULLIF(TRIM(index_value), '') AS DECIMAL(38, 6)) / 600000) END AS v
+    FROM hhweb_sci_tech_innovat_indicator_m
+    WHERE product_name = '大屏' AND index_name = '大屏3D内容累计时长(分钟)' AND monthid BETWEEN '202601' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕视频推荐转化率' AS caliber_name, '咪咕视频' AS owner, '推荐' AS item, '扣分项' AS role, '咪咕视频人均推荐播放量' AS main_caliber, '%' AS unit, '区间平均' AS method, '202610' AS window_from, '202612' AS window_to, 3 AS window_periods, CAST(7.2 AS DECIMAL(38, 6)) AS target, '>=' AS op, '' AS settle,
+    CAST(AVG(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_start_kpi_2026_risk_m WHERE monthid BETWEEN '202610' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(CAST(NULLIF(TRIM(rate), '') AS DECIMAL(38, 6)) * 100) END AS v
+    FROM hhweb_start_kpi_2026_risk_m
+    WHERE product_name = '咪咕视频' AND tag = '推荐转化率' AND monthid BETWEEN '202610' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕视频人均推荐播放量' AS caliber_name, '咪咕视频' AS owner, '推荐' AS item, '主指标' AS role, '' AS main_caliber, '次' AS unit, '区间平均' AS method, '202610' AS window_from, '202612' AS window_to, 3 AS window_periods, CAST(32 AS DECIMAL(38, 6)) AS target, '>=' AS op, '' AS settle,
+    CAST(AVG(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_start_kpi_2026_risk_m WHERE monthid BETWEEN '202610' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(CAST(NULLIF(TRIM(rate), '') AS DECIMAL(38, 6))) END AS v
+    FROM hhweb_start_kpi_2026_risk_m
+    WHERE product_name = '咪咕视频' AND tag = '人均推荐播放量' AND monthid BETWEEN '202610' AND '202612'
+    GROUP BY monthid) s
+  UNION ALL
+  SELECT '咪咕视频AIGC内容完播率' AS caliber_name, '咪咕视频' AS owner, '推荐' AS item, '扣分项' AS role, '咪咕视频人均推荐播放量' AS main_caliber, '%' AS unit, '区间平均' AS method, '202610' AS window_from, '202612' AS window_to, 3 AS window_periods, CAST(26 AS DECIMAL(38, 6)) AS target, '>=' AS op, '' AS settle,
+    CAST(AVG(s.v) AS DECIMAL(38, 6)) AS actual, COUNT(s.v) AS present, MAX(s.p) AS last_period,
+    (SELECT COUNT(DISTINCT monthid) FROM hhweb_start_kpi_2026_risk_m WHERE monthid BETWEEN '202610' AND '202612') AS available
+  FROM (SELECT monthid AS p, CASE WHEN COUNT(*) = 1 THEN MAX(CAST(NULLIF(TRIM(rate), '') AS DECIMAL(38, 6)) * 100) END AS v
+    FROM hhweb_start_kpi_2026_risk_m
+    WHERE product_name = '咪咕视频' AND tag = 'AIGC内容完播率' AND monthid BETWEEN '202610' AND '202612'
+    GROUP BY monthid) s
+  ) a
+properties:
+  displayName: 考核结果
+  description: 由口径清单中写了 assess 的口径生成，每个考核口径一行：完成值、目标、状态与账期数都由平台按清单声明的考核方式算好。
+  generated_by: calibers

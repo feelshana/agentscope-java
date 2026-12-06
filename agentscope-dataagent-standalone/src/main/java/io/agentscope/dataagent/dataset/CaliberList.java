@@ -3,6 +3,7 @@ package io.agentscope.dataagent.dataset;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.dataformat.yaml.YAMLFactory;
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -24,7 +25,9 @@ public record CaliberList(
         Scenario scenario,
         String unrestricted,
         List<Caliber> calibers,
-        Map<String, String> documents) {
+        Map<String, String> documents,
+        // 2026-12-06: assessment items the platform has no data for, bound to their mains.
+        List<Offline> offline) {
 
     public static final String DIRECTORY = "calibers";
     static final String DEFAULT_UNRESTRICTED = "不限";
@@ -158,6 +161,15 @@ public record CaliberList(
         }
     }
 
+    /**
+     * 2026-12-06 (user decision): an assessment item that is not sourced from the platform (filled
+     * in offline). It has no conditions or value; it is listed in the assessment results with its
+     * main so an answer names it and says where its data comes from. {@code target} is the
+     * document's wording, e.g. 5部 or 5省突破、收入500万.
+     */
+    public record Offline(
+            String name, String owner, String item, String role, String main, String target) {}
+
     /** {@code where} maps a column to one value or several candidates (IN). */
     public record Caliber(
             String name,
@@ -171,7 +183,33 @@ public record CaliberList(
             Map<String, Object> source,
             Map<String, Object> conflict,
             // spec149 P7-4: a caliber's own unit, e.g. one key-value KPI per caliber.
-            String unit) {
+            String unit,
+            // spec159: conditions that change with the period, e.g. a renamed product value.
+            List<PeriodWhere> whereByPeriod,
+            // spec159: the measure this caliber reports, converted to its display unit.
+            Value value,
+            // spec159: how the caliber is assessed against a target; null when it is not.
+            Assess assess) {
+        public Caliber {
+            whereByPeriod = whereByPeriod == null ? List.of() : List.copyOf(whereByPeriod);
+        }
+
+        public Caliber(
+                String name,
+                String group,
+                Map<String, List<String>> where,
+                List<String> synonyms,
+                String note,
+                String pending,
+                String combine,
+                Map<String, Object> source,
+                Map<String, Object> conflict,
+                String unit) {
+            this(
+                    name, group, where, synonyms, note, pending, combine, source, conflict, unit,
+                    List.of(), null, null);
+        }
+
         public Caliber(
                 String name,
                 String group,
@@ -184,6 +222,74 @@ public record CaliberList(
                 Map<String, Object> conflict) {
             this(name, group, where, synonyms, note, pending, combine, source, conflict, null);
         }
+
+        /** Every condition column, the common ones and those of each period segment. */
+        public Set<String> conditionColumns() {
+            Set<String> out = new LinkedHashSet<>(where.keySet());
+            for (PeriodWhere p : whereByPeriod) out.addAll(p.where().keySet());
+            return out;
+        }
+
+        /** Whether some condition lists several values whose rows are added (combine: sum). */
+        public boolean combined() {
+            if (where.values().stream().anyMatch(v -> v.size() > 1)) return true;
+            for (PeriodWhere p : whereByPeriod)
+                if (p.where().values().stream().anyMatch(v -> v.size() > 1)) return true;
+            return false;
+        }
+    }
+
+    /**
+     * spec159: conditions applying from {@code from} to {@code to} (inclusive, written as the
+     * period column stores them). Segments of one caliber are ordered, do not overlap and leave no
+     * gap, so a renamed value is read under its old name before and its new name after.
+     */
+    public record PeriodWhere(String from, String to, Map<String, List<String>> where) {}
+
+    /**
+     * spec159: the value a caliber reports. {@code measure} is a measure column of the list;
+     * {@code stored} says whether each period holds its own value ({@code monthly}) or the year so
+     * far ({@code ytd_cumulative}); the stored value times {@code scale} and divided by {@code
+     * divisor} is in {@code unit}. A scale is written as a number ({@code 0.0001}) or a fraction
+     * ({@code 1/600000}, minutes to 万小时), since some conversions have no finite decimal.
+     */
+    public record Value(
+            String measure, String stored, String unit, BigDecimal scale, BigDecimal divisor) {
+        public static final String MONTHLY = "monthly";
+        public static final String YTD_CUMULATIVE = "ytd_cumulative";
+
+        public Value(String measure, String stored, String unit, BigDecimal scale) {
+            this(measure, stored, unit, scale, BigDecimal.ONE);
+        }
+
+        /** The scale as written back: {@code 0.0001} or {@code 1/600000}. */
+        public String scaleText() {
+            String head = scale.stripTrailingZeros().toPlainString();
+            return divisor.compareTo(BigDecimal.ONE) == 0
+                    ? head
+                    : head + "/" + divisor.stripTrailingZeros().toPlainString();
+        }
+    }
+
+    /**
+     * spec159: a caliber assessed against a target, copied from the assessment document. The
+     * compiler turns it into SQL; the model never computes it. {@code main} names the main
+     * indicator a deduction item belongs to.
+     */
+    public record Assess(
+            String owner,
+            String item,
+            String role,
+            String main,
+            String method,
+            String from,
+            String to,
+            BigDecimal target,
+            String op) {
+        public static final String MAIN = "main";
+        public static final String DEDUCTION = "deduction";
+        public static final Set<String> METHODS = Set.of("avg", "sum", "latest", "any_reach");
+        public static final Set<String> OPS = Set.of(">=", "<=");
     }
 
     /** The parsed list, or the problems that make it unusable (Chinese, shown to the assistant). */
@@ -252,14 +358,22 @@ public record CaliberList(
 
         if (scenario != null && !scenario.routes().isEmpty())
             scenario = withRoutes(scenario, routes(scenario, calibers, errors));
+        periods(scenario, calibers, errors);
 
         Map<String, String> documents = new LinkedHashMap<>();
         Map<String, Object> docs = map(root.get("documents"));
         if (docs != null) docs.forEach((k, v) -> documents.put(k, text(v)));
 
+        List<Offline> offline = offline(root.get("offline"), names, errors);
         CaliberList list =
                 new CaliberList(
-                        model, name, scenario, unrestricted, List.copyOf(calibers), documents);
+                        model,
+                        name,
+                        scenario,
+                        unrestricted,
+                        List.copyOf(calibers),
+                        documents,
+                        offline);
         return new Parsed(errors.isEmpty() ? list : null, List.copyOf(errors));
     }
 
@@ -464,7 +578,11 @@ public record CaliberList(
                     "caliber_note",
                     "caliber_period",
                     "period",
-                    "period_date");
+                    "period_date",
+                    "unit_value",
+                    "value_unit",
+                    "caliber_value",
+                    "caliber_unit");
 
     private static List<Scope> scope(
             Object value, Map<String, String> fixed, List<Measure> measures, List<String> errors) {
@@ -580,18 +698,27 @@ public record CaliberList(
             return null;
         }
         unknown(r, CALIBER_KEYS, "口径「" + name + "」", errors);
-        Map<String, List<String>> where = new LinkedHashMap<>();
+        List<PeriodWhere> segments = periodWheres(r.get("where_by_period"), name, errors);
         Map<String, Object> w = map(r.get("where"));
-        if (w == null || w.isEmpty()) {
+        Map<String, List<String>> where = new LinkedHashMap<>();
+        if ((w == null || w.isEmpty()) && segments.isEmpty()) {
             errors.add("口径「" + name + "」缺少 where（取数条件）");
-        } else {
-            for (Map.Entry<String, Object> e : w.entrySet()) {
-                List<String> values = texts(e.getValue());
-                if (!IDENTIFIER.matcher(e.getKey()).matches() || values.isEmpty())
-                    errors.add("口径「" + name + "」的条件写成 列名: 取值 或 列名: [取值1, 取值2]");
-                else where.put(e.getKey(), values);
-            }
+        } else if (w != null) {
+            where = conditions(w, name, errors);
         }
+        for (PeriodWhere p : segments)
+            for (String column : p.where().keySet())
+                if (where.keySet().stream().anyMatch(column::equalsIgnoreCase))
+                    errors.add(
+                            "口径「"
+                                    + name
+                                    + "」的条件列 "
+                                    + column
+                                    + " 同时写在 where 和 where_by_period 中；按账期变化的条件只写在各段里");
+        Value value = value(r.get("value"), name, errors);
+        Assess assess = assess(r.get("assess"), name, errors);
+        if (assess != null && value == null)
+            errors.add("口径「" + name + "」写了 assess，还要写 value（考核取哪个指标、单位与换算）");
         return new Caliber(
                 name,
                 text(r.get("group")),
@@ -602,7 +729,318 @@ public record CaliberList(
                 text(r.get("combine")),
                 map(r.get("source")),
                 map(r.get("conflict")),
-                text(r.get("unit")));
+                text(r.get("unit")),
+                segments,
+                value,
+                assess);
+    }
+
+    private static Map<String, List<String>> conditions(
+            Map<String, Object> w, String name, List<String> errors) {
+        Map<String, List<String>> where = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> e : w.entrySet()) {
+            List<String> values = texts(e.getValue());
+            if (!IDENTIFIER.matcher(e.getKey()).matches() || values.isEmpty())
+                errors.add("口径「" + name + "」的条件写成 列名: 取值 或 列名: [取值1, 取值2]");
+            else where.put(e.getKey(), values);
+        }
+        return where;
+    }
+
+    private static final List<String> SEGMENT_KEYS = List.of("from", "to", "where");
+    private static final List<String> VALUE_KEYS = List.of("measure", "stored", "unit", "scale");
+    private static final List<String> ASSESS_KEYS =
+            List.of("owner", "item", "role", "main", "method", "window", "target", "op");
+    private static final List<String> WINDOW_KEYS = List.of("from", "to");
+
+    private static List<PeriodWhere> periodWheres(Object value, String name, List<String> errors) {
+        if (value == null) return List.of();
+        if (!(value instanceof List<?> rows) || rows.isEmpty()) {
+            errors.add("口径「" + name + "」的 where_by_period 写成列表，每段 {from, to, where}");
+            return List.of();
+        }
+        List<PeriodWhere> out = new ArrayList<>();
+        for (Object row : rows) {
+            Map<String, Object> m = map(row);
+            if (m == null) {
+                errors.add("口径「" + name + "」的 where_by_period 每段写成 {from, to, where}");
+                continue;
+            }
+            unknown(m, SEGMENT_KEYS, "口径「" + name + "」的 where_by_period", errors);
+            String from = text(m.get("from"));
+            String to = text(m.get("to"));
+            if (from == null || to == null) {
+                errors.add("口径「" + name + "」的 where_by_period 每段都要写 from 和 to（账期原值）");
+                continue;
+            }
+            Map<String, Object> w = map(m.get("where"));
+            out.add(new PeriodWhere(from, to, w == null ? Map.of() : conditions(w, name, errors)));
+        }
+        return out;
+    }
+
+    private static Value value(Object raw, String name, List<String> errors) {
+        if (raw == null) return null;
+        Map<String, Object> m = map(raw);
+        if (m == null) {
+            errors.add("口径「" + name + "」的 value 写成 {measure, stored, unit, scale}");
+            return null;
+        }
+        unknown(m, VALUE_KEYS, "口径「" + name + "」的 value", errors);
+        String measure = text(m.get("measure"));
+        String stored = text(m.get("stored"));
+        String unit = text(m.get("unit"));
+        if (measure == null) errors.add("口径「" + name + "」的 value 缺少 measure（所取指标列）");
+        if (!Value.MONTHLY.equals(stored) && !Value.YTD_CUMULATIVE.equals(stored))
+            errors.add(
+                    "口径「"
+                            + name
+                            + "」的 value.stored 只能写 monthly（每期独立值）或"
+                            + " ytd_cumulative（年内累计值），按业务文档照抄，文档没写时写 pending");
+        if (unit == null) errors.add("口径「" + name + "」的 value 缺少 unit（展示单位）");
+        BigDecimal scale = BigDecimal.ONE;
+        BigDecimal divisor = BigDecimal.ONE;
+        if (m.get("scale") != null) {
+            String text = text(m.get("scale"));
+            int slash = text == null ? -1 : text.indexOf('/');
+            scale = number(slash < 0 ? text : text.substring(0, slash).strip());
+            if (slash >= 0) divisor = number(text.substring(slash + 1).strip());
+            if (scale == null || scale.signum() <= 0 || divisor == null || divisor.signum() <= 0) {
+                errors.add(
+                        "口径「"
+                                + name
+                                + "」的 value.scale 写成正数（如 0.0001）或分数（如 1/600000），存储值乘以它得到展示单位的值");
+                scale = BigDecimal.ONE;
+                divisor = BigDecimal.ONE;
+            }
+        }
+        return new Value(measure, stored, unit, scale, divisor);
+    }
+
+    private static Assess assess(Object raw, String name, List<String> errors) {
+        if (raw == null) return null;
+        Map<String, Object> m = map(raw);
+        String where = "口径「" + name + "」的 assess";
+        if (m == null) {
+            errors.add(where + " 写成 {owner, item, role, main, method, window, target, op}");
+            return null;
+        }
+        unknown(m, ASSESS_KEYS, where, errors);
+        String owner = text(m.get("owner"));
+        String item = text(m.get("item"));
+        String role = text(m.get("role"));
+        String main = text(m.get("main"));
+        String method = text(m.get("method"));
+        String op = text(m.get("op"));
+        if (owner == null || item == null) errors.add(where + " 缺少 owner（考核主体）或 item（考核项）");
+        if (!Assess.MAIN.equals(role) && !Assess.DEDUCTION.equals(role))
+            errors.add(where + ".role 只能写 main（主指标）或 deduction（扣分项）");
+        if (Assess.DEDUCTION.equals(role) && main == null)
+            errors.add(where + " 是扣分项，main 要写对应主指标的口径名");
+        if (Assess.MAIN.equals(role) && main != null) errors.add(where + " 是主指标，不写 main");
+        if (method == null || !Assess.METHODS.contains(method))
+            errors.add(where + ".method 只能写 avg（区间平均）、sum（区间求和）、latest（取最新一期）、any_reach（区间内任一期达到）");
+        if (op == null || !Assess.OPS.contains(op))
+            errors.add(where + ".op 只能写 \">=\"（不低于）或 \"<=\"（不高于）");
+        BigDecimal target = number(m.get("target"));
+        if (target == null) errors.add(where + ".target 要写目标数值（展示单位下的数值）");
+        Map<String, Object> window = map(m.get("window"));
+        String from = window == null ? null : text(window.get("from"));
+        String to = window == null ? null : text(window.get("to"));
+        if (window != null) unknown(window, WINDOW_KEYS, where + ".window", errors);
+        if (from == null || to == null) errors.add(where + ".window 写成 {from, to}（考核区间起止账期原值）");
+        return new Assess(owner, item, role, main, method, from, to, target, op);
+    }
+
+    private static final List<String> OFFLINE_KEYS =
+            List.of("name", "owner", "item", "role", "main", "target");
+
+    /** Offline items; their names share the calibers' name space. */
+    private static List<Offline> offline(Object value, Set<String> names, List<String> errors) {
+        if (value == null) return List.of();
+        String hint = "offline 写成列表，每项 {name, owner, item, role, main, target}（不由平台统计的考核项）";
+        if (!(value instanceof List<?> rows)) {
+            errors.add(hint);
+            return List.of();
+        }
+        List<Offline> out = new ArrayList<>();
+        for (Object row : rows) {
+            Map<String, Object> m = map(row);
+            String name = m == null ? null : text(m.get("name"));
+            if (name == null) {
+                errors.add(hint);
+                continue;
+            }
+            String where = "线下考核项「" + name + "」";
+            unknown(m, OFFLINE_KEYS, where, errors);
+            if (name.contains("'") || name.contains(",") || name.length() > 80)
+                errors.add("口径名不能含单引号或英文逗号且不超过 80 字：" + name);
+            if (!names.add(name.toLowerCase(Locale.ROOT))) errors.add("口径名重复：" + name);
+            String owner = text(m.get("owner"));
+            String item = text(m.get("item"));
+            String role = text(m.get("role"));
+            String main = text(m.get("main"));
+            String target = text(m.get("target"));
+            if (owner == null || item == null) errors.add(where + " 缺少 owner（考核主体）或 item（考核项）");
+            if (!Assess.MAIN.equals(role) && !Assess.DEDUCTION.equals(role))
+                errors.add(where + " 的 role 只能写 main（主指标）或 deduction（扣分项）");
+            if (Assess.DEDUCTION.equals(role) && main == null)
+                errors.add(where + " 是扣分项，main 要写对应主指标的口径名");
+            if (Assess.MAIN.equals(role) && main != null) errors.add(where + " 是主指标，不写 main");
+            if (target == null) errors.add(where + " 缺少 target（照抄文档的目标原文）");
+            out.add(new Offline(name, owner, item, role, main, target));
+        }
+        return List.copyOf(out);
+    }
+
+    private static BigDecimal number(Object value) {
+        String t = text(value);
+        if (t == null) return null;
+        try {
+            return new BigDecimal(t);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    /**
+     * spec159: checks that need the table's period format and measures: segment and window
+     * values, segment order and coverage, the value's measure, and the stored form with the
+     * assessment method.
+     */
+    private static void periods(Scenario s, List<Caliber> calibers, List<String> errors) {
+        for (Caliber c : calibers) {
+            boolean structured = !c.whereByPeriod().isEmpty() || c.assess() != null;
+            String at = "口径「" + c.name() + "」";
+            if (structured && (s == null || s.time() == null)) {
+                errors.add(at + "写了 where_by_period 或 assess，表说明需要写 time（账期列与格式）");
+                continue;
+            }
+            if (c.value() != null && s != null && c.value().measure() != null) {
+                Measure measure = measure(s, c.value().measure());
+                if (measure == null)
+                    errors.add(at + "的 value.measure " + c.value().measure() + " 不是本表的度量");
+            }
+            if (s == null || s.time() == null) continue;
+            Time t = s.time();
+            String previous = null;
+            for (PeriodWhere p : c.whereByPeriod()) {
+                java.time.LocalDate from = Periods.parse(t, p.from());
+                java.time.LocalDate to = Periods.parse(t, p.to());
+                if (from == null || to == null) {
+                    errors.add(
+                            at
+                                    + "的 where_by_period 起止 "
+                                    + p.from()
+                                    + "–"
+                                    + p.to()
+                                    + " 要按账期列格式书写，形如 "
+                                    + Periods.example(t));
+                    previous = null;
+                    continue;
+                }
+                if (from.isAfter(to))
+                    errors.add(at + "的 where_by_period 段 " + p.from() + "–" + p.to() + " 起点晚于终点");
+                if (previous != null) {
+                    java.time.LocalDate expected = Periods.next(t, Periods.parse(t, previous));
+                    if (from.isBefore(expected))
+                        errors.add(
+                                at + "的 where_by_period 段 " + p.from() + " 起与上一段重叠，各段不能重叠且按时间先后排列");
+                    else if (from.isAfter(expected))
+                        errors.add(
+                                at
+                                        + "的 where_by_period 在 "
+                                        + previous
+                                        + " 与 "
+                                        + p.from()
+                                        + " 之间有空档，各段要首尾相接");
+                }
+                previous = p.to();
+            }
+            Assess a = c.assess();
+            if (a == null) continue;
+            if (!"month".equals(t.grain()))
+                errors.add(at + "的 assess 只支持按月账期的表（time.grain 为 month）");
+            java.time.LocalDate from = a.from() == null ? null : Periods.parse(t, a.from());
+            java.time.LocalDate to = a.to() == null ? null : Periods.parse(t, a.to());
+            if (a.from() != null && a.to() != null) {
+                if (from == null || to == null)
+                    errors.add(at + "的 assess.window 要按账期列格式书写，形如 " + Periods.example(t));
+                else if (from.isAfter(to)) errors.add(at + "的 assess.window 起点晚于终点");
+            }
+            if (c.value() != null
+                    && Value.YTD_CUMULATIVE.equals(c.value().stored())
+                    && "avg".equals(a.method()))
+                errors.add(at + "的数值是年内累计值（ytd_cumulative），不能按 avg 求区间平均；请核对文档的考核方式");
+        }
+    }
+
+    /** The measure a value names, by column or by measure name. */
+    public static Measure measure(Scenario s, String measure) {
+        if (s == null || measure == null) return null;
+        for (Measure m : s.measures())
+            if (m.column().equalsIgnoreCase(measure) || m.name().equalsIgnoreCase(measure))
+                return m;
+        return null;
+    }
+
+    /** spec159: period values as the period column stores them. */
+    static final class Periods {
+        private Periods() {}
+
+        static java.time.LocalDate parse(Time t, String value) {
+            if (value == null) return null;
+            try {
+                return switch (t.format()) {
+                    case "yyyymm" ->
+                            value.matches("\\d{6}")
+                                    ? java.time.YearMonth.parse(
+                                                    value,
+                                                    java.time.format.DateTimeFormatter.ofPattern(
+                                                            "uuuuMM"))
+                                            .atDay(1)
+                                    : null;
+                    case "yyyymmdd" ->
+                            value.matches("\\d{8}")
+                                    ? java.time.LocalDate.parse(
+                                            value,
+                                            java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+                                    : null;
+                    default ->
+                            value.matches("\\d{4}-\\d{2}-\\d{2}")
+                                    ? java.time.LocalDate.parse(value)
+                                    : null;
+                };
+            } catch (java.time.DateTimeException e) {
+                return null;
+            }
+        }
+
+        static java.time.LocalDate next(Time t, java.time.LocalDate day) {
+            return "month".equals(t.grain())
+                    ? day.withDayOfMonth(1).plusMonths(1)
+                    : day.plusDays(1);
+        }
+
+        static String example(Time t) {
+            return switch (t.format()) {
+                case "yyyymm" -> "202601";
+                case "yyyymmdd" -> "20260101";
+                default -> "2026-01-01";
+            };
+        }
+
+        /** Periods from {@code from} to {@code to} inclusive, at the table's grain. */
+        static long count(Time t, String from, String to) {
+            java.time.LocalDate a = parse(t, from);
+            java.time.LocalDate b = parse(t, to);
+            if (a == null || b == null || a.isAfter(b)) return 0;
+            return "month".equals(t.grain())
+                    ? java.time.temporal.ChronoUnit.MONTHS.between(
+                                    a.withDayOfMonth(1), b.withDayOfMonth(1))
+                            + 1
+                    : java.time.temporal.ChronoUnit.DAYS.between(a, b) + 1;
+        }
     }
 
     private static String period(String value, String column, List<String> errors) {
@@ -617,7 +1055,7 @@ public record CaliberList(
     // 2026-11-25: unknown fields used to be skipped silently, so a "format" on a scope or a
     // "pending" on a measure looked written but never reached the Cube or the query assistant.
     private static final List<String> ROOT_KEYS =
-            List.of("model", "name", "scenario", "conventions", "calibers", "documents");
+            List.of("model", "name", "scenario", "conventions", "calibers", "documents", "offline");
     private static final List<String> SCENARIO_KEYS =
             List.of(
                     "subject",
@@ -665,7 +1103,10 @@ public record CaliberList(
                     "combine",
                     "source",
                     "conflict",
-                    "unit");
+                    "unit",
+                    "where_by_period",
+                    "value",
+                    "assess");
 
     /** Reports fields the list format does not have, so nothing written is dropped unseen. */
     private static void unknown(

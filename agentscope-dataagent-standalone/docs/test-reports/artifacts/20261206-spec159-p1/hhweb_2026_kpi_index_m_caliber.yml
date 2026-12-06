@@ -1,0 +1,120 @@
+name: hhweb_2026_kpi_index_m_caliber
+statement: |
+  SELECT '咪咕视频付费活跃用户规模' AS caliber_name, '咪咕视频·付费活跃规模' AS caliber_group, 'product_type=咪咕视频；index_name=咪咕视频付费活跃（双计）' AS caliber_condition, '考核项：咪咕视频付费活跃用户规模；角色：主指标；扣分项：咪咕视频付费活跃播时用户。
+  考核目标：2151万户；考核方式：2026 年全年月均（202601 至 202612 每月指标值相加除以 12）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(index_d * 0.0001 AS DECIMAL(38, 6)) AS caliber_value, '万户' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕视频'
+    AND index_name = '咪咕视频付费活跃（双计）'
+  UNION ALL
+  SELECT '咪咕视频付费活跃播时用户' AS caliber_name, '咪咕视频·付费活跃规模' AS caliber_group, 'product_type=咪咕视频；index_name=咪咕视频付费活跃播时（风控+双计）' AS caliber_condition, '考核项：咪咕视频付费活跃用户规模；角色：扣分项；对应主指标：咪咕视频付费活跃用户规模；未达到目标即扣分。
+  考核目标：1705万户；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(index_d * 0.0001 AS DECIMAL(38, 6)) AS caliber_value, '万户' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕视频'
+    AND index_name = '咪咕视频付费活跃播时（风控+双计）'
+  UNION ALL
+  SELECT '咪咕视频市场化付费用户' AS caliber_name, '咪咕视频·市场化付费用户规模' AS caliber_group, 'product_type=咪咕视频；index_name=咪咕视频市场化付费用户（双计）' AS caliber_condition, '考核项：咪咕视频市场化付费用户；角色：主指标；扣分项：咪咕视频体育会员付费用户。
+  考核目标：408万户；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(index_d * 0.0001 AS DECIMAL(38, 6)) AS caliber_value, '万户' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕视频'
+    AND index_name = '咪咕视频市场化付费用户（双计）'
+  UNION ALL
+  SELECT '咪咕视频体育会员付费用户' AS caliber_name, '咪咕视频·市场化付费用户规模' AS caliber_group, 'product_type=咪咕视频；index_name=咪咕视频体育会员付费用户' AS caliber_condition, '考核项：咪咕视频市场化付费用户；角色：扣分项；对应主指标：咪咕视频市场化付费用户；未达到目标即扣分。
+  考核目标：2321万户；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(index_d * 0.0001 AS DECIMAL(38, 6)) AS caliber_value, '万户' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕视频'
+    AND index_name = '咪咕视频体育会员付费用户'
+  UNION ALL
+  SELECT '咪咕音乐付费活跃规模' AS caliber_name, '咪咕音乐·付费活跃规模' AS caliber_group, 'product_type=咪咕音乐；index_name=咪咕音乐付费活跃' AS caliber_condition, '考核项：咪咕音乐付费活跃规模；角色：主指标；扣分项：咪咕音乐付费活跃播时用户。
+  考核目标：425万户；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(NULL AS DECIMAL(38, 6)) AS caliber_value, '' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕音乐'
+    AND index_name = '咪咕音乐付费活跃'
+  UNION ALL
+  SELECT '咪咕音乐付费活跃播时用户' AS caliber_name, '咪咕音乐·付费活跃规模' AS caliber_group, 'product_type=咪咕音乐；index_name=咪咕音乐付费活跃播时（风控）' AS caliber_condition, '考核项：咪咕音乐付费活跃规模；角色：扣分项；对应主指标：咪咕音乐付费活跃规模；未达到目标即扣分。
+  考核目标：411万户；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(NULL AS DECIMAL(38, 6)) AS caliber_value, '' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕音乐'
+    AND index_name = '咪咕音乐付费活跃播时（风控）'
+  UNION ALL
+  SELECT '视频彩铃付费活跃' AS caliber_name, '咪咕音乐·付费活跃规模' AS caliber_group, 'product_type=咪咕音乐；index_name=视频彩铃付费活跃' AS caliber_condition, '考核项：视频彩铃付费活跃；角色：主指标；扣分项：视频彩铃付费活跃入端率。
+  考核目标：7606万户；考核方式：2026 年全年月均（202601 至 202612 每月指标值相加除以 12）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(NULL AS DECIMAL(38, 6)) AS caliber_value, '' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕音乐'
+    AND index_name = '视频彩铃付费活跃'
+  UNION ALL
+  SELECT '视频彩铃付费活跃入端率' AS caliber_name, '咪咕音乐·付费活跃规模' AS caliber_group, 'product_type=咪咕音乐；index_name=视频彩铃付费活跃入端率' AS caliber_condition, '考核项：视频彩铃付费活跃；角色：扣分项；对应主指标：视频彩铃付费活跃；未达到目标即扣分。
+  考核目标：9%；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；取 index_d 原值即视为百分数，直接与目标比较，不做换算；出处：咪咕26年考核指标.md §2 考核指标清单；单位：%' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(NULL AS DECIMAL(38, 6)) AS caliber_value, '' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕音乐'
+    AND index_name = '视频彩铃付费活跃入端率'
+  UNION ALL
+  SELECT '咪咕音乐市场化付费用户规模' AS caliber_name, '咪咕音乐·市场化付费用户规模' AS caliber_group, 'product_type=咪咕音乐；index_name=咪咕音乐市场化付费用户' AS caliber_condition, '考核项：咪咕音乐市场化付费用户规模；角色：主指标；扣分项：咪咕音乐端内三方会员付费用户。
+  考核目标：1630万户；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(NULL AS DECIMAL(38, 6)) AS caliber_value, '' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕音乐'
+    AND index_name = '咪咕音乐市场化付费用户'
+  UNION ALL
+  SELECT '咪咕音乐端内三方会员付费用户' AS caliber_name, '咪咕音乐·市场化付费用户规模' AS caliber_group, 'product_type=咪咕音乐；index_name=咪咕音乐端内三方会员付费用户' AS caliber_condition, '考核项：咪咕音乐市场化付费用户规模；角色：扣分项；对应主指标：咪咕音乐市场化付费用户规模；未达到目标即扣分。
+  考核目标：39万户；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(NULL AS DECIMAL(38, 6)) AS caliber_value, '' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕音乐'
+    AND index_name = '咪咕音乐端内三方会员付费用户'
+  UNION ALL
+  SELECT '咪咕阅读付费活跃规模' AS caliber_name, '咪咕数媒·付费活跃规模' AS caliber_group, 'product_type=咪咕阅读；index_name=咪咕阅读付费活跃（双计）' AS caliber_condition, '考核项：咪咕阅读付费活跃规模；角色：主指标；扣分项：咪咕阅读付费活跃播时用户。
+  考核目标：156万户；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(NULL AS DECIMAL(38, 6)) AS caliber_value, '' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕阅读'
+    AND index_name = '咪咕阅读付费活跃（双计）'
+  UNION ALL
+  SELECT '咪咕阅读付费活跃播时用户' AS caliber_name, '咪咕数媒·付费活跃规模' AS caliber_group, 'product_type=咪咕阅读；index_name=咪咕阅读付费活跃播时用户（风控+双计）' AS caliber_condition, '考核项：咪咕阅读付费活跃规模；角色：扣分项；对应主指标：咪咕阅读付费活跃规模；未达到目标即扣分。
+  考核目标：50万户；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(NULL AS DECIMAL(38, 6)) AS caliber_value, '' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕阅读'
+    AND index_name = '咪咕阅读付费活跃播时用户（风控+双计）'
+  UNION ALL
+  SELECT '咪咕阅读市场化付费用户' AS caliber_name, '咪咕数媒·市场化付费用户规模' AS caliber_group, 'product_type=咪咕阅读；index_name=咪咕阅读市场化付费用户（双计）' AS caliber_condition, '考核项：咪咕阅读市场化付费用户；角色：主指标；扣分项：咪咕阅读端内三方会员付费用户。
+  考核目标：1508万户；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(NULL AS DECIMAL(38, 6)) AS caliber_value, '' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕阅读'
+    AND index_name = '咪咕阅读市场化付费用户（双计）'
+  UNION ALL
+  SELECT '咪咕阅读端内三方会员付费用户' AS caliber_name, '咪咕数媒·市场化付费用户规模' AS caliber_group, 'product_type=咪咕阅读；index_name=咪咕阅读端内三方会员付费用户（双计）' AS caliber_condition, '考核项：咪咕阅读市场化付费用户；角色：扣分项；对应主指标：咪咕阅读市场化付费用户；未达到目标即扣分。
+  考核目标：23万户；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(NULL AS DECIMAL(38, 6)) AS caliber_value, '' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕阅读'
+    AND index_name = '咪咕阅读端内三方会员付费用户（双计）'
+  UNION ALL
+  SELECT '咪咕游戏付费活跃规模' AS caliber_name, '咪咕互娱·付费活跃规模' AS caliber_group, 'index_name=咪咕快游付费活跃；账期 202601–202607：product_type=咪咕快游；账期 202608–202612：product_type=咪咕游戏' AS caliber_condition, '考核项：咪咕游戏付费活跃规模；角色：主指标；扣分项：咪咕游戏付费活跃播时用户。
+  考核目标：1590万户；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）；待业务确认：该指标 202612 账期全国行的产品字段待核实是否为咪咕游戏。' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(index_d * 0.0001 AS DECIMAL(38, 6)) AS caliber_value, '万户' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE index_name = '咪咕快游付费活跃'
+    AND ((monthid BETWEEN '202601' AND '202607' AND product_type = '咪咕快游') OR (monthid BETWEEN '202608' AND '202612' AND product_type = '咪咕游戏'))
+  UNION ALL
+  SELECT '咪咕游戏付费活跃播时用户' AS caliber_name, '咪咕互娱·付费活跃规模' AS caliber_group, 'product_type=咪咕游戏；index_name=咪咕游戏付费活跃播时（风控）' AS caliber_condition, '考核项：咪咕游戏付费活跃规模；角色：扣分项；对应主指标：咪咕游戏付费活跃规模；未达到目标即扣分。
+  考核目标：100万户；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）；待业务确认：该指标 202612 账期全国行的产品字段待核实是否为咪咕游戏。' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(NULL AS DECIMAL(38, 6)) AS caliber_value, '' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕游戏'
+    AND index_name = '咪咕游戏付费活跃播时（风控）'
+  UNION ALL
+  SELECT '咪咕游戏市场化付费用户' AS caliber_name, '咪咕互娱·市场化付费用户规模' AS caliber_group, 'product_type=咪咕游戏；index_name=咪咕快游市场化付费用户' AS caliber_condition, '考核项：咪咕游戏市场化付费用户；角色：主指标；扣分项：咪咕游戏端内三方会员付费用户。
+  考核目标：636万户；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）；待业务确认：该指标 202612 账期全国行的产品字段待核实是否为咪咕游戏。' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(index_d * 0.0001 AS DECIMAL(38, 6)) AS caliber_value, '万户' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕游戏'
+    AND index_name = '咪咕快游市场化付费用户'
+  UNION ALL
+  SELECT '咪咕游戏端内三方会员付费用户' AS caliber_name, '咪咕互娱·市场化付费用户规模' AS caliber_group, 'product_type=咪咕游戏；index_name=咪咕快游端内三方会员付费用户' AS caliber_condition, '考核项：咪咕游戏市场化付费用户；角色：扣分项；对应主指标：咪咕游戏市场化付费用户；未达到目标即扣分。
+  考核目标：13万户；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）；待业务确认：该指标 202612 账期全国行的产品字段待核实是否为咪咕游戏。' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(NULL AS DECIMAL(38, 6)) AS caliber_value, '' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕游戏'
+    AND index_name = '咪咕快游端内三方会员付费用户'
+  UNION ALL
+  SELECT '咪咕新空沉浸内容付费且活跃用户数' AS caliber_name, '咪咕新空·沉浸内容付费活跃' AS caliber_group, 'product_type=咪咕新空；index_name=咪咕新空沉浸内容付费且活跃用户数' AS caliber_condition, '考核项：咪咕新空沉浸内容付费且活跃用户数；角色：主指标；无扣分项。
+  考核目标：10万；考核方式：2026 年四季度月均（202610、202611、202612 三个账期指标值相加除以 3）与目标比较；出处：咪咕26年考核指标.md §2 考核指标清单；单位：个（人数）' AS caliber_note, monthid AS caliber_period, province_name AS province_name, city_name AS city_name, index_d AS index_d, CAST(NULL AS DECIMAL(38, 6)) AS caliber_value, '' AS caliber_unit
+  FROM hhweb_2026_kpi_index_m
+  WHERE product_type = '咪咕新空'
+    AND index_name = '咪咕新空沉浸内容付费且活跃用户数'
+properties:
+  displayName: 按账期统计各产品付费活跃等考核指标数值口径
+  description: 由口径清单 calibers/hhweb_2026_kpi_index_m.yml 生成，每个口径每个时间一行：caliber_name
+    为口径名，caliber_group 为所属体系，caliber_condition 为取数条件，caliber_note 为说明与待确认事项。不同口径之间可能互相包含，人数不能相加。
+  generated_by: calibers/hhweb_2026_kpi_index_m.yml

@@ -625,6 +625,14 @@ class OfficialWrenToolkitTest {
                         "    description: |\n      账号\n      [null] 全表验证未发现空值\n",
                         false);
         assertThat(fixed.isSuccess()).isTrue();
+        // 2026-12-06: a whole model written as one quoted string parses but has no columns.
+        var quoted =
+                files.write(
+                        alice,
+                        "models/visits/metadata.yml",
+                        "\"name: visits\ncolumns:\n- name: account\n\"\n");
+        assertThat(quoted.isSuccess()).isFalse();
+        assertThat(quoted.error()).contains("YAML 结构错误", "不要用引号包住整份内容");
         assertThat(files.write(alice, "knowledge/rules/x.yml", "a: [1, 2\n").isSuccess()).isFalse();
         assertThat(
                         files.preview(
