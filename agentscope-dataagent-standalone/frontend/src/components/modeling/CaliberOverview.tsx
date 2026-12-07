@@ -1,6 +1,7 @@
 import type { CaliberTable } from '../../api/calibers';
 import { caliberStage, nextStep, publishCheck, publishedText, selectionDirectory, stageCounts, stepProgress } from './caliberPresentation';
 import type { CaliberAction, CaliberStage } from './caliberPresentation';
+import RecommendedQuestionSetting from './RecommendedQuestionSetting';
 
 const STAGES: { id: CaliberStage; label: string; hint: string }[] = [
   { id: 'draft', label: '待起草', hint: '有文档还没有清单，或文档有更新' },
@@ -11,7 +12,8 @@ const STAGES: { id: CaliberStage; label: string; hint: string }[] = [
 const ORDER: Record<CaliberStage, number> = { draft: 0, review: 1, verify: 2, ready: 3 };
 
 /** spec153 overview: one card per table with its four steps and a single next action. */
-export default function CaliberOverview({ tables, assistantIdle, manualDraft, onGo, onCheck, onPublish }: {
+export default function CaliberOverview({ groupId, tables, assistantIdle, manualDraft, onGo, onCheck, onPublish }: {
+  groupId: string;
   tables: CaliberTable[];
   assistantIdle: boolean;
   manualDraft: boolean;
@@ -30,6 +32,7 @@ export default function CaliberOverview({ tables, assistantIdle, manualDraft, on
         <h2>口径</h2>
         <p>每张表一份口径清单，问数只按清单取数。每张表依次完成 起草 → 核对 → 验证，全部完成后分析主题才能发布。</p>
       </div>
+      <RecommendedQuestionSetting groupId={groupId} />
       {tables.length > 0 && <button type="button" className={`da-btn ${primaryCheck ? 'da-btn-primary' : ''}${blocking ? ' cw-check-blocked' : ''}`} onClick={onCheck}>
         发布检查{blocking ? `（${blocking} 项阻断）` : ''}</button>}
     </header>

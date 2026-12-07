@@ -881,8 +881,8 @@ export default function QueryCoachPanel({ groupId, assistantIdle, available, onR
       {(activeGroup !== 'todo' || !current || inlineIntake || batchActive) && <WorkspaceMenu label="问数优化更多" items={[
         { label: '使用指南', icon: 'info', onClick: () => helpDialog.current?.showModal() },
         ...(inlineIntake ? [{ label: '更多问题建议', icon: 'terms' as const, onClick: () => { setIntakeError(''); setIntakeOpen(true); } }] : []),
-        ...(activeGroup === 'done' ? [{ label: '问数首页推荐设置', icon: 'settings' as const,
-          onClick: () => openRecommendation({ mode: 'settings', question: recommended?.question ?? candidate ?? '' }) }] : []),
+        { label: '问数首页推荐设置', icon: 'settings' as const,
+          onClick: () => openRecommendation({ mode: 'settings', question: recommended?.question ?? candidate ?? '' }) },
       ]} />}
     </WorkspaceToolbar>}
     <dialog ref={helpDialog} className="mo-form-dialog" aria-label="问数优化使用指南">
