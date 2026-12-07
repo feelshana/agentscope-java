@@ -107,6 +107,27 @@ public class MdlPublishService {
     private final org.springframework.context.ApplicationEventPublisher events;
     private AssetReviewStore assetReviews;
 
+    private static final int PLAN_PARALLELISM = 4;
+    private final java.util.concurrent.ExecutorService planExecutor =
+            java.util.concurrent.Executors.newFixedThreadPool(
+                    PLAN_PARALLELISM,
+                    new java.util.concurrent.ThreadFactory() {
+                        private final java.util.concurrent.atomic.AtomicInteger seq =
+                                new java.util.concurrent.atomic.AtomicInteger(1);
+
+                        @Override
+                        public Thread newThread(Runnable r) {
+                            Thread t = new Thread(r, "mdl-draft-plan-" + seq.getAndIncrement());
+                            t.setDaemon(true);
+                            return t;
+                        }
+                    });
+
+    @jakarta.annotation.PreDestroy
+    void shutdownPlanExecutor() {
+        planExecutor.shutdownNow();
+    }
+
     /**
      * Per-group mutex serialising the whole validate/publish flow (reconcile → staging copy →
      * validate → build → snapshot swap). Concurrent entry points (parallel single-file uploads,
@@ -944,23 +965,27 @@ public class MdlPublishService {
                         WrenCli.Result build =
                                 wrenCli.run(scratch, props.timeout(), List.of("context", "build"));
                         List<DraftPlan> out = new ArrayList<>();
-                        for (List<String> query : queries) {
-                            String line = String.join(" ", query);
-                            if (!build.ok()) {
-                                out.add(
-                                        new DraftPlan(
-                                                line, null, "草稿编译失败：" + planError(build.output())));
-                                continue;
+                        if (!build.ok()) {
+                            String err = "草稿编译失败：" + planError(build.output());
+                            for (List<String> query : queries) {
+                                out.add(new DraftPlan(String.join(" ", query), null, err));
                             }
-                            List<String> args = new ArrayList<>(List.of("cube", "query"));
-                            args.addAll(query);
-                            args.add("--sql-only");
-                            WrenCli.Result plan = wrenCli.run(scratch, props.timeout(), args);
-                            String expanded = plan.output() == null ? "" : plan.output().strip();
-                            out.add(
-                                    plan.ok() && !expanded.isEmpty()
-                                            ? new DraftPlan(line, expanded, null)
-                                            : new DraftPlan(line, null, planError(plan.output())));
+                        } else if (queries.size() <= 1) {
+                            for (List<String> query : queries) {
+                                out.add(runDraftCubePlan(scratch, query));
+                            }
+                        } else {
+                            List<java.util.concurrent.CompletableFuture<DraftPlan>> futures =
+                                    new ArrayList<>(queries.size());
+                            for (List<String> query : queries) {
+                                futures.add(
+                                        java.util.concurrent.CompletableFuture.supplyAsync(
+                                                () -> runDraftCubePlan(scratch, query),
+                                                planExecutor));
+                            }
+                            for (var f : futures) {
+                                out.add(f.join());
+                            }
                         }
                         List<Integer> planned = new ArrayList<>();
                         for (int i = 0; i < out.size(); i++)
@@ -986,6 +1011,18 @@ public class MdlPublishService {
                         workspace.deleteScratchQuietly(groupId);
                     }
                 });
+    }
+
+    private DraftPlan runDraftCubePlan(Path scratch, List<String> query) {
+        String line = String.join(" ", query);
+        List<String> args = new ArrayList<>(List.of("cube", "query"));
+        args.addAll(query);
+        args.add("--sql-only");
+        WrenCli.Result plan = wrenCli.run(scratch, props.timeout(), args);
+        String expanded = plan.output() == null ? "" : plan.output().strip();
+        return plan.ok() && !expanded.isEmpty()
+                ? new DraftPlan(line, expanded, null)
+                : new DraftPlan(line, null, planError(plan.output()));
     }
 
     /** EXPLAINs SQL already planned on the scratch build, with the group's publish connection. */

@@ -6,6 +6,10 @@ import io.agentscope.dataagent.dataset.DemoDataService;
 import io.agentscope.dataagent.dataset.ExternalDataSourceAccess;
 import io.agentscope.dataagent.dataset.ExternalDataSourceService;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -51,9 +55,18 @@ public class ExternalDataSourceController {
 
     public record TableVO(String name, String type) {}
 
+    private static final long METADATA_TTL_MS = 60_000L;
+    private static final int METADATA_CACHE_MAX_SIZE = 500;
+
+    private record CachedMetadata(long expiresAtMs, Object value) {}
+
     private final ExternalDataSourceService service;
     private final ExternalDataSourceAccess access;
     private final DataSourceIntrospector introspector;
+    private final ConcurrentHashMap<String, CachedMetadata> metadataCache =
+            new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, CompletableFuture<Object>> inFlightMetadata =
+            new ConcurrentHashMap<>();
 
     public ExternalDataSourceController(
             ExternalDataSourceService service,
@@ -171,33 +184,57 @@ public class ExternalDataSourceController {
                 .then();
     }
 
+    public Mono<List<String>> schemas(String id, Authentication auth) {
+        return schemas(id, false, auth);
+    }
+
     @GetMapping("/{id}/schemas")
-    public Mono<List<String>> schemas(@PathVariable String id, Authentication auth) {
+    public Mono<List<String>> schemas(
+            @PathVariable String id,
+            @RequestParam(defaultValue = "false") boolean refresh,
+            Authentication auth) {
         return read(
                 () -> {
                     var s = access.requireUse(actor(auth), id);
-                    return DemoDataService.isBuiltin(s)
-                            ? List.of(DemoDataService.SCHEMA)
-                            : introspector.listSchemas(s);
+                    if (DemoDataService.isBuiltin(s)) return List.of(DemoDataService.SCHEMA);
+                    String key = metaKey(s, "schemas", "", "");
+                    return cachedMetadata(key, refresh, () -> introspector.listSchemas(s));
                 });
+    }
+
+    public Mono<List<TableVO>> tables(String id, String schema, Authentication auth) {
+        return tables(id, schema, false, auth);
     }
 
     @GetMapping("/{id}/schemas/{schema}/tables")
     public Mono<List<TableVO>> tables(
-            @PathVariable String id, @PathVariable String schema, Authentication auth) {
+            @PathVariable String id,
+            @PathVariable String schema,
+            @RequestParam(defaultValue = "false") boolean refresh,
+            Authentication auth) {
         return read(
                 () -> {
                     var s = access.requireUse(actor(auth), id);
                     builtinSchema(s, schema);
-                    return introspector.listTables(s, schema).stream()
-                            .filter(
-                                    t ->
-                                            !DemoDataService.isBuiltin(s)
-                                                    || DemoDataService.TABLE_NAMES.contains(
-                                                            t.name()))
-                            .map(t -> new TableVO(t.name(), t.type()))
-                            .toList();
+                    String key = metaKey(s, "tables", schema, "");
+                    return cachedMetadata(
+                            key,
+                            refresh,
+                            () ->
+                                    introspector.listTables(s, schema).stream()
+                                            .filter(
+                                                    t ->
+                                                            !DemoDataService.isBuiltin(s)
+                                                                    || DemoDataService.TABLE_NAMES
+                                                                            .contains(t.name()))
+                                            .map(t -> new TableVO(t.name(), t.type()))
+                                            .toList());
                 });
+    }
+
+    public Mono<List<ColumnVO>> columns(
+            String id, String schema, String table, Authentication auth) {
+        return columns(id, schema, table, false, auth);
     }
 
     @GetMapping("/{id}/schemas/{schema}/tables/{table}/columns")
@@ -205,6 +242,7 @@ public class ExternalDataSourceController {
             @PathVariable String id,
             @PathVariable String schema,
             @PathVariable String table,
+            @RequestParam(defaultValue = "false") boolean refresh,
             Authentication auth) {
         return read(
                 () -> {
@@ -213,10 +251,73 @@ public class ExternalDataSourceController {
                     if (DemoDataService.isBuiltin(s)
                             && !DemoDataService.TABLE_NAMES.contains(table))
                         throw new DatasetException("表不存在", 404);
-                    return introspector.listColumns(s, schema, table).stream()
-                            .map(c -> new ColumnVO(c.name(), c.type(), c.description()))
-                            .toList();
+                    String key = metaKey(s, "columns", schema, table);
+                    return cachedMetadata(
+                            key,
+                            refresh,
+                            () ->
+                                    introspector.listColumns(s, schema, table).stream()
+                                            .map(
+                                                    c ->
+                                                            new ColumnVO(
+                                                                    c.name(),
+                                                                    c.type(),
+                                                                    c.description()))
+                                            .toList());
                 });
+    }
+
+    private static String metaKey(
+            io.agentscope.dataagent.web.persistence.jpa.ExternalDataSourceEntity source,
+            String kind,
+            String schema,
+            String table) {
+        return source.getId()
+                + "|"
+                + source.getUpdatedAt()
+                + "|"
+                + kind
+                + "|"
+                + schema
+                + "|"
+                + table;
+    }
+
+    @SuppressWarnings("unchecked")
+    private <T> T cachedMetadata(String key, boolean refresh, Supplier<T> loader) {
+        long now = System.currentTimeMillis();
+        if (!refresh) {
+            CachedMetadata hit = metadataCache.get(key);
+            if (hit != null && hit.expiresAtMs() > now) {
+                return (T) hit.value();
+            }
+        }
+        CompletableFuture<Object> own = new CompletableFuture<>();
+        CompletableFuture<Object> existing = inFlightMetadata.putIfAbsent(key, own);
+        if (existing != null) {
+            try {
+                return (T) existing.join();
+            } catch (CompletionException e) {
+                if (e.getCause() instanceof RuntimeException re) throw re;
+                throw new DatasetException("读取数据源元数据失败：" + e.getMessage(), e);
+            }
+        }
+        try {
+            T value = loader.get();
+            if (metadataCache.size() >= METADATA_CACHE_MAX_SIZE) {
+                metadataCache.entrySet().removeIf(e -> e.getValue().expiresAtMs() <= now);
+                if (metadataCache.size() >= METADATA_CACHE_MAX_SIZE) metadataCache.clear();
+            }
+            metadataCache.put(
+                    key, new CachedMetadata(System.currentTimeMillis() + METADATA_TTL_MS, value));
+            own.complete(value);
+            return value;
+        } catch (RuntimeException | Error t) {
+            own.completeExceptionally(t);
+            throw t;
+        } finally {
+            inFlightMetadata.remove(key, own);
+        }
     }
 
     private static void builtinSchema(

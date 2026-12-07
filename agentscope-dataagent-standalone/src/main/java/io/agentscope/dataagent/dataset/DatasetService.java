@@ -747,20 +747,26 @@ public class DatasetService implements DatasetContextProvider {
         return result;
     }
 
+    private static final int PREVIEW_QUERY_TIMEOUT_SECONDS = 15;
+    private static final int PROFILE_QUERY_TIMEOUT_SECONDS = 15;
+    private static final int PROFILE_EXTERNAL_SAMPLE_LIMIT = 100_000;
+
     private Preview previewEntity(DatasetEntity entity, int limit) {
         int n = limit <= 0 ? 20 : Math.min(limit, 100);
         List<List<String>> rows = new ArrayList<>();
         String sql = "SELECT * FROM " + qualifiedTable(entity) + " LIMIT " + n;
         try (java.sql.Connection c = openFor(entity);
-                java.sql.Statement st = c.createStatement();
-                java.sql.ResultSet rs = st.executeQuery(sql)) {
-            int cols = rs.getMetaData().getColumnCount();
-            while (rs.next()) {
-                List<String> row = new ArrayList<>(cols);
-                for (int i = 1; i <= cols; i++) {
-                    row.add(rs.getString(i));
+                java.sql.Statement st = c.createStatement()) {
+            st.setQueryTimeout(PREVIEW_QUERY_TIMEOUT_SECONDS);
+            try (java.sql.ResultSet rs = st.executeQuery(sql)) {
+                int cols = rs.getMetaData().getColumnCount();
+                while (rs.next()) {
+                    List<String> row = new ArrayList<>(cols);
+                    for (int i = 1; i <= cols; i++) {
+                        row.add(rs.getString(i));
+                    }
+                    rows.add(row);
                 }
-                rows.add(row);
             }
         } catch (java.sql.SQLException e) {
             throw new DatasetException(
@@ -774,6 +780,12 @@ public class DatasetService implements DatasetContextProvider {
      * used by the semantic-modeling joinType probe: a unique end is the "one" side of the join.
      * The column must exist on the dataset's schema — anything else is rejected before it can
      * reach the SQL text.
+     *
+     * <p>Fast path: if the stored sample already proves the column is non-unique ({@code
+     * observedDistinct < sampledRows}), return that directly without hitting the database. For
+     * external tables, cap the scan to {@value #PROFILE_EXTERNAL_SAMPLE_LIMIT} rows with a
+     * {@value #PROFILE_QUERY_TIMEOUT_SECONDS}s query timeout so multi-million-row tables are never
+     * full-scanned.
      */
     public long[] columnProfile(String ownerId, String datasetId, String column) {
         DatasetEntity entity = get(ownerId, datasetId);
@@ -782,13 +794,34 @@ public class DatasetService implements DatasetContextProvider {
             throw new DatasetException(
                     "Unknown column " + column + " on dataset " + datasetId, 400);
         }
+        long[] fromSample = nonUniqueProfileFromSample(entity, column);
+        if (fromSample != null) {
+            return fromSample;
+        }
+        boolean external = "datasource".equals(entity.getOrigin());
+        ExternalDataSourceEntity ext = external ? resolveExternal(entity) : null;
+        String quote = ext != null && "postgresql".equalsIgnoreCase(ext.getKind()) ? "\"" : "`";
+        String col = quote + column + quote;
+        String table = qualifiedTable(entity);
         String sql =
-                "SELECT COUNT(*), COUNT(DISTINCT `" + column + "`) FROM " + qualifiedTable(entity);
+                external
+                        ? "SELECT COUNT(*), COUNT(DISTINCT "
+                                + col
+                                + ") FROM (SELECT "
+                                + col
+                                + " FROM "
+                                + table
+                                + " LIMIT "
+                                + PROFILE_EXTERNAL_SAMPLE_LIMIT
+                                + ") _da_prof"
+                        : "SELECT COUNT(*), COUNT(DISTINCT " + col + ") FROM " + table;
         try (java.sql.Connection c = openFor(entity);
-                java.sql.Statement st = c.createStatement();
-                java.sql.ResultSet rs = st.executeQuery(sql)) {
-            if (rs.next()) {
-                return new long[] {rs.getLong(1), rs.getLong(2)};
+                java.sql.Statement st = c.createStatement()) {
+            st.setQueryTimeout(PROFILE_QUERY_TIMEOUT_SECONDS);
+            try (java.sql.ResultSet rs = st.executeQuery(sql)) {
+                if (rs.next()) {
+                    return new long[] {rs.getLong(1), rs.getLong(2)};
+                }
             }
             return new long[] {0, 0};
         } catch (java.sql.SQLException e) {
@@ -803,49 +836,212 @@ public class DatasetService implements DatasetContextProvider {
         }
     }
 
+    static long[] nonUniqueProfileFromSample(DatasetEntity entity, String column) {
+        if (entity == null || entity.getSampleSummaryJson() == null || column == null) return null;
+        try {
+            DatasetSampling.Summary summary = DatasetSampling.decode(entity.getSampleSummaryJson());
+            if (summary == null || summary.sampledRows() <= 0 || summary.columns() == null)
+                return null;
+            for (DatasetSampling.ColumnSample c : summary.columns()) {
+                if (!c.skipped()
+                        && column.equalsIgnoreCase(c.name())
+                        && c.observedDistinct() < summary.sampledRows()) {
+                    return new long[] {summary.sampledRows(), c.observedDistinct()};
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // Fall back to DB probe.
+        }
+        return null;
+    }
+
+    /**
+     * Optional time-column hint (matching {@link CaliberList.Time}) used to prune distinct-value
+     * scans on large external tables to the latest period window instead of full-table scans.
+     */
+    public record TimeWindow(String column, String grain, String format) {}
+
+    private static final java.time.format.DateTimeFormatter FMT_YYYYMM =
+            java.time.format.DateTimeFormatter.ofPattern("yyyyMM");
+    private static final java.time.format.DateTimeFormatter FMT_YYYYMMDD =
+            java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd");
+    private static final int DISTINCT_LOOKBACK_DAYS = 30;
+    private static final int DISTINCT_LOOKBACK_MONTHS = 3;
+
     /**
      * spec149 P7-4: every distinct value of one column of an associated table, read by the
      * platform (not the modeling assistant) so caliber value checks no longer rest on a sample.
      * Returns null when the column has more than {@code limit} values or cannot be read.
      */
     public java.util.List<String> distinctValues(DatasetEntity entity, String column, int limit) {
-        if (entity == null || column == null || !column.matches("[A-Za-z0-9_]{1,128}") || limit < 1)
-            return null;
-        boolean known =
-                readColumns(entity).stream().anyMatch(c -> c.name().equalsIgnoreCase(column));
-        if (!known) return null;
-        String quote =
-                "datasource".equals(entity.getOrigin())
-                                && resolveExternal(entity) != null
-                                && "postgresql".equalsIgnoreCase(resolveExternal(entity).getKind())
-                        ? "\""
-                        : "`";
-        String col = quote + column + quote;
-        String sql =
-                "SELECT DISTINCT "
-                        + col
-                        + " FROM "
-                        + qualifiedTable(entity)
-                        + " WHERE "
-                        + col
-                        + " IS NOT NULL LIMIT "
-                        + (limit + 1);
-        try (java.sql.Connection c = openFor(entity);
-                java.sql.Statement st = c.createStatement()) {
-            st.setQueryTimeout(30);
-            java.util.List<String> values = new java.util.ArrayList<>();
-            try (java.sql.ResultSet rs = st.executeQuery(sql)) {
-                while (rs.next()) values.add(rs.getString(1));
+        if (column == null) return null;
+        java.util.Map<String, java.util.List<String>> result =
+                distinctValues(entity, java.util.List.of(column), limit, null);
+        return result == null ? null : result.get(column.toLowerCase(java.util.Locale.ROOT));
+    }
+
+    /**
+     * Batch variant of {@link #distinctValues(DatasetEntity, String, int)}: parses table metadata
+     * and opens a single JDBC connection per table to query all requested columns.
+     */
+    public java.util.Map<String, java.util.List<String>> distinctValues(
+            DatasetEntity entity, java.util.Collection<String> columns, int limit) {
+        return distinctValues(entity, columns, limit, null);
+    }
+
+    /**
+     * Batch variant with optional {@link TimeWindow} pruning. When {@code timeWindow} is provided
+     * and the table's latest period can be read, each {@code SELECT DISTINCT} is restricted to the
+     * recent period window (last 30 days for {@code day} grain, last 3 months for {@code month}
+     * grain) to avoid full-table scans on multi-million-row external tables. Returns {@code null}
+     * on connection-level failure so callers can skip poisoning caches on transient outages.
+     */
+    public java.util.Map<String, java.util.List<String>> distinctValues(
+            DatasetEntity entity,
+            java.util.Collection<String> columns,
+            int limit,
+            TimeWindow timeWindow) {
+        java.util.Map<String, java.util.List<String>> out = new java.util.LinkedHashMap<>();
+        if (entity == null || columns == null || columns.isEmpty() || limit < 1) return out;
+        java.util.Map<String, ColumnSchema> schemaByCol = new java.util.HashMap<>();
+        for (ColumnSchema c : readColumns(entity)) {
+            if (c.name() != null) schemaByCol.put(c.name().toLowerCase(java.util.Locale.ROOT), c);
+        }
+        java.util.List<String> validColumns = new java.util.ArrayList<>();
+        for (String column : columns) {
+            if (column == null) continue;
+            String key = column.toLowerCase(java.util.Locale.ROOT);
+            if (!column.matches("[A-Za-z0-9_]{1,128}") || !schemaByCol.containsKey(key)) {
+                out.put(key, null);
+            } else if (!out.containsKey(key)) {
+                out.put(key, null);
+                validColumns.add(column);
             }
-            return values.size() > limit ? null : values;
+        }
+        if (validColumns.isEmpty()) return out;
+        ExternalDataSourceEntity ext =
+                "datasource".equals(entity.getOrigin()) ? resolveExternal(entity) : null;
+        String quote = ext != null && "postgresql".equalsIgnoreCase(ext.getKind()) ? "\"" : "`";
+        String table = qualifiedTable(entity);
+        try (java.sql.Connection c = openFor(entity)) {
+            String timePredicate =
+                    resolveTimeWindowPredicate(c, table, quote, timeWindow, schemaByCol);
+            for (String column : validColumns) {
+                String key = column.toLowerCase(java.util.Locale.ROOT);
+                String col = quote + column + quote;
+                String sql =
+                        "SELECT DISTINCT "
+                                + col
+                                + " FROM "
+                                + table
+                                + " WHERE "
+                                + (timePredicate != null ? timePredicate + " AND " : "")
+                                + col
+                                + " IS NOT NULL LIMIT "
+                                + (limit + 1);
+                try (java.sql.Statement st = c.createStatement()) {
+                    st.setQueryTimeout(30);
+                    java.util.List<String> values = new java.util.ArrayList<>();
+                    try (java.sql.ResultSet rs = st.executeQuery(sql)) {
+                        while (rs.next()) values.add(rs.getString(1));
+                    }
+                    out.put(key, values.size() > limit ? null : values);
+                } catch (java.sql.SQLException | RuntimeException e) {
+                    log.warn(
+                            "Values of {}.{} unavailable: {}",
+                            entity.getTableName(),
+                            column,
+                            e.getMessage());
+                    out.put(key, null);
+                }
+            }
         } catch (java.sql.SQLException | RuntimeException e) {
             log.warn(
-                    "Values of {}.{} unavailable: {}",
+                    "Connection for distinct values of {} unavailable: {}",
                     entity.getTableName(),
-                    column,
                     e.getMessage());
             return null;
         }
+        return out;
+    }
+
+    private String resolveTimeWindowPredicate(
+            java.sql.Connection c,
+            String table,
+            String quote,
+            TimeWindow timeWindow,
+            java.util.Map<String, ColumnSchema> schemaByCol) {
+        if (timeWindow == null
+                || timeWindow.column() == null
+                || !timeWindow.column().matches("[A-Za-z0-9_]{1,128}")) return null;
+        ColumnSchema colSchema =
+                schemaByCol.get(timeWindow.column().toLowerCase(java.util.Locale.ROOT));
+        if (colSchema == null) return null;
+        String timeCol = quote + timeWindow.column() + quote;
+        String maxSql =
+                "SELECT MAX(" + timeCol + ") FROM " + table + " WHERE " + timeCol + " IS NOT NULL";
+        String maxValue = null;
+        try (java.sql.Statement st = c.createStatement()) {
+            st.setQueryTimeout(15);
+            try (java.sql.ResultSet rs = st.executeQuery(maxSql)) {
+                if (rs.next()) maxValue = rs.getString(1);
+            }
+        } catch (java.sql.SQLException | RuntimeException e) {
+            log.debug(
+                    "Time window MAX({}) unavailable on {}: {}",
+                    timeWindow.column(),
+                    table,
+                    e.getMessage());
+            return null;
+        }
+        return buildTimeWindowPredicate(timeCol, maxValue, timeWindow, colSchema.sqlType());
+    }
+
+    static String buildTimeWindowPredicate(
+            String quotedTimeCol, String maxValue, TimeWindow timeWindow, String sqlType) {
+        if (maxValue == null || timeWindow == null || timeWindow.format() == null) return null;
+        String raw = maxValue.trim();
+        if (raw.isEmpty()) return null;
+        boolean monthly = "month".equalsIgnoreCase(timeWindow.grain());
+        String lowerBound;
+        try {
+            switch (timeWindow.format().toLowerCase(java.util.Locale.ROOT)) {
+                case "yyyymm" -> {
+                    if (!raw.matches("\\d{6}")) return null;
+                    java.time.YearMonth ym = java.time.YearMonth.parse(raw, FMT_YYYYMM);
+                    lowerBound = ym.minusMonths(DISTINCT_LOOKBACK_MONTHS - 1).format(FMT_YYYYMM);
+                }
+                case "yyyymmdd" -> {
+                    if (!raw.matches("\\d{8}")) return null;
+                    java.time.LocalDate d = java.time.LocalDate.parse(raw, FMT_YYYYMMDD);
+                    java.time.LocalDate start =
+                            monthly
+                                    ? d.minusMonths(DISTINCT_LOOKBACK_MONTHS - 1)
+                                    : d.minusDays(DISTINCT_LOOKBACK_DAYS - 1);
+                    lowerBound = start.format(FMT_YYYYMMDD);
+                }
+                case "date" -> {
+                    String datePart = raw.length() >= 10 ? raw.substring(0, 10) : raw;
+                    java.time.LocalDate d = java.time.LocalDate.parse(datePart);
+                    java.time.LocalDate start =
+                            monthly
+                                    ? d.minusMonths(DISTINCT_LOOKBACK_MONTHS - 1)
+                                    : d.minusDays(DISTINCT_LOOKBACK_DAYS - 1);
+                    lowerBound = start.toString();
+                }
+                default -> {
+                    return null;
+                }
+            }
+        } catch (RuntimeException e) {
+            return null;
+        }
+        boolean numeric =
+                sqlType != null
+                        && sqlType.toUpperCase(java.util.Locale.ROOT)
+                                .matches(".*(INT|DECIMAL|NUMERIC|NUMBER).*")
+                        && lowerBound.matches("\\d+");
+        return quotedTimeCol + " >= " + (numeric ? lowerBound : "'" + lowerBound + "'");
     }
 
     /** Updates the dataset description and refreshes the metadata used by the agent. */

@@ -436,6 +436,228 @@ class CaliberServiceTest {
         assertThat(DraftChangeLog.read(root)).isEmpty();
     }
 
+    @Test
+    void externalTablesServeSampleOrStaleCacheImmediatelyAndRefreshOnceInBackground()
+            throws Exception {
+        draft();
+        dataset.setOrigin("datasource");
+        dataset.setSampleSummaryJson(
+                DatasetSampling.encode(
+                        new DatasetSampling.Summary(
+                                1,
+                                "OK",
+                                "2026-11-24",
+                                100,
+                                100,
+                                "limit",
+                                List.of(
+                                        new DatasetSampling.ColumnSample(
+                                                "vip_type_6",
+                                                List.of("足球通会员"),
+                                                0,
+                                                1,
+                                                false,
+                                                false)))));
+        DatasetService datasetService = mock(DatasetService.class);
+        when(datasetService.distinctValues(
+                        org.mockito.ArgumentMatchers.eq(dataset),
+                        org.mockito.ArgumentMatchers.anyCollection(),
+                        org.mockito.ArgumentMatchers.eq(CaliberService.VALUE_LIMIT)))
+                .thenReturn(
+                        java.util.Map.of(
+                                "province_name", List.of("全国"),
+                                "vip_type_6", List.of("足球通会员", "篮球通会员")));
+        java.util.List<Runnable> queued = new java.util.ArrayList<>();
+        CaliberService asyncService =
+                new CaliberService(
+                        groups,
+                        workspace,
+                        datasets,
+                        provisioner,
+                        publisher,
+                        datasetService,
+                        queued::add);
+
+        // Cold cache: returns sample check immediately without waiting for DB queries.
+        var first = asyncService.overview("alice", "g").get(0).rows();
+        assertThat(first.get(1).valueIssues())
+                .containsExactly(new CaliberService.ValueIssue("vip_type_6", "橄榄球会员", "sample"));
+        verifyNoInteractions(datasetService);
+        assertThat(queued).hasSize(1);
+
+        // Second concurrent call while refresh is in flight is deduplicated (singleflight).
+        asyncService.overview("alice", "g");
+        assertThat(queued).hasSize(1);
+
+        // Complete the background refresh; next overview reads fresh full values from cache.
+        queued.forEach(Runnable::run);
+        verify(datasetService, times(1))
+                .distinctValues(
+                        org.mockito.ArgumentMatchers.eq(dataset),
+                        org.mockito.ArgumentMatchers.anyCollection(),
+                        org.mockito.ArgumentMatchers.eq(CaliberService.VALUE_LIMIT));
+
+        var second = asyncService.overview("alice", "g").get(0).rows();
+        assertThat(second.get(1).valueIssues())
+                .containsExactly(new CaliberService.ValueIssue("vip_type_6", "橄榄球会员", "missing"));
+        assertThat(queued).hasSize(1);
+
+        // Stale cache (dataset updated): still returns cached values immediately and schedules
+        // a background refresh instead of blocking.
+        assertThat(Files.readString(root.resolve(CaliberService.VALUES_FILE)))
+                .doesNotContain(java.time.LocalDate.now().toString());
+        dataset.setUpdatedAt(Instant.parse("2026-12-01T00:00:00Z"));
+
+        var stale = asyncService.overview("alice", "g").get(0).rows();
+        assertThat(stale.get(1).valueIssues())
+                .containsExactly(new CaliberService.ValueIssue("vip_type_6", "橄榄球会员", "missing"));
+        assertThat(queued).hasSize(2);
+    }
+
+    @Test
+    void timeWindowPruningBuildsSafePredicatesAndPassesTimeHintForExternalTables()
+            throws Exception {
+        assertThat(
+                        DatasetService.buildTimeWindowPredicate(
+                                "`period_id`",
+                                "202611",
+                                new DatasetService.TimeWindow("period_id", "month", "yyyymm"),
+                                "INT"))
+                .isEqualTo("`period_id` >= 202609");
+        assertThat(
+                        DatasetService.buildTimeWindowPredicate(
+                                "`period_id`",
+                                "20261130",
+                                new DatasetService.TimeWindow("period_id", "day", "yyyymmdd"),
+                                "VARCHAR"))
+                .isEqualTo("`period_id` >= '20261101'");
+        assertThat(
+                        DatasetService.buildTimeWindowPredicate(
+                                "\"dt\"",
+                                "2026-11-30 00:00:00",
+                                new DatasetService.TimeWindow("dt", "day", "date"),
+                                "DATE"))
+                .isEqualTo("\"dt\" >= '2026-11-01'");
+        assertThat(
+                        DatasetService.buildTimeWindowPredicate(
+                                "`period_id`",
+                                "invalid",
+                                new DatasetService.TimeWindow("period_id", "day", "yyyymmdd"),
+                                "VARCHAR"))
+                .isNull();
+
+        write(
+                "models/vip_m/metadata.yml",
+                "name: vip_m\n"
+                        + "columns:\n"
+                        + "  - {name: period_id, type: VARCHAR}\n"
+                        + "  - {name: cnt_zd, type: BIGINT}\n"
+                        + "  - {name: province_name, type: VARCHAR}\n"
+                        + "  - {name: vip_type_2, type: VARCHAR}\n"
+                        + "  - {name: vip_type_6, type: VARCHAR}\n");
+        String timedList =
+                LIST.replace(
+                        "  subject: 会员规模\n",
+                        "  subject: 会员规模\n"
+                                + "  time: {column: period_id, grain: day, format: yyyymmdd}\n");
+        write("calibers/vip_m.yml", timedList);
+        dataset.setOrigin("datasource");
+        DatasetService datasetService = mock(DatasetService.class);
+        DatasetService.TimeWindow expectedWindow =
+                new DatasetService.TimeWindow("period_id", "day", "yyyymmdd");
+        when(datasetService.distinctValues(
+                        org.mockito.ArgumentMatchers.eq(dataset),
+                        org.mockito.ArgumentMatchers.anyCollection(),
+                        org.mockito.ArgumentMatchers.eq(CaliberService.VALUE_LIMIT),
+                        org.mockito.ArgumentMatchers.eq(expectedWindow)))
+                .thenReturn(java.util.Map.of("vip_type_6", List.of("足球通会员")));
+        CaliberService syncAsyncService =
+                new CaliberService(
+                        groups,
+                        workspace,
+                        datasets,
+                        provisioner,
+                        publisher,
+                        datasetService,
+                        Runnable::run);
+
+        syncAsyncService.overview("alice", "g");
+        verify(datasetService, times(1))
+                .distinctValues(
+                        org.mockito.ArgumentMatchers.eq(dataset),
+                        org.mockito.ArgumentMatchers.anyCollection(),
+                        org.mockito.ArgumentMatchers.eq(CaliberService.VALUE_LIMIT),
+                        org.mockito.ArgumentMatchers.eq(expectedWindow));
+    }
+
+    @Test
+    void concurrentVerifyCallsShareOnePlanRunAndSampleProfileShortCircuitsNonUniqueColumns()
+            throws Exception {
+        // Sample fast-path for DatasetService.columnProfile: non-unique sample avoids DB scan.
+        DatasetEntity sampled = new DatasetEntity();
+        sampled.setSampleSummaryJson(
+                DatasetSampling.encode(
+                        new DatasetSampling.Summary(
+                                1,
+                                "OK",
+                                "2026-12-07",
+                                100,
+                                1000,
+                                "limit",
+                                List.of(
+                                        new DatasetSampling.ColumnSample(
+                                                "province_name",
+                                                List.of("全国", "北京"),
+                                                0,
+                                                2,
+                                                false,
+                                                false),
+                                        new DatasetSampling.ColumnSample(
+                                                "id", List.of("1", "2"), 0, 100, true, false)))));
+        assertThat(DatasetService.nonUniqueProfileFromSample(sampled, "province_name"))
+                .containsExactly(100L, 2L);
+        assertThat(DatasetService.nonUniqueProfileFromSample(sampled, "id")).isNull();
+
+        // Concurrent verify singleflight: two identical verify calls invoke planner only once.
+        draft();
+        String path = "calibers/vip_m.yml";
+        service.review("alice", "g", path, true, List.of("足球通", "橄榄球"));
+        var entered = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        when(publisher.planDraftCubeQueries(
+                        org.mockito.ArgumentMatchers.eq("g"),
+                        org.mockito.ArgumentMatchers.anyList()))
+                .thenAnswer(
+                        inv -> {
+                            entered.countDown();
+                            release.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                            List<List<String>> queries = inv.getArgument(1);
+                            return queries.stream()
+                                    .map(
+                                            q ->
+                                                    new MdlPublishService.DraftPlan(
+                                                            String.join(" ", q),
+                                                            "SELECT expanded",
+                                                            null))
+                                    .toList();
+                        });
+        var f1 =
+                java.util.concurrent.CompletableFuture.supplyAsync(
+                        () -> service.verify("alice", "g", path, null));
+        assertThat(entered.await(5, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+        var f2 =
+                java.util.concurrent.CompletableFuture.supplyAsync(
+                        () -> service.verify("alice", "g", path, null));
+        Thread.sleep(50);
+        release.countDown();
+        assertThat(f1.join()).hasSize(2);
+        assertThat(f2.join()).hasSize(2);
+        verify(publisher, times(1))
+                .planDraftCubeQueries(
+                        org.mockito.ArgumentMatchers.eq("g"),
+                        org.mockito.ArgumentMatchers.anyList());
+    }
+
     private void draft() throws Exception {
         write("calibers/vip_m.yml", LIST);
         assertThat(

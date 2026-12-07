@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetEntity;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetRepository;
+import jakarta.annotation.PreDestroy;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -17,7 +18,15 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 /**
@@ -27,8 +36,10 @@ import org.springframework.stereotype.Service;
  */
 @Service
 public class CaliberService {
+    private static final Logger log = LoggerFactory.getLogger(CaliberService.class);
     static final String VALUES_FILE = ".platform/caliber-values.json";
     static final int VALUE_LIMIT = 500;
+    private static final int REFRESH_THREADS = 4;
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final ObjectMapper EDIT_YAML =
             new ObjectMapper(
@@ -49,6 +60,13 @@ public class CaliberService {
     private final MdlPublishService publisher;
     // spec149 P7-4: reads the full distinct values of an associated (external) table.
     private final DatasetService datasetService;
+    private final Executor refreshExecutor;
+    private final ExecutorService ownedRefreshPool;
+    private final Set<String> refreshingGroups = ConcurrentHashMap.newKeySet();
+    private final ConcurrentHashMap<String, InFlightVerify> verifyingLists =
+            new ConcurrentHashMap<>();
+
+    private record InFlightVerify(String selectionKey, CompletableFuture<List<Check>> future) {}
 
     public CaliberService(
             DatasetGroupService groups,
@@ -56,7 +74,7 @@ public class CaliberService {
             DatasetRepository datasets,
             TableProvisioner provisioner,
             MdlPublishService publisher) {
-        this(groups, workspace, datasets, provisioner, publisher, null);
+        this(groups, workspace, datasets, provisioner, publisher, null, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -67,12 +85,45 @@ public class CaliberService {
             TableProvisioner provisioner,
             MdlPublishService publisher,
             DatasetService datasetService) {
+        this(groups, workspace, datasets, provisioner, publisher, datasetService, null);
+    }
+
+    CaliberService(
+            DatasetGroupService groups,
+            MdlWorkspaceService workspace,
+            DatasetRepository datasets,
+            TableProvisioner provisioner,
+            MdlPublishService publisher,
+            DatasetService datasetService,
+            Executor refreshExecutor) {
         this.groups = groups;
         this.workspace = workspace;
         this.datasets = datasets;
         this.provisioner = provisioner;
         this.publisher = publisher;
         this.datasetService = datasetService;
+        if (refreshExecutor != null) {
+            this.refreshExecutor = refreshExecutor;
+            this.ownedRefreshPool = null;
+        } else {
+            AtomicInteger seq = new AtomicInteger(1);
+            this.ownedRefreshPool =
+                    Executors.newFixedThreadPool(
+                            REFRESH_THREADS,
+                            r -> {
+                                Thread t = new Thread(r, "caliber-values-" + seq.getAndIncrement());
+                                t.setDaemon(true);
+                                return t;
+                            });
+            this.refreshExecutor = this.ownedRefreshPool;
+        }
+    }
+
+    @PreDestroy
+    void shutdownRefreshPool() {
+        if (ownedRefreshPool != null) {
+            ownedRefreshPool.shutdownNow();
+        }
     }
 
     /** {@code kind}: missing (uploaded table has no such value), sample (not seen in a sample). */
@@ -500,6 +551,40 @@ public class CaliberService {
     public List<Check> verify(
             String userId, String groupId, String listPath, List<String> calibers) {
         groups.getGroup(userId, groupId);
+        String listKey = groupId + "|" + (listPath == null ? "" : listPath);
+        String selectionKey =
+                calibers == null || calibers.isEmpty()
+                        ? "*"
+                        : calibers.stream()
+                                .sorted()
+                                .collect(java.util.stream.Collectors.joining("\u0000"));
+        InFlightVerify own = new InFlightVerify(selectionKey, new CompletableFuture<>());
+        InFlightVerify existing = verifyingLists.putIfAbsent(listKey, own);
+        if (existing != null) {
+            if (!existing.selectionKey().equals(selectionKey)) {
+                throw new DatasetException("该口径清单正在验证中，请稍候", 409);
+            }
+            try {
+                return existing.future().join();
+            } catch (java.util.concurrent.CompletionException e) {
+                if (e.getCause() instanceof RuntimeException re) throw re;
+                throw new DatasetException("口径验证失败：" + e.getMessage(), e);
+            }
+        }
+        try {
+            List<Check> result = runVerify(userId, groupId, listPath, calibers);
+            own.future().complete(result);
+            return result;
+        } catch (RuntimeException | Error t) {
+            own.future().completeExceptionally(t);
+            throw t;
+        } finally {
+            verifyingLists.remove(listKey, own);
+        }
+    }
+
+    private List<Check> runVerify(
+            String userId, String groupId, String listPath, List<String> calibers) {
         record Case(
                 String caliber, String hash, String question, String segment, List<String> args) {}
         List<Case> cases =
@@ -879,71 +964,209 @@ public class CaliberService {
         static final String SAMPLE_MARKER = "__sample__";
     }
 
+    private record ExternalRefreshTarget(
+            DatasetEntity dataset,
+            String stamp,
+            Set<String> missingColumns,
+            Map<String, List<String>> baseColumns,
+            DatasetService.TimeWindow timeWindow) {}
+
     private Map<String, Map<String, List<String>>> values(String groupId, Snapshot s) {
         Map<String, Map<String, List<String>>> out = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         if (datasets == null) return out;
         Map<String, DatasetEntity> byId = new LinkedHashMap<>();
         for (DatasetEntity d : datasets.findByGroupId(groupId)) byId.put(d.getId(), d);
         Map<String, CaliberValues> updated = new LinkedHashMap<>();
+        List<ExternalRefreshTarget> staleExternal = new ArrayList<>();
         for (CaliberCompiler.Compiled compiled : s.compiled().values()) {
             CaliberList list = compiled.list();
             if (list == null) continue;
             DatasetEntity dataset = byId.get(s.datasetByModel().get(list.model()));
             if (dataset == null) continue;
             Set<String> columns = referencedColumns(list);
+            boolean external = "datasource".equals(dataset.getOrigin());
             // spec149 P7-4: external tables are read in full by the platform too, so a value check
-            // says "not in the table" instead of "not in the sample".
-            if (!"datasource".equals(dataset.getOrigin()) || datasetService != null) {
-                // An external table changes outside the platform, so its values are re-read daily.
-                String stamp =
-                        dataset.getRowCount()
-                                + "@"
-                                + dataset.getUpdatedAt()
-                                + ("datasource".equals(dataset.getOrigin())
-                                        ? "@" + java.time.LocalDate.now()
-                                        : "");
+            // says "not in the table" instead of "not in the sample". To avoid blocking page load
+            // on full-table DISTINCT scans over large external tables, serve cached (or sampled)
+            // values immediately and refresh stale/missing external columns asynchronously.
+            if (external) {
+                if (datasetService == null) {
+                    putSampleValues(out, list.model(), dataset);
+                    continue;
+                }
+                String stamp = valueStamp(dataset);
                 CaliberValues cached = s.cachedValues().get(dataset.getId());
+                Map<String, List<String>> cachedCols =
+                        cached != null && cached.columns() != null ? cached.columns() : Map.of();
+                boolean freshStamp = cached != null && stamp.equals(cached.stamp());
+                Set<String> missing = new LinkedHashSet<>();
+                for (String column : columns) {
+                    String key = column.toLowerCase(Locale.ROOT);
+                    if (!freshStamp || !cachedCols.containsKey(key)) missing.add(column);
+                }
+                if (freshStamp && missing.isEmpty()) {
+                    out.put(list.model(), usableValues(cachedCols));
+                } else {
+                    CaliberList.Time t = list.scenario().time();
+                    DatasetService.TimeWindow window =
+                            t == null
+                                    ? null
+                                    : new DatasetService.TimeWindow(
+                                            t.column(), t.grain(), t.format());
+                    staleExternal.add(
+                            new ExternalRefreshTarget(
+                                    dataset,
+                                    stamp,
+                                    missing,
+                                    freshStamp ? new TreeMap<>(cachedCols) : Map.of(),
+                                    window));
+                    if (!cachedCols.isEmpty()) {
+                        out.put(list.model(), usableValues(cachedCols));
+                    } else {
+                        putSampleValues(out, list.model(), dataset);
+                    }
+                }
+            } else {
+                String stamp = valueStamp(dataset);
+                CaliberValues cached = s.cachedValues().get(dataset.getId());
+                boolean freshStamp = cached != null && stamp.equals(cached.stamp());
                 Map<String, List<String>> known =
-                        cached != null && stamp.equals(cached.stamp())
+                        freshStamp && cached.columns() != null
                                 ? new TreeMap<>(cached.columns())
                                 : new TreeMap<>();
+                boolean changed = !freshStamp;
                 for (String column : columns) {
                     String key = column.toLowerCase(Locale.ROOT);
                     if (known.containsKey(key)) continue;
                     List<String> v =
-                            "datasource".equals(dataset.getOrigin())
-                                    ? datasetService.distinctValues(dataset, column, VALUE_LIMIT)
-                                    : provisioner.distinctValues(
-                                            dataset.getTableName(), column, VALUE_LIMIT);
+                            provisioner.distinctValues(dataset.getTableName(), column, VALUE_LIMIT);
                     // High-cardinality or unreadable columns are remembered as "not checked".
                     known.put(key, v);
+                    changed = true;
                 }
-                updated.put(dataset.getId(), new CaliberValues(stamp, known));
-                Map<String, List<String>> usable = new TreeMap<>();
-                known.forEach(
-                        (k, v) -> {
-                            if (v != null) usable.put(k, v);
-                        });
-                out.put(list.model(), usable);
-            } else {
-                Map<String, List<String>> sampled = sampleValues(dataset);
-                if (!sampled.isEmpty()) {
-                    sampled.put(CaliberValues.SAMPLE_MARKER, List.of());
-                    out.put(list.model(), sampled);
-                }
+                if (changed) updated.put(dataset.getId(), new CaliberValues(stamp, known));
+                out.put(list.model(), usableValues(known));
             }
         }
-        if (!updated.isEmpty())
-            workspace.withWorkspaceLock(
-                    groupId,
-                    () -> {
-                        Path root = workspace.workspaceRoot(groupId);
-                        Map<String, CaliberValues> all = new TreeMap<>(readValues(root));
-                        all.putAll(updated);
-                        writeValues(root, all);
-                        return null;
-                    });
+        if (!updated.isEmpty()) persistValues(groupId, updated);
+        if (!staleExternal.isEmpty()) scheduleExternalRefresh(groupId, staleExternal);
         return out;
+    }
+
+    private static String valueStamp(DatasetEntity dataset) {
+        // Invalidate only when the dataset's metadata/row count changes (avoid rescanning
+        // large external tables every calendar day when dimension enums rarely change).
+        return dataset.getRowCount() + "@" + dataset.getUpdatedAt();
+    }
+
+    private static Map<String, List<String>> usableValues(Map<String, List<String>> known) {
+        Map<String, List<String>> usable = new TreeMap<>();
+        known.forEach(
+                (k, v) -> {
+                    if (v != null) usable.put(k, v);
+                });
+        return usable;
+    }
+
+    private static void putSampleValues(
+            Map<String, Map<String, List<String>>> out, String model, DatasetEntity dataset) {
+        Map<String, List<String>> sampled = sampleValues(dataset);
+        if (!sampled.isEmpty()) {
+            sampled.put(CaliberValues.SAMPLE_MARKER, List.of());
+            out.put(model, sampled);
+        }
+    }
+
+    private void persistValues(String groupId, Map<String, CaliberValues> updated) {
+        workspace.withWorkspaceLock(
+                groupId,
+                () -> {
+                    Path root = workspace.workspaceRoot(groupId);
+                    if (!Files.isDirectory(root)) return null;
+                    Map<String, CaliberValues> all = new TreeMap<>(readValues(root));
+                    all.putAll(updated);
+                    writeValues(root, all);
+                    return null;
+                });
+    }
+
+    private void scheduleExternalRefresh(String groupId, List<ExternalRefreshTarget> targets) {
+        if (!refreshingGroups.add(groupId)) return;
+        try {
+            List<CompletableFuture<Map.Entry<String, CaliberValues>>> futures = new ArrayList<>();
+            for (ExternalRefreshTarget target : targets) {
+                futures.add(
+                        CompletableFuture.supplyAsync(
+                                () -> {
+                                    Map<String, List<String>> known =
+                                            new TreeMap<>(target.baseColumns());
+                                    if (!target.missingColumns().isEmpty()) {
+                                        Map<String, List<String>> fetched =
+                                                target.timeWindow() != null
+                                                        ? datasetService.distinctValues(
+                                                                target.dataset(),
+                                                                target.missingColumns(),
+                                                                VALUE_LIMIT,
+                                                                target.timeWindow())
+                                                        : datasetService.distinctValues(
+                                                                target.dataset(),
+                                                                target.missingColumns(),
+                                                                VALUE_LIMIT);
+                                        if (fetched == null) {
+                                            // Connection-level failure: skip caching so a
+                                            // transient outage does not suppress checks all day.
+                                            return null;
+                                        }
+                                        known.putAll(fetched);
+                                        for (String col : target.missingColumns()) {
+                                            known.putIfAbsent(col.toLowerCase(Locale.ROOT), null);
+                                        }
+                                    }
+                                    return Map.entry(
+                                            target.dataset().getId(),
+                                            new CaliberValues(target.stamp(), known));
+                                },
+                                refreshExecutor));
+            }
+            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
+                    .whenComplete(
+                            (ignored, err) -> {
+                                try {
+                                    if (err != null) {
+                                        log.warn(
+                                                "Background caliber values refresh for group {}"
+                                                        + " failed: {}",
+                                                groupId,
+                                                err.getMessage());
+                                    }
+                                    Map<String, CaliberValues> refreshed = new LinkedHashMap<>();
+                                    for (CompletableFuture<Map.Entry<String, CaliberValues>> f :
+                                            futures) {
+                                        if (!f.isCompletedExceptionally()) {
+                                            Map.Entry<String, CaliberValues> entry = f.join();
+                                            if (entry != null) {
+                                                refreshed.put(entry.getKey(), entry.getValue());
+                                            }
+                                        }
+                                    }
+                                    if (!refreshed.isEmpty()) persistValues(groupId, refreshed);
+                                } catch (RuntimeException e) {
+                                    log.warn(
+                                            "Saving background caliber values for group {}"
+                                                    + " failed: {}",
+                                            groupId,
+                                            e.getMessage());
+                                } finally {
+                                    refreshingGroups.remove(groupId);
+                                }
+                            });
+        } catch (RuntimeException e) {
+            refreshingGroups.remove(groupId);
+            log.warn(
+                    "Scheduling background caliber values refresh for group {} failed: {}",
+                    groupId,
+                    e.getMessage());
+        }
     }
 
     /** External tables: only values seen in the platform's sample, never a new query (ADR0135). */

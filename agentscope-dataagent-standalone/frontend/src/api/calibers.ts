@@ -103,7 +103,9 @@ export interface CaliberTable {
   ruleReferences?: string[];
 }
 
-export async function getCalibers(groupId: string): Promise<CaliberTable[]> {
+const inFlightCalibers = new Map<string, Promise<CaliberTable[]>>();
+
+async function fetchCalibers(groupId: string): Promise<CaliberTable[]> {
   const token = getToken();
   const response = await apiFetch(`/api/dataset-groups/${encodeURIComponent(groupId)}/calibers`, {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -113,6 +115,17 @@ export async function getCalibers(groupId: string): Promise<CaliberTable[]> {
     throw new Error(detail.message || detail.detail || `读取口径清单失败（${response.status}）`);
   }
   return response.json() as Promise<CaliberTable[]>;
+}
+
+export function getCalibers(groupId: string): Promise<CaliberTable[]> {
+  const existing = inFlightCalibers.get(groupId);
+  if (existing) return existing;
+  const request = fetchCalibers(groupId);
+  inFlightCalibers.set(groupId, request);
+  void request.finally(() => {
+    if (inFlightCalibers.get(groupId) === request) inFlightCalibers.delete(groupId);
+  }).catch(() => {});
+  return request;
 }
 
 /** spec149 P2: a row's review state. */
