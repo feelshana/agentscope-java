@@ -31,6 +31,8 @@ const dateColumnKinds = new Set(['date', 'datetime', 'timestamp', 'char', 'varch
 const filterColumnKinds = new Set(['char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext', 'tinyint', 'smallint', 'mediumint', 'int', 'bigint']);
 const emptyFilter: SyncSourceFilter = { field: '', value: '' };
 const sampleQueryLabel = '查询样本';
+const targetNamePattern = /^(?!ds_)[a-z0-9_]{1,64}$/;
+const targetNameRule = '使用 1–64 个小写字母、数字或下划线。ds_ 前缀留给上传表。';
 type SampleFeedback = { matches: number; sampleValues: string[] } | { error: string };
 
 export function toStoragePeriod(value: string, grain: SyncGrain) {
@@ -52,6 +54,8 @@ export default function TableSyncWizard({ today, target: initialTarget, onTarget
   today: string; target?: SyncTarget; onTargetSaved: () => void; onClose: () => void; onCreated: (id: string) => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const previewSection = useRef<HTMLDivElement>(null);
+  const targetNameHintId = useId();
   const [source, setSource] = useState(defaults);
   const [savedTarget, setSavedTarget] = useState(initialTarget);
   const [targetDraft, setTargetDraft] = useState(() => ({ ...(initialTarget ?? targetDefaults), password: '' }));
@@ -72,6 +76,8 @@ export default function TableSyncWizard({ today, target: initialTarget, onTarget
   const [sample, setSample] = useState('');
   const [sampleResult, setSampleResult] = useState<SampleFeedback>();
   const [preview, setPreview] = useState<SyncPreview>();
+  const [previewError, setPreviewError] = useState('');
+  const [copyNotice, setCopyNotice] = useState('');
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const sampling = busy === sampleQueryLabel;
@@ -79,6 +85,7 @@ export default function TableSyncWizard({ today, target: initialTarget, onTarget
   const dateField = columns.find(column => column.name === field);
   const filter = grain !== 'FULL' && sourceFilter.field ? sourceFilter : undefined;
   const filterIncomplete = !!filter && !filter.value.trim();
+  const targetValid = targetNamePattern.test(target.trim());
   const selection: SyncSelection = {
     ...source, table, columns: selected, targetTable: target.trim(), grain,
     dateField: field, dateFormat: format, storageZone: zone,
@@ -86,8 +93,11 @@ export default function TableSyncWizard({ today, target: initialTarget, onTarget
   };
 
   useEffect(() => { dialog.current?.showModal(); }, []);
+  useEffect(() => {
+    if (preview || previewError) previewSection.current?.scrollIntoView({ block: 'nearest' });
+  }, [preview, previewError, copyNotice]);
 
-  function invalidate() { setPreview(undefined); setSampleResult(undefined); }
+  function invalidate() { setPreview(undefined); setPreviewError(''); setSampleResult(undefined); setCopyNotice(''); }
   function changeSource(patch: Partial<SyncConnection>) {
     setSource(value => ({ ...value, ...patch }));
     setDiscovery(undefined); setTable(''); setSelected([]); setColumns([]); setSourceFilter(emptyFilter); invalidate();
@@ -104,6 +114,8 @@ export default function TableSyncWizard({ today, target: initialTarget, onTarget
     setTargetDraft({ ...(savedTarget ?? targetDefaults), password: '' });
     setEditingTarget(true);
     setPreview(undefined);
+    setPreviewError('');
+    setCopyNotice('');
   }
 
   function saveTarget() {
@@ -129,9 +141,17 @@ export default function TableSyncWizard({ today, target: initialTarget, onTarget
       const result = await syncAction<{ columns: SyncColumn[] }>('columns', { ...source, table: value });
       setColumns(result.columns); setSelected(result.columns.map(column => column.name));
       setName(value);
-      const match = value.toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+/, '');
-      setTarget(match ? `sync_${match.slice(0, 59)}` : 'sync_');
+      setTarget(targetNamePattern.test(value) ? value : '');
     });
+  }
+
+  async function copyDdl(ddl: string) {
+    try {
+      await navigator.clipboard.writeText(ddl);
+      setCopyNotice('建表 SQL 已复制');
+    } catch {
+      setCopyNotice('复制失败，请选中 SQL 后手动复制。');
+    }
   }
 
   function changeGrain(value: SyncGrain) {
@@ -217,7 +237,9 @@ export default function TableSyncWizard({ today, target: initialTarget, onTarget
         {columns.length > 0 && <fieldset disabled={!!busy}><legend>目标表与同步范围</legend>
           <div className="table-sync-form-grid">
             <label>任务名称<input className="da-input" required maxLength={100} value={name} onChange={e => setName(e.target.value)} /></label>
-            <label>目标表名<input className="da-input" required maxLength={64} value={target} onChange={e => { setTarget(e.target.value); invalidate(); }} /></label>
+            <label>目标表名<input className="da-input" required maxLength={64} value={target} aria-describedby={targetNameHintId}
+              aria-invalid={!!target && !targetValid} onChange={e => { setTarget(e.target.value); invalidate(); }} />
+              <small id={targetNameHintId}>{!targetValid ? targetNameRule : '默认沿用源表名，重名时可自定义。'}</small></label>
             <label>同步方式<select className="da-input" value={grain} onChange={e => changeGrain(e.target.value as SyncGrain)}>
               <option value="FULL">全量刷新</option><option value="DAY">按业务日</option><option value="MONTH">按业务月</option>
             </select></label>
@@ -263,12 +285,26 @@ export default function TableSyncWizard({ today, target: initialTarget, onTarget
               ? <p className="secondary-alert table-sync-sample-error" role="alert">{sampleResult.error}</p>
               : <span role="status">{sampleResult.matches ? `命中 ${sampleResult.matches} 条样本 · ${sampleResult.sampleValues.join('、')}` : '查询成功，该期未查到数据。'}</span>)}
           </div>}
-          <button className="da-btn" type="button" disabled={!savedTarget || editingTarget || !target || !selected.length || filterIncomplete || (grain !== 'FULL' && !field)}
-            onClick={() => void perform('核对表结构', async () => { setPreview(await syncAction('preview', selection)); })}>{preview ? '重新核对目标表' : '生成目标建表 SQL'}</button>
-          {preview && <>
-            <small role="status">{preview.targetReady ? '已核对目标表结构。' : '请在 BI 数据开发执行以下 SQL，再点击「重新核对目标表」。'}</small>
-            <pre className="table-sync-ddl" aria-label="目标表结构">{preview.ddl}</pre>
-          </>}
+          <div ref={previewSection} className="table-sync-preview">
+            {previewError && <p className="secondary-alert table-sync-sample-error" role="alert">{previewError}</p>}
+            {preview ? <div className="table-sync-ddl-panel">
+              <div className="table-sync-inline table-sync-ddl-head">
+                <strong>目标表建表 SQL</strong>
+                <button className="da-btn da-btn-sm" type="button" onClick={() => void copyDdl(preview.ddl)}><Icon name="copy" size="sm" />复制 SQL</button>
+              </div>
+              <pre className="table-sync-ddl" aria-label="目标表建表 SQL" tabIndex={0}>{preview.ddl}</pre>
+              <small role="status">{preview.targetReady ? '目标表已核对，可以创建任务。' : '在 BI 数据开发执行建表 SQL，再回来核对目标表。'}</small>
+              {copyNotice && <small role="status">{copyNotice}</small>}
+            </div> : null}
+            <button className="da-btn" type="button" disabled={!savedTarget || editingTarget || !targetValid || !selected.length || filterIncomplete || (grain !== 'FULL' && !field)}
+              onClick={() => void perform('核对表结构', async () => {
+                setCopyNotice(''); setPreviewError('');
+                setPreview(await syncAction('preview', selection));
+              }, message => {
+                setPreview(undefined);
+                setPreviewError(message);
+              })}>{preview ? '重新核对目标表' : '生成目标建表 SQL'}</button>
+          </div>
         </fieldset>}
       </div>
       <footer><span aria-live="polite">{busy && !sampling ? `正在${busy}…` : ''}</span>

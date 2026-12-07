@@ -30,6 +30,8 @@ export type SyncDetail = SyncTask & {
   runs: SyncRun[]; gaps?: { from: string; through: string }[];
   continuousThrough?: string | null; emptyPeriods?: number;
   currentMonthRows?: number | null;
+  columns?: Pick<SyncColumn, 'name' | 'type'>[];
+  storageZone?: string | null;
 };
 export type SyncList = { tasks: SyncTask[]; today: string; target?: SyncTarget; targetError?: boolean };
 export type SyncPreview = { fingerprint: string; ddl: string; targetReady: boolean };

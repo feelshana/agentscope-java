@@ -2,6 +2,12 @@
 
 2026-12-03，develop-2.0 合并 `codex/architecture-phase1`（工作台改版、问数引导卡片、建模入口外露、已发布口径库加表修复等）。两条线的细节见 SESSION_LOG 同期条目。
 
+## 2026-12-06 · 数据同步目标名与配置回看
+
+- `codex/architecture-phase1` 已实现合法源表名默认同名，目标允许自定义并保留 `ds_` 给上传表。现有任务按保存的目标名执行。详情投影既有配置，建表预览可复制 SQL。见 [ADR0160](../adr/0160-table-sync-target-naming.md)。
+- Java 专项 11 项、Python 单元 17 项、前端回归及构建通过。隔离 MySQL 8.0.41 验证新旧目标名、已有表冲突、筛选回填、补跑和日计划。浏览器用模拟接口验证创建和配置查看。正式环境待部署。
+- 2026-12-07 增加任务名及源／目标表名搜索、最近运行状态筛选和失败记录补跑入口。复用已有列表与手动运行接口，浏览器已验证日／月、首次和整表流程。完整 `clean verify` 通过并生成部署包。
+
 ## 分支带来的能力（已有，2026-12-01 至 12-03）
 
 - [spec154](../specs/154-knowledge-base-examples-and-chat-pin.md)：示例知识库标记与问数置顶；上线前在平台库执行 [0157](../migrations/0157-knowledge-base-presentation-mysql.sql)。

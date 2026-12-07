@@ -46,7 +46,7 @@ public class AdminTableSyncController {
             Map.ofEntries(
                     Map.entry("NOT_CONFIGURED", "请在同步页面先保存目标库连接。"),
                     Map.entry("INVALID_INPUT", "输入不完整或格式不正确。"),
-                    Map.entry("INVALID_TARGET", "目标表名须以 sync_ 开头，且只能包含小写字母、数字和下划线。"),
+                    Map.entry("INVALID_TARGET", "目标表名须为 1–64 个小写字母、数字或下划线，ds_ 前缀留给上传表。"),
                     Map.entry("SOURCE_NOT_ALLOWED", "此源地址未加入表同步允许列表。"),
                     Map.entry("SOURCE_QUERY", "源库连接或读取失败，请检查账号权限、网络和 TLS 配置。"),
                     Map.entry("INVALID_SOURCE_FILTER", "请选择有效的源筛选列，并填写与列类型匹配的等值条件。"),
@@ -58,7 +58,7 @@ public class AdminTableSyncController {
                     Map.entry("CONTROL_ACCESS", "同步账号无法访问平台同步元数据表，请检查表级权限。"),
                     Map.entry("TARGET_TABLE_REQUIRED", "请在 BI 数据开发手工执行预览中的目标表 SQL。"),
                     Map.entry("TARGET_NOT_EMPTY", "首次同步需要一个空目标表。"),
-                    Map.entry("TARGET_OWNERSHIP", "目标表结构或同步标记与预览不符。"),
+                    Map.entry("TARGET_OWNERSHIP", "目标表已存在，结构或同步标记与当前配置不符。请核对建表 SQL，或另选目标表名。"),
                     Map.entry("TARGET_ENDPOINT_LOCKED", "现有同步任务使用已保存的目标实例。此处可更新账号和密码。"),
                     Map.entry("TARGET_SETTINGS_ERROR", "读取或保存目标连接失败，请检查平台数据库权限。"),
                     Map.entry("UNSUPPORTED_TABLE", "请选择受支持的 InnoDB 基础表。"),

@@ -44,7 +44,7 @@ COLUMN_TYPE = re.compile(
 )
 SAFE_TOKEN = re.compile(r"[a-zA-Z0-9_]+")
 HOST = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}")
-TARGET = re.compile(r"sync_[a-z0-9][a-z0-9_]{0,58}")
+TARGET = re.compile(r"(?!ds_)[a-z0-9_]{1,64}")
 ID = re.compile(r"[a-f0-9]{32}")
 COLS = "COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, IS_NULLABLE, CHARACTER_SET_NAME, COLLATION_NAME, COLUMN_COMMENT, EXTRA"
 TARGET_DB = "data_agent"
@@ -569,8 +569,7 @@ RUN_FIELDS = ("id, kind, actor, state, phase, date_from, date_through, progress_
               "rows_read, rows_committed, error_code, queued_at, started_at, finished_at")
 
 
-def task_view(con, task):
-    config = json.loads(task["config"])
+def task_view(con, task, config):
     grain = config["grain"]
     schedule = task["schedule_time"]
     result = {
@@ -600,7 +599,11 @@ def task_view(con, task):
 
 
 def detail(con, task):
-    result = task_view(con, task)
+    config = json.loads(task["config"])
+    result = task_view(con, task, config)
+    result["columns"] = [{"name": column["name"], "type": column["type"]} for column in config["columns"]]
+    if config.get("dateKind") in ("datetime", "timestamp"):
+        result["storageZone"] = config.get("storageZone")
     result["runs"] = query(con, f"SELECT {RUN_FIELDS} FROM dataagent_table_sync_run WHERE task_id=%s ORDER BY queued_at DESC LIMIT 50",
                            (task["id"],))
     grain = result["grain"]
@@ -836,7 +839,7 @@ def serve(action, data, actor, target=None):
         if action == "list":
             rows = query(con, "SELECT id,name,target_table,config,initialized,initial_from,initial_through,"
                          "schedule_time FROM dataagent_table_sync_task ORDER BY created_at DESC")
-            return {"tasks": [task_view(con, row) for row in rows], "today": now().date()}
+            return {"tasks": [task_view(con, row, json.loads(row["config"])) for row in rows], "today": now().date()}
         if action == "detail":
             return detail(con, find_task(con, data.get("id")))
         if action in ("schedule", "run-now", "rerun"):

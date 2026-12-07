@@ -210,10 +210,11 @@ ADR 记录"为什么这样做"。规则：
 | [0147](0147-keep-datasource-password-storage.md) | 保留数据源密码存储方式；共享升级不转换密码、不新增密钥 | 已接受，2026-11-13。取代ADR0146密码段。 | |
 
 | [0148](0148-admin-readonly-conversation-visuals.md) | 管理员只读会话回看：知识库、反馈与已保存图表图片 | 已接受，2026-11-13；取代0141仅正文限制 | |
-| [0152](0152-configurable-table-sync-boundary.md) | 管理员单表同步的执行与权限边界 | 已接受，2026-11-18；对应 spec148 | |
+| [0152](0152-configurable-table-sync-boundary.md) | 管理员单表同步的执行与权限边界 | 已接受，2026-11-18；对应 spec148 | 0160 部分取代 |
 | [0153](0153-table-sync-ui-connection-settings.md) | 管理员在页面填写表同步连接 | 已接受，2026-11-18；部分取代 ADR0152 | |
 | [0154](0154-table-sync-manual-ddl.md) | 表同步 DDL 由 BI 数据开发执行 | 已接受，2026-11-18；部分取代 ADR0152、ADR0153 | |
 | [0155](0155-caliber-assets-view-plus-cube.md) | 文档口径以 View + Cube 作为可核查口径资产，问数优先 query_cube；多表时以每表口径清单为唯一事实源 | 已接受，2026-11-24；实施 spec149（P0 实施中），P1 实施后取代 ADR0107 资产轮次 cubes/ 部分并收窄实施 ADR0138 第 2 条；扩展 ADR0072 补丁至 0.18.0 | |
 | [0156](0156-caliber-knowledge-base-mode.md) | 知识库分普通与口径两种模式；口径知识库只经 Cube 问数，一个结果只来自一行 | 已接受，2026-11-25；实施 spec149 P7（P7-1 本地完成），实施后部分取代 ADR0155 第 15、18–21 条 | |
 | [0157](0157-knowledge-base-presentation.md) | 示例分类和问数置顶属于知识库展示元数据 | 已接受，2026-11-30；实施 spec154 | |
 | [0158](0158-caliber-hard-constraints-and-wren-rules.md) | 口径知识库按“硬约束进清单、软知识进 Wren 规则”分工；放开规则写入并加护栏 | 已接受，2026-12-03 | 部分取代 ADR0156 |
+| [0160](0160-table-sync-target-naming.md) | 同步目标表默认沿用源表名 | 已接受，2026-12-06；对应 spec148 | 部分取代 ADR0152 |

@@ -1,6 +1,6 @@
 # ADR0152 · 管理员单表同步的执行与权限边界
 
-状态：已接受，连接配置与凭证保存部分已被 ADR0153 取代。实施见 [spec148](../specs/148-configurable-table-sync.md)。
+状态：已接受，连接配置与凭证保存部分已被 ADR0153 取代，目标表名前缀约束已被 ADR0160 取代。实施见 [spec148](../specs/148-configurable-table-sync.md)。
 
 ## 背景
 
