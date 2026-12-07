@@ -16,6 +16,32 @@ SPEC.loader.exec_module(worker)
 
 
 class DateFormatsTest(unittest.TestCase):
+    def test_target_names_allow_same_name_and_existing_prefix_without_using_upload_namespace(self):
+        for name in ("sales_day", "sync_sales_day", "a" * 64):
+            with self.subTest(name=name):
+                self.assertEqual(worker.target_name({"targetTable": name}), name)
+        for name in ("", "Sales_Day", "sales.day", "sales-day", "ds_sales_day", "a" * 65):
+            with self.subTest(name=name), self.assertRaisesRegex(worker.SyncError, "INVALID_TARGET"):
+                worker.target_name({"targetTable": name})
+
+    def test_detail_exposes_saved_columns_and_filter_without_connection_or_sql(self):
+        config = {"source": {"database": "fixture_source", "host": "private-host"}, "table": "sales_day",
+                  "grain": "DAY", "dateField": "event_time", "dateFormat": "NATIVE", "dateKind": "datetime",
+                  "storageZone": "+00:00", "columns": [{"name": "event_time", "type": "datetime", "indexed": True}],
+                  "sourceFilter": {"field": "city", "value": "全省", "kind": "varchar"}, "marker": "marker"}
+        day = dt.date(2026, 11, 24)
+        task = {"config": worker.json.dumps(config), "id": "task", "name": "Sales", "target_table": "sales_day",
+                "initialized": False, "initial_from": day, "initial_through": day, "schedule_time": None,
+                "credential": "private-password"}
+        with patch.object(worker, "one", return_value=None), patch.object(worker, "query", return_value=[]):
+            view = worker.task_view(None, task, config)
+            detail = worker.detail(None, task)
+        self.assertNotIn("columns", view)
+        self.assertEqual(detail["columns"], [{"name": "event_time", "type": "datetime"}])
+        self.assertEqual(detail["sourceFilter"], {"field": "city", "value": "全省"})
+        self.assertEqual(detail["storageZone"], "+00:00")
+        self.assertTrue({"source", "config", "credential", "marker", "ddl", "sql"}.isdisjoint(detail))
+
     def test_manual_migration_only_creates_tables_in_existing_platform_database(self):
         migration = WORKER.parents[4] / "docs/migrations/0152-table-sync-mysql.sql"
         sql = "\n".join(line for line in migration.read_text(encoding="utf-8").splitlines()
@@ -228,8 +254,9 @@ class LiveMySqlTest(unittest.TestCase):
             input=sql, encoding="utf-8", check=True, capture_output=True,
         )
 
-    def setup_task(self, table, columns, grain, field=None, fmt=None, start=None, through=None, source_filter=None):
-        target = "sync_" + table + "_" + worker.uuid.uuid4().hex[:8]
+    def setup_task(self, table, columns, grain, field=None, fmt=None, start=None, through=None, source_filter=None,
+                   same_name=False):
+        target = table if same_name else "sync_" + table + "_" + worker.uuid.uuid4().hex[:8]
         payload = {**self.source, "name": table, "table": table, "columns": columns, "grain": grain,
                    "targetTable": target, "dateField": field, "dateFormat": fmt, "from": start, "through": through}
         if source_filter is not None:
@@ -283,7 +310,9 @@ class LiveMySqlTest(unittest.TestCase):
         source_filter = {"field": "city_name", "value": "全省"}
         with patch.object(worker, "now", return_value=dt.datetime(2026, 11, 25, 1)) as clock:
             task_id, target, payload = self.setup_task(
-                table, ["id", "period_id"], "DAY", "period_id", "YYYYMMDD", "2026-11-23", "2026-11-24", source_filter)
+                table, ["id", "period_id"], "DAY", "period_id", "YYYYMMDD", "2026-11-23", "2026-11-24",
+                source_filter, same_name=True)
+            self.assertEqual(target, table)
             sample = self.call("test-date", {**payload, "sampleDate": "2026-11-24"})
             self.assertEqual(sample, {"matches": 1, "sampleValues": ["20261124"]})
             self.assertNotIn("`city_name`", self.call("preview", payload)["ddl"])
@@ -292,6 +321,7 @@ class LiveMySqlTest(unittest.TestCase):
             detail = self.process(task_id)
             self.assertEqual(detail["lastRun"]["state"], "SUCCESS", detail)
             self.assertEqual(detail["sourceFilter"], source_filter)
+            self.assertEqual([col["name"] for col in detail["columns"]], ["id", "period_id"])
             self.assertEqual(self.count(target), 2)
             self.source_sql(f"UPDATE {table} SET city_name='杭州' WHERE id=3; "
                             f"UPDATE {table} SET city_name='全省' WHERE id=4;")

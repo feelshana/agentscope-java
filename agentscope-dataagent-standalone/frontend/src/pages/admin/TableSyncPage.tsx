@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { getSyncTask, listSyncTasks, syncAction } from '../../api/tableSync';
 import type { SyncDetail, SyncGrain, SyncList, SyncMonthlyPlan, SyncRun } from '../../api/tableSync';
@@ -10,6 +10,7 @@ import './table-sync.css';
 
 const grains = { FULL: '全量刷新', DAY: '按业务日', MONTH: '按业务月' };
 const states = { QUEUED: '排队中', RUNNING: '同步中', SUCCESS: '成功', FAILED: '失败' };
+type RunFilter = keyof typeof states | 'ALL' | 'NOT_RUN';
 const kinds: Record<string, string> = { INITIAL: '首次同步', DAILY: '每日计划', MONTHLY: '每月计划', MANUAL: '手动执行' };
 const phases: Record<string, string> = { CHECKING: '核对源表和目标表', SCANNING: '扫描源表并匹配日期', READING: '分批写入目标' };
 const runErrors: Record<string, string> = {
@@ -54,7 +55,15 @@ export default function TableSyncPage() {
   const [newTask, setNewTask] = useState(false);
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState('');
+  const [query, setQuery] = useState('');
+  const [runFilter, setRunFilter] = useState<RunFilter>('ALL');
   const detail = details?.id === id ? details : undefined;
+  const search = query.trim().toLowerCase();
+  const filtered = !!search || runFilter !== 'ALL';
+  const visibleTasks = list?.tasks.filter(task =>
+    (runFilter === 'ALL' || (task.lastRun?.state ?? 'NOT_RUN') === runFilter) &&
+    (!search || [task.name, task.sourceTable, `data_agent.${task.targetTable}`].some(name => name.toLowerCase().includes(search)))
+  ) ?? [];
 
   useEffect(() => {
     const controller = new AbortController();
@@ -99,14 +108,30 @@ export default function TableSyncPage() {
       {list && !id && <section className="table-sync-card">
         <div className="table-sync-section-head"><h2>同步任务 <small>{list.tasks.length}</small></h2>
           <button type="button" className="da-btn da-btn-sm" onClick={() => setRevision(value => value + 1)}><Icon name="refresh" size="sm" />刷新</button></div>
+        {list.tasks.length > 0 && <div className="table-sync-filters" role="search" aria-label="筛选同步任务">
+          <input className="da-input" type="search" aria-label="搜索同步任务" placeholder="搜索任务名、源表名或目标表名"
+            value={query} onChange={event => setQuery(event.target.value)} />
+          <select className="da-input" aria-label="最近运行状态" value={runFilter}
+            onChange={event => setRunFilter(event.target.value as RunFilter)}>
+            <option value="ALL">全部状态</option>
+            {Object.entries(states).map(([state, label]) => <option key={state} value={state}>{label}</option>)}
+            <option value="NOT_RUN">未运行</option>
+          </select>
+          {filtered && <>
+            <span role="status">显示 {visibleTasks.length} / {list.tasks.length} 项</span>
+            <button type="button" className="da-btn da-btn-sm" onClick={() => { setQuery(''); setRunFilter('ALL'); }}>清除筛选</button>
+          </>}
+        </div>}
         {list.tasks.length === 0 ? <div className="table-sync-empty"><Icon name="database" /><h3>还没有同步任务</h3>
           <p>{list.target ? '选择一张源表，确认字段及目标表后开始首次同步。' : '填写目标库和源库连接后，选择要同步的表。'}</p>
           <button type="button" className="da-btn" onClick={() => setNewTask(true)}>创建第一个任务</button></div> :
+          visibleTasks.length === 0 ? <div className="table-sync-empty"><Icon name="search" /><h3>没有匹配的任务</h3>
+            <p>可以更换关键词或运行状态。</p></div> :
           <div className="table-sync-scroll"><table className="table-sync-table">
-            <thead><tr><th>任务</th><th>同步方式</th><th>运行状态</th><th>下次计划（东八区）</th><th>操作</th></tr></thead>
-            <tbody>{list.tasks.map(task => <tr key={task.id}>
+            <thead><tr><th>任务</th><th>同步方式</th><th>最近运行状态</th><th>下次计划（东八区）</th><th>操作</th></tr></thead>
+            <tbody>{visibleTasks.map(task => <tr key={task.id}>
               <td><Link className="table-sync-link" to={`?task=${task.id}`}>{task.name}</Link><small>{task.sourceTable} → {task.targetTable}</small></td>
-              <td>{grains[task.grain]}</td><td>{task.lastRun && <RunStatus run={task.lastRun} />}</td>
+              <td>{grains[task.grain]}</td><td>{task.lastRun ? <RunStatus run={task.lastRun} /> : <span className="table-sync-status">未运行</span>}</td>
               <td>{task.nextRunAt ? formatTime(task.nextRunAt) : '未启用'}</td>
               <td><Link className="da-btn da-btn-sm" to={`?task=${task.id}`}>查看</Link></td>
             </tr>)}</tbody>
@@ -133,29 +158,65 @@ function TaskDetail({ task, today, onChange }: { task: SyncDetail; today: string
   const [through, setThrough] = useState('');
   const [acceptEmpty, setAcceptEmpty] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
+  const [feedback, setFeedback] = useState<{ section: 'schedule' | 'manual'; role: 'alert' | 'status'; text: string }>();
+  const [retryNotice, setRetryNotice] = useState('');
+  const manualSection = useRef<HTMLElement>(null);
   const running = task.runs.some(active);
   const latestPeriod = previousPeriod(today, task.grain);
+  const earliestPeriod = task.from ? displayPeriod(task.from, task.grain) : '';
+  const canSelectPeriod = task.initialized && task.grain !== 'FULL';
+  const validRange = !!from && !!through && from >= earliestPeriod && from <= through && through <= latestPeriod;
   const periodType = task.grain === 'MONTH' ? 'month' : 'date';
   const periodName = task.grain === 'MONTH' ? '月份' : '日期';
 
   async function change(action: string, data: object, notice: string) {
-    setBusy(true); setError(''); setMessage('');
+    const section = action === 'schedule' ? 'schedule' : 'manual';
+    setBusy(true);
+    setFeedback(undefined);
     try {
       await syncAction(action, { id: task.id, ...data });
-      setAcceptEmpty(false); setMessage(notice); onChange();
+      setAcceptEmpty(false);
+      if (section === 'manual') setRetryNotice('');
+      setFeedback({ section, role: 'status', text: notice });
+      onChange();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : '操作失败，请重试。');
+      setFeedback({ section, role: 'alert', text: reason instanceof Error ? reason.message : '操作失败，请重试。' });
     } finally { setBusy(false); }
   }
 
+  function prepareRetry(start?: string, end?: string) {
+    setAcceptEmpty(false);
+    if (feedback?.section === 'manual') setFeedback(undefined);
+    if (start && end) {
+      setFrom(start);
+      setThrough(end);
+      setRetryNotice('已带入失败记录的范围，请核对后提交补跑。');
+    } else {
+      setRetryNotice(task.initialized ? '确认后可重新刷新整张表。' : '确认后可继续首次同步。');
+    }
+    manualSection.current?.focus({ preventScroll: true });
+    manualSection.current?.scrollIntoView({ block: 'start' });
+  }
+
+  function failedRunAction(run: SyncRun) {
+    if (run.state !== 'FAILED') return null;
+    if (!canSelectPeriod) return <button className="da-btn da-btn-sm" type="button" disabled={running || busy}
+      onClick={() => prepareRetry()}>{task.initialized ? '去重新运行' : '去继续首次同步'}</button>;
+    const dateFrom = run.progress_date ?? run.date_from;
+    const dateThrough = run.progress_date ?? run.date_through;
+    if (!dateFrom || !dateThrough) return null;
+    const start = displayPeriod(dateFrom, task.grain);
+    const end = displayPeriod(dateThrough, task.grain);
+    if (start < earliestPeriod || end > latestPeriod) return <small>补跑范围限于首次导入起点之后已结束的{periodName}。</small>;
+    return <button className="da-btn da-btn-sm" type="button" disabled={running || busy}
+      onClick={() => prepareRetry(start, end)}>带入补跑</button>;
+  }
+
+  const feedbackMessage = feedback && <p className={feedback.role === 'alert' ? 'secondary-alert' : 'table-sync-feedback'}
+    role={feedback.role}>{feedback.text}</p>;
   return <div className="table-sync-detail">
-    {error && <p className="secondary-alert" role="alert">{error}</p>}
-    {message && <p className="table-sync-feedback" role="status">{message}</p>}
     <section className="table-sync-card">
-      <div className="table-sync-section-head"><div><h2>{task.name}</h2><p>{task.sourceTable} → data_agent.{task.targetTable}</p>
-        {task.sourceFilter && <p>源表筛选 · {task.sourceFilter.field} 等于 {task.sourceFilter.value}</p>}</div>
+      <div className="table-sync-section-head"><div><h2>{task.name}</h2><p>{task.sourceTable} → data_agent.{task.targetTable}</p></div>
         {task.lastRun && <RunStatus run={task.lastRun} />}</div>
       <dl className="table-sync-stats">
         <div><dt>同步方式</dt><dd>{grains[task.grain]}</dd></div>
@@ -170,10 +231,24 @@ function TaskDetail({ task, today, onChange }: { task: SyncDetail; today: string
       </dl>
       {!!task.gaps?.length && <details className="table-sync-gaps"><summary>尚未同步 · {task.gaps.length} 段</summary>
         <ul>{task.gaps.map(item => <li key={item.from}>{range(item.from, item.through, task.grain)}</li>)}</ul></details>}
+      <details className="table-sync-config">
+        <summary><span>同步配置</span>{task.columns && <small>{task.columns.length} 个字段</small>}</summary>
+        <dl className="table-sync-config-meta">
+          {task.dateField && <div><dt>业务日期字段</dt><dd><code>{task.dateField}</code></dd></div>}
+          {task.dateFormat && <div><dt>日期存储格式</dt><dd>{task.dateFormat === 'NATIVE' ? 'MySQL 日期／时间类型' : task.dateFormat}</dd></div>}
+          {task.storageZone && <div><dt>时间存储时区</dt><dd>{task.storageZone === '+08:00' ? '东八区' : `UTC${task.storageZone}`}</dd></div>}
+          <div className="table-sync-config-filter"><dt>源表筛选</dt>
+            <dd>{task.sourceFilter ? <><code>{task.sourceFilter.field}</code> 等于 <code>{task.sourceFilter.value}</code></> : '未设置'}</dd></div>
+        </dl>
+        {task.columns && <ul className="table-sync-config-columns" aria-label="同步到目标表的字段">
+          {task.columns.map(column => <li key={column.name}><code>{column.name}</code><small>{column.type}</small></li>)}
+        </ul>}
+      </details>
     </section>
 
     <section className="table-sync-card"><h2>运行计划</h2>
       <p>{task.grain === 'MONTH' ? '可按月同步上月，或每天刷新上月与当月。' : task.grain === 'DAY' ? '每天刷新前两个完整业务日。' : '每天刷新整张表。'}计划时间采用东八区。到点后任务进入队列，请安排在上游落数之后。</p>
+      {feedback?.section === 'schedule' && feedbackMessage}
       {!task.initialized && <p>首次同步完成后可以启用计划。</p>}
       {task.nextRunAt && <p>下次 {formatTime(task.nextRunAt)}{task.nextPeriod ? ` · 同步 ${range(task.nextPeriodFrom ?? task.nextPeriod, task.nextPeriod, task.grain)}` : ''}</p>}
       <div className="table-sync-inline">
@@ -190,13 +265,16 @@ function TaskDetail({ task, today, onChange }: { task: SyncDetail; today: string
       </div>
     </section>
 
-    <section className="table-sync-card"><h2>手动执行</h2>
+    <section className="table-sync-card table-sync-manual" ref={manualSection} tabIndex={-1} aria-labelledby="table-sync-manual-title">
+      <h2 id="table-sync-manual-title">手动执行</h2>
       <p>{running ? '已有任务排队或运行中。' : !task.initialized ? '继续首次同步，已提交的历史分段无需重复读取。' :
         task.grain === 'FULL' ? '立即刷新整张表。' : `立即同步 ${latestPeriod}，或选择历史${periodName}补跑。`}</p>
-      {task.initialized && task.grain !== 'FULL' && <div className="table-sync-inline">
-        <label>补跑起始{periodName}<input className="da-input" type={periodType} min={displayPeriod(task.from, task.grain)} max={latestPeriod} value={from} onChange={e => setFrom(e.target.value)} /></label>
-        <label>补跑截止{periodName}<input className="da-input" type={periodType} min={from || displayPeriod(task.from, task.grain)} max={latestPeriod} value={through} onChange={e => setThrough(e.target.value)} /></label>
-        <button className="da-btn" type="button" disabled={!from || !through || from > through || running || busy}
+      {retryNotice && <p className="table-sync-retry-notice" role="status">{retryNotice}</p>}
+      {feedback?.section === 'manual' && feedbackMessage}
+      {canSelectPeriod && <div className="table-sync-inline">
+        <label>补跑起始{periodName}<input className="da-input" type={periodType} min={earliestPeriod} max={latestPeriod} value={from} onChange={e => setFrom(e.target.value)} /></label>
+        <label>补跑截止{periodName}<input className="da-input" type={periodType} min={from || earliestPeriod} max={latestPeriod} value={through} onChange={e => setThrough(e.target.value)} /></label>
+        <button className="da-btn" type="button" disabled={!validRange || running || busy}
           onClick={() => void change('rerun', { from: toStoragePeriod(from, task.grain), through: toStoragePeriod(through, task.grain), acceptEmpty }, '已提交补跑，状态见运行记录。')}>补跑所选范围</button>
       </div>}
       {task.initialized && task.lastRun?.error_code === 'EMPTY_RESULT' && <label className="table-sync-checkbox">
@@ -209,13 +287,14 @@ function TaskDetail({ task, today, onChange }: { task: SyncDetail; today: string
 
     <section className="table-sync-card"><h2>最近运行记录</h2>
       <div className="table-sync-scroll"><table className="table-sync-table">
-        <thead><tr><th>任务</th><th>业务范围</th><th>状态与进度</th><th>读取／写入</th><th>开始／结束</th></tr></thead>
+        <thead><tr><th>任务</th><th>业务范围</th><th>状态与进度</th><th>读取／写入</th><th>开始／结束</th><th>操作</th></tr></thead>
         <tbody>{task.runs.map(run => <tr key={run.id}><td>{kinds[run.kind] ?? run.kind}<small>{run.actor}</small></td>
           <td>{run.date_from ? range(run.date_from, run.date_through, task.grain) : '整表'}</td>
           <td><RunStatus run={run} />{run.error_code ? <small>{run.progress_date && `${displayPeriod(run.progress_date, task.grain)} · `}{runErrors[run.error_code] ?? '任务异常，请重试。'}</small> :
             active(run) && run.phase && <small>{phases[run.phase]} {run.progress_date ? displayPeriod(run.progress_date, task.grain) : ''}</small>}</td>
           <td>{run.rows_read.toLocaleString()} / {run.rows_committed.toLocaleString()}</td>
-          <td>{formatTime(run.started_at ?? run.queued_at)}<small>{formatTime(run.finished_at)}</small></td></tr>)}</tbody>
+          <td>{formatTime(run.started_at ?? run.queued_at)}<small>{formatTime(run.finished_at)}</small></td>
+          <td className="table-sync-run-action">{failedRunAction(run)}</td></tr>)}</tbody>
       </table></div>
     </section>
   </div>;

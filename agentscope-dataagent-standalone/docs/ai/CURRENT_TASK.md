@@ -18,3 +18,8 @@
 - ADR0158 后续：收紧 `wren://mdl` 整份注入；Cube 问答记忆。
 - 66 按新 requirements 重装 Wren 并回归。
 - 本机启动：JVM 需 `-Djdk.net.unixdomain.tmpdir=E:/jdk-tmp -Dfile.encoding=UTF-8`；Docker 沙箱在本机因 Windows 容器不支持只读模式无法启动。
+
+## 2026-12-07 · 同步任务命名与操作
+
+- [ADR0160](../adr/0160-table-sync-target-naming.md) 对应新任务默认同名和现有任务兼容。同步配置可回看，列表支持搜索和状态筛选，失败记录可带入补跑。
+- 当前开发分支已通过完整构建；在本机 5173 和 MySQL 验证首次同步、空结果保护和补跑。
