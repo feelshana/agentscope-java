@@ -223,7 +223,7 @@ public class MdlPublishService {
                 .execute(
                         status ->
                                 groupRepository
-                                        .findForPublicationRecovery(groupId)
+                                        .lockById(groupId)
                                         .map(DatasetGroupEntity::getMdlVersion)
                                         .orElse(-1));
     }
@@ -956,61 +956,70 @@ public class MdlPublishService {
      * {@code cube query --sql-only} on one scratch build of the draft, then EXPLAINs the expanded
      * SQL; no rows are read. {@code sql} of each plan is the argument line shown to the reviewer.
      */
-    public List<DraftPlan> planDraftCubeQueries(String groupId, List<List<String>> queries) {
-        return workspace.withWorkspaceLock(
-                groupId,
+    public List<DraftPlan> planDraftCubeQueries(
+            String groupId, List<List<String>> queries, String expectedModelHash) {
+        Supplier<List<DraftPlan>> work =
                 () -> {
+                    Path scratch =
+                            workspace.withWorkspaceLock(
+                                    groupId,
+                                    () -> {
+                                        Path root = workspace.workspaceRoot(groupId);
+                                        if (!expectedModelHash.equals(
+                                                MdlQuestionStore.semanticModelHash(root)))
+                                            throw new DatasetException(
+                                                    "验证期间口径草稿已更新，请重新展开验证问题", 409);
+                                        return workspace.copyForCaliberVerification(groupId);
+                                    });
                     try {
-                        Path scratch = workspace.copyToScratch(groupId);
-                        WrenCli.Result build =
-                                wrenCli.run(scratch, props.timeout(), List.of("context", "build"));
-                        List<DraftPlan> out = new ArrayList<>();
-                        if (!build.ok()) {
-                            String err = "草稿编译失败：" + planError(build.output());
-                            for (List<String> query : queries) {
-                                out.add(new DraftPlan(String.join(" ", query), null, err));
-                            }
-                        } else if (queries.size() <= 1) {
-                            for (List<String> query : queries) {
-                                out.add(runDraftCubePlan(scratch, query));
-                            }
-                        } else {
-                            List<java.util.concurrent.CompletableFuture<DraftPlan>> futures =
-                                    new ArrayList<>(queries.size());
-                            for (List<String> query : queries) {
-                                futures.add(
-                                        java.util.concurrent.CompletableFuture.supplyAsync(
-                                                () -> runDraftCubePlan(scratch, query),
-                                                planExecutor));
-                            }
-                            for (var f : futures) {
-                                out.add(f.join());
-                            }
-                        }
-                        List<Integer> planned = new ArrayList<>();
-                        for (int i = 0; i < out.size(); i++)
-                            if (out.get(i).error() == null) planned.add(i);
-                        if (!planned.isEmpty()) {
-                            List<String> errors =
-                                    explainDraft(
-                                            groupId,
-                                            scratch,
-                                            planned.stream()
-                                                    .map(i -> out.get(i).expanded())
-                                                    .toList());
-                            for (int k = 0; k < planned.size(); k++) {
-                                if (errors.get(k) == null) continue;
-                                DraftPlan p = out.get(planned.get(k));
-                                out.set(
-                                        planned.get(k),
-                                        new DraftPlan(p.sql(), p.expanded(), errors.get(k)));
-                            }
-                        }
-                        return out;
+                        return planDraftCubeQueriesOnCopy(groupId, scratch, queries);
                     } finally {
-                        workspace.deleteScratchQuietly(groupId);
+                        workspace.deleteCaliberVerificationCopy(scratch);
                     }
-                });
+                };
+        return operations == null ? work.get() : operations.run(groupId, work);
+    }
+
+    private List<DraftPlan> planDraftCubeQueriesOnCopy(
+            String groupId, Path scratch, List<List<String>> queries) {
+        WrenCli.Result build = wrenCli.run(scratch, props.timeout(), List.of("context", "build"));
+        List<DraftPlan> out = new ArrayList<>();
+        if (!build.ok()) {
+            String err = "草稿编译失败：" + planError(build.output());
+            for (List<String> query : queries) {
+                out.add(new DraftPlan(String.join(" ", query), null, err));
+            }
+        } else if (queries.size() <= 1) {
+            for (List<String> query : queries) {
+                out.add(runDraftCubePlan(scratch, query));
+            }
+        } else {
+            List<java.util.concurrent.CompletableFuture<DraftPlan>> futures =
+                    new ArrayList<>(queries.size());
+            for (List<String> query : queries) {
+                futures.add(
+                        java.util.concurrent.CompletableFuture.supplyAsync(
+                                () -> runDraftCubePlan(scratch, query), planExecutor));
+            }
+            for (var f : futures) {
+                out.add(f.join());
+            }
+        }
+        List<Integer> planned = new ArrayList<>();
+        for (int i = 0; i < out.size(); i++) if (out.get(i).error() == null) planned.add(i);
+        if (!planned.isEmpty()) {
+            List<String> errors =
+                    explainDraft(
+                            groupId,
+                            scratch,
+                            planned.stream().map(i -> out.get(i).expanded()).toList());
+            for (int k = 0; k < planned.size(); k++) {
+                if (errors.get(k) == null) continue;
+                DraftPlan p = out.get(planned.get(k));
+                out.set(planned.get(k), new DraftPlan(p.sql(), p.expanded(), errors.get(k)));
+            }
+        }
+        return out;
     }
 
     private DraftPlan runDraftCubePlan(Path scratch, List<String> query) {

@@ -332,13 +332,65 @@ class DatasetServiceSourceCombinationTest {
     }
 
     @Test
-    void refreshChecksManagementAgainAfterWaitingForLock() {
+    void distinctValuesReportTheScopeActuallyUsedByJdbc() throws Exception {
+        var dataset = new DatasetEntity();
+        dataset.setOrigin("datasource");
+        dataset.setExternalDataSourceId("source-1");
+        dataset.setSchemaName("retail");
+        dataset.setTableName("orders");
+        dataset.setColumnSchemaJson(
+                new ObjectMapper()
+                        .writeValueAsString(
+                                List.of(
+                                        new ColumnSchema(
+                                                "period_id", "period_id", "INT", true, null),
+                                        new ColumnSchema(
+                                                "channel", "channel", "VARCHAR", true, null))));
+        var connection = mock(java.sql.Connection.class);
+        var statement = mock(java.sql.Statement.class);
+        var latest = mock(java.sql.ResultSet.class);
+        var values = mock(java.sql.ResultSet.class);
+        when(introspector.open(source)).thenReturn(connection);
+        when(connection.createStatement()).thenReturn(statement);
+        when(latest.next()).thenReturn(true);
+        when(latest.getString(1)).thenReturn("202612", "unparseable");
+        when(statement.executeQuery(any(String.class)))
+                .thenAnswer(
+                        invocation ->
+                                invocation.getArgument(0, String.class).startsWith("SELECT MAX(")
+                                        ? latest
+                                        : values);
+        var time = new DatasetService.TimeWindow("period_id", "month", "yyyymm");
+
+        assertThat(service.readDistinctValues(dataset, List.of("channel"), 500, time).recent())
+                .isTrue();
+        verify(statement)
+                .executeQuery(
+                        "SELECT DISTINCT `channel` FROM `retail`.`orders` WHERE `period_id` >="
+                                + " 202610 AND `channel` IS NOT NULL LIMIT 501");
+        assertThat(service.readDistinctValues(dataset, List.of("channel"), 500, time).recent())
+                .isFalse();
+    }
+
+    @Test
+    void refreshChecksManagementAgainAfterSamplingAndWaitingForWriteLock() throws Exception {
         var dataset = new DatasetEntity();
         dataset.setId("dataset-1");
         dataset.setGroupId("group-1");
         dataset.setOrigin("datasource");
+        dataset.setExternalDataSourceId("source-1");
+        dataset.setSchemaName("retail");
+        dataset.setTableName("orders");
+        source.setSampling(true);
         when(repository.findById("dataset-1")).thenReturn(Optional.of(dataset));
         when(repository.lockById("dataset-1")).thenReturn(Optional.of(dataset));
+        when(introspector.listColumns(source, "retail", "orders"))
+                .thenReturn(List.of(new DataSourceIntrospector.ColumnInfo("id", "BIGINT", "")));
+        var connection = mock(java.sql.Connection.class);
+        var statement = mock(java.sql.Statement.class);
+        when(introspector.open(source)).thenReturn(connection);
+        when(connection.createStatement()).thenReturn(statement);
+        when(statement.executeQuery(any())).thenReturn(mock(java.sql.ResultSet.class));
         var access =
                 (KnowledgeBaseAccessService)
                         org.springframework.test.util.ReflectionTestUtils.getField(
@@ -349,7 +401,8 @@ class DatasetServiceSourceCombinationTest {
         assertThatThrownBy(() -> service.refreshSample("alice", "dataset-1"))
                 .isInstanceOf(DatasetException.class)
                 .hasMessageContaining("权限已撤销");
-        verify(introspector, never()).listColumns(any(), any(), any());
+        verify(repository).lockById("dataset-1");
+        verify(repository, never()).save(any());
     }
 
     @Test

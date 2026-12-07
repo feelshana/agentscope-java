@@ -1,6 +1,13 @@
-import type { CaliberColumn, CaliberKey, CaliberMeasure, CaliberRoute, CaliberRow, CaliberRowEdit, CaliberScope, CaliberTable } from '../../api/calibers';
+import type { CaliberColumn, CaliberKey, CaliberMeasure, CaliberRoute, CaliberRow, CaliberRowEdit, CaliberScope, CaliberTable, CaliberValueIssue } from '../../api/calibers';
 
 const SOURCE: Record<string, string> = { document: '文档', chat: '对话', edit: '手工编辑' };
+const VALUE_SCOPES: Record<CaliberValueIssue['kind'], string> = {
+  missing: '表中未见', recent: '近期数据未见', sample: '样本中未见',
+};
+
+export function valueIssueLabel(kind: CaliberValueIssue['kind']): string {
+  return VALUE_SCOPES[kind];
+}
 
 /** The caliber turn copies a document's caliber table; only this purpose opens calibers/ (spec149). */
 export function caliberRequest(table: CaliberTable): string {
@@ -248,8 +255,13 @@ export function publishCheck(tables: CaliberTable[]): { blocking: CheckItem[]; h
     if (p.problems) blocking.push({ title: `${name}：${p.problems} 个口径验证不符合`, detail: '已退回核对，修改后重新核对和验证。', model: t.model, step: 'review' });
     const unjudged = t.rows.filter(r => r.review === 'VERIFY_PENDING').length;
     if (unjudged) blocking.push({ title: `${name}：${unjudged} 个口径待验证`, detail: '每个口径一道验证问题，由你判定是否符合。', model: t.model, step: 'verify' });
-    const values = t.rows.reduce((n, r) => n + r.valueIssues.length, 0) + t.scopeIssues.length;
-    if (values) hints.push({ title: `${name}：${values} 个取值未在数据中找到`, detail: '当前数据可能不全，以文档为准，不影响发布。', model: t.model, step: 'review' });
+    const issues = [...t.rows.flatMap(r => r.valueIssues), ...t.scopeIssues];
+    if (issues.length) {
+      const counts = new Map<CaliberValueIssue['kind'], number>();
+      for (const issue of issues) counts.set(issue.kind, (counts.get(issue.kind) ?? 0) + 1);
+      const detail = [...counts].map(([kind, count]) => `${valueIssueLabel(kind)} ${count} 项`).join(' · ');
+      hints.push({ title: `${name}：${issues.length} 项取值提示`, detail: `${detail}。以业务文档为准。`, model: t.model, step: 'review' });
+    }
     if (t.scenario && !t.scenario.measures.some(m => m.isDefault)) hints.push({ title: `${name}：没有默认指标`,
       detail: '问数时没说指标，助手会先问用哪个。', model: t.model, step: 'review' });
     for (const w of t.ruleWarnings) hints.push({ title: `${name}：规则提示`, detail: w, model: t.model, step: 'review' });

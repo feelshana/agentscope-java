@@ -97,8 +97,7 @@ class MdlPublicationTransactionTest {
                                             .execute(
                                                     status -> {
                                                         reading.countDown();
-                                                        return groups.findForPublicationRecovery(
-                                                                        group.getId())
+                                                        return groups.lockById(group.getId())
                                                                 .orElseThrow()
                                                                 .getMdlVersion();
                                                     }));

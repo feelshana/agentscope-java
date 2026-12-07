@@ -3,7 +3,10 @@ package io.agentscope.dataagent.dataset;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -177,8 +180,7 @@ class CaliberServiceTest {
         draft();
         org.mockito.Mockito.when(
                         publisher.planDraftCubeQueries(
-                                org.mockito.ArgumentMatchers.eq("g"),
-                                org.mockito.ArgumentMatchers.anyList()))
+                                org.mockito.ArgumentMatchers.eq("g"), anyList(), anyString()))
                 .thenAnswer(
                         inv -> {
                             List<List<String>> queries = inv.getArgument(1);
@@ -234,7 +236,7 @@ class CaliberServiceTest {
                         () ->
                                 service.verdict(
                                         "alice", "g", path, java.util.Map.of("橄榄球", "EXPECTED")))
-                .hasMessageContaining("重新验证");
+                .hasMessageContaining("重新展开验证问题");
     }
 
     @Test
@@ -459,14 +461,24 @@ class CaliberServiceTest {
                                                 false,
                                                 false)))));
         DatasetService datasetService = mock(DatasetService.class);
-        when(datasetService.distinctValues(
+        when(datasetService.readDistinctValues(
                         org.mockito.ArgumentMatchers.eq(dataset),
                         org.mockito.ArgumentMatchers.anyCollection(),
-                        org.mockito.ArgumentMatchers.eq(CaliberService.VALUE_LIMIT)))
+                        org.mockito.ArgumentMatchers.eq(CaliberService.VALUE_LIMIT),
+                        isNull()))
                 .thenReturn(
-                        java.util.Map.of(
-                                "province_name", List.of("全国"),
-                                "vip_type_6", List.of("足球通会员", "篮球通会员")));
+                        new DatasetService.DistinctValues(
+                                java.util.Map.of(
+                                        "province_name", List.of("全国"),
+                                        "vip_type_2", List.of(),
+                                        "vip_type_6", List.of("足球通会员", "篮球通会员")),
+                                false),
+                        new DatasetService.DistinctValues(
+                                java.util.Map.of(
+                                        "province_name", List.of("全国"),
+                                        "vip_type_2", List.of(),
+                                        "vip_type_6", List.of("足球通会员", "橄榄球会员")),
+                                false));
         java.util.List<Runnable> queued = new java.util.ArrayList<>();
         CaliberService asyncService =
                 new CaliberService(
@@ -492,25 +504,45 @@ class CaliberServiceTest {
         // Complete the background refresh; next overview reads fresh full values from cache.
         queued.forEach(Runnable::run);
         verify(datasetService, times(1))
-                .distinctValues(
+                .readDistinctValues(
                         org.mockito.ArgumentMatchers.eq(dataset),
                         org.mockito.ArgumentMatchers.anyCollection(),
-                        org.mockito.ArgumentMatchers.eq(CaliberService.VALUE_LIMIT));
+                        org.mockito.ArgumentMatchers.eq(CaliberService.VALUE_LIMIT),
+                        isNull());
 
         var second = asyncService.overview("alice", "g").get(0).rows();
         assertThat(second.get(1).valueIssues())
                 .containsExactly(new CaliberService.ValueIssue("vip_type_6", "橄榄球会员", "missing"));
         assertThat(queued).hasSize(1);
 
-        // Stale cache (dataset updated): still returns cached values immediately and schedules
-        // a background refresh instead of blocking.
-        assertThat(Files.readString(root.resolve(CaliberService.VALUES_FILE)))
-                .doesNotContain(java.time.LocalDate.now().toString());
-        dataset.setUpdatedAt(Instant.parse("2026-12-01T00:00:00Z"));
+        // External data may change without any platform dataset update.
+        Path cache = root.resolve(CaliberService.VALUES_FILE);
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var persisted = mapper.readTree(cache.toFile());
+        ((com.fasterxml.jackson.databind.node.ObjectNode) persisted.get(dataset.getId()))
+                .put(
+                        "checkedAtMs",
+                        System.currentTimeMillis() - java.time.Duration.ofHours(25).toMillis());
+        mapper.writeValue(cache.toFile(), persisted);
 
-        var stale = asyncService.overview("alice", "g").get(0).rows();
-        assertThat(stale.get(1).valueIssues())
-                .containsExactly(new CaliberService.ValueIssue("vip_type_6", "橄榄球会员", "missing"));
+        var stale = asyncService.overview("alice", "g").get(0);
+        assertThat(stale.rows().get(1).valueIssues()).isEmpty();
+        assertThat(stale.columns())
+                .anySatisfy(
+                        col -> {
+                            assertThat(col.name()).isEqualTo("vip_type_6");
+                            assertThat(col.values()).contains("篮球通会员");
+                        });
+        assertThat(queued).hasSize(2);
+        queued.get(1).run();
+        var refreshed = asyncService.overview("alice", "g").get(0);
+        assertThat(refreshed.rows().get(1).valueIssues()).isEmpty();
+        assertThat(refreshed.columns())
+                .anySatisfy(
+                        col -> {
+                            assertThat(col.name()).isEqualTo("vip_type_6");
+                            assertThat(col.values()).contains("橄榄球会员");
+                        });
         assertThat(queued).hasSize(2);
     }
 
@@ -565,12 +597,18 @@ class CaliberServiceTest {
         DatasetService datasetService = mock(DatasetService.class);
         DatasetService.TimeWindow expectedWindow =
                 new DatasetService.TimeWindow("period_id", "day", "yyyymmdd");
-        when(datasetService.distinctValues(
+        when(datasetService.readDistinctValues(
                         org.mockito.ArgumentMatchers.eq(dataset),
                         org.mockito.ArgumentMatchers.anyCollection(),
                         org.mockito.ArgumentMatchers.eq(CaliberService.VALUE_LIMIT),
                         org.mockito.ArgumentMatchers.eq(expectedWindow)))
-                .thenReturn(java.util.Map.of("vip_type_6", List.of("足球通会员")));
+                .thenReturn(
+                        new DatasetService.DistinctValues(
+                                java.util.Map.of(
+                                        "province_name", List.of("全国"),
+                                        "vip_type_2", List.of(),
+                                        "vip_type_6", List.of("足球通会员")),
+                                true));
         CaliberService syncAsyncService =
                 new CaliberService(
                         groups,
@@ -583,11 +621,13 @@ class CaliberServiceTest {
 
         syncAsyncService.overview("alice", "g");
         verify(datasetService, times(1))
-                .distinctValues(
+                .readDistinctValues(
                         org.mockito.ArgumentMatchers.eq(dataset),
                         org.mockito.ArgumentMatchers.anyCollection(),
                         org.mockito.ArgumentMatchers.eq(CaliberService.VALUE_LIMIT),
                         org.mockito.ArgumentMatchers.eq(expectedWindow));
+        assertThat(syncAsyncService.overview("alice", "g").get(0).rows().get(1).valueIssues())
+                .containsExactly(new CaliberService.ValueIssue("vip_type_6", "橄榄球会员", "recent"));
     }
 
     @Test
@@ -625,8 +665,7 @@ class CaliberServiceTest {
         var entered = new java.util.concurrent.CountDownLatch(1);
         var release = new java.util.concurrent.CountDownLatch(1);
         when(publisher.planDraftCubeQueries(
-                        org.mockito.ArgumentMatchers.eq("g"),
-                        org.mockito.ArgumentMatchers.anyList()))
+                        org.mockito.ArgumentMatchers.eq("g"), anyList(), anyString()))
                 .thenAnswer(
                         inv -> {
                             entered.countDown();
@@ -653,9 +692,37 @@ class CaliberServiceTest {
         assertThat(f1.join()).hasSize(2);
         assertThat(f2.join()).hasSize(2);
         verify(publisher, times(1))
-                .planDraftCubeQueries(
-                        org.mockito.ArgumentMatchers.eq("g"),
-                        org.mockito.ArgumentMatchers.anyList());
+                .planDraftCubeQueries(org.mockito.ArgumentMatchers.eq("g"), anyList(), anyString());
+    }
+
+    @Test
+    void modelChangesInvalidateRunningAndUnjudgedVerifications() throws Exception {
+        draft();
+        String path = "calibers/vip_m.yml";
+        service.review("alice", "g", path, true, List.of("足球通"));
+        var plan = List.of(new MdlPublishService.DraftPlan("query", "SELECT expanded", null));
+        when(publisher.planDraftCubeQueries(eq("g"), anyList(), anyString()))
+                .thenAnswer(
+                        call -> {
+                            write("relationships.yml", "# updated while validation was running\n");
+                            return plan;
+                        })
+                .thenReturn(plan);
+
+        assertThatThrownBy(() -> service.verify("alice", "g", path, List.of("足球通")))
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining("草稿已更新");
+        assertThat(CaliberReviews.read(root).get(path).lastRun()).isEmpty();
+        assertThat(service.verify("alice", "g", path, List.of("足球通"))).hasSize(1);
+        write("relationships.yml", "# updated before human verdict\n");
+        assertThatThrownBy(
+                        () ->
+                                service.verdict(
+                                        "alice", "g", path, java.util.Map.of("足球通", "EXPECTED")))
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining("验证结果已过期");
+        assertThat(service.overview("alice", "g").get(0).rows().get(0).review())
+                .isEqualTo(CaliberReviews.VERIFY_PENDING);
     }
 
     private void draft() throws Exception {

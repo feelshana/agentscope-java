@@ -45,15 +45,19 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Orchestrates the dataset lifecycle: parse an uploaded file, materialise it as a table in its own
@@ -69,6 +73,12 @@ public class DatasetService implements DatasetContextProvider {
     private DatasetMetadataDraftSync metadataDraftSync;
     private ExternalDataSourceAccess sourceAccess;
     private DatasetDeletionCleanup deletionCleanup;
+
+    private TransactionTemplate transactions;
+
+    private <T> T inTransaction(Supplier<T> action) {
+        return transactions == null ? action.get() : transactions.execute(status -> action.get());
+    }
 
     private static final Logger log = LoggerFactory.getLogger(DatasetService.class);
     private static final Pattern SAFE_IDENTIFIER = Pattern.compile("^[a-zA-Z0-9_]+$");
@@ -360,8 +370,11 @@ public class DatasetService implements DatasetContextProvider {
      * read-only datasets (no data copy). Column metadata comes from JDBC introspection; when the
      * source has sampling enabled, low-cardinality columns get sample values merged into their
      * description to help the agent.
+     *
+     * <p>External JDBC introspection and sampling run outside any platform DB transaction so
+     * HikariCP connections are never held open during slow external database I/O; permissions and
+     * source locks are re-verified inside the short write transaction before persisting.
      */
-    @Transactional
     public List<DatasetEntity> associateTables(
             String ownerId,
             String groupId,
@@ -369,70 +382,131 @@ public class DatasetService implements DatasetContextProvider {
             String schema,
             List<String> tables,
             boolean sampling) {
-        String actorId = ownerId;
-        if (sourceAccess != null)
-            sourceAccess.requireUseLocked(actorId, sourceAccess.lock(dataSourceId));
-        DatasetGroupEntity group = access.requireManage(actorId, groupId);
-        ExternalDataSourceEntity ds =
-                externalSources
-                        .findById(dataSourceId)
-                        .filter(
-                                d ->
-                                        sourceAccess != null
-                                                || d.getOwnerId().equals(actorId)
-                                                || (DemoDataService.isCurrentBuiltin(d)
-                                                        && DemoDataService.SCHEMA.equals(schema)
-                                                        && DemoDataService.TABLE_NAMES.containsAll(
-                                                                tables)))
-                        .orElseThrow(
-                                () ->
-                                        new DatasetException(
-                                                "Data source not found: " + dataSourceId, 404));
-        ExternalDataSourceAccess.requireActive(ds);
-        if (DemoDataService.isBuiltin(ds)
+        List<String> requestedTables = tables == null ? List.of() : new ArrayList<>(tables);
+        ExternalDataSourceEntity preDs =
+                sourceAccess != null
+                        ? sourceAccess.requireUse(ownerId, dataSourceId)
+                        : ownedOrDemoSource(ownerId, dataSourceId, schema, requestedTables);
+        DatasetGroupEntity preGroup = access.requireManage(ownerId, groupId);
+        ExternalDataSourceAccess.requireActive(preDs);
+        if (DemoDataService.isBuiltin(preDs)
                 && (!DemoDataService.SCHEMA.equals(schema)
-                        || !DemoDataService.TABLE_NAMES.containsAll(tables)))
+                        || !DemoDataService.TABLE_NAMES.containsAll(requestedTables)))
             throw new DatasetException("演示数据源仅允许关联内置示例表", 404);
-        ownerId = group.getOwnerId();
-        validateExternalSourceCombination(groupId, ds);
+        validateExternalSourceCombination(groupId, preDs);
         List<AssociatedTableMetadata> prepared =
                 prepareAssociatedTables(
-                        ownerId, groupId, ds, schema, tables, sampling && ds.isSampling());
-        List<DatasetEntity> created = new ArrayList<>();
-        List<DataSource> registrations = new ArrayList<>();
-        for (AssociatedTableMetadata metadata : prepared) {
-            DatasetEntity e = new DatasetEntity();
-            // spec093: new tables wait for the modeler to choose their columns.
-            e.setFieldScreeningConfirmed(false);
-            e.setId(UUID.randomUUID().toString());
-            e.setOwnerId(ownerId);
-            e.setGroupId(groupId);
-            e.setName(metadata.table());
-            e.setOrigin("datasource");
-            e.setExternalDataSourceId(ds.getId());
-            e.setSchemaName(schema);
-            e.setTableName(metadata.table());
-            e.setDescription(metadata.description());
-            e.setColumnSchemaJson(writeJson(metadata.columns()));
-            e.setRowCount(0);
-            e.setSampleSummaryJson(DatasetSampling.encode(metadata.sampling()));
-            e.setSourceFileName(ds.getName() + "/" + schema + "." + metadata.table());
-            e.setCreatedAt(Instant.now());
-            e.setUpdatedAt(Instant.now());
-            created.add(e);
-            registrations.add(toDataSource(e));
+                        preGroup.getOwnerId(),
+                        groupId,
+                        preDs,
+                        schema,
+                        requestedTables,
+                        sampling && preDs.isSampling());
+        return inTransaction(
+                () -> {
+                    ExternalDataSourceEntity ds =
+                            sourceAccess != null
+                                    ? sourceAccess.lock(dataSourceId)
+                                    : ownedOrDemoSource(
+                                            ownerId, dataSourceId, schema, requestedTables);
+                    // Lock both rows before the first consistent read. Two associations of
+                    // distinct sources also have to serialize on the group's source constraint.
+                    if (transactions != null) {
+                        groupRepository
+                                .lockById(groupId)
+                                .orElseThrow(() -> new DatasetException("知识库不存在或未授权", 404));
+                    }
+                    if (sourceAccess != null) sourceAccess.requireUseLocked(ownerId, ds);
+                    DatasetGroupEntity group = access.requireManage(ownerId, groupId);
+                    requireUnchangedSource(preDs, ds);
+                    String groupOwner = group.getOwnerId();
+                    validateExternalSourceCombination(groupId, ds);
+                    for (String table : requestedTables) {
+                        requireDatasetNameAvailable(groupOwner, groupId, table);
+                    }
+                    List<DatasetEntity> created = new ArrayList<>();
+                    List<DataSource> registrations = new ArrayList<>();
+                    for (AssociatedTableMetadata metadata : prepared) {
+                        DatasetEntity e = new DatasetEntity();
+                        // spec093: new tables wait for the modeler to choose their columns.
+                        e.setFieldScreeningConfirmed(false);
+                        e.setId(UUID.randomUUID().toString());
+                        e.setOwnerId(groupOwner);
+                        e.setGroupId(groupId);
+                        e.setName(metadata.table());
+                        e.setOrigin("datasource");
+                        e.setExternalDataSourceId(ds.getId());
+                        e.setSchemaName(schema);
+                        e.setTableName(metadata.table());
+                        e.setDescription(metadata.description());
+                        e.setColumnSchemaJson(writeJson(metadata.columns()));
+                        e.setRowCount(0);
+                        e.setSampleSummaryJson(DatasetSampling.encode(metadata.sampling()));
+                        e.setSourceFileName(ds.getName() + "/" + schema + "." + metadata.table());
+                        e.setCreatedAt(Instant.now());
+                        e.setUpdatedAt(Instant.now());
+                        created.add(e);
+                        registrations.add(toDataSource(e));
+                    }
+                    created.forEach(repository::save);
+                    markMdlDirty(groupId);
+                    Runnable publishRegistrations =
+                            () -> {
+                                registrations.forEach(registry::add);
+                                log.info(
+                                        "DatasetService: associated {} table(s) from datasource {}"
+                                                + " into group {} for owner {}",
+                                        created.size(),
+                                        dataSourceId,
+                                        groupId,
+                                        groupOwner);
+                            };
+                    if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                        TransactionSynchronizationManager.registerSynchronization(
+                                new TransactionSynchronization() {
+                                    @Override
+                                    public void afterCommit() {
+                                        publishRegistrations.run();
+                                    }
+                                });
+                    } else {
+                        publishRegistrations.run();
+                    }
+                    return created;
+                });
+    }
+
+    private ExternalDataSourceEntity ownedOrDemoSource(
+            String ownerId, String dataSourceId, String schema, List<String> tables) {
+        return externalSources
+                .findById(dataSourceId)
+                .filter(
+                        d ->
+                                d.getOwnerId().equals(ownerId)
+                                        || (DemoDataService.isCurrentBuiltin(d)
+                                                && DemoDataService.SCHEMA.equals(schema)
+                                                && DemoDataService.TABLE_NAMES.containsAll(tables)))
+                .orElseThrow(
+                        () -> new DatasetException("Data source not found: " + dataSourceId, 404));
+    }
+
+    private static void requireUnchangedSource(
+            ExternalDataSourceEntity previous, ExternalDataSourceEntity current) {
+        ExternalDataSourceAccess.requireActive(current);
+        if (!Objects.equals(previous.getUpdatedAt(), current.getUpdatedAt())
+                || !Objects.equals(previous.getKind(), current.getKind())
+                || !Objects.equals(previous.getJdbcUrl(), current.getJdbcUrl())
+                || !Objects.equals(previous.getUsername(), current.getUsername())
+                || !Objects.equals(previous.getPassword(), current.getPassword())
+                || previous.isSampling() != current.isSampling()) {
+            throw new DatasetException("读取期间数据源配置已变更，请重试", 409);
         }
-        created.forEach(repository::save);
-        registrations.forEach(registry::add);
-        markMdlDirty(groupId);
-        log.info(
-                "DatasetService: associated {} table(s) from datasource {} into group {} for owner"
-                        + " {}",
-                created.size(),
-                dataSourceId,
-                groupId,
-                ownerId);
-        return created;
+    }
+
+    private void requireDatasetNameAvailable(String ownerId, String groupId, String table) {
+        if (repository.findByOwnerIdAndGroupIdAndName(ownerId, groupId, table).isPresent()) {
+            throw new DatasetException("Dataset name already exists: " + table, 409);
+        }
     }
 
     private List<AssociatedTableMetadata> prepareAssociatedTables(
@@ -461,13 +535,7 @@ public class DatasetService implements DatasetContextProvider {
             if (!uniqueTables.add(table)) {
                 throw new DatasetException("不能重复关联同一张外部数据表: " + table, 409);
             }
-            repository
-                    .findByOwnerIdAndGroupIdAndName(ownerId, groupId, table)
-                    .ifPresent(
-                            existing -> {
-                                throw new DatasetException(
-                                        "Dataset name already exists: " + table, 409);
-                            });
+            requireDatasetNameAvailable(ownerId, groupId, table);
         }
 
         List<AssociatedTableMetadata> prepared = new ArrayList<>();
@@ -672,48 +740,71 @@ public class DatasetService implements DatasetContextProvider {
         }
     }
 
-    @Transactional
     public DatasetEntity refreshSample(String ownerId, String datasetId) {
-        DatasetEntity entity = get(ownerId, datasetId);
-        entity =
-                repository
-                        .lockById(datasetId)
-                        .orElseThrow(() -> new DatasetException("数据集不存在", 404));
-        access.requireManage(ownerId, entity.getGroupId());
-        if (!"datasource".equals(entity.getOrigin())) throw new DatasetException("仅外部表支持刷新样本");
+        DatasetEntity pre = get(ownerId, datasetId);
+        if (!"datasource".equals(pre.getOrigin())) throw new DatasetException("仅外部表支持刷新样本");
         var source =
                 externalSources
-                        .findById(entity.getExternalDataSourceId())
+                        .findById(pre.getExternalDataSourceId())
                         .orElseThrow(() -> new DatasetException("数据源不存在", 404));
         ExternalDataSourceAccess.requireActive(source);
         if (!source.isSampling()) throw new DatasetException("数据源已关闭采样，请先启用采样");
-        var columns =
-                introspector.listColumns(source, entity.getSchemaName(), entity.getTableName());
+        // Perform external JDBC introspection and sampling outside any platform DB transaction.
+        var columns = introspector.listColumns(source, pre.getSchemaName(), pre.getTableName());
         if (columns.isEmpty()) throw new DatasetException("外部表不存在或没有可读取字段");
-        var summary =
+        var sampled =
                 DatasetSampling.read(
                         introspector,
                         source,
-                        entity.getSchemaName(),
-                        entity.getTableName(),
+                        pre.getSchemaName(),
+                        pre.getTableName(),
                         columns,
                         true);
-        if (!"SUCCESS".equals(summary.status()))
+        if (!"SUCCESS".equals(sampled.status()))
             throw new DatasetException("样本采集失败，已保留上次成功摘要", 503);
-        access.requireManage(ownerId, entity.getGroupId());
-        var previous = DatasetSampling.decode(entity.getSampleSummaryJson());
-        summary =
-                DatasetSampling.withRole(
-                        summary,
-                        DatasetSampling.role(previous),
-                        previous != null && previous.tableRoleConfirmed());
-        entity.setSampleSummaryJson(DatasetSampling.encode(summary));
-        entity.setUpdatedAt(Instant.now());
-        repository.save(entity);
-        // Sampling alone leaves the published schema valid; observed schema drift does not.
-        if (sameSampleSchema(readColumns(entity), columns)) markDraftChanged(entity.getGroupId());
-        else markMdlDirty(entity.getGroupId());
-        return entity;
+        return inTransaction(
+                () -> {
+                    var currentSource =
+                            sourceAccess != null
+                                    ? sourceAccess.lock(pre.getExternalDataSourceId())
+                                    : externalSources
+                                            .findById(pre.getExternalDataSourceId())
+                                            .orElseThrow(() -> new DatasetException("数据源不存在", 404));
+                    DatasetEntity entity =
+                            repository
+                                    .lockById(datasetId)
+                                    .orElseThrow(() -> new DatasetException("数据集不存在", 404));
+                    access.requireManage(ownerId, entity.getGroupId());
+                    requireUnchangedSource(source, currentSource);
+                    if (!"datasource".equals(entity.getOrigin())
+                            || !Objects.equals(
+                                    pre.getExternalDataSourceId(), entity.getExternalDataSourceId())
+                            || !Objects.equals(pre.getSchemaName(), entity.getSchemaName())
+                            || !Objects.equals(pre.getTableName(), entity.getTableName())) {
+                        throw new DatasetException("读取期间数据集关联已变更，请重试", 409);
+                    }
+                    var previous = DatasetSampling.decode(entity.getSampleSummaryJson());
+                    var initial = DatasetSampling.decode(pre.getSampleSummaryJson());
+                    if (!Objects.equals(
+                            initial == null ? null : initial.sampledAt(),
+                            previous == null ? null : previous.sampledAt())) {
+                        throw new DatasetException("读取期间样本已更新，请重新刷新", 409);
+                    }
+                    var summary =
+                            DatasetSampling.withRole(
+                                    sampled,
+                                    DatasetSampling.role(previous),
+                                    previous != null && previous.tableRoleConfirmed());
+                    entity.setSampleSummaryJson(DatasetSampling.encode(summary));
+                    entity.setUpdatedAt(Instant.now());
+                    repository.save(entity);
+                    // Sampling alone leaves the published schema valid; observed schema drift does
+                    // not.
+                    if (sameSampleSchema(readColumns(entity), columns))
+                        markDraftChanged(entity.getGroupId());
+                    else markMdlDirty(entity.getGroupId());
+                    return entity;
+                });
     }
 
     private static boolean sameSampleSchema(
@@ -901,8 +992,21 @@ public class DatasetService implements DatasetContextProvider {
             java.util.Collection<String> columns,
             int limit,
             TimeWindow timeWindow) {
+        DistinctValues result = readDistinctValues(entity, columns, limit, timeWindow);
+        return result == null ? null : result.columns();
+    }
+
+    /** Whether the returned distinct values were limited to a recent time range. */
+    record DistinctValues(Map<String, List<String>> columns, boolean recent) {}
+
+    DistinctValues readDistinctValues(
+            DatasetEntity entity,
+            java.util.Collection<String> columns,
+            int limit,
+            TimeWindow timeWindow) {
         java.util.Map<String, java.util.List<String>> out = new java.util.LinkedHashMap<>();
-        if (entity == null || columns == null || columns.isEmpty() || limit < 1) return out;
+        if (entity == null || columns == null || columns.isEmpty() || limit < 1)
+            return new DistinctValues(out, false);
         java.util.Map<String, ColumnSchema> schemaByCol = new java.util.HashMap<>();
         for (ColumnSchema c : readColumns(entity)) {
             if (c.name() != null) schemaByCol.put(c.name().toLowerCase(java.util.Locale.ROOT), c);
@@ -918,7 +1022,7 @@ public class DatasetService implements DatasetContextProvider {
                 validColumns.add(column);
             }
         }
-        if (validColumns.isEmpty()) return out;
+        if (validColumns.isEmpty()) return new DistinctValues(out, false);
         ExternalDataSourceEntity ext =
                 "datasource".equals(entity.getOrigin()) ? resolveExternal(entity) : null;
         String quote = ext != null && "postgresql".equalsIgnoreCase(ext.getKind()) ? "\"" : "`";
@@ -955,6 +1059,7 @@ public class DatasetService implements DatasetContextProvider {
                     out.put(key, null);
                 }
             }
+            return new DistinctValues(out, timePredicate != null);
         } catch (java.sql.SQLException | RuntimeException e) {
             log.warn(
                     "Connection for distinct values of {} unavailable: {}",
@@ -962,7 +1067,6 @@ public class DatasetService implements DatasetContextProvider {
                     e.getMessage());
             return null;
         }
-        return out;
     }
 
     private String resolveTimeWindowPredicate(
@@ -1500,7 +1604,8 @@ public class DatasetService implements DatasetContextProvider {
             KnowledgeBaseOperations operations,
             DatasetMetadataDraftSync metadataDraftSync,
             ExternalDataSourceAccess sourceAccess,
-            DatasetDeletionCleanup deletionCleanup) {
+            DatasetDeletionCleanup deletionCleanup,
+            PlatformTransactionManager transactionManager) {
         this(
                 repository,
                 groupRepository,
@@ -1523,6 +1628,8 @@ public class DatasetService implements DatasetContextProvider {
         this.metadataDraftSync = metadataDraftSync;
         this.sourceAccess = sourceAccess;
         this.deletionCleanup = deletionCleanup;
+        this.transactions =
+                transactionManager == null ? null : new TransactionTemplate(transactionManager);
     }
 
     public DatasetService(
@@ -1565,6 +1672,7 @@ public class DatasetService implements DatasetContextProvider {
                 access,
                 operations,
                 metadataDraftSync,
+                null,
                 null,
                 null);
     }

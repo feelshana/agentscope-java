@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { reviewCalibers } from '../../api/calibers';
 import type { CaliberRow, CaliberTable } from '../../api/calibers';
 import { getDocumentContent } from '../../api/draftReview';
-import { conditionLines, findDocumentExcerpt, isRedundantConditionText, keyText, nextTodo, reviewQueue, routeText, scopeText, SCENARIO_ITEM, stepProgress } from './caliberPresentation';
+import { conditionLines, findDocumentExcerpt, isRedundantConditionText, keyText, nextTodo, reviewQueue, routeText, scopeText, SCENARIO_ITEM, stepProgress, valueIssueLabel } from './caliberPresentation';
 import type { QueueFilter, QueueState } from './caliberPresentation';
 import CaliberRowForm from './CaliberRowForm';
 import CaliberStepper from './CaliberStepper';
@@ -324,8 +324,8 @@ function RowDetail({ row, state, position, conflict }: {
             <span className={`cw-cond-val-pill${line.unrestricted ? ' is-unrestricted' : ''}`}>{line.text}</span>
             {lineIssues.map(issue => (
               <span key={`${issue.column}:${issue.value}`} className="cw-value-issue-pill"
-                title="当前数据样本中未出现该取值，以业务文档为准，不影响核对与发布">
-                {issue.kind === 'missing' ? '表中未见' : '采样未见'}：{issue.value}
+                title="取值检查仅供参考，以业务文档为准。">
+                {valueIssueLabel(issue.kind)}：{issue.value}
               </span>
             ))}
           </dd>
@@ -337,7 +337,7 @@ function RowDetail({ row, state, position, conflict }: {
     {row.note && <section className="cw-block"><h3>说明</h3><p>{row.note}</p></section>}
     {row.pending && <section className="cw-block cw-block-warn"><h3>待业务确认</h3><p>{row.pending}</p></section>}
     {row.valueIssues.length > 0 && <p className="cw-hint" aria-label="取值检查">
-      取值检查提示：以上标注的取值在当前数据中暂未出现，可能因样本不全导致；口径以业务文档为准，不影响核对与发布。</p>}
+      取值检查仅供参考，核对时以业务文档为准。</p>}
   </article>;
 }
 
@@ -367,6 +367,6 @@ function ScenarioDetail({ table, state }: { table: CaliberTable; state: QueueSta
     {(table.routeIssues?.length ?? 0) > 0 && <div role="alert" className="da-alert da-alert-error" aria-label="问题路由冲突">
       问题路由冲突，处理后才能发布：{table.routeIssues!.join('；')}</div>}
     {table.scopeIssues.length > 0 && <p className="cw-hint" aria-label="范围取值检查">
-      范围取值检查（只提示）：{table.scopeIssues.map(i => `${i.column}=${i.value}`).join('、')} 在当前数据中没有找到，以文档为准。</p>}
+      范围取值检查：{table.scopeIssues.map(i => `${i.column}=${i.value}（${valueIssueLabel(i.kind)}）`).join('、')}。以业务文档为准。</p>}
   </article>;
 }

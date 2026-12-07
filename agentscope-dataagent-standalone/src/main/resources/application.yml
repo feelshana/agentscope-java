@@ -41,6 +41,11 @@ spring:
     driver-class-name: ${DATAAGENT_DB_DRIVER:com.mysql.cj.jdbc.Driver}
     username: ${DATAAGENT_DB_USER:root}
     password: ${DATAAGENT_DB_PASSWORD:123456}
+    hikari:
+      maximum-pool-size: ${DATAAGENT_DB_POOL_MAX:10}
+      minimum-idle: ${DATAAGENT_DB_POOL_MIN_IDLE:5}
+      connection-timeout: ${DATAAGENT_DB_POOL_CONN_TIMEOUT_MS:30000}
+      leak-detection-threshold: ${DATAAGENT_DB_POOL_LEAK_MS:15000}
 
   jpa:
     open-in-view: false
