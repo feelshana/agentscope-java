@@ -268,6 +268,74 @@ class WrenScopedMcpClientTest {
         verify(gateway, never()).call(anyString(), anyString(), anyMap());
     }
 
+    /**
+     * spec160 (ADR0161): with a published detail table, run_sql reaches only its entry, keeps
+     * refusing caliber tables, and a revoked user is refused before the query runs.
+     */
+    @Test
+    void caliberKnowledgeBasesRunSqlOnlyOnDetailEntries(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path published) throws Exception {
+        io.agentscope.dataagent.dataset.DetailDeclarationTest.write(
+                published,
+                "models/rpt_play/metadata.yml",
+                io.agentscope.dataagent.dataset.DetailDeclarationTest.PLAY_MODEL);
+        io.agentscope.dataagent.dataset.DetailDeclarationTest.write(
+                published,
+                "models/active/metadata.yml",
+                io.agentscope.dataagent.dataset.DetailDeclarationTest.ACTIVE_MODEL);
+        io.agentscope.dataagent.dataset.DetailDeclarationTest.write(
+                published,
+                "calibers/active.yml",
+                io.agentscope.dataagent.dataset.DetailDeclarationTest.ACTIVE);
+        io.agentscope.dataagent.dataset.DetailDeclarationTest.write(
+                published,
+                "details/play.yml",
+                io.agentscope.dataagent.dataset.DetailDeclarationTest.PLAY);
+        io.agentscope.dataagent.dataset.CaliberCompiler.sync(published);
+        when(projects.publishedRoot("a")).thenReturn(published);
+        var entity = new DatasetGroupEntity("a", "alice", "a", "");
+        entity.setMdlVersion(1);
+        entity.setKnowledgeMode(DatasetGroupEntity.MODE_CALIBER);
+        when(groups.queryGroups("alice", List.of("a"))).thenReturn(List.of(entity));
+        doReturn(List.of(sqlTool)).when(gateway).listTools("a");
+        var client = client("alice", "a");
+        String sql =
+                "SELECT pid, SUM(vv) FROM play_detail WHERE dayid = '2026-12-06'"
+                        + " AND scene_type_five = '咪咕视频APP' GROUP BY pid";
+        var args = Map.<String, Object>of("sql", sql);
+        when(gateway.call("a", "run_sql", args))
+                .thenReturn(new WrenQueryGateway.WrenCallResult(true, "{\"rows\":[[\"1\",2]]}"));
+
+        assertThat(client.callTool("run_sql", args).block().isError()).isFalse();
+        assertThatThrownBy(
+                        () ->
+                                client.callTool("run_sql", Map.of("sql", "SELECT cnt FROM active"))
+                                        .block())
+                .hasMessageContaining("口径表只能用 query_cube");
+        assertThatThrownBy(
+                        () ->
+                                client.callTool(
+                                                "run_sql",
+                                                Map.of(
+                                                        "sql",
+                                                        "SELECT * FROM rpt_play WHERE dayid ="
+                                                                + " '2026-12-06'"))
+                                        .block())
+                .hasMessageContaining("明细表的原表");
+        // Another user without QUERY on the knowledge base sees nothing.
+        when(groups.queryGroups("bob", List.of("a"))).thenReturn(List.of());
+        assertThatThrownBy(() -> client("bob", "a").callTool("run_sql", args).block())
+                .isInstanceOf(DatasetException.class);
+        // Revoked: refused before the query runs again.
+        when(groups.queryGroups("alice", List.of("a"))).thenReturn(List.of());
+        assertThatThrownBy(
+                        () ->
+                                client.callTool("run_sql", Map.of("sql", sql + " ORDER BY 2 DESC"))
+                                        .block())
+                .isInstanceOf(DatasetException.class);
+        verify(gateway, org.mockito.Mockito.times(1)).call(anyString(), anyString(), anyMap());
+    }
+
     @Test
     void failedQueriesAreNotCached() {
         grant("alice", "a");

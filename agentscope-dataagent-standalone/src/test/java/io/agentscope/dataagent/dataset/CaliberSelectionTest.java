@@ -487,6 +487,14 @@ class CaliberSelectionTest {
         // 2026-11-28: the period is filtered by the column's raw value (index-friendly).
         assertThat(CaliberQueryGate.check(root, query.apply(List.of(), List.of())))
                 .contains("必须在 filters 中指定 period", "period:eq:20261001");
+        // spec160 §17: with the table's newest day known, no time means its last month.
+        assertThat(
+                        CaliberQueryGate.check(
+                                root,
+                                query.apply(List.of(), List.of()),
+                                gap -> {},
+                                list -> "20261205"))
+                .contains("period:gte:20261106", "period:lte:20261205", "逐日列出", "未指定时间");
         Map<String, Object> old = query.apply(List.of(), List.of());
         old.put("time_dimension", "period:day:2026-10-01,2026-10-02");
         assertThat(CaliberQueryGate.check(root, old))

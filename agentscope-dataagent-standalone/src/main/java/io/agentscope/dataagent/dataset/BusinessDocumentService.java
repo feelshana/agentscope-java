@@ -73,6 +73,49 @@ public class BusinessDocumentService {
     }
 
     /**
+     * spec160: "明细表：`a`" in the opening lines names detail tables; "表类型：明细表" makes every
+     * table the document declares one. A person decides the type; the platform never infers it.
+     */
+    private static final Pattern DETAIL_DECLARED =
+            Pattern.compile("^[\\s>*\\-#]*明细表\\s*[:：](.+)$", Pattern.MULTILINE);
+
+    private static final Pattern DETAIL_TYPE =
+            Pattern.compile(
+                    "^[\\s>*\\-#]*表类型\\s*[:：]\\s*[`*]*明细表[`*]*\\s*[。.]?\\s*$", Pattern.MULTILINE);
+
+    public static List<String> declaredDetails(String text) {
+        if (text == null) return List.of();
+        String head = String.join("\n", text.lines().limit(DECLARATION_LINES).toList());
+        if (DETAIL_TYPE.matcher(head).find()) return declaredModels(text);
+        Set<String> out = new LinkedHashSet<>();
+        var line = DETAIL_DECLARED.matcher(head);
+        while (line.find()) {
+            var quoted = QUOTED.matcher(line.group(1));
+            boolean any = false;
+            while (quoted.find()) {
+                out.add(quoted.group(1));
+                any = true;
+            }
+            if (any) continue;
+            var name = MODEL_NAME.matcher(line.group(1).split("[。；;]", 2)[0]);
+            while (name.find()) out.add(name.group());
+        }
+        return List.copyOf(out);
+    }
+
+    /** spec160: lower-cased models of the given ones that some document declares a detail table. */
+    public static Set<String> detailModels(Path root, java.util.Collection<String> models) {
+        Set<String> out = new LinkedHashSet<>();
+        Path directory = root.resolve(DIRECTORY);
+        for (String name : names(directory))
+            for (String declared : declaredDetails(read(directory.resolve(name))))
+                for (String model : models)
+                    if (declares(declared, model))
+                        out.add(model.toLowerCase(java.util.Locale.ROOT));
+        return out;
+    }
+
+    /**
      * Whether a declared name means this model. An uploaded table's model is named {@code
      * ds_<owner>_<upload>_<original name>}; people write the original name they know (twice a
      * document said "hhweb_video_vip_more_dimension_m" for the "ds_..._" model and got no list).

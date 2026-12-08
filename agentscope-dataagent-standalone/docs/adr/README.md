@@ -8,6 +8,8 @@ ADR 记录"为什么这样做"。规则：
 
 ## 当前有效主线（按主题）
 
+[ADR0161](0161-caliber-kb-detail-tables-and-single-federated-source.md) 口径知识库按表分口径表与明细表：表类型由人在文档中声明；明细表的硬约束写明细声明，平台生成查询入口视图，`run_sql` 只查入口并检查时间、范围与不可相加；多库数据经数据库联邦归为一个连接。
+
 [ADR0159](0159-caliber-deterministic-computation-in-generated-views.md)口径知识库把取数分段、单位换算、跨期聚合、目标比较等确定性计算下沉到平台生成的视图，模型只选口径与讲结论；口径验证在 EXPLAIN 评估后由平台试算真实数据，建模 Agent 仍不查询。
 
 [ADR0158](0158-caliber-hard-constraints-and-wren-rules.md) 口径知识库中，决定取哪一行数的硬约束只写口径清单（编译为 View/Cube、门禁检查）；问题路由、回答要求、说法与术语等软知识写 Wren 原生 `knowledge/rules/` 与 `glossary/`，规则不得写取数条件。模式、只走 Cube、一行一值仍按 [ADR0156](0156-caliber-knowledge-base-mode.md)。
@@ -221,3 +223,4 @@ ADR 记录"为什么这样做"。规则：
 | [0158](0158-caliber-hard-constraints-and-wren-rules.md) | 口径知识库按“硬约束进清单、软知识进 Wren 规则”分工；放开规则写入并加护栏 | 已接受，2026-12-03 | 部分取代 ADR0156 |
 | [0159](0159-caliber-deterministic-computation-in-generated-views.md) | 口径知识库确定性计算下沉到生成的视图；口径验证经 EXPLAIN 评估后试算 | 已接受，2026-12-06；实施 spec159；部分取代 ADR0156、ADR0132、ADR0135 | |
 | [0160](0160-table-sync-target-naming.md) | 同步目标表默认沿用源表名 | 已接受，2026-12-06；对应 spec148 | 部分取代 ADR0152 |
+| [0161](0161-caliber-kb-detail-tables-and-single-federated-source.md) | 口径知识库按表区分口径表与明细表；多库经数据库联邦归为一个连接 | 已接受，2026-12-08；实施 spec160 | 部分取代 ADR0156 |

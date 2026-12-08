@@ -104,6 +104,7 @@ public final class ModelingTurnRules {
               - {name: 口径名, owner: 主体, item: 考核项, role: main 或 deduction, main: 对应主指标口径名, target: 目标原文}   # 逐格照抄，target 照抄目标原文（含单位），role 为 main 时不写 main
             照抄规则：
             - 口径名、取值逐字照抄文档表格，列与层级的对应关系按文档说明；"全部"等汇总值按库中实际字符串写入，"不限"写成 conventions 里的词，平台不为它加条件。
+            - 文档口径表里出现的列（例如多级场景、多级渠道）是口径条件：每行写成一个口径，各列取值写进该口径的 where，这些列不写进 scope 或 fixed_scope；文档给出 N 行口径就写 N 个口径，不合并成一个口径再用范围维度代替。
             - 文档没有写的不补：度量含义、合并方式、缺失的条件都写进 pending，不自行推断；文档里"A 或 B"这类同一列多个取值，文档明确说可以相加时写候选列表并写 combine: sum；文档给出拆分方案时按文档的口径名拆成多个口径；两者都没有时拆成多个口径，口径名写"原口径名-取值"，每个都在 pending 中说明待业务确认合并方式。
             - 文档中用【】标出的待填写内容不是事实：对应项写进 pending（表级的待确认事项，例如范围维度的取值写法或 default 文档没写清，写在 scenario.description 末尾，以"待业务确认："开头；default 没写清时先写汇总值），不要把示意内容当成定义照抄。
             - 写完清单后，把会改变取数结果的待定项（合并方式、范围取值写法、指标定义等）用 request_user_confirmation 一次性提问，每项一个问题，选项照抄文档给出的方案；用户确定后平台会发来答复，由那一轮改清单。文档已写清的不问；本会话此前轮次已经提出的同一事项不再重复提问。
@@ -113,7 +114,35 @@ public final class ModelingTurnRules {
             - 范围的 values 只写文档列出的明细取值；文档没列明细取值时不写 values（只有汇总值的 values 会被拒绝）。
             - 键值类表（一列是指标名、一列是指标值）：每个指标名一个口径，where 写 {指标名列: 指标名}，各指标单位不同时写口径的 unit；文档没列全的指标名不自行补，在 scenario.description 末尾以"待业务确认："注明需要补充的指标。
             - 考核口径表（ADR0159）：每行一个口径，逐格照抄，平台按 value、assess 生成考核结果视图并用 SQL 算完成值、目标和是否达标，你不计算。文档用词按固定对应写：主指标→main，扣分项→deduction（对应主指标一格照抄成 main）；每期独立值→monthly，年内累计值→ytd_cumulative；区间平均→avg，区间求和→sum，取最新一期→latest，任一期达到→any_reach；不低于→">="，不高于→"<="；考核区间“起–止”拆成 window 的 from、to；按账期分段条件“起–止：列=取值”每段一项；换算系数、目标照抄数字（换算系数可写 1/600000 这样的分数），不换算、不改写。考核相关的格子留空或用词不在上面的对应里时，不写 value 或 assess，写进 pending 并提问，不按常识推断；单位与目标一并写进 value.unit 和 assess.target，不再写进 note。
-            不查询任何表数据。最终回复 3–6 行：为哪些表起草了多少个口径、提了哪些待确认问题，并提示到口径页查看。
+            不查询任何表数据。最终回复 3–6 行：为哪些表起草了多少个口径、提了哪些待确认问题；最后一行提示表类型：这些表是口径表，问数只能问清单里的口径指标（文档声明为明细表的表才能查具体内容明细），并提示到口径页查看。
+            """;
+
+    /**
+     * spec160 (ADR0161): a table a person declared a detail table gets a detail declaration
+     * instead of a caliber list; the platform generates its query entry from it.
+     */
+    static final String DETAIL =
+            """
+            明细表（spec160）：文档开头写了“明细表：`表名`”（或“表类型：明细表”，此时文档的全部适用模型都是明细表）的表，不写口径清单，改写明细声明 details/<名称>.yml（名称用小写字母、数字、下划线，通常与模型同名）。表类型由人决定：文档没有这样声明的表照常写口径清单，不要因为文档没有口径条件就改写明细声明，可在最终回复中提示用户“这张表没有口径条件，是否按明细表处理”。明细声明格式（YAML）：
+            model: 模型名
+            entry: 查询入口名（字母、数字、下划线，与模型不同名，例如 play_detail；平台按声明生成同名查询模板，问数只查它）
+            subject: 这张表统计什么（照抄文档，不超过 30 字）
+            description: 补充说明（照抄文档，可省略）
+            fixed: {列: 取值}   # 文档“固定条件”逐格照抄，每列一个取值；平台把它们写进查询入口，这些列不再列进 columns
+            columns: [列, …]   # 文档“使用的列”逐个照抄
+            time: {column: 时间列, format: date、yyyymmdd 或 yyyymm, latest_lag_days: 天数}   # 文档写“最新取前天”时 latest_lag_days 写 2，“取昨天”写 1，没写时写 0
+            grain: [列, …]   # 文档写的“一行代表什么”/粒度
+            scope:   # 文档要求“必须指定或按它分组”的列，每列一项
+              - {column: 列, default: 用户没说时取的值}
+            non_additive: [列, …]   # 文档写明不能相加的指标列
+            routes:   # 文档“选表”中查本表的问法，没有就不写
+              - {ask: [用户问法], note: 说明}
+            取值和列名逐字照抄文档，不凭采样改写；文档没写的项不补，写不全时在最终回复中说明。说法、回答要求、示例查询不写进声明（在用户对话中写规则）。写入后平台立即校验并生成查询入口，校验失败按原因修正后重写。
+            """;
+
+    static final String DETAIL_CHAT =
+            """
+            明细表（spec160）：已有明细声明 details/<名称>.yml 的表，用户要求修改固定条件、必须筛选的范围及默认值、不可相加的列、最新日期取法时只改这份声明，取值只用用户原话，不写进规则；说法、回答要求、示例查询照常写规则（不写“列 = 取值”）。该表还没有声明时不新建。改完提示用户到“口径”页核查并验证。
             """;
 
     /** spec114 / ADR0132: the only turn that proposes modeling changes, from listed questions. */
@@ -209,8 +238,10 @@ public final class ModelingTurnRules {
         if (caliberKb) {
             if (ModelingTurnPurpose.AUTO.equals(purpose)) return CALIBER_KB_AUTO;
             if (ModelingTurnPurpose.DOCUMENT.equals(purpose)) return CALIBER_KB_DOCUMENT;
-            if (ModelingTurnPurpose.CONFIRM.equals(purpose)) return CALIBER_KB_CONFIRM;
-            if (purpose == null) return CALIBER_KB_CHAT + "\n" + CHAT;
+            if (ModelingTurnPurpose.CONFIRM.equals(purpose))
+                return CALIBER_KB_CONFIRM + DETAIL_CHAT;
+            if (ModelingTurnPurpose.CALIBER.equals(purpose)) return CALIBER + DETAIL;
+            if (purpose == null) return CALIBER_KB_CHAT + DETAIL_CHAT + "\n" + CHAT;
             return forPurpose(purpose);
         }
         if (ModelingTurnPurpose.CALIBER.equals(purpose))

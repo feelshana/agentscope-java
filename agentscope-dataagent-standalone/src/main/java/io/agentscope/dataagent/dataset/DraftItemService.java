@@ -102,6 +102,8 @@ public class DraftItemService {
                             out.addAll(bulletItems(path, before, after, sources));
                         else if (path.matches(CaliberList.DIRECTORY + "/[^/]+\\.yml"))
                             out.addAll(caliberItems(root, path, before, after, sources));
+                        else if (DetailDeclaration.isPath(path))
+                            out.add(detailItem(path, before, after, sources));
                     }
                     return out;
                 });
@@ -944,6 +946,34 @@ public class DraftItemService {
                 summary,
                 fields,
                 text,
+                sources,
+                path,
+                false,
+                false);
+    }
+
+    /** spec160: a detail declaration is one item; it is reviewed as a whole on the caliber page. */
+    private static Item detailItem(String path, String before, String after, List<String> sources) {
+        DetailDeclaration.Parsed parsed =
+                DetailDeclaration.parse(path, after == null ? before : after);
+        String subject =
+                parsed.declaration() == null ? path : parsed.declaration().subject() + " 明细声明";
+        String kind = before == null ? "ADDED" : after == null ? "REMOVED" : "CHANGED";
+        String summary =
+                after == null
+                        ? "删除后该表不再作为明细表问数。"
+                        : parsed.declaration() == null
+                                ? "声明有问题：" + String.join("；", parsed.errors())
+                                : DetailDeclaration.summary(parsed.declaration())
+                                        + "。到“口径”页核查并验证后才能发布。";
+        return new Item(
+                "DETAIL:" + path,
+                "CALIBER",
+                kind,
+                subject,
+                summary,
+                List.of(new Field("声明", before, after)),
+                after == null ? before : after,
                 sources,
                 path,
                 false,

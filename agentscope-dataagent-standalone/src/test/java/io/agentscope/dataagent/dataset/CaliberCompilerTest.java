@@ -216,7 +216,8 @@ class CaliberCompilerTest {
                 "name: vip_scale_caliber\nstatement: SELECT 1\n");
         write("calibers/vip_m.yml", LIST);
 
-        assertThat(CaliberCompiler.sync(root)).anyMatch(i -> i.message().contains("不是由口径清单生成"));
+        assertThat(CaliberCompiler.sync(root))
+                .anyMatch(i -> i.message().contains("不是由口径清单或明细声明生成"));
         assertThat(Files.readString(root.resolve("views/vip_scale_caliber/metadata.yml")))
                 .contains("SELECT 1");
     }

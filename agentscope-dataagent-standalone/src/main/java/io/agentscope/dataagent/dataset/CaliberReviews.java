@@ -168,6 +168,21 @@ public final class CaliberReviews {
             CaliberList.Parsed parsed = CaliberList.parse(e.getKey(), e.getValue());
             if (parsed.ok()) covered.add(parsed.list().model().toLowerCase(java.util.Locale.ROOT));
         }
+        // spec160 (ADR0161): a detail table is covered by its declaration; a table cannot be
+        // both, and the knowledge base keeps at least one caliber table.
+        Set<String> detail = DetailDeclaration.declaredModels(root);
+        List<MdlIssue> typeIssues = new ArrayList<>();
+        for (String model : detail)
+            if (covered.contains(model))
+                typeIssues.add(
+                        new MdlIssue(
+                                "error",
+                                "表 " + model + " 同时有口径清单和明细声明，只能保留一种：删除不用的那份后再发布",
+                                "calibers-blocked"));
+        if (!detail.isEmpty() && covered.isEmpty())
+            typeIssues.add(
+                    new MdlIssue("error", "口径问数知识库至少要有一张口径表；只有明细表时请改建普通问数知识库", "calibers-blocked"));
+        covered.addAll(detail);
         List<String> missing = new ArrayList<>();
         List<String> all = new ArrayList<>();
         Path models = root.resolve("models");
@@ -184,7 +199,7 @@ public final class CaliberReviews {
                 return List.of(
                         new MdlIssue("error", "读取模型目录失败：" + e.getMessage(), "calibers-blocked"));
             }
-        if (missing.isEmpty()) return List.of();
+        if (missing.isEmpty()) return typeIssues;
         StringBuilder hint = new StringBuilder();
         BusinessDocumentService.unmatchedDeclarations(root, all)
                 .forEach(
@@ -194,14 +209,15 @@ public final class CaliberReviews {
                                         .append("》写的适用模型 ")
                                         .append(String.join("、", names))
                                         .append(" 不是本知识库的表，请改成上面列出的表名后重新上传。"));
-        return List.of(
+        typeIssues.add(
                 new MdlIssue(
                         "error",
-                        "口径问数知识库的每张表都要有口径清单，"
+                        "口径问数知识库的每张表都要有口径清单或明细声明，"
                                 + String.join("、", missing)
-                                + " 还没有。上传开头写明“适用模型：表名”的业务文档后，建模页会自动起草；不需要的表请移出知识库。"
+                                + " 还没有。上传开头写明“适用模型：表名”的业务文档后，建模页会自动起草（明细表在文档中另写“明细表：`表名`”）；不需要的表请移出知识库。"
                                 + hint,
                         "calibers-blocked"));
+        return typeIssues;
     }
 
     public static boolean scenarioReviewed(ListReview review, CaliberList list) {
@@ -291,6 +307,7 @@ public final class CaliberReviews {
                                         + (before == null ? "，该表暂按基础语义模型问数" : "，问数继续使用已发布的口径"),
                                 "calibers-held"));
             }
+            issues.addAll(stageDetails(reviews, staging, published, blockIncomplete));
             for (String cube : unreviewedCubes(staging)) {
                 deleteDir(staging.resolve(cube));
                 issues.add(
@@ -303,6 +320,60 @@ public final class CaliberReviews {
         // The selection rules must describe the lists that actually ship.
         CaliberCompiler.writeRules(staging);
         CaliberCompiler.writeAssessment(staging);
+        return issues;
+    }
+
+    /**
+     * spec160: a detail declaration ships only when a person reviewed and verified it; otherwise
+     * it is held back like a caliber list (its published version and entry View stay).
+     */
+    private static List<MdlIssue> stageDetails(
+            Map<String, ListReview> reviews, Path staging, Path published, boolean blockIncomplete)
+            throws IOException {
+        List<MdlIssue> issues = new ArrayList<>();
+        Set<String> paths = new LinkedHashSet<>(DetailDeclaration.declarations(staging).keySet());
+        paths.addAll(DetailDeclaration.declarations(published).keySet());
+        for (String path : paths) {
+            Path draftFile = staging.resolve(path);
+            Path publishedFile = published.resolve(path);
+            String now =
+                    Files.isRegularFile(draftFile)
+                            ? Files.readString(draftFile, StandardCharsets.UTF_8)
+                            : null;
+            String before =
+                    Files.isRegularFile(publishedFile)
+                            ? Files.readString(publishedFile, StandardCharsets.UTF_8)
+                            : null;
+            if (now != null && now.equals(before)) continue;
+            if (now == null) {
+                issues.add(
+                        new MdlIssue("warning", "明细声明 " + path + " 已删除，本次发布后不再提供该明细表", "calibers"));
+                continue;
+            }
+            String status = DetailDeclaration.status(reviews.get(path), now);
+            if (PASSED.equals(status) && DetailDeclaration.parse(path, now).ok()) continue;
+            holdBack(staging, published, path, now, before);
+            String why =
+                    REVIEW_PENDING.equals(status)
+                            ? "待核查"
+                            : VERIFY_PENDING.equals(status)
+                                    ? "待验证"
+                                    : PROBLEM.equals(status) ? "验证有问题" : "声明有错误";
+            issues.add(
+                    blockIncomplete
+                            ? new MdlIssue(
+                                    "error",
+                                    "明细声明 "
+                                            + path
+                                            + " 还未核查并验证通过（"
+                                            + why
+                                            + "），请到“口径”页补完后再发布；不需要这张明细表时删除声明再发布",
+                                    "calibers-blocked")
+                            : new MdlIssue(
+                                    "warning",
+                                    "明细声明 " + path + " 有未核查或未通过验证的改动，本次未发布这些改动",
+                                    "calibers-held"));
+        }
         return issues;
     }
 

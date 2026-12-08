@@ -1,5 +1,5 @@
 import type { CaliberTable } from '../../api/calibers';
-import { caliberStage, nextStep, publishCheck, publishedText, selectionDirectory, stageCounts, stepProgress } from './caliberPresentation';
+import { caliberStage, nextStep, publishCheck, publishedText, selectionDirectory, stageCounts, stepProgress, tableTypeSummary } from './caliberPresentation';
 import type { CaliberAction, CaliberStage } from './caliberPresentation';
 import RecommendedQuestionSetting from './RecommendedQuestionSetting';
 
@@ -23,6 +23,7 @@ export default function CaliberOverview({ groupId, tables, assistantIdle, manual
 }) {
   const counts = stageCounts(tables);
   const directory = selectionDirectory(tables);
+  const types = tableTypeSummary(tables);
   const blocking = publishCheck(tables).blocking.length;
   const allPublished = tables.length > 0 && tables.every(t => t.published === 'CURRENT');
   const primaryCheck = blocking === 0 && !allPublished;
@@ -48,6 +49,7 @@ export default function CaliberOverview({ groupId, tables, assistantIdle, manual
         </div>)}
         <span className="cw-stats-note">共 {tables.length} 张表 · 全部核对并验证通过后可发布</span>
       </div>
+      <TableTypes types={types} />
       <div className="cw-overview-body">
         <section className="cw-cards" aria-label="口径清单">
           {[...tables].sort((a, b) => ORDER[caliberStage(a)] - ORDER[caliberStage(b)]).map(t => <TableCard key={t.model} table={t} assistantIdle={assistantIdle}
@@ -75,6 +77,22 @@ export default function CaliberOverview({ groupId, tables, assistantIdle, manual
   </div>;
 }
 
+/** spec160 §17: which tables answer only their calibers and which can be queried in detail. */
+function TableTypes({ types }: { types: ReturnType<typeof tableTypeSummary> }) {
+  if (types.caliber.length + types.detail.length === 0) return null;
+  return <section className="da-card cw-types" aria-label="表类型">
+    <strong>表类型</strong>
+    <ul className="cw-types-list">
+      {types.caliber.length > 0 && <li><span className="mo-pill">口径表 {types.caliber.length} 张</span>只能问清单里的口径指标，问到清单外的口径会先请用户确认：
+        {types.caliber.map(c => `${c.title}（${c.count} 个口径${c.examples.length ? `，如 ${c.examples.join('、')}` : ''}）`).join('；')}</li>}
+      {types.detail.length > 0 && <li><span className="mo-pill">明细表 {types.detail.length} 张</span>可以按具体内容查询和排名，须带日期和必须筛选的范围：
+        {types.detail.map(d => `${d.title}${d.entry ? `（查询入口 ${d.entry}）` : ''}`).join('；')}</li>}
+      {types.undrafted.length > 0 && <li><span className="mo-pill mo-amber">未起草 {types.undrafted.length} 张</span>{types.undrafted.join('、')}</li>}
+    </ul>
+    <p className="da-small">表类型由业务文档开头的“明细表：`表名`”决定，没有这样声明的表都按口径表处理；要改类型就改文档后重新上传。</p>
+  </section>;
+}
+
 function TableCard({ table: t, assistantIdle, releaseBlocked, onGo }: {
   table: CaliberTable; assistantIdle: boolean; releaseBlocked: boolean; onGo: (model: string, step: CaliberAction) => void;
 }) {
@@ -85,7 +103,7 @@ function TableCard({ table: t, assistantIdle, releaseBlocked, onGo }: {
   const s = t.scenario;
   const showModelChip = !!t.subject && t.subject !== t.model && s?.audience?.name !== t.model && s?.business?.name !== t.model;
   const steps: { id: CaliberStage; name: string; detail: string }[] = [
-    { id: 'draft', name: '起草', detail: t.status === 'NO_DOCUMENT' ? '缺业务文档' : !t.listPath ? '还没有清单' : t.status === 'OUTDATED' ? '文档有更新' : t.errors.length ? '清单有错误' : `${t.rows.length} 个口径` },
+    { id: 'draft', name: '起草', detail: t.status === 'NO_DOCUMENT' ? '缺业务文档' : !t.listPath ? (t.kind === 'DETAIL' ? '还没有明细声明' : '还没有清单') : t.status === 'OUTDATED' ? '文档有更新' : t.errors.length ? (t.kind === 'DETAIL' ? '声明有错误' : '清单有错误') : t.kind === 'DETAIL' ? `入口 ${t.viewName ?? ''}` : `${t.rows.length} 个口径` },
     { id: 'review', name: '核对', detail: `${p.reviewed} / ${p.reviewTotal} 已核对${t.scenario ? '（含表说明）' : ''}` },
     { id: 'verify', name: '验证', detail: p.problems ? `${p.passed} 符合 · ${p.problems} 不符合` : `${p.passed} / ${p.verifyTotal} 符合` },
     { id: 'ready', name: '发布', detail: stage === 'ready' ? (t.published === 'CURRENT' ? '已发布' : releaseBlocked ? '待统一发布' : '可发布') : '未就绪' },
@@ -96,6 +114,7 @@ function TableCard({ table: t, assistantIdle, releaseBlocked, onGo }: {
       <div className="mo-grow">
         <div className="cw-card-title"><strong>{t.subject ?? t.model}</strong>
           {s && <span className="mo-pill">{s.business?.name ?? '业务未写'} · {s.audience?.name ?? '统计对象未写'}</span>}
+          {t.kind === 'DETAIL' && <span className="mo-pill" title="明细表：问数对查询入口写 SQL，固定条件已写进入口">明细表</span>}
           {t.status === 'OUTDATED' && <span className="mo-pill mo-amber">文档有更新</span>}
           {t.status === 'NO_DOCUMENT' && <span className="mo-pill mo-amber">缺业务文档</span>}
           {p.problems > 0 && <span className="mo-pill cw-pill-problem">{p.problems} 个不符合</span>}</div>

@@ -133,6 +133,7 @@ export default function CaliberReview({ groupId, table, item, assistantIdle, onI
 
   const ask = () => {
     if (!current) return;
+    if (table.kind === 'DETAIL') { onAsk(`请修改模型 ${table.model} 的明细声明 ${table.listPath ?? ''}：`); return; }
     const subject = current.id === SCENARIO_ITEM ? '表说明' : `口径「${current.id}」`;
     onAsk(`请修改模型 ${table.model} 的口径清单 ${table.listPath ?? ''} 中的${subject}：`);
   };
@@ -149,8 +150,8 @@ export default function CaliberReview({ groupId, table, item, assistantIdle, onI
         aria-pressed={docOpen} title="切换右侧业务文档原文高亮溯源（快捷键 D）" onClick={() => setDocOpen(v => !v)}>
         原文溯源</button> : undefined} />
     {error && <div role="alert" className="da-alert da-alert-error">{error}</div>}
-    {!table.listPath ? <div className="da-card sm-empty">还没有口径清单。
-      <button type="button" className="da-btn da-btn-primary" disabled={!assistantIdle} onClick={onDraft}>起草口径清单</button></div>
+    {!table.listPath ? <div className="da-card sm-empty">{table.kind === 'DETAIL' ? '还没有明细声明。' : '还没有口径清单。'}
+      <button type="button" className="da-btn da-btn-primary" disabled={!assistantIdle} onClick={onDraft}>{table.kind === 'DETAIL' ? '起草明细声明' : '起草口径清单'}</button></div>
     : <div className="cw-review" data-doc-open={docOpen && !!activeDoc || undefined}>
       <aside className="cw-queue" aria-label="口径队列">
         <div className="cw-filters" role="tablist" aria-label="筛选">
@@ -178,14 +179,15 @@ export default function CaliberReview({ groupId, table, item, assistantIdle, onI
         <div className="cw-detail-body">
           {table.status === 'OUTDATED' && <p className="da-alert">文档{table.changedDocuments.map(d => `《${d}》`).join('、')}在上次起草后有变化。
             <button type="button" className="sm-text-link" disabled={!assistantIdle} onClick={onDraft}>按文档更新</button></p>}
-          {table.errors.length > 0 && <div role="alert" className="da-alert da-alert-error">口径清单有问题：{table.errors.join('；')}</div>}
+          {table.errors.length > 0 && <div role="alert" className="da-alert da-alert-error">{table.kind === 'DETAIL' ? '明细声明' : '口径清单'}有问题：{table.errors.join('；')}</div>}
           {table.ruleWarnings.map(w => <div key={w} className="da-alert">{w}</div>)}
           {!current ? <p className="da-small">清单中还没有口径。</p>
             : current.id === SCENARIO_ITEM ? <ScenarioDetail table={table} state={current.state} />
             : row && isEditing ? <CaliberRowForm key={row.name} groupId={groupId} table={table} row={row} onCancel={() => setEditing(null)}
               onSaved={next => { setEditing(null); onReplace(next); }} />
-            : row && <RowDetail row={row} state={current.state} position={`第 ${index + 1} / ${all.length} 项`} conflict={conflict} />}
-          {(table.viewYaml || table.cubeYaml) && <details className="cw-generated"><summary className="da-small">查看生成的查询模板与指标（只读，修改请改口径清单）</summary>
+            : row && <RowDetail row={row} state={current.state} position={`第 ${index + 1} / ${all.length} 项`} conflict={conflict} detail={table.kind === 'DETAIL'} />}
+          {(table.viewYaml || table.cubeYaml) && <details className="cw-generated"><summary className="da-small">{table.kind === 'DETAIL'
+            ? `查看生成的查询入口 ${table.viewName ?? ''}（只读，修改请改明细声明）` : '查看生成的查询模板与指标（只读，修改请改口径清单）'}</summary>
             {table.cubeYaml && <pre className="cw-sql">{table.cubeYaml}</pre>}
             {table.viewYaml && <pre className="cw-sql">{table.viewYaml}</pre>}
           </details>}
@@ -195,7 +197,7 @@ export default function CaliberReview({ groupId, table, item, assistantIdle, onI
           <span className="mo-grow" />
           {current?.state === 'problem' && <button type="button" className="da-btn" onClick={onVerify}>重新验证</button>}
           <button type="button" className="da-btn" disabled={!current || !assistantIdle} title={!assistantIdle ? '助手正在工作' : undefined} onClick={ask}>让助手改这一条…</button>
-          {row && <button type="button" className="da-btn" disabled={!!conflict || !assistantIdle}
+          {row && table.kind !== 'DETAIL' && <button type="button" className="da-btn" disabled={!!conflict || !assistantIdle}
             title={conflict ? '先选择保留哪个版本' : !assistantIdle ? '助手正在工作，完成后再编辑' : undefined}
             onClick={() => setEditing(row.name)}>编辑</button>}
           {reviewedAll && current?.state === 'done' && progress.passed === progress.verifyTotal
@@ -293,13 +295,15 @@ function DocumentProvenancePane({ documents, activeDoc, onSelectDoc, entry, need
   </aside>;
 }
 
-function RowDetail({ row, state, position, conflict }: {
+function RowDetail({ row, state, position, conflict, detail }: {
   row: CaliberRow; state: QueueState; position: string; conflict: CaliberTable['conflicts'][number] | null;
+  /** spec160: the row is a detail declaration: fixed conditions, then its constraints. */
+  detail?: boolean;
 }) {
   const synonyms = row.synonyms.filter(s => s !== row.name);
   const source = row.source?.kind === 'document' ? `文档《${row.source.document ?? ''}》` : row.source?.kind === 'chat' ? '对话' : row.source?.kind === 'edit' ? '手工编辑' : '—';
   const lines = conditionLines(row);
-  const showConditionText = !!row.condition && !isRedundantConditionText(row.condition, lines);
+  const showConditionText = !detail && !!row.condition && !isRedundantConditionText(row.condition, lines);
   const issuesFor = (columnGroup: string) => {
     const cols = new Set(columnGroup.split('、').map(c => c.trim().toLowerCase()));
     return row.valueIssues.filter(issue => cols.has(issue.column.toLowerCase()));
@@ -313,8 +317,8 @@ function RowDetail({ row, state, position, conflict }: {
     {conflict && <div className="da-alert" role="status">这个口径此前由人修改过，文档{conflict.document ? `《${conflict.document}》` : ''}中的版本不同，未覆盖。
       选择保留哪个版本后才能核对：让助手按文档版本更新，或保留当前版本。
       {conflict.proposed && <pre className="cw-sql">{JSON.stringify(conflict.proposed, null, 2)}</pre>}</div>}
-    <section className="cw-block" aria-label="取数条件">
-      <h3>取数条件</h3>
+    <section className="cw-block" aria-label={detail ? '固定条件' : '取数条件'}>
+      <h3>{detail ? '固定条件（写进查询入口）' : '取数条件'}</h3>
       {showConditionText && <p className="cw-condition-text">{row.condition}</p>}
       <dl className="cw-conditions">{lines.map(line => {
         const lineIssues = issuesFor(line.column);
@@ -332,9 +336,10 @@ function RowDetail({ row, state, position, conflict }: {
         </div>;
       })}</dl>
       {row.combine && <p className="da-small">合并方式：{row.combine === 'sum' ? '按条件合并后在一行内统计' : row.combine}</p>}
-      <p className="da-small">统计结果表：一个结果只取一行，不同口径之间不相加。</p>
+      <p className="da-small">{detail ? '明细表：问数只对查询入口写 SQL，平台检查时间条件、必须筛选的范围和不可相加的列。' : '统计结果表：一个结果只取一行，不同口径之间不相加。'}</p>
     </section>
-    {row.note && <section className="cw-block"><h3>说明</h3><p>{row.note}</p></section>}
+    {detail && <section className="cw-block"><h3>查询约束</h3><p>{row.condition}</p></section>}
+    {row.note && <section className="cw-block"><h3>说明</h3><p style={{ whiteSpace: 'pre-line' }}>{row.note}</p></section>}
     {row.pending && <section className="cw-block cw-block-warn"><h3>待业务确认</h3><p>{row.pending}</p></section>}
     {row.valueIssues.length > 0 && <p className="cw-hint" aria-label="取值检查">
       取值检查提示：以上标注的取值在当前数据中暂未出现，可能因样本不全导致；口径以业务文档为准，不影响核对与发布。</p>}

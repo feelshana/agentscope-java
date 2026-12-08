@@ -271,3 +271,16 @@ test('a caliber knowledge base offers question routes and terms, keeping section
   assert.equal(generatedRulesText('# 口径指标\n\n<!-- 由平台生成 -->\n\n## 通用规则\n\n- 先看问题路由'), '## 通用规则\n\n- 先看问题路由');
   assert.match(generatedRulesText('# 口径指标\n\n## Canonical tables\n\n| 业务 |'), /^## 选表总表/);
 });
+
+test('the overview says which tables answer only their calibers and which are detail tables (spec160 §17)', async () => {
+  const { tableTypeSummary } = await import('../src/components/modeling/caliberPresentation.ts');
+  const row = (name) => ({ name, group: null, condition: '', where: {}, synonyms: [], note: null, pending: null, combine: null, source: null, valueIssues: [] });
+  const summary = tableTypeSummary([
+    table({ model: 'active', subject: '活跃', listPath: 'calibers/active.yml', rows: [row('咪咕视频APP'), row('全场景'), row('小屏'), row('大屏')] }),
+    table({ model: 'rpt', subject: '内容播放', listPath: 'details/play.yml', kind: 'DETAIL', viewName: 'play_detail', rows: [] }),
+    table({ model: 'vip', subject: null, listPath: null }),
+  ]);
+  assert.deepEqual(summary.caliber, [{ model: 'active', title: '活跃', count: 4, examples: ['咪咕视频APP', '全场景', '小屏'] }]);
+  assert.deepEqual(summary.detail, [{ model: 'rpt', title: '内容播放', entry: 'play_detail' }]);
+  assert.deepEqual(summary.undrafted, ['vip']);
+});

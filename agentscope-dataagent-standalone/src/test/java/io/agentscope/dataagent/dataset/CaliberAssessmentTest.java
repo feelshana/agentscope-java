@@ -339,7 +339,7 @@ class CaliberAssessmentTest {
                                     "a_window_periods",
                                     "a_last_period",
                                     "a_completion",
-                                    "a_role",
+                                    "a_item_role",
                                     "a_main",
                                     "a_main_group",
                                     "a_target_text",
@@ -354,13 +354,13 @@ class CaliberAssessmentTest {
             assertThat(rows.get("爆款数量").get("a_main_group")).isEqualTo("付费活跃");
             assertThat(rows.get("爆款数量").get("a_target_text")).isEqualTo("5部");
             assertThat(rows.get("爆款数量").get("a_actual")).isNull();
-            assertThat(rows.get("创新功能").get("a_role")).isEqualTo("主指标");
+            assertThat(rows.get("创新功能").get("a_item_role")).isEqualTo("主指标");
             assertThat(rows.get("彩铃功能").get("a_main_group")).isEqualTo("创新功能");
             assertThat(rows.get("彩铃功能").get("a_method")).isEqualTo("不由平台统计（线下填报）");
             assertThat(rows.get("付费活跃").get("a_target_text")).isEqualTo("9万户");
             // avg over Q4 with two of three months in: 10 万户 against >= 9.
             assertRow(rows.get("付费活跃"), "10", "进行中·暂达标", 2, 2, 3);
-            assertThat(rows.get("付费活跃").get("a_role")).isEqualTo("主指标");
+            assertThat(rows.get("付费活跃").get("a_item_role")).isEqualTo("主指标");
             assertRow(rows.get("播时用户"), "20", "进行中·暂未达标", 2, 2, 3);
             assertThat(rows.get("播时用户").get("a_main")).isEqualTo("付费活跃");
             // A deduction is grouped under its main; a main is its own group.

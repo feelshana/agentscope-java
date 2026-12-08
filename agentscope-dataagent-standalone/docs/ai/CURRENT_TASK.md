@@ -1,25 +1,21 @@
-# 当前任务 · 口径考核视图（spec159 / ADR0159，已确认，P0 MySQL 部分、P1、P3 完成）
+# 当前任务 · 口径知识库支持明细表（spec160 / ADR0161，已确认，本地实现完成，未提交）
 
-2026-12-06 考核指标问数验收（[报告](../test-reports/20261206-kpi-caliber-qa.md)）暴露了几类错误：单位、达标方向、季度/年度聚合，以及按账期变化的取数条件。用户确定方向：凡能由 SQL 确定算出的都下沉到平台生成的视图，模型只选口径、讲结论；验证可读数据，但先做 EXPLAIN 评估。
+目标：活跃（口径表）与内容播放（明细表）放在同一个口径问数知识库，活跃变化后可下钻到播放。用户 2026-12-08 确认 spec160 / ADR0161 并要求实现。
 
 ## 状态
 
-- [spec159](../specs/159-caliber-assessment-views.md) / [ADR0159](../adr/0159-caliber-deterministic-computation-in-generated-views.md) 已确认（ADR0156/0132/0135 状态行已标注部分取代）。P0 的 MySQL 部分完成，结论写入 spec 第 3 节，实验文件在 `docs/test-reports/artifacts/20261206-spec159-p0/`；Doris 待环境。P1 完成（`CaliberList` 新字段、`CaliberCompiler` 分段与换算、`CaliberAssessment` 考核视图与 Cube、`CaliberQueryGate` 门禁与回执），结论写在 spec 第 7 节后。P3 完成：考核文档模板与三份样例（`docs/samples/caliber-assessment/`）、起草规则与照抄校验支持新字段、修复模型文件被整份写成字符串的问题；本机新建知识库“P3考核文档验收2”（`7ed7ce7e…`）按新文档自动起草，68 个考核口径逐格一致；经用户授权核查、验证并发布 v1，问数验收第 1–4、6 条正确（[报告](../test-reports/20261206-spec159-p3-qa.md)），会员表 2 张确认卡跳过、待用户答复。下一步 P2。
-- 用户问数库（2026-12-06）：“咪咕考核会员活跃”（`8a1f6149…`，口径问数，已发布 v1，经用户授权代为核查验证）。7 张表：5 张考核表 + 用户新给建表语句的会员日表 `hhweb_video_vip_more_dimension_d`、活跃日表 `sync_hhweb_user_active_scene_index_2022_d`（`hhweb` 库，数据 20261204–05；咪咕数媒只有 1204）。文档：考核用 `docs/samples/caliber-assessment/咪咕26年考核指标.md`，会员、活跃用用户在 `E:\总部常规性分析` 写的两份（会员第 2 节经用户同意按建表注释改为当日值并补 6 个 `_mtd` 列）。跳过 1 张确认卡（202612 互娱产品字段），待用户答复。
-- 问数日志修正（2026-12-06，已提交）：考核状态改“已达标”、新增“平台无数据”、`main_group` 归组与 `offline` 线下考核项；优化后的三份文档已放 `E:\总部常规性分析`（考核文档第 4 节改为与主指标绑定的线下项表）。本机库 8a1f6149 尚未按新文档重新起草发布；线下项常量行已在草稿副本经 Wren 0.18 dry-plan + MySQL 执行验证（与主指标同组、平台无数据、目标原文）。已重新发布 v3，问数复验通过；之后按新文档重新起草（补线下项、写回规则修复“文档有更新”卡住），发布 v4，会员、活跃、考核问数复验通过，提交并推送。
-- 验收样本：本机 `hhweb` 的 5 张考核表、活跃表、会员表；旧库 `7c1be5d8…`（已发布 v1，旧文档）保持不变；新库 `7ed7ce7e…` 用新文档起草；`590a8105…`（P3考核文档验收）是修复前的失败尝试，可删除。
-- 已随 v4 验收一并提交的改动：spec158 A、C（口径改动进建模结果、口径卡与数字溯源），文本指标列 CAST，口径库提示调整，spec159 P1、P3，数字溯源读行内单位列并放过表格裸数字。
+- 已实现（未提交）：`DetailDeclaration`（`details/<名称>.yml` 解析、校验、入口视图语句、示例 SQL）、`DetailQueryGate`（口径库 `run_sql` 只放行已发布明细入口，检查时间、范围、不可相加列）、`CaliberCompiler` 生成入口视图与“明细表”规则小节、`CaliberReviews` 覆盖与暂扣、`CaliberService` 明细项核查/验证/判定、`BusinessDocumentService#declaredDetails`、写面与轮次规则、口径页“明细表”展示。
+- 与 spec 原设计的差异（spec 第 15 节）：入口是生成视图而非 ref_sql；起草在口径轮；无页面类型切换，表类型只认文档开头声明；明细表暂无“文档有更新”检测和取值提示。
+- 文档：ADR0161 已接受，ADR0156 状态行标部分取代，AGENTS.md、ARCHITECTURE 14.7、spec 索引已同步。
+- 验证：相关后端类、前端 `calibers` / `modeling-history` 36 项、`npm run build`、DocsConsistencyTest 通过；单元通道中 28 个错误均为本机 JDK HttpClient 无法建立回环连接（模型 HTTP、联网搜索、共享数据源等类），与本改动无关。
+- Doris P0 本地验收通过（`docs/test-reports/20261208-spec160-doris-p0.md`）：Doris 2.1.11 视图带列注释可选表，真实 LLM 起草清单与明细声明，发布 v1，活跃/会员/考核/播放归因问答和 run_sql 门禁均通过。为兼容 Doris，考核视图 `role` 列改名 `item_role`，线下行去掉整数 CAST。
+- 未验证：MySQL 补数后 Doris 即时可见；明细门禁的真实对话拒绝。
+- 第二轮（spec160 §17）已实现并本地验收：表类型提示、口径表缺时间默认最近一个月（`CaliberQueryGate#defaultPeriod` + `CaliberLatestPeriods`）、考核状态计数、四张分类播放表建为口径表（场景 27 口径）、两步归因；起草规则补“口径表列写进 where 不作范围”。报告第 6 节。
 
 ## 待办
 
-- spec159 P2：问题验证试算（EXPLAIN 评估、只读执行、页面展示）与 `caliber.verify.*` 配置；Doris 验证。之后 P4 前端考核表格与问题集回归。
-- 缺陷单独修：同一维度多个 `eq` 过滤直接报错；数字溯源增加 10² 倍检查、抓不到小的转写错误（16.98→16.96）；问数输入框预填推荐问题导致拼接；**字段整理把 `period_id`、`province_name` 等标为“关联”并默认不纳入（第二次出现，需改代码）**；活跃清单把多产品写成一个业务加别名。
-- 业务待确认：科创累计类指标取最新值、健身精品无数据、互娱产品字段改名月份。
-- ADR0158 后续：收紧 `wren://mdl` 整份注入；Cube 问答记忆。
-- 66 按新 requirements 重装 Wren 并回归。
-- 本机启动：JVM 需 `-Djdk.net.unixdomain.tmpdir=E:/jdk-tmp -Dfile.encoding=UTF-8`；Docker 沙箱在本机因 Windows 容器不支持只读模式无法启动。
-
-## 2026-12-07 · 同步任务命名与操作
-
-- [ADR0160](../adr/0160-table-sync-target-naming.md) 对应新任务默认同名和现有任务兼容。同步配置可回看，列表支持搜索和状态筛选，失败记录可带入补跑。
-- 当前开发分支已通过完整构建；在本机 5173 和 MySQL 验证首次同步、空结果保护和补跑。
+- 用户决定是否提交；是否按“固定条件写在 Doris 视图、平台只认声明+白名单”精简明细声明（用户未确认）。
+- 本机 Doris：`E:\doris`，WSL `Ubuntu-22.04`（`C:\wsl-probe\ext4.vhdx`），脚本在 `E:\doris\scripts`。
+- 播放归因手工试算发现：rpt 内容表是 top50 样本、`pid=600999` “未知”占比大、`idx_vv` 与 `vv` 口径不同、各表日期格式不同，需写进播放文档。
+- 沿用待办：spec159 P2 问题验证试算；字段整理把 `period_id` 等标为“关联”（第二次出现，需改代码）；同一维度多个 `eq` 过滤报错；业务待确认项（科创累计、健身精品、互娱产品字段）。
+- 本机启动：JVM 需 `-Djdk.net.unixdomain.tmpdir=E:/jdk-tmp -Dfile.encoding=UTF-8`。

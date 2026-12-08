@@ -114,11 +114,16 @@ public class DataSourceIntrospector {
         return out;
     }
 
+    /**
+     * spec160: plain views are listed beside base tables, so a source that federates other
+     * databases through views (Doris over a JDBC catalog) offers them for modeling.
+     */
+    static final String[] TABLE_TYPES = {"TABLE", "VIEW"};
+
     public List<TableInfo> listTables(ExternalDataSourceEntity ds, String schema) {
         List<TableInfo> out = new ArrayList<>();
         try (Connection c = open(ds);
-                ResultSet rs =
-                        c.getMetaData().getTables(schema, schema, "%", new String[] {"TABLE"})) {
+                ResultSet rs = c.getMetaData().getTables(schema, schema, "%", TABLE_TYPES)) {
             while (rs.next()) {
                 String remarks = rs.getString("REMARKS");
                 out.add(
@@ -174,8 +179,7 @@ public class DataSourceIntrospector {
     /** Retrieve the table-level COMMENT (REMARKS) if the database provides one. */
     public String getTableComment(ExternalDataSourceEntity ds, String schema, String table) {
         try (Connection c = open(ds);
-                ResultSet rs =
-                        c.getMetaData().getTables(schema, schema, table, new String[] {"TABLE"})) {
+                ResultSet rs = c.getMetaData().getTables(schema, schema, table, TABLE_TYPES)) {
             if (rs.next()) {
                 String remarks = rs.getString("REMARKS");
                 return (remarks == null || remarks.isBlank()) ? null : remarks;

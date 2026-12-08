@@ -101,6 +101,8 @@ export interface CaliberTable {
   /** spec157: rule lines spelling out row conditions (blocking) and unknown quoted names (hint); knowledge-base wide. */
   ruleConditions?: string[];
   ruleReferences?: string[];
+  /** spec160: DETAIL tables carry a detail declaration (listPath details/…) reviewed as one item. */
+  kind?: 'CALIBER' | 'DETAIL';
 }
 
 const inFlightCalibers = new Map<string, Promise<CaliberTable[]>>();

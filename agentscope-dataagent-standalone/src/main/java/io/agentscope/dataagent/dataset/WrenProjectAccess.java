@@ -41,7 +41,8 @@ public final class WrenProjectAccess {
                     "raw",
                     "target",
                     "wren_project.yml",
-                    CaliberList.DIRECTORY);
+                    CaliberList.DIRECTORY,
+                    DetailDeclaration.DIRECTORY);
     private final DatasetGroupService groups;
     private final MdlWorkspaceService workspace;
     private final DatasetKnowledgeRepository knowledge;
@@ -277,9 +278,27 @@ public final class WrenProjectAccess {
         if (write) {
             // spec149: generated caliber Views and Cubes change only through their list.
             if (openView && CaliberCompiler.isGeneratedPath(project.root(), relative)) {
-                throw new DatasetException("这是由口径清单生成的查询模板，不能直接修改；请修改 calibers/ 下对应的口径清单。", 403);
+                throw new DatasetException(
+                        "这是由口径清单或明细声明生成的查询模板，不能直接修改；请修改 calibers/ 下的口径清单或 details/ 下的明细声明。", 403);
             }
             String lowerPath = relative.toLowerCase(Locale.ROOT);
+            // spec160 (ADR0161): a detail declaration is written like a caliber list: drafted
+            // from documents in the caliber turn, edited in chat only when it exists.
+            boolean detailFile = first.equals(DetailDeclaration.DIRECTORY);
+            if (detailFile) {
+                if (!project.caliberKb())
+                    throw new DatasetException("这是普通问数知识库，不使用明细声明：明细表直接按模型问数。", 403);
+                if (!project.caliberTurn()
+                        && !(project.chatTurn() && Files.isRegularFile(resolved)))
+                    throw new DatasetException(
+                            project.chatTurn()
+                                    ? "这张表还没有明细声明，对话中不能新建。明细声明按业务文档起草：文档开头写明“适用模型”和“明细表：`表名`”后，页面会自动起草。"
+                                    : "明细声明只在起草口径清单（含明细声明）或用户对话的轮次中修改。",
+                            403);
+                if (!lowerPath.matches("details/[a-z0-9_-]{1,64}\\.yml"))
+                    throw new DatasetException(
+                            "明细声明只能写 details/<名称>.yml（名称用小写字母、数字、下划线），不要创建子目录或其他文件。", 403);
+            }
             boolean caliberFile = first.equals(CaliberList.DIRECTORY);
             // spec149 P7-2 (ADR0156): only a caliber knowledge base keeps caliber lists.
             if (caliberFile && !project.caliberKb())
@@ -301,8 +320,9 @@ public final class WrenProjectAccess {
             }
             // The caliber turn drafts lists and may rewrite rules that duplicate them, nothing
             // else.
-            if (project.caliberTurn() && !caliberFile) {
-                throw new DatasetException("本轮只起草口径清单：只能写 calibers/<名称>.yml。", 403);
+            if (project.caliberTurn() && !caliberFile && !detailFile) {
+                throw new DatasetException(
+                        "本轮只起草口径清单或明细声明：只能写 calibers/<名称>.yml 或 details/<名称>.yml。", 403);
             }
             // spec149 P4: the selection index is generated from the lists.
             if (relative.equals(CaliberCompiler.RULES_FILE))

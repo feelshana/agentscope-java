@@ -365,3 +365,8 @@
   .cw-stat:nth-child(n + 3) { border-top: 1px solid var(--kbw-line, var(--da-border)); }
   .cw-queue-list { max-height: 260px; }
 }
+
+/* spec160 §17: table type summary above the cards. */
+.cw-types { margin: 0 0 12px; padding: 10px 14px; }
+.cw-types-list { margin: 6px 0; padding-left: 18px; display: grid; gap: 4px; font-size: 13px; }
+.cw-types-list .mo-pill { margin-right: 6px; }

@@ -37,6 +37,18 @@ public final class CaliberQueryGate {
             Path published,
             Map<String, Object> args,
             java.util.function.Consumer<RegistrationGap> onRegistrationGap) {
+        return check(published, args, onRegistrationGap, list -> null);
+    }
+
+    /**
+     * {@code latest} returns the newest period a list's table holds (raw column value) or null;
+     * spec160 §17 uses it to name the default range when the question gave no time.
+     */
+    public static String check(
+            Path published,
+            Map<String, Object> args,
+            java.util.function.Consumer<RegistrationGap> onRegistrationGap,
+            java.util.function.Function<CaliberList, String> latest) {
         String cube = CaliberList.text(args == null ? null : args.get("cube"));
         if (cube == null || !cube.matches("[A-Za-z0-9_]{1,128}")) return null;
         Map<String, Object> meta =
@@ -50,7 +62,7 @@ public final class CaliberQueryGate {
         if (dimension == null) dimension = "caliber";
         CaliberList list = list(published, listPath);
         if (list == null) return null;
-        String time = time(cube, list, args);
+        String time = time(cube, list, args, latest);
         if (time != null) return time;
 
         boolean grouped = CaliberList.texts(args.get("dimensions")).contains(dimension);
@@ -116,6 +128,81 @@ public final class CaliberQueryGate {
                 + " suggest_modeling_update 展示维护引导卡片，不要编造页面菜单路径。";
     }
 
+    /** Default range when the question named no time: the last month of data (spec160 §17). */
+    static final int DEFAULT_DAYS = 30;
+
+    /**
+     * spec160 §17: a caliber query that names no time reads the last month the table holds — 30
+     * days up to its newest day for a daily table, its newest month for a monthly one — never a
+     * date guessed from today, since tables lag. Refuse with the concrete range, never rewrite.
+     */
+    static String defaultPeriod(String cube, CaliberList.Time t, String latestRaw, String example) {
+        boolean month = "month".equals(t.grain());
+        java.time.LocalDate last = parsePeriod(t, latestRaw);
+        if (last == null)
+            return "指标 "
+                    + cube
+                    + " 的每行是某一"
+                    + (month ? "月" : "日")
+                    + "预先算好的统计结果，必须在 filters 中指定 period，例如 "
+                    + example
+                    + "，或在 dimensions 中加入 period 逐"
+                    + (month ? "月" : "日")
+                    + "列出；不指定时间会把所有"
+                    + (month ? "月" : "日")
+                    + "的值相加。用户没说时间时，按日的表取最近一个月逐日列出，按月的表取最新一个月，回答开头说明所用时间。";
+        String newest = CaliberCompiler.periodValue(t, last);
+        if (month)
+            return "用户没说时间时，按月的指标 "
+                    + cube
+                    + " 默认取表中最新有数据的一个月 "
+                    + newest
+                    + "：在 filters 中写 period:eq:"
+                    + newest
+                    + "，其余条件不变，重新调用；回答开头说明“未指定时间，默认取最新一个月（"
+                    + newest
+                    + "）”。用户问的是一段时间或某个月时，按用户说的时间写 period。";
+        String first = CaliberCompiler.periodValue(t, last.minusDays(DEFAULT_DAYS - 1));
+        return "用户没说时间时，按日的指标 "
+                + cube
+                + " 默认取最近一个月：表中最新有数据的日期是 "
+                + newest
+                + "，在 filters 中写 period:gte:"
+                + first
+                + " 与 period:lte:"
+                + newest
+                + "，并在 dimensions 中加入 period 逐日列出，其余条件不变，重新调用；回答开头说明“未指定时间，默认取最近一个月（"
+                + first
+                + "–"
+                + newest
+                + "）”。用户说“最新”“最近一天”时只取 period:eq:"
+                + newest
+                + "；用户问的是某一天或一段时间时，按用户说的时间写 period。";
+    }
+
+    /** A raw period value (202610, 20261001, 2026-10-01, a timestamp) as a day; null if not. */
+    static java.time.LocalDate parsePeriod(CaliberList.Time t, String raw) {
+        if (raw == null) return null;
+        String v = raw.strip();
+        try {
+            if (v.matches("\\d{6}"))
+                return java.time.LocalDate.of(
+                                Integer.parseInt(v.substring(0, 4)),
+                                Integer.parseInt(v.substring(4, 6)),
+                                1)
+                        .plusMonths(1)
+                        .minusDays(1);
+            if (v.matches("\\d{8}"))
+                return java.time.LocalDate.parse(
+                        v, java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+            if (v.matches("\\d{4}-\\d{2}-\\d{2}.*"))
+                return java.time.LocalDate.parse(v.substring(0, 10));
+        } catch (RuntimeException e) {
+            return null;
+        }
+        return null;
+    }
+
     /**
      * spec159: the assessment Cube has one row per caliber, so a completion value, target or rate
      * is read per caliber; counts of unmet items may be grouped by any column.
@@ -136,7 +223,7 @@ public final class CaliberQueryGate {
         return "指标 "
                 + cube
                 + " 每个考核口径一行，actual_value、target_value、completion_rate 要按口径读取：请在 dimensions 中加入"
-                + " caliber（可同时加入 item、role、main、unit、state 等），或用 caliber:eq:口径名 筛选单个口径。"
+                + " caliber（可同时加入 item、item_role、main、unit、state 等），或用 caliber:eq:口径名 筛选单个口径。"
                 + "比较各主体时用 not_met_count、no_data_count、item_count 并按 owner 分组。";
     }
 
@@ -159,7 +246,26 @@ public final class CaliberQueryGate {
                    + "**考核结果说明（平台）：**"
                    + " 以上完成值、目标、单位和达标状态（state）都已由平台按口径清单声明的考核方式算好，回答直接引用，不要换算单位、相加、平均或自行判断是否达标；present_periods"
                    + " 少于 window_periods 时注明已到几期、截至哪一期。主指标与扣分项按 main_group 一起列出；state"
-                   + " 为“平台无数据”时注明该指标数据不来源于平台、完成情况需业务另行提供，目标照引 target_text。";
+                   + " 为“平台无数据”时注明该指标数据不来源于平台、完成情况需业务另行提供，目标照引 target_text。"
+                + stateCounts(payload);
+    }
+
+    /**
+     * spec160 §17: the model miscounted states in a summary sentence (2026-12-08: "2 项暂未达标"
+     * beside a table with 3), so the platform counts the returned rows by state.
+     */
+    static String stateCounts(String payload) {
+        List<String> states = rowValues(payload, "state");
+        if (states.isEmpty()) return "";
+        Map<String, Integer> counts = new java.util.LinkedHashMap<>();
+        for (String s : states) counts.merge(s, 1, Integer::sum);
+        List<String> parts = new ArrayList<>();
+        counts.forEach((state, n) -> parts.add(state + " " + n + " 项"));
+        return "\n**各状态项数（平台按上表 "
+                + states.size()
+                + " 行统计）：** "
+                + String.join("，", parts)
+                + "。结论里说几项达标、几项未达标时直接引用这里的数字，不要自己数。";
     }
 
     /**
@@ -239,7 +345,11 @@ public final class CaliberQueryGate {
      * its index), filtered to one period or grouped by period; there is no time dimension to
      * roll up, and values must be written the way the column stores them.
      */
-    private static String time(String cube, CaliberList list, Map<String, Object> args) {
+    private static String time(
+            String cube,
+            CaliberList list,
+            Map<String, Object> args,
+            java.util.function.Function<CaliberList, String> latest) {
         CaliberList.Time t = list.scenario().time();
         if (t == null) return null;
         String unit = "month".equals(t.grain()) ? "月" : "日";
@@ -288,18 +398,7 @@ public final class CaliberQueryGate {
             filtered = true;
             if (!"eq".equals(op) && !("in".equals(op) && values.size() == 1)) several = true;
         }
-        if (!filtered && !grouped)
-            return "指标 "
-                    + cube
-                    + " 的每行是某一"
-                    + unit
-                    + "预先算好的统计结果，必须在 filters 中指定 period，例如 "
-                    + example
-                    + "，或在 dimensions 中加入 period 逐"
-                    + unit
-                    + "列出；不指定时间会把所有"
-                    + unit
-                    + "的值相加。";
+        if (!filtered && !grouped) return defaultPeriod(cube, t, latest.apply(list), example);
         if (several && !grouped)
             return "指标 "
                     + cube

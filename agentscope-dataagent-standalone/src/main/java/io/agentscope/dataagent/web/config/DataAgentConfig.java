@@ -483,7 +483,10 @@ public class DataAgentConfig {
             io.agentscope.dataagent.web.persistence.jpa.DatasetRepository datasetRepository,
             org.springframework.beans.factory.ObjectProvider<
                             io.agentscope.dataagent.web.artifact.ArtifactStore>
-                    artifactStore)
+                    artifactStore,
+            org.springframework.beans.factory.ObjectProvider<
+                            io.agentscope.dataagent.dataset.CaliberLatestPeriods>
+                    latestPeriods)
             throws IOException {
         Path cwd = resolveCwd();
         ensureAgentscopeConfig();
@@ -661,7 +664,8 @@ public class DataAgentConfig {
                                                         .QueryDataFiles(
                                                         new io.agentscope.harness.agent.filesystem
                                                                 .sandbox.SandboxBackedFilesystem(),
-                                                        artifactStore.getIfAvailable())));
+                                                        artifactStore.getIfAvailable()))
+                                        .withLatestPeriods(latestPeriods.getIfAvailable()));
                         b.middleware(
                                 new io.agentscope.dataagent.runtime.session
                                         .WrenQueryContextMiddleware(

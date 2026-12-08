@@ -141,7 +141,8 @@ export function summarizePlatformPrompt(content: string): {
   const caliber = /^请按业务文档(.+?)(?:更新模型|为模型)\s+([^\s]+)\s+/.exec(trimmed);
   if (caliber) {
     const updating = trimmed.includes('更新模型');
-    const summary = updating ? `按文档更新 ${caliber[2]} 的口径清单` : `为 ${caliber[2]} 起草口径清单`;
+    const what = trimmed.includes('明细声明') ? '明细声明' : '口径清单';
+    const summary = updating ? `按文档更新 ${caliber[2]} 的${what}` : `为 ${caliber[2]} 起草${what}`;
     return { text: summary, purpose: 'caliber', caliberModel: caliber[2], intent: { badge: '口径起草', summary } };
   }
   return { text: content };

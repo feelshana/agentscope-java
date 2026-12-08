@@ -164,6 +164,43 @@ class CaliberQueryGateTest {
                 .contains("assessment_results");
     }
 
+    /** spec160 §17: no time means the last month the table holds, never a guessed date. */
+    @Test
+    void missingTimeDefaultsToTheLastMonthOfData() {
+        CaliberList.Time day = new CaliberList.Time("period_id", "day", "yyyymmdd");
+        CaliberList.Time month = new CaliberList.Time("period_id", "month", "yyyymm");
+        CaliberList.Time date = new CaliberList.Time("dayid", "day", "date");
+        assertThat(CaliberQueryGate.defaultPeriod("c", day, "20261205", "x"))
+                .contains("period:gte:20261106", "period:lte:20261205", "period:eq:20261205");
+        assertThat(CaliberQueryGate.defaultPeriod("c", month, "202611", "x"))
+                .contains("period:eq:202611", "最新一个月")
+                .doesNotContain("gte");
+        assertThat(CaliberQueryGate.defaultPeriod("c", date, "2026-12-07 00:00:00", "x"))
+                .contains("period:gte:2026-11-08", "period:lte:2026-12-07");
+        // Unreadable newest value: the old refusal plus the default rule, no invented dates.
+        assertThat(CaliberQueryGate.defaultPeriod("c", day, null, "period:eq:20261001"))
+                .contains("必须在 filters 中指定 period", "最近一个月")
+                .doesNotContain("period:gte");
+        assertThat(CaliberQueryGate.parsePeriod(day, "abc")).isNull();
+    }
+
+    /** spec160 §17: summary sentences quote the platform's per-state counts. */
+    @Test
+    void assessmentNoteCountsStatesOfTheReturnedRows() {
+        String payload =
+                "{\"columns\":[\"caliber\",\"state\"],\"rows\":[[\"a\",\"已达标\"],[\"b\",\"进行中·暂未达标\"],[\"c\",\"进行中·暂未达标\"],[\"d\",\"已达标\"],[\"e\",\"平台无数据\"]]}";
+        assertThat(CaliberQueryGate.assessmentNote(payload))
+                .contains("已达标 2 项", "进行中·暂未达标 2 项", "平台无数据 1 项", "5 行统计", "不要自己数");
+        assertThat(CaliberQueryGate.stateCounts("{\"rows\":[[1]]}")).isEmpty();
+    }
+
+    /** spec160 §17: tables read through a list or a detail declaration are not asked a date. */
+    @Test
+    void governedModelsAreTheListAndDetailModels() {
+        assertThat(CaliberCompiler.governedModels(published)).contains("vip_m");
+        assertThat(CaliberCompiler.governedModels(null)).isEmpty();
+    }
+
     private static Map<String, Object> args(List<String> filters, List<String> dimensions) {
         return Map.of(
                 "cube",

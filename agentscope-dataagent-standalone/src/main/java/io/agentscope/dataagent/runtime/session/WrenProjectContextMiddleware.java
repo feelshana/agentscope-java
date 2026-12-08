@@ -189,7 +189,9 @@ public final class WrenProjectContextMiddleware implements HarnessRuntimeMiddlew
                                             || p.equals("knowledge/knowledge.yml")
                                             || p.matches("raw/docs/[^/]+")
                                             // spec149: caliber lists (read-only outside their turn)
-                                            || p.matches("calibers/[^/]+\\.yml"))
+                                            || p.matches("calibers/[^/]+\\.yml")
+                                            // spec160: detail declarations
+                                            || p.matches("details/[^/]+\\.yml"))
                     .filter(p -> !p.endsWith(".gitkeep"))
                     .sorted()
                     .limit(200)

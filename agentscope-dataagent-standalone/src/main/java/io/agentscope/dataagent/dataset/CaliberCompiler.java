@@ -713,6 +713,26 @@ public final class CaliberCompiler {
         return out;
     }
 
+    /**
+     * spec160 §17: models read through a published caliber list or detail declaration, lower
+     * case. Their default time comes from the list or declaration, so a missing date is not asked.
+     */
+    public static java.util.Set<String> governedModels(Path published) {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (published == null) return out;
+        try {
+            for (Map.Entry<String, String> e : lists(published).entrySet()) {
+                CaliberList.Parsed parsed = CaliberList.parse(e.getKey(), e.getValue());
+                if (parsed.ok()) out.add(parsed.list().model().toLowerCase(Locale.ROOT));
+            }
+            for (DetailDeclaration d : DetailDeclaration.compiled(published).values())
+                out.add(d.model().toLowerCase(Locale.ROOT));
+        } catch (RuntimeException e) {
+            return out;
+        }
+        return out;
+    }
+
     /** Columns of {@code models/<model>/metadata.yml}, or null when the model does not exist. */
     public static ModelColumns modelColumns(Path root, String model) {
         Path file = root.resolve("models").resolve(model).resolve("metadata.yml");
@@ -774,6 +794,22 @@ public final class CaliberCompiler {
             expected.put(compiled.viewPath(), compiled.view());
             expected.put(compiled.cubePath(), compiled.cube());
         }
+        // spec160: each detail declaration generates its query entry View.
+        for (Map.Entry<String, String> d : DetailDeclaration.declarations(root).entrySet()) {
+            DetailDeclaration.Compiled compiled =
+                    DetailDeclaration.compile(root, d.getKey(), d.getValue());
+            if (!compiled.ok()) {
+                compiled.errors()
+                        .forEach(
+                                e ->
+                                        issues.add(
+                                                new MdlIssue(
+                                                        "error", d.getKey() + "：" + e, "local")));
+                generatedFrom(root, d.getKey()).forEach(p -> expected.put(p, null));
+                continue;
+            }
+            expected.put(compiled.viewPath(), compiled.view());
+        }
         // spec159: the knowledge base's assessment rows; a failing one keeps its previous files.
         CaliberAssessment.Result assessment = CaliberAssessment.compile(sources);
         if (!assessment.ok()) {
@@ -798,7 +834,9 @@ public final class CaliberCompiler {
                     issues.add(
                             new MdlIssue(
                                     "error",
-                                    e.getKey() + " 已存在且不是由口径清单生成的文件，请给口径清单换一个 name",
+                                    e.getKey()
+                                            + " 已存在且不是由口径清单或明细声明生成的文件，请给口径清单换一个 name 或给明细声明换一个"
+                                            + " entry",
                                     "local"));
                     continue;
                 }
@@ -821,7 +859,9 @@ public final class CaliberCompiler {
     public static boolean refresh(Path root) {
         if (!Files.isDirectory(root)) return false;
         Map<String, String> before = generated(root);
-        if (before.isEmpty() && lists(root).isEmpty()) return false;
+        if (before.isEmpty()
+                && lists(root).isEmpty()
+                && DetailDeclaration.declarations(root).isEmpty()) return false;
         sync(root);
         return !before.equals(generated(root));
     }
@@ -838,10 +878,15 @@ public final class CaliberCompiler {
      */
     static String rules(Path root) {
         List<CaliberList> lists = compiledLists(root);
-        if (lists.isEmpty()) return null;
+        Map<String, DetailDeclaration> details = DetailDeclaration.compiled(root);
+        if (lists.isEmpty() && details.isEmpty()) return null;
         StringBuilder out =
                 new StringBuilder("# 口径指标\n\n")
-                        .append("<!-- 由 calibers/ 下的口径清单生成，请修改口径清单而不是本文件。 -->\n\n");
+                        .append(
+                                details.isEmpty()
+                                        ? "<!-- 由 calibers/ 下的口径清单生成，请修改口径清单而不是本文件。 -->\n\n"
+                                        : "<!-- 由 calibers/ 下的口径清单和 details/"
+                                                + " 下的明细声明生成，请修改清单或声明而不是本文件。 -->\n\n");
         List<String> routes = new ArrayList<>();
         for (CaliberList list : lists)
             for (CaliberList.Route r : list.scenario().routes())
@@ -862,6 +907,19 @@ public final class CaliberCompiler {
                                 + " | "
                                 + cell(r.note() == null ? "" : r.note())
                                 + " |");
+        // spec160: a detail table's routes name its query entry, read with run_sql.
+        for (DetailDeclaration d : details.values())
+            for (DetailDeclaration.Route r : d.routes())
+                routes.add(
+                        "| "
+                                + cell(String.join("、", r.ask()))
+                                + " | "
+                                + cell(d.subject())
+                                + "（明细表，run_sql 查 "
+                                + d.entry()
+                                + "） | 按问题选列 | — | "
+                                + cell(r.note() == null ? "" : r.note())
+                                + " |");
         if (!routes.isEmpty())
             out.append("## 问题路由\n\n")
                     .append("用户的问题用到下列说法时，按该行选表、取指标（多个指标一次查询、并列展示），优先于下方总表：\n\n")
@@ -869,10 +927,11 @@ public final class CaliberCompiler {
                     .append("|---|---|---|---|---|\n")
                     .append(String.join("\n", routes))
                     .append("\n\n");
-        out.append("## Canonical tables\n\n")
-                .append("没有命中问题路由时，按“业务 × 统计对象”和指标、口径的说法选表；选中后按该指标（Cube）的说明取数：\n\n")
-                .append("| 业务 | 统计对象 | 表 | 指标（Cube） | 粒度 | 指标及说法 | 默认指标 | 口径及说法 | 不适用 |\n")
-                .append("|---|---|---|---|---|---|---|---|---|\n");
+        if (!lists.isEmpty())
+            out.append("## Canonical tables\n\n")
+                    .append("没有命中问题路由时，按“业务 × 统计对象”和指标、口径的说法选表；选中后按该指标（Cube）的说明取数：\n\n")
+                    .append("| 业务 | 统计对象 | 表 | 指标（Cube） | 粒度 | 指标及说法 | 默认指标 | 口径及说法 | 不适用 |\n")
+                    .append("|---|---|---|---|---|---|---|---|---|\n");
         Set<String> models = new java.util.LinkedHashSet<>();
         for (CaliberList list : lists) {
             CaliberList.Scenario s = list.scenario();
@@ -899,6 +958,7 @@ public final class CaliberCompiler {
                     .append(s.notFor().isEmpty() ? "—" : cell(String.join("；", s.notFor())))
                     .append(" |\n");
         }
+        if (!details.isEmpty()) out.append(detailRules(root, details.values()));
         boolean assessed =
                 lists.stream()
                         .anyMatch(
@@ -928,13 +988,84 @@ public final class CaliberCompiler {
                         "- 没有命中时按总表选表：业务、统计对象、指标说法、口径说法共同确定一张表；对应多张表时先问是哪一个；总表里没有这类业务、统计对象或指标时，说明当前没有这类数据，不用其他表凑数，也不用“不适用”所列的表回答。\n")
                 .append("- 指标：用户只说统计对象、没说具体指标时用默认指标；默认指标为“无，先问”时先问；指标标注“待业务确认”时，回答中如实说明含义未确认。\n")
                 .append("- 选中表后按该指标（Cube）的说明取数：口径、范围、时间的写法以 Cube 说明为准，平台会检查并在写错时给出正确写法。\n")
+                .append(
+                        "- 时间：用户没说时间时不追问，也不按今天自己推算日期（表的数据有延迟）：按日的表默认取最近一个月（截至表中最新有数据的日期共 30"
+                                + " 天，逐日列出），按月的表取最新有数据的一个月。做法是先不写 period 调用一次"
+                                + " query_cube，平台会返回该表的最新日期和应写的 period"
+                                + " 条件；用户说“最新”“最近一天”时只取最新一期。回答开头说明所用时间。\n")
                 .append("- 不同口径之间可能互相包含，多天、多月的结果也不能相加或平均；用户要合计、一共时，分别列出各项数值并说明不能相加，不给出合计。\n")
                 .append(
-                        allModelsCovered(root, lists)
-                                ? "- 本知识库每张表都按口径取数，任何问题都只用 query_cube，不用 run_sql。\n"
-                                : "- 以上指标覆盖的问题只用 query_cube，不要对这些表或生成的口径视图（"
-                                        + String.join("、", models)
-                                        + "）用 run_sql；其他问题照常用 run_sql。\n");
+                        !details.isEmpty() && allModelsCovered(root, lists)
+                                ? "- 口径表只用 query_cube；明细表只对它的查询入口（"
+                                        + String.join(
+                                                "、",
+                                                details.values().stream()
+                                                        .map(DetailDeclaration::entry)
+                                                        .toList())
+                                        + "）用 run_sql，不对原表、口径表或口径视图写 SQL。\n"
+                                : allModelsCovered(root, lists)
+                                        ? "- 本知识库每张表都按口径取数，任何问题都只用 query_cube，不用 run_sql。\n"
+                                        : "- 以上指标覆盖的问题只用 query_cube，不要对这些表或生成的口径视图（"
+                                                + String.join("、", models)
+                                                + "）用 run_sql；其他问题照常用 run_sql。\n");
+        return out.toString();
+    }
+
+    /**
+     * spec160: the detail tables of the index. Each row names the query entry and the
+     * declaration's hard constraints, which the run_sql gate enforces; wordings and answer
+     * requirements stay in the hand-written rules.
+     */
+    private static String detailRules(Path root, java.util.Collection<DetailDeclaration> details) {
+        StringBuilder out =
+                new StringBuilder("\n## 明细表\n\n")
+                        .append("下列表按明细查询：只对“查询入口”用 run_sql，固定条件已写在入口里，不用再加，也不要对原表写 SQL。\n\n")
+                        .append("| 主题 | 查询入口 | 一行代表 | 可用列 | 必须筛选或分组 | 不可相加 | 时间列 | 没说日期时 |\n")
+                        .append("|---|---|---|---|---|---|---|---|\n");
+        for (DetailDeclaration d : details) {
+            Map<String, String> labels = CaliberService.displayNames(root, d.model());
+            List<String> columns = new ArrayList<>();
+            for (String c : d.columns()) {
+                String label = labels.get(c.toLowerCase(Locale.ROOT));
+                columns.add(label == null ? c : c + "（" + label + "）");
+            }
+            List<String> scope = new ArrayList<>();
+            for (DetailDeclaration.Scope sc : d.scope())
+                scope.add(
+                        sc.column()
+                                + (sc.defaultValue() == null
+                                        ? "（没说时先问）"
+                                        : "（没说时取 " + sc.defaultValue() + "）"));
+            DetailDeclaration.Time t = d.time();
+            out.append("| ")
+                    .append(cell(d.subject()))
+                    .append(" | ")
+                    .append(d.entry())
+                    .append(" | ")
+                    .append(cell(String.join(" × ", d.grain())))
+                    .append(" | ")
+                    .append(cell(String.join("、", columns)))
+                    .append(" | ")
+                    .append(scope.isEmpty() ? "—" : cell(String.join("、", scope)))
+                    .append(" | ")
+                    .append(
+                            d.nonAdditive().isEmpty()
+                                    ? "—"
+                                    : cell(String.join("、", d.nonAdditive())))
+                    .append(" | ")
+                    .append(t.column())
+                    .append("（")
+                    .append("date".equals(t.format()) ? "日期，写法 '2026-10-01'" : t.format())
+                    .append("） | ")
+                    .append(
+                            t.latestLagDays() == 0
+                                    ? "取服务时间当天"
+                                    : "取服务时间往前 " + t.latestLagDays() + " 天")
+                    .append(" |\n");
+        }
+        out.append("\n- SQL 必须带时间列条件；“必须筛选或分组”的列要写条件或按它分组，用户没说时按默认值取，并在回答中说明。\n")
+                .append("- 不可相加的列不能跨日期、跨范围或跨行 SUM、AVG；多天、多范围时分别列出，不给合计。\n")
+                .append("- 平台在执行前检查以上要求，写错时会给出正确写法。\n");
         return out.toString();
     }
 
@@ -1000,6 +1131,7 @@ public final class CaliberCompiler {
     private static boolean allModelsCovered(Path root, List<CaliberList> lists) {
         Set<String> covered = new java.util.HashSet<>();
         for (CaliberList l : lists) covered.add(l.model().toLowerCase(Locale.ROOT));
+        covered.addAll(DetailDeclaration.declaredModels(root));
         Path models = root.resolve("models");
         if (!Files.isDirectory(models, LinkOption.NOFOLLOW_LINKS)) return false;
         try (java.util.stream.Stream<Path> dirs = Files.list(models)) {
@@ -1266,6 +1398,29 @@ public final class CaliberCompiler {
                                     "local"));
             }
         }
+        for (Map.Entry<String, String> d : DetailDeclaration.declarations(root).entrySet()) {
+            DetailDeclaration.Compiled compiled =
+                    DetailDeclaration.compile(root, d.getKey(), d.getValue());
+            if (!compiled.ok()) {
+                compiled.errors()
+                        .forEach(
+                                e ->
+                                        issues.add(
+                                                new MdlIssue(
+                                                        "error", d.getKey() + "：" + e, "local")));
+                continue;
+            }
+            owners.put(compiled.viewPath(), d.getKey());
+            if (!compiled.view().equals(generated.get(compiled.viewPath())))
+                issues.add(
+                        new MdlIssue(
+                                "error",
+                                compiled.viewPath()
+                                        + " 与明细声明 "
+                                        + d.getKey()
+                                        + " 不一致，请修改明细声明而不是生成文件",
+                                "local"));
+        }
         CaliberAssessment.Result assessment = CaliberAssessment.compile(sources);
         if (!assessment.ok())
             assessment.errors().forEach(e -> issues.add(new MdlIssue("error", e, "local")));
@@ -1441,6 +1596,13 @@ public final class CaliberCompiler {
             CaliberList.Parsed parsed = CaliberList.parse(list.getKey(), list.getValue());
             if (parsed.list() != null) columns.addAll(conditionColumns(parsed.list()));
         }
+        // spec160: a detail declaration's fixed conditions and scope are hard constraints too.
+        for (Map.Entry<String, String> d : DetailDeclaration.declarations(root).entrySet()) {
+            DetailDeclaration.Parsed parsed = DetailDeclaration.parse(d.getKey(), d.getValue());
+            if (parsed.declaration() == null) continue;
+            columns.addAll(parsed.declaration().fixed().keySet());
+            parsed.declaration().scope().forEach(sc -> columns.add(sc.column()));
+        }
         if (columns.isEmpty()) return List.of();
         java.util.regex.Pattern condition =
                 java.util.regex.Pattern.compile(
@@ -1537,6 +1699,10 @@ public final class CaliberCompiler {
                 calibers.add(c.name());
                 calibers.addAll(c.synonyms());
             }
+        }
+        for (DetailDeclaration d : DetailDeclaration.compiled(root).values()) {
+            known.add(d.entry().toLowerCase(Locale.ROOT));
+            d.columns().forEach(c -> known.add(c.toLowerCase(Locale.ROOT)));
         }
         Path models = root.resolve("models");
         if (Files.isDirectory(models, LinkOption.NOFOLLOW_LINKS))

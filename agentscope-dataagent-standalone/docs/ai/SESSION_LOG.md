@@ -1143,3 +1143,23 @@ Doris 未验证。实验文件在 docs/test-reports/artifacts/20261206-spec159-p
 ## 2026-12-07 Asia/Shanghai · 合并数据同步改动到 develop-2.0
 
 同步提交 0e9d13fc 合入 a90809e5，保留新口径考核和品牌改动。同步命名 ADR 顺延至 0160，合并后重新生成前端产物。完整 clean verify 通过，Java 1323 项中 23 项跳过，前端三个前缀各 236 项通过。Python 同步单元 17 项通过，8 项隔离容器用例未运行。
+
+## 2026-12-08 Asia/Shanghai · 明细表实现（spec160）
+
+用户确认 spec160/ADR0161。新增 `DetailDeclaration`、`DetailQueryGate`，扩展口径编译、覆盖与暂扣、口径页核查验证、文档声明解析、写面与轮次规则、前端口径页。手工在本机 MySQL 试算活跃→场景播放→内容播放的归因链，记录 rpt 样本、未知 pid、口径差异和日期格式问题。新增与修正的后端测试通过，前端两组 36 项与构建通过，DocsConsistencyTest 通过；单元通道 28 个错误为本机回环连接环境问题。Doris 与真实 LLM 未验证，未提交。
+
+## 2026-12-08 Asia/Shanghai · spec160 Doris P0 本地验收
+
+本机 WSL 装 Doris 2.1.11：rpt 原生表加固定条件视图，MySQL 会员/活跃/考核表经 JDBC Catalog 在 `dataagent_bi` 建同名视图，列与表注释写在 CREATE VIEW 中。平台选视图、注释加采样生成说明、自动建模与口径轮、91 项核查验证后发布 v1。发布时发现 Doris 方言问题两处（`role` 保留字、`CAST AS SIGNED`），已改 `CaliberAssessment`。活跃、会员、考核、播放归因问答与口径表 run_sql 拒绝均通过，详见 test-reports。相关测试与 DocsConsistencyTest 通过，未提交。
+
+## 2026-12-08 Asia/Shanghai · spec160 第 17 节与分类播放表
+
+本轮按用户四点实现：
+
+- **表类型提示：** 口径页新增“表类型”卡片；起草轮的最终回复给出表类型提示。
+- **缺时间默认：** 口径表没说时间时，日表取最近一个月，月表取最新月。最新账期由平台读取，并经门禁返回具体条件。
+- **考核状态计数：** 考核结果附各状态项数。
+- **分类播放表：** 四张表导入 MySQL，经 Catalog 在 Doris 建视图；播放文档补全 27 个场景口径和两步归因。
+- **起草规则：** 场景表第一次被起草成范围维度，修正文档章节绑定，并补了起草规则。
+
+v2 知识库共 12 表、167 项，核查验证后发布。7 个问答通过，包括两步归因和口径表 `run_sql` 拒绝。相关后端 66 项测试通过，包括 DocsConsistencyTest；前端 calibers 测试通过。未提交。

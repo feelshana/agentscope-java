@@ -45,6 +45,15 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
     private final FactQueryWindowPolicy windowPolicy;
     private io.agentscope.dataagent.tools.data.QueryDataFiles dataFiles;
 
+    private io.agentscope.dataagent.dataset.CaliberLatestPeriods latestPeriods;
+
+    /** spec160 §17: newest periods for default time ranges of caliber queries. */
+    public WrenScopedToolkitMiddleware withLatestPeriods(
+            io.agentscope.dataagent.dataset.CaliberLatestPeriods periods) {
+        this.latestPeriods = periods;
+        return this;
+    }
+
     /** spec096: official query results also hand their rows to {@code run_python} as a CSV. */
     public WrenScopedToolkitMiddleware withDataFiles(
             io.agentscope.dataagent.tools.data.QueryDataFiles files) {
@@ -203,7 +212,8 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
                                 projects,
                                 mdlCatalog,
                                 windowPolicy)
-                        .withDataFiles(dataFiles);
+                        .withDataFiles(dataFiles)
+                        .withLatestPeriods(latestPeriods);
         // Only the official tools: the shared tools stay on the agent's own toolkit.
         Toolkit toolkit = new Toolkit();
         toolkit.registerMcpClient(client).block();

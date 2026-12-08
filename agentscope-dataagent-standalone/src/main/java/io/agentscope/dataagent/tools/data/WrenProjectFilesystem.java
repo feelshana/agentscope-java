@@ -245,6 +245,8 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
      */
     static String caliberGuard(
             RuntimeContext context, Project p, String relative, String before, String after) {
+        if (io.agentscope.dataagent.dataset.DetailDeclaration.isPath(relative))
+            return detailGuard(p, relative, after);
         if (!relative.startsWith(io.agentscope.dataagent.dataset.CaliberList.DIRECTORY + "/"))
             return null;
         String model = null;
@@ -254,6 +256,15 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
                             p.root(), relative, after);
             if (!compiled.ok())
                 return "未写入：口径清单有问题，请修正后重写：\n- " + String.join("\n- ", compiled.errors());
+            // spec160: a person declared this table a detail table; its constraints go to
+            // details/, never into a caliber list.
+            if (!p.chatTurn()
+                    && !io.agentscope.dataagent.dataset.BusinessDocumentService.detailModels(
+                                    p.root(), List.of(compiled.list().model()))
+                            .isEmpty())
+                return "未写入：业务文档把 "
+                        + compiled.list().model()
+                        + " 声明为明细表，请按明细声明格式写 details/<名称>.yml，不写口径清单。";
             for (String generated : List.of(compiled.viewPath(), compiled.cubePath())) {
                 Path existing = p.root().resolve(generated);
                 if (Files.isRegularFile(existing)
@@ -369,9 +380,48 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
         return List.of();
     }
 
-    /** Regenerates caliber Views and Cubes after a list changed. */
+    /**
+     * spec160: a detail declaration must compile against its model, must not take over a
+     * hand-written asset's name, and its table cannot also have a caliber list. Outside chat it
+     * is drafted only for a table a document declares a detail table (a person decides the type).
+     */
+    static String detailGuard(Project p, String relative, String after) {
+        if (after == null) return null;
+        var compiled =
+                io.agentscope.dataagent.dataset.DetailDeclaration.compile(
+                        p.root(), relative, after);
+        if (!compiled.ok())
+            return "未写入：明细声明有问题，请修正后重写：\n- " + String.join("\n- ", compiled.errors());
+        var d = compiled.declaration();
+        Path existing = p.root().resolve(compiled.viewPath());
+        if (Files.isRegularFile(existing)
+                && !io.agentscope.dataagent.dataset.CaliberCompiler.isGeneratedPath(
+                        p.root(), compiled.viewPath()))
+            return "未写入：" + compiled.viewPath() + " 已是手工建设的资产，请在明细声明中另写 entry 避免同名。";
+        for (var list : io.agentscope.dataagent.dataset.CaliberCompiler.compiledLists(p.root()))
+            if (list.model().equalsIgnoreCase(d.model()))
+                return "未写入：" + d.model() + " 已有口径清单，一张表不能同时是口径表和明细表。";
+        for (var other :
+                io.agentscope.dataagent.dataset.DetailDeclaration.compiled(p.root()).entrySet())
+            if (!other.getKey().equals(relative)
+                    && (other.getValue().model().equalsIgnoreCase(d.model())
+                            || other.getValue().entry().equalsIgnoreCase(d.entry())))
+                return "未写入：" + other.getKey() + " 已声明了同一张表或同名的查询入口。";
+        if (!p.chatTurn()
+                && io.agentscope.dataagent.dataset.BusinessDocumentService.detailModels(
+                                p.root(), List.of(d.model()))
+                        .isEmpty())
+            return "未写入：业务文档没有把 "
+                    + d.model()
+                    + " 声明为明细表（文档开头写“明细表：`表名`”）。表类型由人决定，请按口径清单格式写"
+                    + " calibers/<名称>.yml，或在回复中提示用户在文档中声明。";
+        return null;
+    }
+
+    /** Regenerates caliber Views and Cubes (and detail entries) after a list changed. */
     private static void caliberSync(Project p, String relative) {
-        if (relative.startsWith(io.agentscope.dataagent.dataset.CaliberList.DIRECTORY + "/"))
+        if (relative.startsWith(io.agentscope.dataagent.dataset.CaliberList.DIRECTORY + "/")
+                || io.agentscope.dataagent.dataset.DetailDeclaration.isPath(relative))
             io.agentscope.dataagent.dataset.CaliberCompiler.sync(p.root());
     }
 

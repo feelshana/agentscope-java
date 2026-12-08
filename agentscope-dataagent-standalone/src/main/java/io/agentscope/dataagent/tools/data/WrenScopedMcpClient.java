@@ -82,6 +82,15 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
             CaliberQueryGate.RegistrationGap gap) {}
 
     /** Attaches the CSV handoff for {@code run_python}; without it results carry no data file. */
+    private io.agentscope.dataagent.dataset.CaliberLatestPeriods latestPeriods;
+
+    /** spec160 §17: caliber queries without a time get the table's last month as a default. */
+    public WrenScopedMcpClient withLatestPeriods(
+            io.agentscope.dataagent.dataset.CaliberLatestPeriods periods) {
+        this.latestPeriods = periods;
+        return this;
+    }
+
     public WrenScopedMcpClient withDataFiles(QueryDataFiles files) {
         this.dataFiles = files;
         return this;
@@ -229,12 +238,19 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                 // through their Cube, never by rebuilding conditions in SQL.
                                 // spec149 P7-2 (ADR0156): a caliber knowledge base is read only
                                 // through its caliber Cubes; raw SQL would rebuild conditions.
+                                // spec160 (ADR0161): except the query entry of a detail table,
+                                // under its declaration's hard constraints.
                                 if ("run_sql".equals(tool)
-                                        && access.resolve(context, groupId).isCaliberMode())
-                                    throw new DatasetException(
-                                            "这是口径问数知识库，只能用 query_cube 按口径取数，不能用"
-                                                + " run_sql。按选表规则选指标（Cube）、按口径名筛选；清单里没有用户要的口径或范围时，告诉用户并给出最接近的口径。",
-                                            400);
+                                        && access.resolve(context, groupId).isCaliberMode()) {
+                                    String refused =
+                                            projects == null
+                                                    ? io.agentscope.dataagent.dataset
+                                                            .DetailQueryGate.CALIBER_ONLY
+                                                    : io.agentscope.dataagent.dataset
+                                                            .DetailQueryGate.check(
+                                                            projects.publishedRoot(groupId), sql);
+                                    if (refused != null) throw new DatasetException(refused, 400);
+                                }
                                 if ("run_sql".equals(tool) && projects != null) {
                                     String refused =
                                             io.agentscope.dataagent.dataset.CaliberQueryGate
@@ -256,7 +272,19 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                         CaliberQueryGate.check(
                                                 projects.publishedRoot(groupId),
                                                 args,
-                                                gap -> recordGap(version, args, gap));
+                                                gap -> recordGap(version, args, gap),
+                                                list ->
+                                                        latestPeriods == null
+                                                                        || list.scenario().time()
+                                                                                == null
+                                                                ? null
+                                                                : latestPeriods.latest(
+                                                                        context.getUserId(),
+                                                                        groupId,
+                                                                        list.model(),
+                                                                        list.scenario()
+                                                                                .time()
+                                                                                .column()));
                                 if (refused != null) throw new DatasetException(refused, 400);
                             }
                             // Analysis scripts need the whole result, so the row limit is not
@@ -479,7 +507,9 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
             } else {
                 String sql = (String) probe.args().get("sql");
                 OfficialWrenToolkit.requireReadOnly(sql);
-                if (access.resolve(context, groupId).isCaliberMode()
+                if ((access.resolve(context, groupId).isCaliberMode()
+                                && io.agentscope.dataagent.dataset.DetailQueryGate.check(root, sql)
+                                        != null)
                         || CaliberQueryGate.checkSql(root, sql) != null) return "这个知识库需用口径指标核查。";
                 validateQueryBoundary("run_sql", sql);
             }

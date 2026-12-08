@@ -424,6 +424,7 @@ export default function AssociateTablesModal({
                         onChange={() => toggle(t.name)}
                       />
                       <span className="associate-tables-name">{t.name}</span>
+                      {t.type === 'VIEW' && <span className="ds-type">视图</span>}
                       {t.comment && (
                         <span className="associate-tables-comment">{t.comment}</span>
                       )}

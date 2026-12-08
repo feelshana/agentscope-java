@@ -170,7 +170,7 @@ public final class CaliberAssessment {
                         + "' END";
         String sql =
                 "SELECT a.caliber_name AS a_caliber, a.owner AS a_owner, a.item AS a_item,"
-                        + " a.role AS a_role, a.main_caliber AS a_main,"
+                        + " a.item_role AS a_item_role, a.main_caliber AS a_main,"
                         + " a.main_group AS a_main_group, a.unit AS a_unit,"
                         + " a.method AS a_method, a.window_from AS a_window_from,"
                         + " a.window_to AS a_window_to, a.window_periods AS a_window_periods,"
@@ -254,7 +254,7 @@ public final class CaliberAssessment {
         sql.append(CaliberCompiler.literal(c.name())).append(" AS caliber_name, ");
         sql.append(CaliberCompiler.literal(a.owner())).append(" AS owner, ");
         sql.append(CaliberCompiler.literal(a.item())).append(" AS item, ");
-        sql.append(CaliberCompiler.literal(roleText(a))).append(" AS role, ");
+        sql.append(CaliberCompiler.literal(roleText(a))).append(" AS item_role, ");
         sql.append(CaliberCompiler.literal(a.main() == null ? "" : a.main()))
                 .append(" AS main_caliber, ");
         // A main and its deductions share one group, so an answer lists them together.
@@ -314,22 +314,22 @@ public final class CaliberAssessment {
                 + CaliberCompiler.literal(o.item())
                 + " AS item, "
                 + CaliberCompiler.literal(roleText(o.role()))
-                + " AS role, "
+                + " AS item_role, "
                 + CaliberCompiler.literal(o.main() == null ? "" : o.main())
                 + " AS main_caliber, "
                 + CaliberCompiler.literal(o.main() == null ? o.name() : o.main())
                 + " AS main_group, '' AS unit, "
                 + CaliberCompiler.literal(OFFLINE_METHOD)
                 + " AS method, '' AS window_from, '' AS window_to,"
-                + " CAST(0 AS BIGINT) AS window_periods, "
+                + " 0 AS window_periods, "
                 + none
                 + " AS target, "
                 + CaliberCompiler.literal(o.target())
                 + " AS target_text, '' AS op, '' AS settle, "
                 + none
-                + " AS actual, CAST(0 AS BIGINT) AS present,"
+                + " AS actual, 0 AS present,"
                 + " CAST(NULL AS VARCHAR) AS last_period, "
-                + "CAST(0 AS BIGINT) AS ever, CAST(0 AS BIGINT) AS available";
+                + "0 AS ever, 0 AS available";
     }
 
     static final String OFFLINE_METHOD = "不由平台统计（线下填报）";
@@ -388,7 +388,7 @@ public final class CaliberAssessment {
                                 + RUNNING_NOT_MET
                                 + "') THEN 1 ELSE 0 END)",
                         "BIGINT",
-                        "未达标与进行中·暂未达标的考核项数，可按 owner、role 分组比较各主体。"));
+                        "未达标与进行中·暂未达标的考核项数，可按 owner、item_role 分组比较各主体。"));
         measures.add(
                 member(
                         "no_data_count",
@@ -403,7 +403,7 @@ public final class CaliberAssessment {
         List<Map<String, Object>> dimensions = new ArrayList<>();
         dimensions.add(member("owner", "a_owner", "VARCHAR", "考核主体（产品或公司）。"));
         dimensions.add(member("item", "a_item", "VARCHAR", "考核项。"));
-        dimensions.add(member("role", "a_role", "VARCHAR", "主指标或扣分项。"));
+        dimensions.add(member("item_role", "a_item_role", "VARCHAR", "主指标或扣分项。"));
         dimensions.add(member("main", "a_main", "VARCHAR", "扣分项对应的主指标口径名；主指标为空。"));
         dimensions.add(
                 member(
@@ -451,7 +451,7 @@ public final class CaliberAssessment {
         return "考核结果：每个考核口径一行，完成值、目标、达标状态和账期数都由平台按口径清单声明的考核方式算好（取数条件、单位换算、区间平均或累计都已处理）。考核完成情况、是否达标、哪些产品危险等问题先查本指标，一次查询即可：查某主体时"
                    + " filters 写 owner:eq:主体，measures 用"
                    + " actual_value、target_value、completion_rate，dimensions 加入"
-                   + " caliber、item、role、main、main_group、unit、method、target_text、op、state、present_periods、window_periods、last_period，不按"
+                   + " caliber、item、item_role、main、main_group、unit、method、target_text、op、state、present_periods、window_periods、last_period，不按"
                    + " state 过滤；比较各主体时 dimensions 加入 owner，measures 用"
                    + " not_met_count、no_data_count、item_count。回答直接引用返回的数值、单位和"
                    + " state，不要换算、相加、平均，也不要自己判断是否达标；按 main_group"

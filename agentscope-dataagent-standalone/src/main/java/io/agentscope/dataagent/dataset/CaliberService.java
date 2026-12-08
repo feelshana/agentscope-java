@@ -184,7 +184,14 @@ public class CaliberService {
             // they quote that no list or model has (hint). Knowledge-base wide, the same on every
             // table.
             List<String> ruleConditions,
-            List<String> ruleReferences) {}
+            List<String> ruleReferences,
+            // spec160: CALIBER (a caliber list, or none yet) or DETAIL (a detail declaration, or a
+            // table its document declares as one). A DETAIL table's listPath is details/<name>.yml
+            // and its one row is the declaration.
+            String kind) {}
+
+    public static final String KIND_CALIBER = "CALIBER";
+    public static final String KIND_DETAIL = "DETAIL";
 
     /**
      * A column a list uses: its display name from the model and the values the platform counted
@@ -234,7 +241,13 @@ public class CaliberService {
             List<String> ruleConditions,
             List<String> ruleReferences,
             Map<String, String> draftLists,
-            Map<String, String> publishedLists) {}
+            Map<String, String> publishedLists,
+            // spec160: detail declarations by lower-cased model, and the models documents
+            // declare as detail tables.
+            Map<String, String> detailPathByModel,
+            Map<String, String> draftDetails,
+            Map<String, String> publishedDetails,
+            Set<String> documentDetails) {}
 
     private Snapshot snapshot(String groupId, boolean allTables) {
         Path root = workspace.workspaceRoot(groupId);
@@ -250,6 +263,14 @@ public class CaliberService {
             listPathByModel.put(model.toLowerCase(Locale.ROOT), list.getKey());
             compiled.put(list.getKey(), c);
             models.add(model);
+        }
+        Map<String, String> draftDetails = DetailDeclaration.declarations(root);
+        Map<String, String> detailPathByModel = new LinkedHashMap<>();
+        for (Map.Entry<String, String> d : draftDetails.entrySet()) {
+            DetailDeclaration.Parsed parsed = DetailDeclaration.parse(d.getKey(), d.getValue());
+            String model = parsed.declaration() == null ? d.getKey() : parsed.declaration().model();
+            detailPathByModel.put(model.toLowerCase(Locale.ROOT), d.getKey());
+            if (models.stream().noneMatch(model::equalsIgnoreCase)) models.add(model);
         }
         Map<String, Map<String, String>> documentsByModel =
                 new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
@@ -285,7 +306,11 @@ public class CaliberService {
                 allTables ? CaliberCompiler.ruleConditions(root) : List.of(),
                 allTables ? CaliberCompiler.ruleReferences(root) : List.of(),
                 CaliberCompiler.lists(root),
-                CaliberCompiler.lists(root.getParent().resolve("published")));
+                CaliberCompiler.lists(root.getParent().resolve("published")),
+                detailPathByModel,
+                draftDetails,
+                DetailDeclaration.declarations(root.getParent().resolve("published")),
+                BusinessDocumentService.detailModels(root, modelNames(root)));
     }
 
     private static Map<String, List<String>> ruleWarnings(Path root, boolean caliberKb) {
@@ -338,6 +363,8 @@ public class CaliberService {
     private Table table(Snapshot s, String model, Map<String, List<String>> values) {
         String listPath = s.listPathByModel().get(model.toLowerCase(Locale.ROOT));
         Map<String, String> docs = s.documentsByModel().getOrDefault(model, Map.of());
+        String detailPath = s.detailPathByModel().get(model.toLowerCase(Locale.ROOT));
+        if (listPath == null && detailPath != null) return detailTable(s, model, detailPath, docs);
         if (listPath == null)
             return new Table(
                     model,
@@ -362,7 +389,10 @@ public class CaliberService {
                     List.of(),
                     List.of(),
                     s.ruleConditions(),
-                    s.ruleReferences());
+                    s.ruleReferences(),
+                    s.documentDetails().contains(model.toLowerCase(Locale.ROOT))
+                            ? KIND_DETAIL
+                            : KIND_CALIBER);
         Map<String, String> drafted = s.sources().documents().getOrDefault(listPath, Map.of());
         List<String> changed = new ArrayList<>();
         docs.forEach(
@@ -423,7 +453,78 @@ public class CaliberService {
                 list == null ? List.of() : columns(s.root(), list, values),
                 s.routeIssues().getOrDefault(listPath, List.of()),
                 s.ruleConditions(),
-                s.ruleReferences());
+                s.ruleReferences(),
+                KIND_CALIBER);
+    }
+
+    /**
+     * spec160: a detail table on the caliber page. Its declaration is reviewed and verified as
+     * one item; the generated entry View is shown read-only. Documents are not hashed per draft,
+     * so an updated document shows no OUTDATED state: the person asks the assistant to update.
+     */
+    private Table detailTable(Snapshot s, String model, String path, Map<String, String> docs) {
+        String yaml = s.draftDetails().get(path);
+        DetailDeclaration.Compiled compiled = DetailDeclaration.compile(s.root(), path, yaml);
+        DetailDeclaration d = compiled.declaration();
+        CaliberReviews.ListReview review = s.reviews().get(path);
+        CaliberReviews.RowReview r =
+                review == null ? null : review.rows().get(DetailDeclaration.ITEM);
+        String status = DetailDeclaration.status(review, yaml);
+        List<Row> rows = new ArrayList<>();
+        if (d != null) {
+            Map<String, List<String>> where = new LinkedHashMap<>();
+            d.fixed().forEach((k, v) -> where.put(k, List.of(v)));
+            List<String> notes = new ArrayList<>();
+            if (d.description() != null) notes.add(d.description());
+            notes.add("可用列：" + String.join("、", d.columns()));
+            for (DetailDeclaration.Route route : d.routes())
+                notes.add(
+                        "问题路由："
+                                + String.join("、", route.ask())
+                                + (route.note() == null ? "" : "（" + route.note() + "）"));
+            rows.add(
+                    new Row(
+                            DetailDeclaration.ITEM,
+                            null,
+                            DetailDeclaration.summary(d),
+                            where,
+                            List.of(),
+                            String.join("\n", notes),
+                            null,
+                            null,
+                            null,
+                            List.of(),
+                            status,
+                            r == null ? null : r.reviewedBy(),
+                            r == null ? null : r.verifiedBy(),
+                            null));
+        }
+        String published = s.publishedDetails().get(path);
+        return new Table(
+                model,
+                path,
+                d == null ? null : d.subject(),
+                docs.isEmpty() ? "MANUAL" : "CURRENT",
+                List.copyOf(docs.keySet()),
+                List.of(),
+                d == null ? null : d.entry(),
+                null,
+                compiled.errors(),
+                rows,
+                List.of(),
+                true,
+                compiled.ok() && CaliberReviews.PASSED.equals(status),
+                published == null ? "NONE" : published.equals(yaml) ? "CURRENT" : "OLDER",
+                compiled.view(),
+                null,
+                List.of(),
+                null,
+                List.of(),
+                List.of(),
+                List.of(),
+                s.ruleConditions(),
+                s.ruleReferences(),
+                KIND_DETAIL);
     }
 
     /** Columns the list uses, in list order, with display names and counted values. */
@@ -497,6 +598,7 @@ public class CaliberService {
             boolean scenario,
             List<String> calibers) {
         groups.getGroup(userId, groupId);
+        if (DetailDeclaration.isPath(listPath)) return reviewDetail(userId, groupId, listPath);
         workspace.withWorkspaceLock(
                 groupId,
                 () -> {
@@ -551,6 +653,7 @@ public class CaliberService {
     public List<Check> verify(
             String userId, String groupId, String listPath, List<String> calibers) {
         groups.getGroup(userId, groupId);
+        if (DetailDeclaration.isPath(listPath)) return verifyDetail(userId, groupId, listPath);
         String listKey = groupId + "|" + (listPath == null ? "" : listPath);
         String selectionKey =
                 calibers == null || calibers.isEmpty()
@@ -669,6 +772,8 @@ public class CaliberService {
     public Table verdict(
             String userId, String groupId, String listPath, Map<String, String> verdicts) {
         groups.getGroup(userId, groupId);
+        if (DetailDeclaration.isPath(listPath))
+            return verdictDetail(userId, groupId, listPath, verdicts);
         workspace.withWorkspaceLock(
                 groupId,
                 () -> {
@@ -725,6 +830,8 @@ public class CaliberService {
      */
     public Table edit(String userId, String groupId, String listPath, String name, RowEdit edit) {
         groups.getGroup(userId, groupId);
+        if (DetailDeclaration.isPath(listPath))
+            throw new DatasetException("明细声明不能在这里逐项编辑，请让助手按文档或你的说明修改", 400);
         if (edit == null) throw new DatasetException("缺少修改内容", 400);
         workspace.withWorkspaceLock(
                 groupId,
@@ -842,6 +949,157 @@ public class CaliberService {
             out.add(v);
         }
         return List.copyOf(out);
+    }
+
+    // ------------------------------------------------------------------ spec160 detail
+    // declarations
+
+    private static String requireDetail(Path root, String path) {
+        String yaml = DetailDeclaration.declarations(root).get(path);
+        if (yaml == null) throw new DatasetException("明细声明不存在：" + path, 404);
+        DetailDeclaration.Compiled compiled = DetailDeclaration.compile(root, path, yaml);
+        if (!compiled.ok())
+            throw new DatasetException("明细声明有问题，先修正：" + String.join("；", compiled.errors()), 409);
+        return yaml;
+    }
+
+    private static CaliberReviews.ListReview detailReview(
+            CaliberReviews.ListReview old,
+            CaliberReviews.RowReview row,
+            Map<String, String> lastRun) {
+        Map<String, CaliberReviews.RowReview> rows = new TreeMap<>();
+        if (row != null) rows.put(DetailDeclaration.ITEM, row);
+        return new CaliberReviews.ListReview(
+                old == null ? null : old.scenarioHash(),
+                old == null ? null : old.scenarioReviewedBy(),
+                old == null ? null : old.scenarioReviewedAt(),
+                rows,
+                lastRun == null ? new TreeMap<>() : new TreeMap<>(lastRun));
+    }
+
+    /** A person confirms the declaration as shown; the conclusion binds to its content. */
+    private Table reviewDetail(String userId, String groupId, String path) {
+        workspace.withWorkspaceLock(
+                groupId,
+                () -> {
+                    groups.getGroup(userId, groupId);
+                    Path root = workspace.workspaceRoot(groupId);
+                    String hash = DetailDeclaration.hash(requireDetail(root, path));
+                    Map<String, CaliberReviews.ListReview> all = CaliberReviews.read(root);
+                    CaliberReviews.ListReview old = all.get(path);
+                    CaliberReviews.RowReview r =
+                            old == null ? null : old.rows().get(DetailDeclaration.ITEM);
+                    if (r == null) r = CaliberReviews.RowReview.empty();
+                    all.put(
+                            path,
+                            detailReview(
+                                    old,
+                                    new CaliberReviews.RowReview(
+                                            hash,
+                                            userId,
+                                            java.time.Instant.now().toString(),
+                                            r.verifiedHash(),
+                                            r.verifiedBy(),
+                                            r.verifiedAt(),
+                                            r.problemHash()),
+                                    old == null ? null : old.lastRun()));
+                    CaliberReviews.write(root, all);
+                    return null;
+                });
+        return tableOf(userId, groupId, path);
+    }
+
+    /**
+     * Plans one sample question over the entry on the draft (official dry-plan, then EXPLAIN);
+     * nothing is executed. The person judges the expanded SQL.
+     */
+    private List<Check> verifyDetail(String userId, String groupId, String path) {
+        record Case(String hash, String question, String sql, String statement) {}
+        Case c =
+                workspace.withWorkspaceLock(
+                        groupId,
+                        () -> {
+                            Path root = workspace.workspaceRoot(groupId);
+                            String yaml = requireDetail(root, path);
+                            String status =
+                                    DetailDeclaration.status(
+                                            CaliberReviews.read(root).get(path), yaml);
+                            if (CaliberReviews.REVIEW_PENDING.equals(status))
+                                throw new DatasetException("明细声明尚未核查，先核查再验证", 409);
+                            DetailDeclaration d = DetailDeclaration.parse(path, yaml).declaration();
+                            java.time.LocalDate today = java.time.LocalDate.now();
+                            return new Case(
+                                    DetailDeclaration.hash(yaml),
+                                    DetailDeclaration.sampleQuestion(d, today),
+                                    DetailDeclaration.sampleSql(d, today),
+                                    DetailDeclaration.statement(d));
+                        });
+        MdlPublishService.DraftPlan plan = publisher.planDraft(groupId, List.of(c.sql())).get(0);
+        workspace.withWorkspaceLock(
+                groupId,
+                () -> {
+                    groups.getGroup(userId, groupId);
+                    Path root = workspace.workspaceRoot(groupId);
+                    Map<String, CaliberReviews.ListReview> all = CaliberReviews.read(root);
+                    CaliberReviews.ListReview old = all.get(path);
+                    all.put(
+                            path,
+                            detailReview(
+                                    old,
+                                    old == null ? null : old.rows().get(DetailDeclaration.ITEM),
+                                    plan.error() == null
+                                            ? Map.of(DetailDeclaration.ITEM, c.hash())
+                                            : Map.of()));
+                    CaliberReviews.write(root, all);
+                    return null;
+                });
+        return List.of(
+                new Check(
+                        DetailDeclaration.ITEM,
+                        c.question(),
+                        plan.sql(),
+                        c.statement(),
+                        plan.expanded(),
+                        plan.error()));
+    }
+
+    private Table verdictDetail(
+            String userId, String groupId, String path, Map<String, String> verdicts) {
+        String verdict = verdicts == null ? null : verdicts.get(DetailDeclaration.ITEM);
+        if (verdict == null) throw new DatasetException("缺少明细声明的验证判定", 400);
+        boolean expected = "EXPECTED".equals(verdict);
+        if (!expected && !"PROBLEM".equals(verdict))
+            throw new DatasetException("判定只能是 EXPECTED 或 PROBLEM", 400);
+        workspace.withWorkspaceLock(
+                groupId,
+                () -> {
+                    groups.getGroup(userId, groupId);
+                    Path root = workspace.workspaceRoot(groupId);
+                    String hash = DetailDeclaration.hash(requireDetail(root, path));
+                    Map<String, CaliberReviews.ListReview> all = CaliberReviews.read(root);
+                    CaliberReviews.ListReview old = all.get(path);
+                    if (old == null || !hash.equals(old.lastRun().get(DetailDeclaration.ITEM)))
+                        throw new DatasetException("明细声明没有本次可判定的验证结果，或验证后已被修改，请重新验证", 409);
+                    CaliberReviews.RowReview r = old.rows().get(DetailDeclaration.ITEM);
+                    if (r == null) r = CaliberReviews.RowReview.empty();
+                    String at = java.time.Instant.now().toString();
+                    all.put(
+                            path,
+                            detailReview(
+                                    old,
+                                    new CaliberReviews.RowReview(
+                                            r.reviewedHash(),
+                                            r.reviewedBy(),
+                                            r.reviewedAt(),
+                                            expected ? hash : null,
+                                            expected ? userId : null,
+                                            expected ? at : null,
+                                            expected ? null : hash),
+                                    old.lastRun()));
+                    CaliberReviews.write(root, all);
+                    return null;
+                });
+        return tableOf(userId, groupId, path);
     }
 
     private Table tableOf(String userId, String groupId, String listPath) {

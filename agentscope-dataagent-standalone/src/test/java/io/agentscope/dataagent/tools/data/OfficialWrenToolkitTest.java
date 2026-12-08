@@ -961,7 +961,7 @@ class OfficialWrenToolkitTest {
         assertThat(
                         files.write(alice, "views/vip_caliber/metadata.yml", "name: vip_caliber\n")
                                 .error())
-                .contains("由口径清单生成");
+                .contains("由口径清单或明细声明生成");
         assertThat(files.write(alice, "calibers/vip.yml", list).isSuccess()).isFalse();
 
         // spec149 P6: the user's chat turn edits the existing list; the row is the person's own

@@ -965,6 +965,40 @@ public class DatasetService implements DatasetContextProvider {
         return out;
     }
 
+    /**
+     * spec160 §17: the newest non-null value of one period column, read by the platform so a
+     * caliber query that named no time gets a concrete default range. Null when unreadable.
+     */
+    public String latestValue(DatasetEntity entity, String column) {
+        if (entity == null || column == null || !column.matches("[A-Za-z0-9_]{1,128}")) return null;
+        ExternalDataSourceEntity ext =
+                "datasource".equals(entity.getOrigin()) ? resolveExternal(entity) : null;
+        String quote = ext != null && "postgresql".equalsIgnoreCase(ext.getKind()) ? "\"" : "`";
+        String col = quote + column + quote;
+        String sql =
+                "SELECT MAX("
+                        + col
+                        + ") FROM "
+                        + qualifiedTable(entity)
+                        + " WHERE "
+                        + col
+                        + " IS NOT NULL";
+        try (java.sql.Connection c = openFor(entity);
+                java.sql.Statement st = c.createStatement()) {
+            st.setQueryTimeout(15);
+            try (java.sql.ResultSet rs = st.executeQuery(sql)) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        } catch (java.sql.SQLException | RuntimeException e) {
+            log.warn(
+                    "Latest {} of {} unavailable: {}",
+                    column,
+                    entity.getTableName(),
+                    e.getMessage());
+            return null;
+        }
+    }
+
     private String resolveTimeWindowPredicate(
             java.sql.Connection c,
             String table,

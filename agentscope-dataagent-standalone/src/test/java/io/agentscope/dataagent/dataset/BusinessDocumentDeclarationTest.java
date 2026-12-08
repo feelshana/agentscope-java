@@ -65,4 +65,24 @@ class BusinessDocumentDeclarationTest {
                 .containsOnlyKeys("写错.md")
                 .containsEntry("写错.md", java.util.List.of("hhweb_video_vip_m"));
     }
+
+    /** spec160: a person declares detail tables in the opening lines; nothing is inferred. */
+    @Test
+    void detailTablesAreDeclaredByThePersonInTheOpeningLines() throws Exception {
+        String mixed = "适用模型：`scene_d`、`rpt_play`\n明细表：`rpt_play`\n";
+        assertThat(BusinessDocumentService.declaredModels(mixed))
+                .containsExactly("scene_d", "rpt_play");
+        assertThat(BusinessDocumentService.declaredDetails(mixed)).containsExactly("rpt_play");
+        assertThat(BusinessDocumentService.declaredDetails("适用模型：`a`、`b`\n表类型：明细表\n"))
+                .containsExactly("a", "b");
+        assertThat(BusinessDocumentService.declaredDetails("适用模型：`a`\n本表没有口径条件\n")).isEmpty();
+
+        Files.createDirectories(root.resolve("raw/docs"));
+        Files.writeString(root.resolve("raw/docs/播放.md"), mixed);
+        String uploaded = "ds_0123abcd_89abcdef_rpt_play";
+        assertThat(
+                        BusinessDocumentService.detailModels(
+                                root, java.util.List.of("scene_d", uploaded)))
+                .containsExactly(uploaded);
+    }
 }

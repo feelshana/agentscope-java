@@ -168,7 +168,18 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
                                         .append('\n');
                                 if (windows != null) {
                                     var rules = windows.rules(group.getId());
-                                    rules.forEach(rule -> limitedTables.add(rule.table()));
+                                    // spec160 §17: caliber and detail tables carry their own
+                                    // default time, so a missing date is not asked for them.
+                                    java.util.Set<String> governed =
+                                            publishedRoot == null
+                                                    ? java.util.Set.of()
+                                                    : io.agentscope.dataagent.dataset
+                                                            .CaliberCompiler.governedModels(
+                                                            publishedRoot.apply(group.getId()));
+                                    for (var rule : rules)
+                                        if (!governed.contains(
+                                                rule.table().toLowerCase(java.util.Locale.ROOT)))
+                                            limitedTables.add(rule.table());
                                     if (publishedRoot != null)
                                         text.append(
                                                 io.agentscope.dataagent.dataset.TemporalCondition

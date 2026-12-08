@@ -6,6 +6,10 @@ const SOURCE: Record<string, string> = { document: '文档', chat: '对话', edi
 export function caliberRequest(table: CaliberTable): string {
   const names = table.status === 'OUTDATED' && table.changedDocuments.length ? table.changedDocuments : table.documents;
   const documents = names.map(d => `《${d}》`).join('、');
+  // spec160: a table its document declares a detail table gets a detail declaration instead.
+  if (table.kind === 'DETAIL') return table.listPath
+    ? `请按业务文档${documents}更新模型 ${table.model} 的明细声明 ${table.listPath}：只改与文档有差异的内容，其余保持原样。`
+    : `请按业务文档${documents}为模型 ${table.model} 起草明细声明（文档声明它是明细表）。`;
   return table.listPath
     ? `请按业务文档${documents}更新模型 ${table.model} 的口径清单 ${table.listPath}：只改与文档有差异的口径，其余保持原样。`
     : `请按业务文档${documents}为模型 ${table.model} 起草口径清单。`;
@@ -94,7 +98,8 @@ export function undecided(checks: { caliber: string; error: string | null }[] | 
 }
 
 /** The label the conversation shows for a caliber turn the platform requested. */
-export function caliberLabel(table: Pick<CaliberTable, 'model' | 'listPath'>): string {
+export function caliberLabel(table: Pick<CaliberTable, 'model' | 'listPath' | 'kind'>): string {
+  if (table.kind === 'DETAIL') return table.listPath ? `按文档更新 ${table.model} 的明细声明` : `为 ${table.model} 起草明细声明`;
   return table.listPath ? `按文档更新 ${table.model} 的口径清单` : `为 ${table.model} 起草口径清单`;
 }
 
@@ -145,12 +150,12 @@ export function stepProgress(table: Pick<CaliberTable, 'rows' | 'scenarioReviewe
 }
 
 /** The single next button of a table card. */
-export function nextStep(table: StageTable & Partial<Pick<CaliberTable, 'published'>>): { label: string; step: CaliberAction } {
+export function nextStep(table: StageTable & Partial<Pick<CaliberTable, 'published' | 'kind'>>): { label: string; step: CaliberAction } {
   if (table.status === 'NO_DOCUMENT') return { label: '上传业务文档', step: 'document' };
   const stage = caliberStage(table);
   if (stage === 'draft') return table.errors.length && table.status !== 'OUTDATED' && table.listPath
     ? { label: '查看清单问题', step: 'review' }
-    : { label: table.listPath ? '按文档更新' : '起草口径清单', step: 'draft' };
+    : { label: table.listPath ? '按文档更新' : table.kind === 'DETAIL' ? '起草明细声明' : '起草口径清单', step: 'draft' };
   if (stage === 'review') {
     const started = table.scenarioReviewed || table.rows.some(r => r.review !== 'REVIEW_PENDING');
     return { label: table.rows.some(r => r.review === 'PROBLEM') ? '修改有问题的口径' : started ? '继续核对' : '开始核对', step: 'review' };
@@ -233,7 +238,9 @@ export function publishCheck(tables: CaliberTable[]): { blocking: CheckItem[]; h
       continue;
     }
     if (!t.listPath) {
-      blocking.push({ title: `${name}：还没有口径清单`, detail: '由助手照抄业务文档中的口径表起草。', model: t.model, step: 'draft' });
+      blocking.push(t.kind === 'DETAIL'
+        ? { title: `${name}：还没有明细声明`, detail: '文档声明它是明细表，由助手照抄文档的固定条件、范围和粒度起草。', model: t.model, step: 'draft' }
+        : { title: `${name}：还没有口径清单`, detail: '由助手照抄业务文档中的口径表起草。', model: t.model, step: 'draft' });
       continue;
     }
     if (t.status === 'OUTDATED') blocking.push({ title: `${name}：文档有更新`,
@@ -435,4 +442,18 @@ export function formatWhereConditions(whereSql: string | null | undefined): stri
   const tail = body.slice(start).trim();
   if (tail) parts.push(tail);
   return parts;
+}
+
+/**
+ * spec160 §17: what each table can answer, shown once drafting is done. A table is a detail table
+ * only when its business document declares it; every other table is a caliber table and answers
+ * only the calibers its list names.
+ */
+export function tableTypeSummary(tables: CaliberTable[]) {
+  const caliber = tables.filter(t => t.kind !== 'DETAIL' && t.listPath).map(t => ({
+    model: t.model, title: t.subject ?? t.model, count: t.rows.length, examples: t.rows.slice(0, 3).map(r => r.name),
+  }));
+  const detail = tables.filter(t => t.kind === 'DETAIL' && t.listPath).map(t => ({ model: t.model, title: t.subject ?? t.model, entry: t.viewName }));
+  const undrafted = tables.filter(t => !t.listPath).map(t => t.subject ?? t.model);
+  return { caliber, detail, undrafted };
 }
