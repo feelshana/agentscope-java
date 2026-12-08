@@ -72,11 +72,11 @@ class DetailQueryGateTest {
         assertThat(
                         DetailQueryGate.check(
                                 published, "SELECT * FROM rpt_play WHERE dayid = '2026-12-06'"))
-                .contains("明细表的原表", "play_detail");
+                .contains("对象统计表的原表", "play_detail");
         assertThat(DetailQueryGate.check(published, "SELECT cnt FROM active"))
-                .contains("口径表只能用 query_cube");
+                .contains("汇总指标表只能用 query_cube");
         assertThat(DetailQueryGate.check(published, "SELECT * FROM active_caliber"))
-                .contains("口径表只能用 query_cube");
+                .contains("汇总指标表只能用 query_cube");
         assertThat(
                         DetailQueryGate.check(
                                 published,

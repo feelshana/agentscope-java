@@ -885,6 +885,8 @@ public class CaliberService {
         for (com.fasterxml.jackson.databind.JsonNode node : root.path("calibers"))
             if (node.isObject() && name.equals(node.path("name").asText(null)))
                 row = (com.fasterxml.jackson.databind.node.ObjectNode) node;
+        if (row == null && CaliberList.WHOLE_TABLE.equals(name))
+            throw new DatasetException("本表不分口径，没有可编辑的口径条件；要改指标或范围请改表说明", 409);
         if (row == null) throw new DatasetException("口径不存在：" + name, 404);
 
         Map<String, List<String>> where = new LinkedHashMap<>();
@@ -1121,7 +1123,11 @@ public class CaliberService {
                 list.scenario().scope().stream()
                         .map(d -> CaliberCompiler.label(d) + d.defaultValue())
                         .collect(java.util.stream.Collectors.joining("、"));
-        return c.name() + period + "的" + label + (scope.isEmpty() ? "" : "（" + scope + "）");
+        String subject = list.wholeTable() ? "" : c.name();
+        String head = subject + period;
+        return (head.isEmpty() ? "" : head + "的")
+                + label
+                + (scope.isEmpty() ? "" : "（" + scope + "）");
     }
 
     /** The default measure, else the first: what a question naming only the audience reads. */

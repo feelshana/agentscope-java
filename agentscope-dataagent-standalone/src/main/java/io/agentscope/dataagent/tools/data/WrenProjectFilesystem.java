@@ -264,7 +264,7 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
                             .isEmpty())
                 return "未写入：业务文档把 "
                         + compiled.list().model()
-                        + " 声明为明细表，请按明细声明格式写 details/<名称>.yml，不写口径清单。";
+                        + " 声明为对象统计表，请按明细声明格式写 details/<名称>.yml，不写口径清单。";
             for (String generated : List.of(compiled.viewPath(), compiled.cubePath())) {
                 Path existing = p.root().resolve(generated);
                 if (Files.isRegularFile(existing)
@@ -400,7 +400,7 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
             return "未写入：" + compiled.viewPath() + " 已是手工建设的资产，请在明细声明中另写 entry 避免同名。";
         for (var list : io.agentscope.dataagent.dataset.CaliberCompiler.compiledLists(p.root()))
             if (list.model().equalsIgnoreCase(d.model()))
-                return "未写入：" + d.model() + " 已有口径清单，一张表不能同时是口径表和明细表。";
+                return "未写入：" + d.model() + " 已有口径清单，一张表不能同时是汇总指标表和对象统计表。";
         for (var other :
                 io.agentscope.dataagent.dataset.DetailDeclaration.compiled(p.root()).entrySet())
             if (!other.getKey().equals(relative)
@@ -413,7 +413,7 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
                         .isEmpty())
             return "未写入：业务文档没有把 "
                     + d.model()
-                    + " 声明为明细表（文档开头写“明细表：`表名`”）。表类型由人决定，请按口径清单格式写"
+                    + " 声明为对象统计表（文档开头写“对象统计表：`表名`”）。表类型由人决定，请按口径清单格式写"
                     + " calibers/<名称>.yml，或在回复中提示用户在文档中声明。";
         return null;
     }

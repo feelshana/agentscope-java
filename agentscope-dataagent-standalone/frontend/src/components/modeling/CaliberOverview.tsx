@@ -83,13 +83,13 @@ function TableTypes({ types }: { types: ReturnType<typeof tableTypeSummary> }) {
   return <section className="da-card cw-types" aria-label="表类型">
     <strong>表类型</strong>
     <ul className="cw-types-list">
-      {types.caliber.length > 0 && <li><span className="mo-pill">口径表 {types.caliber.length} 张</span>只能问清单里的口径指标，问到清单外的口径会先请用户确认：
-        {types.caliber.map(c => `${c.title}（${c.count} 个口径${c.examples.length ? `，如 ${c.examples.join('、')}` : ''}）`).join('；')}</li>}
-      {types.detail.length > 0 && <li><span className="mo-pill">明细表 {types.detail.length} 张</span>可以按具体内容查询和排名，须带日期和必须筛选的范围：
+      {types.caliber.length > 0 && <li><span className="mo-pill">汇总指标表 {types.caliber.length} 张</span>每行是平台预先算好的汇总数，问数按清单里的口径和范围直接取对应的那一行，不能相加，也不能自己拼条件；适合问“多少”“按分类对比”。问到清单外的口径会先请用户确认：
+        {types.caliber.map(c => `${c.title}（${c.whole ? '不分口径，按范围取数' : `${c.count} 个口径${c.examples.length ? `，如 ${c.examples.join('、')}` : ''}`}）`).join('；')}</li>}
+      {types.detail.length > 0 && <li><span className="mo-pill">对象统计表 {types.detail.length} 张</span>每行是一个具体对象（如剧集、赛事）某天的统计，可以按名称查找、排名和对比；助手写查询，平台检查日期、必须筛选的范围和不能相加的列：
         {types.detail.map(d => `${d.title}${d.entry ? `（查询入口 ${d.entry}）` : ''}`).join('；')}</li>}
       {types.undrafted.length > 0 && <li><span className="mo-pill mo-amber">未起草 {types.undrafted.length} 张</span>{types.undrafted.join('、')}</li>}
     </ul>
-    <p className="da-small">表类型由业务文档开头的“明细表：`表名`”决定，没有这样声明的表都按口径表处理；要改类型就改文档后重新上传。</p>
+    <p className="da-small">表类型由业务文档开头的“对象统计表：`表名`”决定（旧写法“明细表：`表名`”同样有效），没有这样声明的表都按汇总指标表处理；要改类型就改文档后重新上传。</p>
   </section>;
 }
 
@@ -114,7 +114,7 @@ function TableCard({ table: t, assistantIdle, releaseBlocked, onGo }: {
       <div className="mo-grow">
         <div className="cw-card-title"><strong>{t.subject ?? t.model}</strong>
           {s && <span className="mo-pill">{s.business?.name ?? '业务未写'} · {s.audience?.name ?? '统计对象未写'}</span>}
-          {t.kind === 'DETAIL' && <span className="mo-pill" title="明细表：问数对查询入口写 SQL，固定条件已写进入口">明细表</span>}
+          {t.kind === 'DETAIL' && <span className="mo-pill" title="对象统计表：按具体对象查询、排名，问数对查询入口写 SQL，固定条件已写进入口">对象统计表</span>}
           {t.status === 'OUTDATED' && <span className="mo-pill mo-amber">文档有更新</span>}
           {t.status === 'NO_DOCUMENT' && <span className="mo-pill mo-amber">缺业务文档</span>}
           {p.problems > 0 && <span className="mo-pill cw-pill-problem">{p.problems} 个不符合</span>}</div>

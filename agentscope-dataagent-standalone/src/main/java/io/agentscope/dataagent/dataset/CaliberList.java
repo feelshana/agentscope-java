@@ -30,7 +30,23 @@ public record CaliberList(
         List<Offline> offline) {
 
     public static final String DIRECTORY = "calibers";
+
+    /** Whether the list writes no calibers, so the whole table is one statistic. */
+    public boolean wholeTable() {
+        return calibers.size() == 1
+                && WHOLE_TABLE.equals(calibers.get(0).name())
+                && calibers.get(0).where().isEmpty();
+    }
+
     static final String DEFAULT_UNRESTRICTED = "不限";
+
+    /**
+     * 2026-12-08: the name of the one implicit caliber of a list that writes no calibers — a
+     * summary table whose rows differ only by period and scope (summary vs. detail values), with
+     * no columns that must be fixed together. The whole table is one statistic.
+     */
+    public static final String WHOLE_TABLE = "整表";
+
     static final Pattern IDENTIFIER = Pattern.compile("[\\p{L}_][\\p{L}\\p{N}_]{0,63}");
     private static final Pattern ASCII_IDENTIFIER = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,63}");
     private static final Set<String> FORMATS = Set.of("yyyymm", "yyyymmdd", "date");
@@ -344,8 +360,14 @@ public record CaliberList(
 
         List<Caliber> calibers = new ArrayList<>();
         Set<String> names = new LinkedHashSet<>();
-        if (!(root.get("calibers") instanceof List<?> rows) || rows.isEmpty()) {
-            errors.add("calibers 至少要有一个口径");
+        Object rawCalibers = root.get("calibers");
+        if (rawCalibers == null || rawCalibers instanceof List<?> none && none.isEmpty()) {
+            // A table without calibers is one statistic: an implicit caliber with no condition.
+            calibers.add(
+                    new Caliber(
+                            WHOLE_TABLE, null, Map.of(), List.of(), null, null, null, null, null));
+        } else if (!(rawCalibers instanceof List<?> rows)) {
+            errors.add("calibers 应为口径列表；表不分口径时不写 calibers");
         } else {
             for (int i = 0; i < rows.size(); i++) {
                 Caliber caliber = caliber(rows.get(i), i + 1, errors);

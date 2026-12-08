@@ -311,7 +311,7 @@ class WrenScopedMcpClientTest {
                         () ->
                                 client.callTool("run_sql", Map.of("sql", "SELECT cnt FROM active"))
                                         .block())
-                .hasMessageContaining("口径表只能用 query_cube");
+                .hasMessageContaining("汇总指标表只能用 query_cube");
         assertThatThrownBy(
                         () ->
                                 client.callTool(
@@ -321,7 +321,7 @@ class WrenScopedMcpClientTest {
                                                         "SELECT * FROM rpt_play WHERE dayid ="
                                                                 + " '2026-12-06'"))
                                         .block())
-                .hasMessageContaining("明细表的原表");
+                .hasMessageContaining("对象统计表的原表");
         // Another user without QUERY on the knowledge base sees nothing.
         when(groups.queryGroups("bob", List.of("a"))).thenReturn(List.of());
         assertThatThrownBy(() -> client("bob", "a").callTool("run_sql", args).block())

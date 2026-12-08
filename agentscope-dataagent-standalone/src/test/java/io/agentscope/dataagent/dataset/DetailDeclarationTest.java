@@ -125,9 +125,9 @@ public class DetailDeclarationTest {
         assertThat(CaliberCompiler.check(home)).isEmpty();
         String rules = Files.readString(home.resolve(CaliberCompiler.RULES_FILE));
         assertThat(rules)
-                .contains("## 明细表", "| 内容播放 | play_detail |", "scene_type_five（没说时取 咪咕视频APP）")
-                .contains("剧集播放、哪些内容播放降了 | 内容播放（明细表，run_sql 查 play_detail）")
-                .contains("口径表只用 query_cube；明细表只对它的查询入口（play_detail）用 run_sql")
+                .contains("## 对象统计表", "| 内容播放 | play_detail |", "scene_type_five（没说时取 咪咕视频APP）")
+                .contains("剧集播放、哪些内容播放降了 | 内容播放（对象统计表，run_sql 查 play_detail）")
+                .contains("汇总指标表只用 query_cube；对象统计表只对它的查询入口（play_detail）用 run_sql")
                 .doesNotContain("任何问题都只用 query_cube");
 
         // Hand edits of the entry are caught; deleting the declaration removes it.
@@ -158,7 +158,7 @@ public class DetailDeclarationTest {
         write(home, "details/play.yml", PLAY);
         CaliberCompiler.sync(home);
         assertThat(CaliberReviews.coverage(home))
-                .anySatisfy(i -> assertThat(i.message()).contains("至少要有一张口径表"));
+                .anySatisfy(i -> assertThat(i.message()).contains("至少要有一张汇总指标表"));
 
         write(home, "models/active/metadata.yml", ACTIVE_MODEL);
         write(home, "calibers/active.yml", ACTIVE);

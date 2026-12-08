@@ -59,7 +59,7 @@ public final class DetailQueryGate {
         try {
             statement = CCJSqlParserUtil.parse(sql);
         } catch (JSQLParserException | RuntimeException e) {
-            return "这条 SQL 平台无法解析，不能执行。明细表请写一条普通的 SELECT 查询入口（" + entries + "），不要用方言专有语法。";
+            return "这条 SQL 平台无法解析，不能执行。对象统计表请写一条普通的 SELECT 查询入口（" + entries + "），不要用方言专有语法。";
         }
         if (!(statement instanceof Select select)) return "只能执行 SELECT 查询。";
         Set<String> tables;
@@ -68,7 +68,7 @@ public final class DetailQueryGate {
         } catch (RuntimeException e) {
             return "这条 SQL 平台无法识别引用了哪些表，不能执行。请改写成对查询入口（" + entries + "）的普通 SELECT。";
         }
-        if (tables.isEmpty()) return "run_sql 只能查询明细表的查询入口（" + entries + "）。";
+        if (tables.isEmpty()) return "run_sql 只能查询对象统计表的查询入口（" + entries + "）。";
         Set<DetailDeclaration> used = new LinkedHashSet<>();
         for (String table : tables) {
             String name = bare(table);
@@ -81,12 +81,12 @@ public final class DetailQueryGate {
             if (source != null)
                 return "表 "
                         + source.model()
-                        + " 是明细表的原表，请改查它的查询入口 "
+                        + " 是对象统计表的原表，请改查它的查询入口 "
                         + source.entry()
                         + "：固定条件已写在入口里，不用再加。";
-            return "这是口径问数知识库：口径表只能用 query_cube 按口径取数，"
+            return "这是口径问数知识库：汇总指标表只能用 query_cube 按口径和范围取数，"
                     + name
-                    + " 不能用 run_sql；run_sql 只能查明细表的查询入口（"
+                    + " 不能用 run_sql；run_sql 只能查对象统计表的查询入口（"
                     + entries
                     + "）。";
         }

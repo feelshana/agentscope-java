@@ -201,6 +201,59 @@ class CaliberQueryGateTest {
         assertThat(CaliberCompiler.governedModels(null)).isEmpty();
     }
 
+    /**
+     * A list without calibers is one statistic: no caliber is required or offered, the scope
+     * dimensions still need a value, and the reviewer's question names no caliber.
+     */
+    @Test
+    void listWithoutCalibersReadsTheWholeTableByScope() throws Exception {
+        write(
+                "models/hq_m/metadata.yml",
+                "name: hq_m\n"
+                        + "columns:\n"
+                        + "  - {name: uv, type: BIGINT}\n"
+                        + "  - {name: play_type, type: VARCHAR}\n");
+        write(
+                "calibers/hq.yml",
+                """
+                model: hq_m
+                name: hq
+                scenario:
+                  subject: 高质量播放
+                  measures:
+                    - {column: uv, name: hq_users, label: 高质量播放用户数, default: true}
+                  scope:
+                    - {column: play_type, name: play_type_dim, label: 播放类型, total: 全部, default: 全部}
+                """);
+        assertThat(CaliberCompiler.sync(published)).isEmpty();
+        CaliberList list =
+                CaliberList.parse("hq.yml", Files.readString(published.resolve("calibers/hq.yml")))
+                        .list();
+        assertThat(list.wholeTable()).isTrue();
+        assertThat(CaliberList.parse("x.yml", "model: m\nname: x\ncalibers: 3\n").errors())
+                .anyMatch(e -> e.contains("calibers 应为口径列表"));
+
+        Map<String, Object> bare =
+                Map.of("cube", "hq_metrics", "measures", List.of("hq_users"), "filters", List.of());
+        assertThat(CaliberQueryGate.check(published, bare))
+                .contains("play_type_dim:eq:全部")
+                .doesNotContain("口径名");
+        Map<String, Object> scoped =
+                Map.of(
+                        "cube",
+                        "hq_metrics",
+                        "measures",
+                        List.of("hq_users"),
+                        "filters",
+                        List.of("play_type_dim:eq:全部"));
+        assertThat(CaliberQueryGate.check(published, scoped)).isNull();
+
+        String cube = Files.readString(published.resolve("cubes/hq_metrics/metadata.yml"));
+        assertThat(cube).contains("本表不分口径").doesNotContain("必须按 caliber 筛选");
+        assertThat(CaliberService.question(list, list.calibers().get(0)))
+                .isEqualTo("高质量播放用户数（播放类型全部）");
+    }
+
     private static Map<String, Object> args(List<String> filters, List<String> dimensions) {
         return Map.of(
                 "cube",

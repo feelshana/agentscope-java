@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { reviewCalibers } from '../../api/calibers';
 import type { CaliberRow, CaliberTable } from '../../api/calibers';
 import { getDocumentContent } from '../../api/draftReview';
-import { conditionLines, findDocumentExcerpt, isRedundantConditionText, keyText, nextTodo, reviewQueue, routeText, scopeText, SCENARIO_ITEM, stepProgress } from './caliberPresentation';
+import { conditionLines, findDocumentExcerpt, isRedundantConditionText, keyText, nextTodo, reviewQueue, routeText, scopeText, SCENARIO_ITEM, stepProgress, WHOLE_TABLE } from './caliberPresentation';
 import type { QueueFilter, QueueState } from './caliberPresentation';
 import CaliberRowForm from './CaliberRowForm';
 import CaliberStepper from './CaliberStepper';
@@ -197,7 +197,7 @@ export default function CaliberReview({ groupId, table, item, assistantIdle, onI
           <span className="mo-grow" />
           {current?.state === 'problem' && <button type="button" className="da-btn" onClick={onVerify}>重新验证</button>}
           <button type="button" className="da-btn" disabled={!current || !assistantIdle} title={!assistantIdle ? '助手正在工作' : undefined} onClick={ask}>让助手改这一条…</button>
-          {row && table.kind !== 'DETAIL' && <button type="button" className="da-btn" disabled={!!conflict || !assistantIdle}
+          {row && table.kind !== 'DETAIL' && row.name !== WHOLE_TABLE && <button type="button" className="da-btn" disabled={!!conflict || !assistantIdle}
             title={conflict ? '先选择保留哪个版本' : !assistantIdle ? '助手正在工作，完成后再编辑' : undefined}
             onClick={() => setEditing(row.name)}>编辑</button>}
           {reviewedAll && current?.state === 'done' && progress.passed === progress.verifyTotal
@@ -336,7 +336,7 @@ function RowDetail({ row, state, position, conflict, detail }: {
         </div>;
       })}</dl>
       {row.combine && <p className="da-small">合并方式：{row.combine === 'sum' ? '按条件合并后在一行内统计' : row.combine}</p>}
-      <p className="da-small">{detail ? '明细表：问数只对查询入口写 SQL，平台检查时间条件、必须筛选的范围和不可相加的列。' : '统计结果表：一个结果只取一行，不同口径之间不相加。'}</p>
+      <p className="da-small">{detail ? '对象统计表：问数只对查询入口写 SQL，平台检查时间条件、必须筛选的范围和不可相加的列。' : '汇总指标表：一个结果只取一行，不同口径、汇总行与明细行之间不相加。'}</p>
     </section>
     {detail && <section className="cw-block"><h3>查询约束</h3><p>{row.condition}</p></section>}
     {row.note && <section className="cw-block"><h3>说明</h3><p style={{ whiteSpace: 'pre-line' }}>{row.note}</p></section>}

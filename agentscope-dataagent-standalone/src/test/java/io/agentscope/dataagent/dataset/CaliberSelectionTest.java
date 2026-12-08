@@ -495,6 +495,14 @@ class CaliberSelectionTest {
                                 gap -> {},
                                 list -> "20261205"))
                 .contains("period:gte:20261106", "period:lte:20261205", "逐日列出", "未指定时间");
+        // Grouping by period without a range would read the whole history.
+        assertThat(
+                        CaliberQueryGate.check(
+                                root,
+                                query.apply(List.of(), List.of("period")),
+                                gap -> {},
+                                list -> "20261205"))
+                .contains("period:gte:20261106", "period:lte:20261205");
         Map<String, Object> old = query.apply(List.of(), List.of());
         old.put("time_dimension", "period:day:2026-10-01,2026-10-02");
         assertThat(CaliberQueryGate.check(root, old))

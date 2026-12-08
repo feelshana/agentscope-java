@@ -9,7 +9,7 @@ export function caliberRequest(table: CaliberTable): string {
   // spec160: a table its document declares a detail table gets a detail declaration instead.
   if (table.kind === 'DETAIL') return table.listPath
     ? `请按业务文档${documents}更新模型 ${table.model} 的明细声明 ${table.listPath}：只改与文档有差异的内容，其余保持原样。`
-    : `请按业务文档${documents}为模型 ${table.model} 起草明细声明（文档声明它是明细表）。`;
+    : `请按业务文档${documents}为模型 ${table.model} 起草明细声明（文档声明它是对象统计表）。`;
   return table.listPath
     ? `请按业务文档${documents}更新模型 ${table.model} 的口径清单 ${table.listPath}：只改与文档有差异的口径，其余保持原样。`
     : `请按业务文档${documents}为模型 ${table.model} 起草口径清单。`;
@@ -239,8 +239,8 @@ export function publishCheck(tables: CaliberTable[]): { blocking: CheckItem[]; h
     }
     if (!t.listPath) {
       blocking.push(t.kind === 'DETAIL'
-        ? { title: `${name}：还没有明细声明`, detail: '文档声明它是明细表，由助手照抄文档的固定条件、范围和粒度起草。', model: t.model, step: 'draft' }
-        : { title: `${name}：还没有口径清单`, detail: '由助手照抄业务文档中的口径表起草。', model: t.model, step: 'draft' });
+        ? { title: `${name}：还没有明细声明`, detail: '文档声明它是对象统计表，由助手照抄文档的固定条件、范围和粒度起草。', model: t.model, step: 'draft' }
+        : { title: `${name}：还没有口径清单`, detail: '由助手照抄业务文档中的表说明和口径起草。', model: t.model, step: 'draft' });
       continue;
     }
     if (t.status === 'OUTDATED') blocking.push({ title: `${name}：文档有更新`,
@@ -444,15 +444,24 @@ export function formatWhereConditions(whereSql: string | null | undefined): stri
   return parts;
 }
 
+/** The implicit caliber of a list that writes none: the whole table is one statistic. */
+export const WHOLE_TABLE = '整表';
+
+/** Whether a summary table's list writes no calibers, so its only row is the implicit one. */
+export function isWholeTable(table: CaliberTable): boolean {
+  return table.kind !== 'DETAIL' && table.rows.length === 1 && table.rows[0].name === WHOLE_TABLE;
+}
+
 /**
  * spec160 §17: what each table can answer, shown once drafting is done. A table is a detail table
  * only when its business document declares it; every other table is a caliber table and answers
  * only the calibers its list names.
  */
 export function tableTypeSummary(tables: CaliberTable[]) {
-  const caliber = tables.filter(t => t.kind !== 'DETAIL' && t.listPath).map(t => ({
-    model: t.model, title: t.subject ?? t.model, count: t.rows.length, examples: t.rows.slice(0, 3).map(r => r.name),
-  }));
+  const caliber = tables.filter(t => t.kind !== 'DETAIL' && t.listPath).map(t => {
+    const whole = isWholeTable(t);
+    return { model: t.model, title: t.subject ?? t.model, whole, count: whole ? 0 : t.rows.length, examples: whole ? [] : t.rows.slice(0, 3).map(r => r.name) };
+  });
   const detail = tables.filter(t => t.kind === 'DETAIL' && t.listPath).map(t => ({ model: t.model, title: t.subject ?? t.model, entry: t.viewName }));
   const undrafted = tables.filter(t => !t.listPath).map(t => t.subject ?? t.model);
   return { caliber, detail, undrafted };

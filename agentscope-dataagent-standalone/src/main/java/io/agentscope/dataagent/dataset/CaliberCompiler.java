@@ -438,6 +438,15 @@ public final class CaliberCompiler {
                 + "的值相加。";
     }
 
+    /** How a measure reads one row; a list without calibers has no caliber to choose. */
+    private static String oneRow(CaliberList list) {
+        return list.wholeTable()
+                ? "。统计结果已预先算好，每个结果只取一行：本表不分口径，不用筛选 caliber；范围维度逐一指定取值或分组，时间用"
+                        + " period 筛选单个周期或按 period 分组，不能把多天、多月或汇总行与明细行相加；对应多行时返回空。"
+                : "。统计结果已预先算好，每个结果只取一行：必须按 caliber 筛选单个口径或按 caliber 分组，时间用"
+                        + " period 筛选单个周期或按 period 分组，不能把多个口径、多天或多月相加；对应多行时返回空。";
+    }
+
     private static Map<String, Object> cube(
             CaliberList list, String listPath, ModelColumns columns) {
         CaliberList.Scenario s = list.scenario();
@@ -467,8 +476,7 @@ public final class CaliberCompiler {
                                                     + "，dimensions 加入"
                                                     + " period），取返回的最后一天的值；最后一天不是月末时注明截至该日，不要相加"
                                             : "")
-                                    + "。统计结果已预先算好，每个结果只取一行：必须按 caliber 筛选单个口径或按 caliber 分组，时间用"
-                                    + " period 筛选单个周期或按 period 分组，不能把多个口径、多天或多月相加；对应多行时返回空。"));
+                                    + oneRow(list)));
         }
         if (hasValues(list))
             measures.add(
@@ -487,19 +495,22 @@ public final class CaliberCompiler {
                         "caliber",
                         "caliber_name",
                         "VARCHAR",
-                        "口径名，取值："
-                                + String.join(
-                                        "、",
-                                        list.calibers().stream()
-                                                .map(
-                                                        c ->
-                                                                c.unit() == null
-                                                                        ? c.name()
-                                                                        : c.name() + "（单位："
-                                                                                + c.unit() + "）")
-                                                .toList())
-                                + "。"
-                                + synonyms(list)));
+                        list.wholeTable()
+                                ? "本表不分口径，只有一个取值“" + CaliberList.WHOLE_TABLE + "”，查询时不用筛选或分组。"
+                                : "口径名，取值："
+                                        + String.join(
+                                                "、",
+                                                list.calibers().stream()
+                                                        .map(
+                                                                c ->
+                                                                        c.unit() == null
+                                                                                ? c.name()
+                                                                                : c.name() + "（单位："
+                                                                                        + c.unit()
+                                                                                        + "）")
+                                                        .toList())
+                                        + "。"
+                                        + synonyms(list)));
         dimensions.add(
                 member(
                         "caliber_system",
@@ -915,7 +926,7 @@ public final class CaliberCompiler {
                                 + cell(String.join("、", r.ask()))
                                 + " | "
                                 + cell(d.subject())
-                                + "（明细表，run_sql 查 "
+                                + "（对象统计表，run_sql 查 "
                                 + d.entry()
                                 + "） | 按问题选列 | — | "
                                 + cell(r.note() == null ? "" : r.note())
@@ -996,13 +1007,13 @@ public final class CaliberCompiler {
                 .append("- 不同口径之间可能互相包含，多天、多月的结果也不能相加或平均；用户要合计、一共时，分别列出各项数值并说明不能相加，不给出合计。\n")
                 .append(
                         !details.isEmpty() && allModelsCovered(root, lists)
-                                ? "- 口径表只用 query_cube；明细表只对它的查询入口（"
+                                ? "- 汇总指标表只用 query_cube；对象统计表只对它的查询入口（"
                                         + String.join(
                                                 "、",
                                                 details.values().stream()
                                                         .map(DetailDeclaration::entry)
                                                         .toList())
-                                        + "）用 run_sql，不对原表、口径表或口径视图写 SQL。\n"
+                                        + "）用 run_sql，不对原表、汇总指标表或口径视图写 SQL。\n"
                                 : allModelsCovered(root, lists)
                                         ? "- 本知识库每张表都按口径取数，任何问题都只用 query_cube，不用 run_sql。\n"
                                         : "- 以上指标覆盖的问题只用 query_cube，不要对这些表或生成的口径视图（"
@@ -1018,7 +1029,7 @@ public final class CaliberCompiler {
      */
     private static String detailRules(Path root, java.util.Collection<DetailDeclaration> details) {
         StringBuilder out =
-                new StringBuilder("\n## 明细表\n\n")
+                new StringBuilder("\n## 对象统计表\n\n")
                         .append("下列表按明细查询：只对“查询入口”用 run_sql，固定条件已写在入口里，不用再加，也不要对原表写 SQL。\n\n")
                         .append("| 主题 | 查询入口 | 一行代表 | 可用列 | 必须筛选或分组 | 不可相加 | 时间列 | 没说日期时 |\n")
                         .append("|---|---|---|---|---|---|---|---|\n");
@@ -1110,6 +1121,7 @@ public final class CaliberCompiler {
 
     /** Caliber names with their wordings, grouped by system when a list has several. */
     private static String caliberWords(CaliberList list) {
+        if (list.wholeTable()) return "不分口径（整表一个统计，按范围取值）";
         Map<String, List<String>> groups = new LinkedHashMap<>();
         for (CaliberList.Caliber c : list.calibers())
             groups.computeIfAbsent(c.group() == null ? "" : c.group(), k -> new ArrayList<>())

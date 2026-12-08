@@ -44,6 +44,10 @@ public final class CaliberDocumentCheck {
         key(s.business(), "business", text, invented);
         key(s.audience(), "audience", text, invented);
         for (CaliberList.Caliber c : list.calibers()) {
+            // 2026-12-08: a caliber copied from the document keeps the document's name, so a
+            // stale caliber from an earlier version of the document is caught here.
+            if (fromDocument(c) && !named(c.name(), text))
+                invented.add("口径名「" + c.name() + "」（重新读取文档原文后照抄）");
             if (c.unit() != null && !text.contains(c.unit()))
                 invented.add("口径「" + c.name() + "」的 unit「" + c.unit() + "」");
             for (String w : c.synonyms())
@@ -172,6 +176,32 @@ public final class CaliberDocumentCheck {
             if (cells.get(tableAt).equalsIgnoreCase(model)) out.add(cells.get(nameAt));
         }
         return out;
+    }
+
+    /** Whether the caliber says it was copied from a business document (not from chat). */
+    private static boolean fromDocument(CaliberList.Caliber c) {
+        return c.source() != null
+                && c.source().get("document") != null
+                && !CaliberList.WHOLE_TABLE.equals(c.name());
+    }
+
+    /**
+     * Whether a table cell of the document is exactly the caliber's name: names are copied from
+     * the document's caliber tables, and a mere substring (a heading or a sentence that mentions
+     * the name) would let a caliber the document no longer lists pass. A split caliber
+     * "原口径名-取值" (several values without a merge rule) is named by its original name.
+     */
+    static boolean named(String name, String text) {
+        Set<String> cells = new java.util.HashSet<>();
+        for (String line : text.split("\n")) {
+            String row = line.strip();
+            if (!row.startsWith("|")) continue;
+            for (String cell : row.replaceAll("^\\||\\|$", "").split("\\|"))
+                cells.add(cell.strip().replaceAll("^[`*]+|[`*]+$", ""));
+        }
+        if (cells.contains(name)) return true;
+        int dash = name.lastIndexOf('-');
+        return dash > 0 && cells.contains(name.substring(0, dash));
     }
 
     private static void word(String where, String value, String text, List<String> out) {

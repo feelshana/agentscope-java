@@ -181,7 +181,8 @@ public final class CaliberReviews {
                                 "calibers-blocked"));
         if (!detail.isEmpty() && covered.isEmpty())
             typeIssues.add(
-                    new MdlIssue("error", "口径问数知识库至少要有一张口径表；只有明细表时请改建普通问数知识库", "calibers-blocked"));
+                    new MdlIssue(
+                            "error", "口径问数知识库至少要有一张汇总指标表；只有对象统计表时请改建普通问数知识库", "calibers-blocked"));
         covered.addAll(detail);
         List<String> missing = new ArrayList<>();
         List<String> all = new ArrayList<>();
@@ -214,7 +215,7 @@ public final class CaliberReviews {
                         "error",
                         "口径问数知识库的每张表都要有口径清单或明细声明，"
                                 + String.join("、", missing)
-                                + " 还没有。上传开头写明“适用模型：表名”的业务文档后，建模页会自动起草（明细表在文档中另写“明细表：`表名`”）；不需要的表请移出知识库。"
+                                + " 还没有。上传开头写明“适用模型：表名”的业务文档后，建模页会自动起草（对象统计表在文档中另写“对象统计表：`表名`”）；不需要的表请移出知识库。"
                                 + hint,
                         "calibers-blocked"));
         return typeIssues;
@@ -347,7 +348,8 @@ public final class CaliberReviews {
             if (now != null && now.equals(before)) continue;
             if (now == null) {
                 issues.add(
-                        new MdlIssue("warning", "明细声明 " + path + " 已删除，本次发布后不再提供该明细表", "calibers"));
+                        new MdlIssue(
+                                "warning", "明细声明 " + path + " 已删除，本次发布后不再提供该对象统计表", "calibers"));
                 continue;
             }
             String status = DetailDeclaration.status(reviews.get(path), now);
@@ -367,7 +369,7 @@ public final class CaliberReviews {
                                             + path
                                             + " 还未核查并验证通过（"
                                             + why
-                                            + "），请到“口径”页补完后再发布；不需要这张明细表时删除声明再发布",
+                                            + "），请到“口径”页补完后再发布；不需要这张对象统计表时删除声明再发布",
                                     "calibers-blocked")
                             : new MdlIssue(
                                     "warning",

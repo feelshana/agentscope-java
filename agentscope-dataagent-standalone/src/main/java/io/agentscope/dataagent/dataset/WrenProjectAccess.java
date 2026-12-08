@@ -287,12 +287,12 @@ public final class WrenProjectAccess {
             boolean detailFile = first.equals(DetailDeclaration.DIRECTORY);
             if (detailFile) {
                 if (!project.caliberKb())
-                    throw new DatasetException("这是普通问数知识库，不使用明细声明：明细表直接按模型问数。", 403);
+                    throw new DatasetException("这是普通问数知识库，不使用明细声明：表直接按模型问数。", 403);
                 if (!project.caliberTurn()
                         && !(project.chatTurn() && Files.isRegularFile(resolved)))
                     throw new DatasetException(
                             project.chatTurn()
-                                    ? "这张表还没有明细声明，对话中不能新建。明细声明按业务文档起草：文档开头写明“适用模型”和“明细表：`表名`”后，页面会自动起草。"
+                                    ? "这张表还没有明细声明，对话中不能新建。明细声明按业务文档起草：文档开头写明“适用模型”和“对象统计表：`表名`”后，页面会自动起草。"
                                     : "明细声明只在起草口径清单（含明细声明）或用户对话的轮次中修改。",
                             403);
                 if (!lowerPath.matches("details/[a-z0-9_-]{1,64}\\.yml"))

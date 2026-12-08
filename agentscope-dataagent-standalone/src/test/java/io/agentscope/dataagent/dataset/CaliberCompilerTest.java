@@ -180,7 +180,8 @@ class CaliberCompilerTest {
                 .anyMatch(e -> e.contains("不是合法的 YAML"));
         assertThat(CaliberCompiler.compile(root, "calibers/x.yml", "model: vip_m\n").errors())
                 .anyMatch(e -> e.contains("scenario"))
-                .anyMatch(e -> e.contains("calibers"));
+                // 2026-12-08: a list without calibers is one whole-table statistic.
+                .noneMatch(e -> e.contains("calibers"));
     }
 
     @Test

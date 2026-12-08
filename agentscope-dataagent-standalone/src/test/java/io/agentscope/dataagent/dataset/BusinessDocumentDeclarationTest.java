@@ -76,6 +76,11 @@ class BusinessDocumentDeclarationTest {
         assertThat(BusinessDocumentService.declaredDetails("适用模型：`a`、`b`\n表类型：明细表\n"))
                 .containsExactly("a", "b");
         assertThat(BusinessDocumentService.declaredDetails("适用模型：`a`\n本表没有口径条件\n")).isEmpty();
+        // 2026-12-08: the user-facing name "对象统计表" declares the same type as "明细表".
+        assertThat(BusinessDocumentService.declaredDetails("适用模型：`a`、`b`\n对象统计表：`b`\n"))
+                .containsExactly("b");
+        assertThat(BusinessDocumentService.declaredDetails("适用模型：`a`、`b`\n表类型：对象统计表\n"))
+                .containsExactly("a", "b");
 
         Files.createDirectories(root.resolve("raw/docs"));
         Files.writeString(root.resolve("raw/docs/播放.md"), mixed);

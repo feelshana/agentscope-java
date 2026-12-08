@@ -65,6 +65,8 @@ public final class CaliberQueryGate {
         String time = time(cube, list, args, latest);
         if (time != null) return time;
 
+        // A list without calibers is one statistic: only its scope dimensions need a value.
+        if (list.wholeTable()) return scope(cube, list, args, onRegistrationGap);
         boolean grouped = CaliberList.texts(args.get("dimensions")).contains(dimension);
         List<String> named = new ArrayList<>();
         for (String filter : CaliberList.texts(args.get("filters"))) {
@@ -398,7 +400,9 @@ public final class CaliberQueryGate {
             filtered = true;
             if (!"eq".equals(op) && !("in".equals(op) && values.size() == 1)) several = true;
         }
-        if (!filtered && !grouped) return defaultPeriod(cube, t, latest.apply(list), example);
+        // 2026-12-08: grouping by period without a range reads the whole history; a question
+        // without a time gets the default range either way.
+        if (!filtered) return defaultPeriod(cube, t, latest.apply(list), example);
         if (several && !grouped)
             return "指标 "
                     + cube

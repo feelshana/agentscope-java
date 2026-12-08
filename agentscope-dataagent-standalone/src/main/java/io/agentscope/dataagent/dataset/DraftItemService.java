@@ -961,7 +961,7 @@ public class DraftItemService {
         String kind = before == null ? "ADDED" : after == null ? "REMOVED" : "CHANGED";
         String summary =
                 after == null
-                        ? "删除后该表不再作为明细表问数。"
+                        ? "删除后该表不再作为对象统计表问数。"
                         : parsed.declaration() == null
                                 ? "声明有问题：" + String.join("；", parsed.errors())
                                 : DetailDeclaration.summary(parsed.declaration())

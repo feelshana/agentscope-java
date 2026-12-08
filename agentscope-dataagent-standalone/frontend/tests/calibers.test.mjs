@@ -279,8 +279,12 @@ test('the overview says which tables answer only their calibers and which are de
     table({ model: 'active', subject: '活跃', listPath: 'calibers/active.yml', rows: [row('咪咕视频APP'), row('全场景'), row('小屏'), row('大屏')] }),
     table({ model: 'rpt', subject: '内容播放', listPath: 'details/play.yml', kind: 'DETAIL', viewName: 'play_detail', rows: [] }),
     table({ model: 'vip', subject: null, listPath: null }),
+    table({ model: 'hq', subject: '高质量播放', listPath: 'calibers/hq.yml', rows: [row('整表')] }),
   ]);
-  assert.deepEqual(summary.caliber, [{ model: 'active', title: '活跃', count: 4, examples: ['咪咕视频APP', '全场景', '小屏'] }]);
+  assert.deepEqual(summary.caliber, [
+    { model: 'active', title: '活跃', whole: false, count: 4, examples: ['咪咕视频APP', '全场景', '小屏'] },
+    { model: 'hq', title: '高质量播放', whole: true, count: 0, examples: [] },
+  ]);
   assert.deepEqual(summary.detail, [{ model: 'rpt', title: '内容播放', entry: 'play_detail' }]);
   assert.deepEqual(summary.undrafted, ['vip']);
 });

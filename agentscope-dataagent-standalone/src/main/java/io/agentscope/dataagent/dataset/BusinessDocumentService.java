@@ -73,15 +73,17 @@ public class BusinessDocumentService {
     }
 
     /**
-     * spec160: "明细表：`a`" in the opening lines names detail tables; "表类型：明细表" makes every
+     * spec160: "对象统计表：`a`" (formerly "明细表：`a`") in the opening lines names detail tables;
+     * "表类型：对象统计表" makes every
      * table the document declares one. A person decides the type; the platform never infers it.
      */
     private static final Pattern DETAIL_DECLARED =
-            Pattern.compile("^[\\s>*\\-#]*明细表\\s*[:：](.+)$", Pattern.MULTILINE);
+            Pattern.compile("^[\\s>*\\-#]*(?:对象统计表|明细表)\\s*[:：](.+)$", Pattern.MULTILINE);
 
     private static final Pattern DETAIL_TYPE =
             Pattern.compile(
-                    "^[\\s>*\\-#]*表类型\\s*[:：]\\s*[`*]*明细表[`*]*\\s*[。.]?\\s*$", Pattern.MULTILINE);
+                    "^[\\s>*\\-#]*表类型\\s*[:：]\\s*[`*]*(?:对象统计表|明细表)[`*]*\\s*[。.]?\\s*$",
+                    Pattern.MULTILINE);
 
     public static List<String> declaredDetails(String text) {
         if (text == null) return List.of();
