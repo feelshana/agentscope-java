@@ -201,7 +201,7 @@ test('recent and sampled absences retain their scope in publish hints', async ()
     scopeIssues: [{ column: 'province', value: '全国', kind: 'sample' }] });
   const check = publishCheck([done]);
   assert.equal(check.blocking.length, 0);
-  assert.equal(check.hints[0].detail, '近期数据未见 1 项 · 样本中未见 1 项。以业务文档为准。');
+  assert.equal(check.hints[0].detail, '最新一期中未见 1 项 · 样本中未见 1 项。以业务文档为准。');
 });
 
 test('question routes read in business words and their conflicts block publishing (spec156)', async () => {

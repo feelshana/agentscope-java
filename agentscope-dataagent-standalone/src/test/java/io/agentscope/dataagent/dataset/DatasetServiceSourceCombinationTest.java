@@ -366,8 +366,8 @@ class DatasetServiceSourceCombinationTest {
                 .isTrue();
         verify(statement)
                 .executeQuery(
-                        "SELECT DISTINCT `channel` FROM `retail`.`orders` WHERE `period_id` >="
-                                + " 202610 AND `channel` IS NOT NULL LIMIT 501");
+                        "SELECT DISTINCT `channel` FROM `retail`.`orders` WHERE `period_id` ="
+                                + " 202612 AND `channel` IS NOT NULL LIMIT 501");
         assertThat(service.readDistinctValues(dataset, List.of("channel"), 500, time).recent())
                 .isFalse();
     }

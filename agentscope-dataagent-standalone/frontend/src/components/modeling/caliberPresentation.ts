@@ -2,7 +2,7 @@ import type { CaliberColumn, CaliberKey, CaliberMeasure, CaliberRoute, CaliberRo
 
 const SOURCE: Record<string, string> = { document: '文档', chat: '对话', edit: '手工编辑' };
 const VALUE_SCOPES: Record<CaliberValueIssue['kind'], string> = {
-  missing: '表中未见', recent: '近期数据未见', sample: '样本中未见',
+  missing: '表中未见', recent: '最新一期中未见', sample: '样本中未见',
 };
 
 export function valueIssueLabel(kind: CaliberValueIssue['kind']): string {

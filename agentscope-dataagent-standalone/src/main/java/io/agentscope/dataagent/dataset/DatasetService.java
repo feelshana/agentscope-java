@@ -947,8 +947,8 @@ public class DatasetService implements DatasetContextProvider {
     }
 
     /**
-     * Optional time-column hint (matching {@link CaliberList.Time}) used to prune distinct-value
-     * scans on large external tables to the latest period window instead of full-table scans.
+     * Optional time-column hint (matching {@link CaliberList.Time}) used to limit distinct-value
+     * reads to the table's latest period instead of scanning the full table.
      */
     public record TimeWindow(String column, String grain, String format) {}
 
@@ -956,8 +956,6 @@ public class DatasetService implements DatasetContextProvider {
             java.time.format.DateTimeFormatter.ofPattern("yyyyMM");
     private static final java.time.format.DateTimeFormatter FMT_YYYYMMDD =
             java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd");
-    private static final int DISTINCT_LOOKBACK_DAYS = 30;
-    private static final int DISTINCT_LOOKBACK_MONTHS = 3;
 
     /**
      * spec149 P7-4: every distinct value of one column of an associated table, read by the
@@ -982,9 +980,8 @@ public class DatasetService implements DatasetContextProvider {
 
     /**
      * Batch variant with optional {@link TimeWindow} pruning. When {@code timeWindow} is provided
-     * and the table's latest period can be read, each {@code SELECT DISTINCT} is restricted to the
-     * recent period window (last 30 days for {@code day} grain, last 3 months for {@code month}
-     * grain) to avoid full-table scans on multi-million-row external tables. Returns {@code null}
+     * and the table's latest period can be read, each {@code SELECT DISTINCT} is restricted to that
+     * latest period to avoid full-table scans on multi-million-row tables. Returns {@code null}
      * on connection-level failure so callers can skip poisoning caches on transient outages.
      */
     public java.util.Map<String, java.util.List<String>> distinctValues(
@@ -996,7 +993,7 @@ public class DatasetService implements DatasetContextProvider {
         return result == null ? null : result.columns();
     }
 
-    /** Whether the returned distinct values were limited to a recent time range. */
+    /** Whether the returned distinct values were limited to the latest period. */
     record DistinctValues(Map<String, List<String>> columns, boolean recent) {}
 
     DistinctValues readDistinctValues(
@@ -1135,37 +1132,34 @@ public class DatasetService implements DatasetContextProvider {
         return buildTimeWindowPredicate(timeCol, maxValue, timeWindow, colSchema.sqlType());
     }
 
+    /**
+     * Restricts a distinct-value read to the latest period only: {@code yyyymm} and {@code
+     * yyyymmdd} columns equal the newest value, {@code date} columns start at its date. Caliber
+     * scope values are the same in every period, so one period is enough. Null when the newest
+     * value does not match the format.
+     */
     static String buildTimeWindowPredicate(
             String quotedTimeCol, String maxValue, TimeWindow timeWindow, String sqlType) {
         if (maxValue == null || timeWindow == null || timeWindow.format() == null) return null;
         String raw = maxValue.trim();
         if (raw.isEmpty()) return null;
-        boolean monthly = "month".equalsIgnoreCase(timeWindow.grain());
-        String lowerBound;
+        String bound;
+        String op = " = ";
         try {
             switch (timeWindow.format().toLowerCase(java.util.Locale.ROOT)) {
                 case "yyyymm" -> {
                     if (!raw.matches("\\d{6}")) return null;
-                    java.time.YearMonth ym = java.time.YearMonth.parse(raw, FMT_YYYYMM);
-                    lowerBound = ym.minusMonths(DISTINCT_LOOKBACK_MONTHS - 1).format(FMT_YYYYMM);
+                    bound = java.time.YearMonth.parse(raw, FMT_YYYYMM).format(FMT_YYYYMM);
                 }
                 case "yyyymmdd" -> {
                     if (!raw.matches("\\d{8}")) return null;
-                    java.time.LocalDate d = java.time.LocalDate.parse(raw, FMT_YYYYMMDD);
-                    java.time.LocalDate start =
-                            monthly
-                                    ? d.minusMonths(DISTINCT_LOOKBACK_MONTHS - 1)
-                                    : d.minusDays(DISTINCT_LOOKBACK_DAYS - 1);
-                    lowerBound = start.format(FMT_YYYYMMDD);
+                    bound = java.time.LocalDate.parse(raw, FMT_YYYYMMDD).format(FMT_YYYYMMDD);
                 }
                 case "date" -> {
                     String datePart = raw.length() >= 10 ? raw.substring(0, 10) : raw;
-                    java.time.LocalDate d = java.time.LocalDate.parse(datePart);
-                    java.time.LocalDate start =
-                            monthly
-                                    ? d.minusMonths(DISTINCT_LOOKBACK_MONTHS - 1)
-                                    : d.minusDays(DISTINCT_LOOKBACK_DAYS - 1);
-                    lowerBound = start.toString();
+                    bound = java.time.LocalDate.parse(datePart).toString();
+                    // A datetime column holds several times on the latest date.
+                    op = " >= ";
                 }
                 default -> {
                     return null;
@@ -1178,8 +1172,8 @@ public class DatasetService implements DatasetContextProvider {
                 sqlType != null
                         && sqlType.toUpperCase(java.util.Locale.ROOT)
                                 .matches(".*(INT|DECIMAL|NUMERIC|NUMBER).*")
-                        && lowerBound.matches("\\d+");
-        return quotedTimeCol + " >= " + (numeric ? lowerBound : "'" + lowerBound + "'");
+                        && bound.matches("\\d+");
+        return quotedTimeCol + op + (numeric ? bound : "'" + bound + "'");
     }
 
     /** Updates the dataset description and refreshes the metadata used by the agent. */

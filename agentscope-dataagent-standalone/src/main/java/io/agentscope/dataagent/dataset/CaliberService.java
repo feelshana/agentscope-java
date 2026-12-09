@@ -41,7 +41,6 @@ public class CaliberService {
     static final String VALUES_FILE = ".platform/caliber-values.json";
     static final int VALUE_LIMIT = 500;
     private static final int REFRESH_THREADS = 4;
-    private static final long EXTERNAL_VALUE_TTL_MS = TimeUnit.HOURS.toMillis(24);
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final ObjectMapper EDIT_YAML =
             new ObjectMapper(
@@ -1285,94 +1284,100 @@ public class CaliberService {
             Set<String> columns,
             DatasetService.TimeWindow timeWindow) {}
 
+    /**
+     * Caliber scope values are stable, so each referenced column is read once: only columns the
+     * cache does not hold yet are queried, never on a timer or a metadata change. With a time
+     * column the query is limited to the latest period, so no table is scanned in full.
+     */
     private Map<String, ValueEvidence> values(String groupId, Snapshot s) {
         Map<String, ValueEvidence> out = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         if (datasets == null) return out;
         Map<String, DatasetEntity> byId = new LinkedHashMap<>();
         for (DatasetEntity d : datasets.findByGroupId(groupId)) byId.put(d.getId(), d);
         Map<String, CaliberValues> updated = new LinkedHashMap<>();
-        List<ExternalRefreshTarget> staleExternal = new ArrayList<>();
+        List<ExternalRefreshTarget> pendingExternal = new ArrayList<>();
         for (CaliberCompiler.Compiled compiled : s.compiled().values()) {
             CaliberList list = compiled.list();
             if (list == null) continue;
             DatasetEntity dataset = byId.get(s.datasetByModel().get(list.model()));
             if (dataset == null) continue;
-            Set<String> columns = referencedColumns(list);
-            boolean external = "datasource".equals(dataset.getOrigin());
-            // Source data can change independently of its platform metadata. Refresh expired
-            // entries in the background, and only use fresh results to report missing values.
-            if (external) {
+            CaliberValues cached =
+                    updated.containsKey(dataset.getId())
+                            ? updated.get(dataset.getId())
+                            : s.cachedValues().get(dataset.getId());
+            Map<String, List<String>> known =
+                    cached != null && cached.columns() != null
+                            ? new TreeMap<>(cached.columns())
+                            : new TreeMap<>();
+            Set<String> missing = new LinkedHashSet<>();
+            for (String column : referencedColumns(list))
+                if (!known.containsKey(column.toLowerCase(Locale.ROOT))) missing.add(column);
+            CaliberList.Time time = list.scenario().time();
+            DatasetService.TimeWindow window =
+                    time == null
+                            ? null
+                            : new DatasetService.TimeWindow(
+                                    time.column(), time.grain(), time.format());
+            String kind = cached == null ? null : cached.kind();
+            if ("datasource".equals(dataset.getOrigin())) {
                 if (datasetService == null) {
                     putSampleValues(out, list.model(), dataset);
                     continue;
                 }
-                String stamp = valueStamp(dataset);
-                CaliberValues cached = s.cachedValues().get(dataset.getId());
-                Map<String, List<String>> cachedCols =
-                        cached != null && cached.columns() != null ? cached.columns() : Map.of();
-                CaliberList.Time time = list.scenario().time();
-                DatasetService.TimeWindow window =
-                        time == null
-                                ? null
-                                : new DatasetService.TimeWindow(
-                                        time.column(), time.grain(), time.format());
-                long now = System.currentTimeMillis();
-                boolean fresh =
-                        cached != null
-                                && cached.kind() != null
-                                && cached.checkedAtMs() > 0
-                                && cached.checkedAtMs() <= now
-                                && now - cached.checkedAtMs() < EXTERNAL_VALUE_TTL_MS
-                                && stamp.equals(cached.stamp())
-                                && java.util.Objects.equals(window, cached.timeWindow())
-                                && columns.stream()
-                                        .allMatch(
-                                                c ->
-                                                        cachedCols.containsKey(
-                                                                c.toLowerCase(Locale.ROOT)));
-                if (fresh) {
-                    out.put(
-                            list.model(),
-                            new ValueEvidence(usableValues(cachedCols), cached.kind()));
+                // External reads run in the background; the page uses what is cached so far.
+                if (!missing.isEmpty())
+                    pendingExternal.add(
+                            new ExternalRefreshTarget(
+                                    dataset, valueStamp(dataset), missing, window));
+                Map<String, List<String>> usable = usableValues(known);
+                if (kind != null && !usable.isEmpty()) {
+                    out.put(list.model(), new ValueEvidence(usable, kind));
                 } else {
-                    if (!columns.isEmpty()) {
-                        staleExternal.add(
-                                new ExternalRefreshTarget(dataset, stamp, columns, window));
-                    }
-                    Map<String, List<String>> usable = usableValues(cachedCols);
-                    if (!usable.isEmpty()) {
-                        out.put(list.model(), new ValueEvidence(usable, null));
-                    } else {
-                        putSampleValues(out, list.model(), dataset);
-                    }
+                    putSampleValues(out, list.model(), dataset);
                 }
-            } else {
-                String stamp = valueStamp(dataset);
-                CaliberValues cached = s.cachedValues().get(dataset.getId());
-                boolean freshStamp = cached != null && stamp.equals(cached.stamp());
-                Map<String, List<String>> known =
-                        freshStamp && cached.columns() != null
-                                ? new TreeMap<>(cached.columns())
-                                : new TreeMap<>();
-                boolean changed = !freshStamp;
-                for (String column : columns) {
-                    String key = column.toLowerCase(Locale.ROOT);
-                    if (known.containsKey(key)) continue;
-                    List<String> v =
-                            provisioner.distinctValues(dataset.getTableName(), column, VALUE_LIMIT);
-                    // High-cardinality or unreadable columns are remembered as "not checked".
-                    known.put(key, v);
-                    changed = true;
-                }
-                if (changed)
-                    updated.put(
-                            dataset.getId(), new CaliberValues(stamp, known, "missing", 0, null));
-                out.put(list.model(), new ValueEvidence(usableValues(known), "missing"));
+                continue;
             }
+            if (!missing.isEmpty()) {
+                String fetchedKind = "missing";
+                if (datasetService != null) {
+                    DatasetService.DistinctValues fetched =
+                            datasetService.readDistinctValues(
+                                    dataset, missing, VALUE_LIMIT, window);
+                    if (fetched != null) {
+                        fetched.columns().forEach(known::put);
+                        if (fetched.recent()) fetchedKind = "recent";
+                    }
+                } else {
+                    for (String column : missing)
+                        // High-cardinality or unreadable columns are remembered as "not checked".
+                        known.put(
+                                column.toLowerCase(Locale.ROOT),
+                                provisioner.distinctValues(
+                                        dataset.getTableName(), column, VALUE_LIMIT));
+                }
+                kind = mergeKind(kind, fetchedKind);
+                updated.put(
+                        dataset.getId(),
+                        new CaliberValues(
+                                valueStamp(dataset),
+                                known,
+                                kind,
+                                System.currentTimeMillis(),
+                                window));
+            }
+            out.put(
+                    list.model(),
+                    new ValueEvidence(usableValues(known), kind == null ? "missing" : kind));
         }
         if (!updated.isEmpty()) persistValues(groupId, updated);
-        if (!staleExternal.isEmpty()) scheduleExternalRefresh(groupId, staleExternal);
+        if (!pendingExternal.isEmpty()) scheduleExternalRefresh(groupId, pendingExternal);
         return out;
+    }
+
+    /** "recent" (latest period only) is the weaker claim and wins over a full-table read. */
+    private static String mergeKind(String a, String b) {
+        if ("recent".equals(a) || "recent".equals(b)) return "recent";
+        return b != null ? b : a;
     }
 
     private static String valueStamp(DatasetEntity dataset) {
@@ -1401,10 +1406,23 @@ public class CaliberService {
                     Path root = workspace.workspaceRoot(groupId);
                     if (!Files.isDirectory(root)) return null;
                     Map<String, CaliberValues> all = new TreeMap<>(readValues(root));
-                    all.putAll(updated);
+                    updated.forEach((id, v) -> all.merge(id, v, CaliberService::mergeValues));
                     writeValues(root, all);
                     return null;
                 });
+    }
+
+    /** Adds newly read columns to a cached entry; columns read before are kept as they were. */
+    private static CaliberValues mergeValues(CaliberValues before, CaliberValues added) {
+        Map<String, List<String>> columns = new TreeMap<>();
+        if (before.columns() != null) columns.putAll(before.columns());
+        if (added.columns() != null) added.columns().forEach((k, v) -> columns.putIfAbsent(k, v));
+        return new CaliberValues(
+                added.stamp(),
+                columns,
+                mergeKind(before.kind(), added.kind()),
+                added.checkedAtMs(),
+                added.timeWindow());
     }
 
     private void scheduleExternalRefresh(String groupId, List<ExternalRefreshTarget> targets) {
@@ -1421,7 +1439,8 @@ public class CaliberService {
                                                     target.columns(),
                                                     VALUE_LIMIT,
                                                     target.timeWindow());
-                                    // A connection failure leaves the old candidates available.
+                                    // A connection failure leaves the column unread until the next
+                                    // visit.
                                     if (fetched == null) return null;
                                     return Map.entry(
                                             target.dataset().getId(),

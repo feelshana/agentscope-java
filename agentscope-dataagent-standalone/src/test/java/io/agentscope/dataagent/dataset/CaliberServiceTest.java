@@ -439,8 +439,7 @@ class CaliberServiceTest {
     }
 
     @Test
-    void externalTablesServeSampleOrStaleCacheImmediatelyAndRefreshOnceInBackground()
-            throws Exception {
+    void externalTablesReadEachColumnOnceInBackgroundAndNeverExpire() throws Exception {
         draft();
         dataset.setOrigin("datasource");
         dataset.setSampleSummaryJson(
@@ -515,34 +514,54 @@ class CaliberServiceTest {
                 .containsExactly(new CaliberService.ValueIssue("vip_type_6", "橄榄球会员", "missing"));
         assertThat(queued).hasSize(1);
 
-        // External data may change without any platform dataset update.
+        // Scope values are stable: an old cache is never re-read.
         Path cache = root.resolve(CaliberService.VALUES_FILE);
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         var persisted = mapper.readTree(cache.toFile());
         ((com.fasterxml.jackson.databind.node.ObjectNode) persisted.get(dataset.getId()))
                 .put(
                         "checkedAtMs",
-                        System.currentTimeMillis() - java.time.Duration.ofHours(25).toMillis());
+                        System.currentTimeMillis() - java.time.Duration.ofDays(30).toMillis());
         mapper.writeValue(cache.toFile(), persisted);
+        dataset.setRowCount(999);
+        var old = asyncService.overview("alice", "g").get(0);
+        assertThat(old.rows().get(1).valueIssues())
+                .containsExactly(new CaliberService.ValueIssue("vip_type_6", "橄榄球会员", "missing"));
+        assertThat(queued).hasSize(1);
 
-        var stale = asyncService.overview("alice", "g").get(0);
-        assertThat(stale.rows().get(1).valueIssues()).isEmpty();
-        assertThat(stale.columns())
+        // A column the list newly uses is read alone, and earlier columns are kept.
+        write(
+                "models/vip_m/metadata.yml",
+                Files.readString(root.resolve("models/vip_m/metadata.yml"))
+                        + "  - {name: channel, type: VARCHAR}\n");
+        write(
+                "calibers/vip_m.yml",
+                LIST.replace("{province_name: 全国}", "{province_name: 全国, channel: APP}"));
+        when(datasetService.readDistinctValues(
+                        org.mockito.ArgumentMatchers.eq(dataset),
+                        org.mockito.ArgumentMatchers.eq(java.util.Set.of("channel")),
+                        org.mockito.ArgumentMatchers.eq(CaliberService.VALUE_LIMIT),
+                        isNull()))
+                .thenReturn(
+                        new DatasetService.DistinctValues(
+                                java.util.Map.of("channel", List.of("APP")), false));
+        asyncService.overview("alice", "g");
+        assertThat(queued).hasSize(2);
+        queued.get(1).run();
+        verify(datasetService)
+                .readDistinctValues(
+                        org.mockito.ArgumentMatchers.eq(dataset),
+                        org.mockito.ArgumentMatchers.eq(java.util.Set.of("channel")),
+                        org.mockito.ArgumentMatchers.eq(CaliberService.VALUE_LIMIT),
+                        isNull());
+        var extended = asyncService.overview("alice", "g").get(0);
+        assertThat(extended.columns())
                 .anySatisfy(
                         col -> {
                             assertThat(col.name()).isEqualTo("vip_type_6");
                             assertThat(col.values()).contains("篮球通会员");
-                        });
-        assertThat(queued).hasSize(2);
-        queued.get(1).run();
-        var refreshed = asyncService.overview("alice", "g").get(0);
-        assertThat(refreshed.rows().get(1).valueIssues()).isEmpty();
-        assertThat(refreshed.columns())
-                .anySatisfy(
-                        col -> {
-                            assertThat(col.name()).isEqualTo("vip_type_6");
-                            assertThat(col.values()).contains("橄榄球会员");
-                        });
+                        })
+                .anySatisfy(col -> assertThat(col.name()).isEqualTo("channel"));
         assertThat(queued).hasSize(2);
     }
 
@@ -555,21 +574,21 @@ class CaliberServiceTest {
                                 "202611",
                                 new DatasetService.TimeWindow("period_id", "month", "yyyymm"),
                                 "INT"))
-                .isEqualTo("`period_id` >= 202609");
+                .isEqualTo("`period_id` = 202611");
         assertThat(
                         DatasetService.buildTimeWindowPredicate(
                                 "`period_id`",
                                 "20261130",
                                 new DatasetService.TimeWindow("period_id", "day", "yyyymmdd"),
                                 "VARCHAR"))
-                .isEqualTo("`period_id` >= '20261101'");
+                .isEqualTo("`period_id` = '20261130'");
         assertThat(
                         DatasetService.buildTimeWindowPredicate(
                                 "\"dt\"",
                                 "2026-11-30 00:00:00",
                                 new DatasetService.TimeWindow("dt", "day", "date"),
                                 "DATE"))
-                .isEqualTo("\"dt\" >= '2026-11-01'");
+                .isEqualTo("\"dt\" >= '2026-11-30'");
         assertThat(
                         DatasetService.buildTimeWindowPredicate(
                                 "`period_id`",
