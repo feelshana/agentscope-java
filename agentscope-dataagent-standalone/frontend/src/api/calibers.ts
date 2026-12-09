@@ -4,7 +4,7 @@ import { apiFetch, getToken } from './auth';
 export interface CaliberSource { kind: 'document' | 'chat' | 'edit'; document: string | null; user: string | null; at: string; hash: string }
 
 /** A value written in a caliber the table is not known to contain (sample: not seen in a sample). */
-export interface CaliberValueIssue { column: string; value: string; kind: 'missing' | 'sample' }
+export interface CaliberValueIssue { column: string; value: string; kind: 'missing' | 'recent' | 'sample' }
 
 export interface CaliberRow {
   name: string;

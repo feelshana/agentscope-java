@@ -25,11 +25,11 @@ import org.springframework.transaction.annotation.Transactional;
 /** Spring Data repository for {@link DatasetGroupEntity}. */
 public interface DatasetGroupRepository extends JpaRepository<DatasetGroupEntity, String> {
 
-    /** Waits for an in-flight metadata writer before deciding how to recover its files. */
+    /** Reads the current group row under the transaction's write lock. */
     @org.springframework.data.jpa.repository.Lock(
             jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select g from DatasetGroupEntity g where g.id = :id")
-    java.util.Optional<DatasetGroupEntity> findForPublicationRecovery(
+    java.util.Optional<DatasetGroupEntity> lockById(
             @org.springframework.data.repository.query.Param("id") String id);
 
     /** Failure bookkeeping never merges stale metadata or modeling revisions. */

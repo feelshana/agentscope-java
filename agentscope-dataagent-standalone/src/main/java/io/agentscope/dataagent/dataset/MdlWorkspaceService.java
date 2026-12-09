@@ -247,6 +247,35 @@ public class MdlWorkspaceService {
         }
     }
 
+    /** Creates a private draft snapshot while the caller holds the workspace lock. */
+    Path copyForCaliberVerification(String groupId) {
+        Path root = workspaceRoot(groupId);
+        if (!Files.isDirectory(root)) {
+            throw new DatasetException("工作区尚未初始化，无法验证口径", 400);
+        }
+        Path scratch;
+        try {
+            scratch = Files.createTempDirectory(props.groupRoot(groupId), "caliber-verify-");
+        } catch (IOException e) {
+            throw new DatasetException("准备口径验证副本失败：" + e.getMessage(), e);
+        }
+        try {
+            copyTree(root, scratch);
+            return scratch;
+        } catch (RuntimeException e) {
+            deleteCaliberVerificationCopy(scratch);
+            throw e;
+        }
+    }
+
+    void deleteCaliberVerificationCopy(Path scratch) {
+        try {
+            deleteTree(scratch);
+        } catch (IOException e) {
+            log.warn("Could not remove caliber verification copy {}: {}", scratch, e.getMessage());
+        }
+    }
+
     /** Shared tree copy for publish staging and scratch validation (publish-excluded paths skipped). */
     private void copyTree(Path from, Path to) {
         try {

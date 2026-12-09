@@ -182,7 +182,7 @@ test('the publish check blocks unfinished lists and only hints at missing values
   assert.deepEqual(check.blocking.map(i => [i.title, i.step]), [
     ['会员规模：1 项未核对', 'review'], ['会员规模：1 个口径验证不符合', 'review'], ['会员规模：1 个口径待验证', 'verify'],
     ['new：还没有口径清单', 'draft'], ['bare：还没有业务文档', 'document']]);
-  assert.deepEqual(check.hints.map(i => i.title), ['会员规模：1 个取值未在数据中找到', '会员规模：没有默认指标']);
+  assert.deepEqual(check.hints.map(i => i.title), ['会员规模：1 项取值提示', '会员规模：没有默认指标']);
   assert.deepEqual(check.ready.map(i => i.title), ['活跃用户：口径已完成', '选表目录无重叠']);
   assert.equal(caliberReleaseBlocker([done]), null);
   assert.equal(caliberReleaseBlocker([]), null);
@@ -192,6 +192,16 @@ test('the publish check blocks unfinished lists and only hints at missing values
   const overlap = publishCheck([listed({ model: 'vip1', scenario: scenario(), rows: [row('z', 'PASSED')] }), twin]);
   assert.match(overlap.hints[0].title, /选表目录重叠：咪咕视频 × 会员/);
   assert.ok(!overlap.ready.some(i => i.title === '选表目录无重叠'));
+});
+
+test('recent and sampled absences retain their scope in publish hints', async () => {
+  const { publishCheck } = await import('../src/components/modeling/caliberPresentation.ts');
+  const done = listed({ subject: '会员规模',
+    rows: [row('a', 'PASSED', { valueIssues: [{ column: 'channel', value: '省侧', kind: 'recent' }] })],
+    scopeIssues: [{ column: 'province', value: '全国', kind: 'sample' }] });
+  const check = publishCheck([done]);
+  assert.equal(check.blocking.length, 0);
+  assert.equal(check.hints[0].detail, '近期数据未见 1 项 · 样本中未见 1 项。以业务文档为准。');
 });
 
 test('question routes read in business words and their conflicts block publishing (spec156)', async () => {

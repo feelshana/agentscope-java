@@ -32,7 +32,7 @@ class DatasetServiceWiringTest {
             var service = context.getBean(DatasetService.class);
             var source = context.getBean(ExternalDataSourceAccess.class);
             var denied = new DatasetException("未授权", 403);
-            when(source.lock("source")).thenThrow(denied);
+            when(source.requireUse("outsider", "source")).thenThrow(denied);
             assertThatThrownBy(
                             () ->
                                     service.associateTables(
@@ -43,7 +43,7 @@ class DatasetServiceWiringTest {
                                             List.of("orders"),
                                             false))
                     .isSameAs(denied);
-            verify(source).lock("source");
+            verify(source).requireUse("outsider", "source");
 
             var cleanup = context.getBean(DatasetDeletionCleanup.class);
             var entity = new DatasetEntity();

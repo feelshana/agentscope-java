@@ -866,6 +866,10 @@ public class MdlQuestionStore {
      * query semantics.
      */
     public String modelHash(Path root) {
+        return semanticModelHash(root);
+    }
+
+    static String semanticModelHash(Path root) {
         if (!Files.isDirectory(root)) return digest("");
         try (var walk = Files.walk(root)) {
             StringBuilder content = new StringBuilder();

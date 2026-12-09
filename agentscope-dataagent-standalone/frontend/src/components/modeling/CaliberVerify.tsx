@@ -46,7 +46,7 @@ export default function CaliberVerify({ groupId, table, item, onItem, onReplace,
 
   const run = useCallback(async (allNames?: string[]) => {
     if (!listPath) return;
-    setBusy('verify'); setError('');
+    setBusy('verify'); setError(''); setChecks(null);
     try {
       const target = allNames && allNames.length > 0 ? allNames : undefined;
       setChecks(await verifyCalibers(groupId, listPath, target));

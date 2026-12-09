@@ -19,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -48,6 +49,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -83,6 +85,7 @@ class MdlPublishServiceTest {
     private Path ws;
     private Path groupRoot;
     private MdlPublishService service;
+    private MdlWorkspaceService workspaceService;
     private final List<Object> publicationEvents = new ArrayList<>();
 
     @TempDir Path tempDir;
@@ -100,7 +103,7 @@ class MdlPublishServiceTest {
         when(storeProps.url()).thenReturn("jdbc:mysql://127.0.0.1:3306/data_agent?useSSL=false");
         when(storeProps.username()).thenReturn("root");
         when(storeProps.password()).thenReturn("p");
-        MdlWorkspaceService workspaceService = new MdlWorkspaceService(wrenProps, wren);
+        workspaceService = new MdlWorkspaceService(wrenProps, wren);
         WrenTypeNormalizer normalizer = new WrenTypeNormalizer(wrenProps, wren, mapper);
         seeder = new MdlSeeder(datasetRepository, workspaceService, normalizer);
         MdlWorkspaceReader reader =
@@ -302,6 +305,76 @@ class MdlPublishServiceTest {
         new MdlQuestionStore(questionWorkspace).decide("g1", "sales", true, "alice");
         assertTrue(service.publish("g1").ok());
         assertTrue(Files.exists(groupRoot.resolve("published/knowledge/sql/sales.md")));
+    }
+
+    @Test
+    void slowCaliberBuildReleasesWorkspaceLockAndCleansOnlyItsOwnCopy() throws Exception {
+        registerGroup("g1");
+        registerDataset("ds_a", "g1", "orders", new String[][] {{"amount", "BIGINT"}});
+        assertTrue(service.publish("g1").ok());
+        Path legacy = workspaceService.copyToScratch("g1");
+        String hash = MdlQuestionStore.semanticModelHash(ws);
+        var building = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
+        wren.onBuild =
+                () -> {
+                    building.countDown();
+                    try {
+                        assertTrue(resume.await(10, TimeUnit.SECONDS));
+                    } catch (InterruptedException ex) {
+                        Thread.currentThread().interrupt();
+                        throw new AssertionError(ex);
+                    }
+                };
+        var executor = Executors.newFixedThreadPool(2);
+        try {
+            var verification =
+                    executor.submit(
+                            () ->
+                                    service.planDraftCubeQueries(
+                                            "g1", List.of(List.of("orders")), hash));
+            assertTrue(building.await(5, TimeUnit.SECONDS));
+            var read =
+                    executor.submit(
+                            () ->
+                                    workspaceService.withWorkspaceLock(
+                                            "g1",
+                                            () ->
+                                                    Files.isRegularFile(
+                                                            ws.resolve("wren_project.yml"))));
+            assertTrue(read.get(3, TimeUnit.SECONDS));
+            Path privateCopy;
+            try (var children = Files.list(groupRoot)) {
+                privateCopy =
+                        children.filter(
+                                        p ->
+                                                p.getFileName()
+                                                        .toString()
+                                                        .startsWith("caliber-verify-"))
+                                .findFirst()
+                                .orElseThrow();
+            }
+            assertTrue(Files.isRegularFile(privateCopy.resolve("wren_project.yml")));
+            resume.countDown();
+            assertNull(verification.get(5, TimeUnit.SECONDS).get(0).error());
+            assertFalse(Files.exists(privateCopy));
+            assertTrue(Files.isDirectory(legacy));
+            Files.writeString(
+                    ws.resolve("relationships.yml"), "# changed after selecting questions\n");
+            int commands = wren.calls.size();
+            assertEquals(
+                    409,
+                    assertThrows(
+                                    DatasetException.class,
+                                    () ->
+                                            service.planDraftCubeQueries(
+                                                    "g1", List.of(List.of("orders")), hash))
+                            .status());
+            assertEquals(commands, wren.calls.size());
+        } finally {
+            resume.countDown();
+            executor.shutdownNow();
+        }
     }
 
     @Test

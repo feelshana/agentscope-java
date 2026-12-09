@@ -2,6 +2,8 @@ package io.agentscope.dataagent.web.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -9,30 +11,55 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.dataagent.dataset.DataSourceIntrospector;
 import io.agentscope.dataagent.dataset.DatasetException;
+import io.agentscope.dataagent.dataset.DatasetImportService;
+import io.agentscope.dataagent.dataset.DatasetService;
+import io.agentscope.dataagent.dataset.DatasetStoreProperties;
 import io.agentscope.dataagent.dataset.DemoDataService;
 import io.agentscope.dataagent.dataset.ExternalDataSourceAccess;
 import io.agentscope.dataagent.dataset.ExternalDataSourcePolicy;
 import io.agentscope.dataagent.dataset.ExternalDataSourceService;
+import io.agentscope.dataagent.dataset.KnowledgeBaseAccessService;
+import io.agentscope.dataagent.dataset.KnowledgeBaseOperations;
+import io.agentscope.dataagent.dataset.MdlWorkspaceReader;
+import io.agentscope.dataagent.dataset.TableProvisioner;
+import io.agentscope.dataagent.dataset.parser.SchemaGenerationService;
+import io.agentscope.dataagent.tools.data.InMemoryDataSourceRegistry;
 import io.agentscope.dataagent.web.auth.AuthSettings;
 import io.agentscope.dataagent.web.auth.JwtService;
 import io.agentscope.dataagent.web.auth.UserStore;
 import io.agentscope.dataagent.web.config.SecurityConfig;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetEntity;
+import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupEntity;
+import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupRepository;
+import io.agentscope.dataagent.web.persistence.jpa.DatasetKnowledgeRepository;
+import io.agentscope.dataagent.web.persistence.jpa.DatasetRelationRepository;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetRepository;
+import io.agentscope.dataagent.web.persistence.jpa.ExternalDataSourceEntity;
 import io.agentscope.dataagent.web.persistence.jpa.ExternalDataSourceGrantRepository;
 import io.agentscope.dataagent.web.persistence.jpa.ExternalDataSourceRepository;
 import io.agentscope.dataagent.web.persistence.jpa.JpaUserStore;
+import io.agentscope.dataagent.web.persistence.jpa.KnowledgeBaseGrantRepository;
+import io.agentscope.dataagent.web.persistence.jpa.SemanticBusinessRuleRepository;
+import io.agentscope.dataagent.web.persistence.jpa.SemanticViewRepository;
 import io.agentscope.dataagent.web.persistence.jpa.UserEntity;
 import io.agentscope.dataagent.web.persistence.jpa.UserEntityRepository;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.sql.Connection;
+import java.sql.ResultSet;
+import java.sql.Statement;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,6 +74,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Real HTTP, repositories, transactions and source lock; only external DB is stubbed. */
@@ -92,7 +120,58 @@ class SharedDataSourceHttpTest {
             var reader = mock(DataSourceIntrospector.class);
             when(reader.listSchemas(org.mockito.ArgumentMatchers.any()))
                     .thenReturn(List.of("sales"));
+            when(reader.validatedUrl(any()))
+                    .thenAnswer(
+                            call ->
+                                    call.getArgument(0, ExternalDataSourceEntity.class)
+                                            .getJdbcUrl());
             return reader;
+        }
+
+        @Bean
+        InMemoryDataSourceRegistry dataSourceRegistry() {
+            return new InMemoryDataSourceRegistry(List.of());
+        }
+
+        @Bean
+        DatasetService datasetService(
+                DatasetRepository datasets,
+                DatasetGroupRepository groups,
+                DatasetKnowledgeRepository knowledge,
+                SemanticViewRepository views,
+                SemanticBusinessRuleRepository rules,
+                ExternalDataSourceRepository sources,
+                DataSourceIntrospector introspector,
+                DatasetRelationRepository relations,
+                InMemoryDataSourceRegistry registry,
+                KnowledgeBaseGrantRepository knowledgeGrants,
+                UserStore users,
+                ExternalDataSourceAccess sourceAccess,
+                PlatformTransactionManager transactions) {
+            var operations = mock(KnowledgeBaseOperations.class);
+            return new DatasetService(
+                    datasets,
+                    groups,
+                    knowledge,
+                    views,
+                    rules,
+                    sources,
+                    introspector,
+                    relations,
+                    registry,
+                    mock(TableProvisioner.class),
+                    List.of(),
+                    mock(DatasetStoreProperties.class),
+                    new ObjectMapper(),
+                    mock(DatasetImportService.class),
+                    new SchemaGenerationService(Optional.empty()),
+                    mock(MdlWorkspaceReader.class),
+                    new KnowledgeBaseAccessService(groups, knowledgeGrants, users, operations),
+                    operations,
+                    null,
+                    sourceAccess,
+                    null,
+                    transactions);
         }
     }
 
@@ -103,6 +182,10 @@ class SharedDataSourceHttpTest {
     @Autowired ExternalDataSourceRepository sources;
     @Autowired ExternalDataSourceGrantRepository grants;
     @Autowired DatasetRepository datasets;
+    @Autowired DatasetGroupRepository groups;
+    @Autowired DatasetService datasetService;
+    @Autowired DataSourceIntrospector introspector;
+    @Autowired InMemoryDataSourceRegistry registry;
     @Autowired ExternalDataSourceAccess access;
     @Autowired ExternalDataSourceService service;
     @Autowired PlatformTransactionManager transactions;
@@ -114,6 +197,8 @@ class SharedDataSourceHttpTest {
     @BeforeEach
     void reset() {
         datasets.deleteAll();
+        groups.deleteAll();
+        registry.list().forEach(source -> registry.remove(source.id()));
         grants.deleteAll();
         sources.deleteAll();
         users.deleteAll();
@@ -428,6 +513,137 @@ class SharedDataSourceHttpTest {
         } finally {
             release.countDown();
             pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void associationRejectsMetadataReadFromReconfiguredSource() throws Exception {
+        String source = create("owner");
+        groups.save(new DatasetGroupEntity("kb", "owner", "测试", null));
+        whileReadingOrders(
+                () -> associateOrders("owner", source),
+                paused -> {
+                    assertThat(
+                                    call(
+                                                    "owner",
+                                                    "PUT",
+                                                    "/" + source,
+                                                    connection("销售库", "secret", "new-db.internal"))
+                                            .statusCode())
+                            .isEqualTo(200);
+                    paused.resume().countDown();
+                    assertThatThrownBy(() -> paused.result().get(5, TimeUnit.SECONDS))
+                            .hasRootCauseMessage("读取期间数据源配置已变更，请重试");
+                    assertThat(datasets.findByGroupId("kb")).isEmpty();
+                    assertThat(registry.list()).isEmpty();
+                });
+    }
+
+    @Test
+    void associationRejectsDuplicateCommittedDuringMetadataRead() throws Exception {
+        String source = create("owner");
+        groups.save(new DatasetGroupEntity("kb", "owner", "测试", null));
+        whileReadingOrders(
+                () -> associateOrders("owner", source),
+                paused -> {
+                    var saved = associateOrders("owner", source);
+                    paused.resume().countDown();
+                    assertThatThrownBy(() -> paused.result().get(5, TimeUnit.SECONDS))
+                            .hasRootCauseMessage("Dataset name already exists: orders");
+                    assertThat(datasets.findByGroupId("kb"))
+                            .extracting(DatasetEntity::getId)
+                            .containsExactly(saved.get(0).getId());
+                    assertThat(registry.list()).hasSize(1);
+                    assertThat(groups.findById("kb").orElseThrow().getModelingRevision())
+                            .isEqualTo(1);
+                });
+    }
+
+    @Test
+    void associationRejectsGrantRevokedDuringMetadataRead() throws Exception {
+        String source = create("owner");
+        grant(source, "use", "USE");
+        groups.save(new DatasetGroupEntity("kb", "use", "测试", null));
+        whileReadingOrders(
+                () -> associateOrders("use", source),
+                paused -> {
+                    service.revoke("owner", source, "use");
+                    paused.resume().countDown();
+                    assertThatThrownBy(() -> paused.result().get(5, TimeUnit.SECONDS))
+                            .hasRootCauseMessage("数据源不存在或未授权");
+                    assertThat(datasets.findByGroupId("kb")).isEmpty();
+                });
+    }
+
+    @Test
+    void sampleRefreshKeepsPreviousSampleWhenSamplingIsDisabledMidRead() throws Exception {
+        String source = create("owner");
+        groups.save(new DatasetGroupEntity("kb", "owner", "测试", null));
+        when(introspector.listColumns(any(), eq("sales"), eq("orders")))
+                .thenReturn(List.of(new DataSourceIntrospector.ColumnInfo("id", "BIGINT", "")));
+        var saved = associateOrders("owner", source).get(0);
+        var connection = mock(Connection.class);
+        var statement = mock(Statement.class);
+        when(introspector.open(any())).thenReturn(connection);
+        when(connection.createStatement()).thenReturn(statement);
+        when(statement.executeQuery(any())).thenReturn(mock(ResultSet.class));
+        whileReadingOrders(
+                () -> datasetService.refreshSample("owner", saved.getId()),
+                paused -> {
+                    var request = new HashMap<>(connection("销售库", "", "db.internal"));
+                    request.put("sampling", false);
+                    assertThat(call("owner", "PUT", "/" + source, request).statusCode())
+                            .isEqualTo(200);
+                    paused.resume().countDown();
+                    assertThatThrownBy(() -> paused.result().get(5, TimeUnit.SECONDS))
+                            .hasRootCauseMessage("读取期间数据源配置已变更，请重试");
+                    assertThat(
+                                    datasets.findById(saved.getId())
+                                            .orElseThrow()
+                                            .getSampleSummaryJson())
+                            .isEqualTo(saved.getSampleSummaryJson());
+                });
+    }
+
+    private List<DatasetEntity> associateOrders(String actor, String source) {
+        return datasetService.associateTables(
+                actor, "kb", source, "sales", List.of("orders"), false);
+    }
+
+    private record PausedRead<T>(Future<T> result, CountDownLatch resume) {}
+
+    @FunctionalInterface
+    private interface DuringRead<T> {
+        void run(PausedRead<T> paused) throws Exception;
+    }
+
+    private <T> void whileReadingOrders(Callable<T> operation, DuringRead<T> duringRead)
+            throws Exception {
+        var reading = new CountDownLatch(1);
+        var resume = new CountDownLatch(1);
+        var first = new AtomicBoolean(true);
+        when(introspector.listColumns(any(), eq("sales"), eq("orders")))
+                .thenAnswer(
+                        ignored -> {
+                            assertThat(
+                                            TransactionSynchronizationManager
+                                                    .isActualTransactionActive())
+                                    .isFalse();
+                            if (first.getAndSet(false)) {
+                                reading.countDown();
+                                assertThat(resume.await(10, TimeUnit.SECONDS)).isTrue();
+                            }
+                            return List.of(
+                                    new DataSourceIntrospector.ColumnInfo("id", "BIGINT", ""));
+                        });
+        var worker = Executors.newSingleThreadExecutor();
+        try {
+            var result = worker.submit(operation);
+            assertThat(reading.await(5, TimeUnit.SECONDS)).isTrue();
+            duringRead.run(new PausedRead<>(result, resume));
+        } finally {
+            resume.countDown();
+            worker.shutdownNow();
         }
     }
 }

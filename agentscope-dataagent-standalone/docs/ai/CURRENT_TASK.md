@@ -1,10 +1,10 @@
-# 当前任务 · 口径知识库支持明细表（spec160 / ADR0161，已确认，本地实现完成，未提交）
+# 当前任务 · 口径知识库支持明细表（spec160 / ADR0161，已确认，已推送）
 
 目标：活跃（口径表）与内容播放（明细表）放在同一个口径问数知识库，活跃变化后可下钻到播放。用户 2026-12-08 确认 spec160 / ADR0161 并要求实现。
 
 ## 状态
 
-- 已实现（未提交）：`DetailDeclaration`（`details/<名称>.yml` 解析、校验、入口视图语句、示例 SQL）、`DetailQueryGate`（口径库 `run_sql` 只放行已发布明细入口，检查时间、范围、不可相加列）、`CaliberCompiler` 生成入口视图与“明细表”规则小节、`CaliberReviews` 覆盖与暂扣、`CaliberService` 明细项核查/验证/判定、`BusinessDocumentService#declaredDetails`、写面与轮次规则、口径页“明细表”展示。
+- 已实现：`DetailDeclaration`（`details/<名称>.yml` 解析、校验、入口视图语句、示例 SQL）、`DetailQueryGate`（口径库 `run_sql` 只放行已发布明细入口，检查时间、范围、不可相加列）、`CaliberCompiler` 生成入口视图与“明细表”规则小节、`CaliberReviews` 覆盖与暂扣、`CaliberService` 明细项核查/验证/判定、`BusinessDocumentService#declaredDetails`、写面与轮次规则、口径页“明细表”展示。
 - 与 spec 原设计的差异（spec 第 15 节）：入口是生成视图而非 ref_sql；起草在口径轮；无页面类型切换，表类型只认文档开头声明；明细表暂无“文档有更新”检测和取值提示。
 - 文档：ADR0161 已接受，ADR0156 状态行标部分取代，AGENTS.md、ARCHITECTURE 14.7、spec 索引已同步。
 - 验证：相关后端类、前端 `calibers` / `modeling-history` 36 项、`npm run build`、DocsConsistencyTest 通过；单元通道中 28 个错误均为本机 JDK HttpClient 无法建立回环连接（模型 HTTP、联网搜索、共享数据源等类），与本改动无关。
@@ -15,8 +15,25 @@
 
 ## 待办
 
-- 待办：没说周期时模型偏选日表（文档约定月表）；是否按“固定条件写在 Doris 视图、平台只认声明+白名单”精简明细声明（用户未确认）。
+- 没说周期时模型偏选日表（文档约定月表）；是否按“固定条件写在 Doris 视图、平台只认声明+白名单”精简明细声明（用户未确认）。
 - 本机 Doris：`E:\doris`，WSL `Ubuntu-22.04`（`C:\wsl-probe\ext4.vhdx`），脚本在 `E:\doris\scripts`。
 - 播放归因手工试算发现：rpt 内容表是 top50 样本、`pid=600999` “未知”占比大、`idx_vv` 与 `vv` 口径不同、各表日期格式不同，需写进播放文档。
 - 沿用待办：spec159 P2 问题验证试算；字段整理把 `period_id` 等标为“关联”（第二次出现，需改代码）；同一维度多个 `eq` 过滤报错；业务待确认项（科创累计、健身精品、互娱产品字段）。
 - 本机启动：JVM 需 `-Djdk.net.unixdomain.tmpdir=E:/jdk-tmp -Dfile.encoding=UTF-8`。
+
+## 并行任务 · 连接池卡顿防护、口径取值和验证并发（Codex，已合入 871d91c1）
+
+2026-12-07 Asia/Shanghai，Codex，`codex/architecture-phase1`。用户确认接手现有未提交修改，交付短事务并发保护和 HTTP 慢请求诊断。前一任务和口径考核待办见[上一检查点](archive/CURRENT_TASK-before-api-latency-20261207.md)。
+
+- 66 的原始日志确认平台连接池出现 10 条全部活跃、请求等待后超时。连接持有者和触发操作暂无现场证据。
+- 外表结构与采样在平台事务外读取，短写事务复核当前授权、源配置、重复关联和样本版本。内存注册以数据库提交为准。管理员鉴权恢复实时查角色。平台池默认最大 10，可配置，长持有告警默认 15 秒。
+- 主日志新增 `[api-slow]` 和连接池快照，`[caliber-read]` 给口径总览分段计时。运行配置见架构第 12 章，日志见第 14.5 节。
+- 本机最终专项含架构和文档检查共 92 项通过。后端单元通道 1256 项，Windows 符号链接用例跳过 1 项。并发覆盖使用独立内存 H2，生产 MySQL 和发布未执行。
+- 原有 `shared/` 两项变更独立保留在本地工作区。
+
+### 口径取值、验证并发与 66 池配置
+
+- 口径取值提示区分全表、近期范围和样本。外表缓存过期、元数据或时间范围变化后，在下一次访问后台重查，旧缓存仅提供候选。
+- 口径验证在独立草稿副本上执行，Wren 与 EXPLAIN 在工作区锁外运行。写回与人工判定校验草稿修订和口径内容。历史已判定状态保留，历史待判定问题可以重新展开。
+- 66 MySQL 上限 2048，历史峰值 611，当时连接数 236。已由用户在 `runtime.env` 写入并回显 `DATAAGENT_DB_POOL_MAX=15`，随下次应用容器重建生效。
+- 合并前 `clean verify` 通过。后端共 1338 项，其中跳过 23 项，前端三个部署前缀各 237 项通过。TypeScript 检查、Vite 构建和打包通过。线上部署和耗时复测待进行。

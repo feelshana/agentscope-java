@@ -46,7 +46,7 @@ public final class CaliberReviews {
         }
     }
 
-    /** {@code lastRun}: caliber -> row hash of the latest verification run that expanded. */
+    /** {@code lastRun}: caliber -> receipt binding expansion to the row and draft revision. */
     public record ListReview(
             String scenarioHash,
             String scenarioReviewedBy,
