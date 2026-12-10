@@ -159,7 +159,14 @@ class ChatCapacityTest {
         assertThat(subscribed.getCount()).isZero();
         assertThat(cancellation.await(2, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
         assertThat(cancelled).isTrue();
-        assertThat(capacity.activeCount()).isZero();
+        // Reactor delivers the terminal signal before doFinally releases the lease.
+        StepVerifier.create(
+                        Flux.interval(Duration.ofMillis(10))
+                                .filter(tick -> capacity.activeCount() == 0)
+                                .take(1))
+                .expectNextCount(1)
+                .expectComplete()
+                .verify(Duration.ofSeconds(2));
     }
 
     @Test
