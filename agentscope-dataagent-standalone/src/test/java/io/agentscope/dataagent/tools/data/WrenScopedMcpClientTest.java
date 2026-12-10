@@ -14,6 +14,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.tool.ToolCallParam;
@@ -27,9 +28,18 @@ import io.agentscope.dataagent.runtime.session.ConversationScopeRegistry;
 import io.agentscope.dataagent.runtime.wren.WrenQueryGateway;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupEntity;
 import io.modelcontextprotocol.spec.McpSchema;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class WrenScopedMcpClientTest {
     @Test
@@ -415,6 +425,102 @@ class WrenScopedMcpClientTest {
                         .block();
         assertThat(result).isNotNull();
         verify(gateway).call("a", "run_sql", args);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"day", "month"})
+    void defaultsMissingPeriodInOneWrenCallAndReportsItOnlyWhenApplied(
+            String grain, @TempDir Path published) throws Exception {
+        grant("alice", "a");
+        var cubeTool =
+                new McpSchema.Tool(
+                        "query_cube",
+                        null,
+                        "指标查询",
+                        new McpSchema.JsonSchema("object", Map.of(), List.of(), false, null, null),
+                        null,
+                        null,
+                        null);
+        doReturn(List.of(cubeTool)).when(gateway).listTools("a");
+        Files.createDirectories(published.resolve("models/activity"));
+        Files.writeString(
+                published.resolve("models/activity/metadata.yml"),
+                """
+                name: activity
+                columns:
+                  - {name: product, type: VARCHAR}
+                  - {name: period_id, type: VARCHAR}
+                  - {name: active, type: BIGINT}
+                """);
+        boolean daily = grain.equals("day");
+        Files.createDirectories(published.resolve("calibers"));
+        Files.writeString(
+                published.resolve("calibers/activity.yml"),
+                """
+                model: activity
+                name: activity
+                scenario:
+                  subject: 活跃用户
+                  time: {column: period_id, grain: %s, format: %s}
+                  measures:
+                    - {column: active, name: users}
+                calibers:
+                  - {name: App, where: {product: App}}
+                """
+                        .formatted(grain, daily ? "yyyyMMdd" : "yyyyMM"));
+        io.agentscope.dataagent.dataset.CaliberCompiler.sync(published);
+        when(projects.publishedRoot("a")).thenReturn(published);
+        var context =
+                RuntimeContext.builder()
+                        .userId("alice")
+                        .put(DatasetScope.class, new DatasetScope("alice", List.of("a")))
+                        .build();
+        var clock = Clock.fixed(Instant.parse("2026-12-09T17:00:00Z"), ZoneId.of("Asia/Shanghai"));
+        var client = new WrenScopedMcpClient(context, "a", access, gateway, projects, null, clock);
+        var original =
+                Map.<String, Object>of(
+                        "cube",
+                        "activity_metrics",
+                        "measures",
+                        List.of("users"),
+                        "filters",
+                        List.of("caliber:eq:App"));
+        var expected = new LinkedHashMap<>(original);
+        String from = daily ? "20261111" : "202611";
+        String to = daily ? "20261210" : "202611";
+        expected.put(
+                "filters",
+                daily
+                        ? List.of("caliber:eq:App", "period:gte:" + from, "period:lte:" + to)
+                        : List.of("caliber:eq:App", "period:eq:" + from));
+        if (daily) expected.put("dimensions", List.of("period"));
+        when(gateway.call(eq("a"), eq("query_cube"), anyMap()))
+                .thenReturn(
+                        new WrenQueryGateway.WrenCallResult(
+                                true, "{\"columns\":[\"users\"],\"rows\":[[8]]}"));
+
+        var result = client.callTool("query_cube", original).block();
+        assertThat(result.isError()).isFalse();
+        String content = ((McpSchema.TextContent) result.content().get(0)).text();
+        var receipt =
+                new ObjectMapper()
+                        .readTree(
+                                content.lines()
+                                        .findFirst()
+                                        .orElseThrow()
+                                        .substring("[WREN_QUERY_RECEIPT]".length()));
+        assertThat(receipt.path("defaultPeriod").path("grain").asText()).isEqualTo(grain);
+        assertThat(receipt.path("defaultPeriod").path("from").asText()).isEqualTo(from);
+        assertThat(receipt.path("defaultPeriod").path("to").asText()).isEqualTo(to);
+        assertThat(content).contains(daily ? "最近 30 天（20261111 至 20261210）" : "上月（202611）");
+
+        var explicit = client.callTool("query_cube", expected).block();
+        String explicitContent = ((McpSchema.TextContent) explicit.content().get(0)).text();
+        assertThat(explicitContent)
+                .contains("[WREN_QUERY_RECEIPT]")
+                .doesNotContain("defaultPeriod", "未指定时间");
+        verify(gateway).call(eq("a"), eq("query_cube"), anyMap());
+        verify(gateway).call("a", "query_cube", expected);
     }
 
     /** spec149 P4: a caliber Cube query that would add calibers or guess a name never runs. */

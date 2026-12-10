@@ -6,19 +6,23 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * spec149 P4: checks a {@code query_cube} call on a Cube generated from a caliber list before it
  * runs. Calibers overlap (a parent includes its children), so a query must filter one or more
  * calibers by name or group by caliber, and every name must be a caliber of the list. A refusal
- * returns the reason and the nearest calibers to the model; arguments are never rewritten and
- * nothing is routed. Cubes not generated from a list are not checked here.
+ * returns the reason and the nearest calibers to the model. The only parameter completion is a
+ * missing period on a timed caliber query. Cubes not generated from a list are not checked here.
  */
 public final class CaliberQueryGate {
     private static final ObjectMapper YAML = new ObjectMapper(new YAMLFactory());
@@ -28,41 +32,72 @@ public final class CaliberQueryGate {
 
     public record RegistrationGap(String dimension, String label, String value, boolean caliber) {}
 
-    /** Returns the refusal message, or null when the call may run. */
+    public record DefaultPeriod(String grain, String from, String to) {
+        public String notice() {
+            return "未指定时间，平台已默认按"
+                    + ("month".equals(grain) ? "上月（" + from : "最近 30 天（" + from + " 至 " + to)
+                    + "）查询。";
+        }
+    }
+
+    public record PreparedQuery(
+            Map<String, Object> args, DefaultPeriod defaultPeriod, String refusal) {}
+
+    /** Checks a query that already has all its intended conditions, such as a scope probe. */
     public static String check(Path published, Map<String, Object> args) {
         return check(published, args, gap -> {});
     }
 
     public static String check(
-            Path published,
-            Map<String, Object> args,
-            java.util.function.Consumer<RegistrationGap> onRegistrationGap) {
-        return check(published, args, onRegistrationGap, list -> null);
+            Path published, Map<String, Object> args, Consumer<RegistrationGap> onRegistrationGap) {
+        return prepare(published, args, null, (effective, gap) -> onRegistrationGap.accept(gap))
+                .refusal();
     }
 
-    /**
-     * {@code latest} returns the newest period a list's table holds (raw column value) or null;
-     * spec160 §17 uses it to name the default range when the question gave no time.
-     */
-    public static String check(
+    /** Completes a missing period before checking the query that will actually be executed. */
+    public static PreparedQuery prepare(
             Path published,
             Map<String, Object> args,
-            java.util.function.Consumer<RegistrationGap> onRegistrationGap,
-            java.util.function.Function<CaliberList, String> latest) {
+            LocalDate today,
+            BiConsumer<Map<String, Object>, RegistrationGap> onRegistrationGap) {
         String cube = CaliberList.text(args == null ? null : args.get("cube"));
-        if (cube == null || !cube.matches("[A-Za-z0-9_]{1,128}")) return null;
+        if (published == null || cube == null || !cube.matches("[A-Za-z0-9_]{1,128}"))
+            return new PreparedQuery(args, null, null);
         Map<String, Object> meta =
                 read(published.resolve("cubes").resolve(cube).resolve("metadata.yml"));
         Map<String, Object> props = meta == null ? null : CaliberList.map(meta.get("properties"));
         String listPath =
                 props == null ? null : CaliberList.text(props.get(CaliberCompiler.GENERATED_BY));
-        if (listPath == null) return null;
-        if (CaliberAssessment.OWNER.equals(listPath)) return assessment(cube, args);
+        if (listPath == null) return new PreparedQuery(args, null, null);
+        if (CaliberAssessment.OWNER.equals(listPath))
+            return new PreparedQuery(args, null, assessment(cube, args));
         String dimension = CaliberList.text(props.get("non_additive_dimension"));
         if (dimension == null) dimension = "caliber";
         CaliberList list = list(published, listPath);
-        if (list == null) return null;
-        String time = time(cube, list, args, latest);
+        if (list == null) return new PreparedQuery(args, null, null);
+        CaliberList.Time time = list.scenario().time();
+        DefaultPeriod period =
+                today != null && time != null && !hasPeriodFilter(args)
+                        ? defaultPeriod(time, today)
+                        : null;
+        Map<String, Object> effective = period == null ? args : withDefaultPeriod(args, period);
+        String refusal =
+                validate(
+                        cube,
+                        dimension,
+                        list,
+                        effective,
+                        gap -> onRegistrationGap.accept(effective, gap));
+        return new PreparedQuery(effective, period, refusal);
+    }
+
+    private static String validate(
+            String cube,
+            String dimension,
+            CaliberList list,
+            Map<String, Object> args,
+            Consumer<RegistrationGap> onRegistrationGap) {
+        String time = time(cube, list, args);
         if (time != null) return time;
 
         // A list without calibers is one statistic: only its scope dimensions need a value.
@@ -130,79 +165,53 @@ public final class CaliberQueryGate {
                 + " suggest_modeling_update 展示维护引导卡片，不要编造页面菜单路径。";
     }
 
-    /** Default range when the question named no time: the last month of data (spec160 §17). */
     static final int DEFAULT_DAYS = 30;
 
-    /**
-     * spec160 §17: a caliber query that names no time reads the last month the table holds — 30
-     * days up to its newest day for a daily table, its newest month for a monthly one — never a
-     * date guessed from today, since tables lag. Refuse with the concrete range, never rewrite.
-     */
-    static String defaultPeriod(String cube, CaliberList.Time t, String latestRaw, String example) {
-        boolean month = "month".equals(t.grain());
-        java.time.LocalDate last = parsePeriod(t, latestRaw);
-        if (last == null)
-            return "指标 "
-                    + cube
-                    + " 的每行是某一"
-                    + (month ? "月" : "日")
-                    + "预先算好的统计结果，必须在 filters 中指定 period，例如 "
-                    + example
-                    + "，或在 dimensions 中加入 period 逐"
-                    + (month ? "月" : "日")
-                    + "列出；不指定时间会把所有"
-                    + (month ? "月" : "日")
-                    + "的值相加。用户没说时间时，按日的表取最近一个月逐日列出，按月的表取最新一个月，回答开头说明所用时间。";
-        String newest = CaliberCompiler.periodValue(t, last);
-        if (month)
-            return "用户没说时间时，按月的指标 "
-                    + cube
-                    + " 默认取表中最新有数据的一个月 "
-                    + newest
-                    + "：在 filters 中写 period:eq:"
-                    + newest
-                    + "，其余条件不变，重新调用；回答开头说明“未指定时间，默认取最新一个月（"
-                    + newest
-                    + "）”。用户问的是一段时间或某个月时，按用户说的时间写 period。";
-        String first = CaliberCompiler.periodValue(t, last.minusDays(DEFAULT_DAYS - 1));
-        return "用户没说时间时，按日的指标 "
-                + cube
-                + " 默认取最近一个月：表中最新有数据的日期是 "
-                + newest
-                + "，在 filters 中写 period:gte:"
-                + first
-                + " 与 period:lte:"
-                + newest
-                + "，并在 dimensions 中加入 period 逐日列出，其余条件不变，重新调用；回答开头说明“未指定时间，默认取最近一个月（"
-                + first
-                + "–"
-                + newest
-                + "）”。用户说“最新”“最近一天”时只取 period:eq:"
-                + newest
-                + "；用户问的是某一天或一段时间时，按用户说的时间写 period。";
+    static DefaultPeriod defaultPeriod(CaliberList.Time time, LocalDate today) {
+        if ("month".equals(time.grain())) {
+            String month =
+                    CaliberCompiler.periodValue(time, today.withDayOfMonth(1).minusMonths(1));
+            return new DefaultPeriod("month", month, month);
+        }
+        return new DefaultPeriod(
+                "day",
+                CaliberCompiler.periodValue(time, today.minusDays(DEFAULT_DAYS - 1)),
+                CaliberCompiler.periodValue(time, today));
     }
 
-    /** A raw period value (202610, 20261001, 2026-10-01, a timestamp) as a day; null if not. */
-    static java.time.LocalDate parsePeriod(CaliberList.Time t, String raw) {
-        if (raw == null) return null;
-        String v = raw.strip();
-        try {
-            if (v.matches("\\d{6}"))
-                return java.time.LocalDate.of(
-                                Integer.parseInt(v.substring(0, 4)),
-                                Integer.parseInt(v.substring(4, 6)),
-                                1)
-                        .plusMonths(1)
-                        .minusDays(1);
-            if (v.matches("\\d{8}"))
-                return java.time.LocalDate.parse(
-                        v, java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
-            if (v.matches("\\d{4}-\\d{2}-\\d{2}.*"))
-                return java.time.LocalDate.parse(v.substring(0, 10));
-        } catch (RuntimeException e) {
-            return null;
+    private static boolean isPeriodFilter(String filter) {
+        return CaliberCompiler.PERIOD.equals(filter.split(":", 2)[0].strip());
+    }
+
+    private static boolean hasPeriodFilter(Map<String, Object> args) {
+        return CaliberList.texts(args.get("filters")).stream()
+                .anyMatch(CaliberQueryGate::isPeriodFilter);
+    }
+
+    private static Map<String, Object> withDefaultPeriod(
+            Map<String, Object> args, DefaultPeriod period) {
+        Map<String, Object> effective = new LinkedHashMap<>(args);
+        if ("month".equals(period.grain())) {
+            append(effective, "filters", "period:eq:" + period.from());
+        } else {
+            append(
+                    effective,
+                    "filters",
+                    "period:gte:" + period.from(),
+                    "period:lte:" + period.to());
+            if (!CaliberList.texts(args.get("dimensions")).contains(CaliberCompiler.PERIOD))
+                append(effective, "dimensions", CaliberCompiler.PERIOD);
         }
-        return null;
+        return effective;
+    }
+
+    private static void append(Map<String, Object> args, String key, String... additions) {
+        Object original = args.get(key);
+        List<Object> values = new ArrayList<>();
+        if (original instanceof List<?> entries) values.addAll(entries);
+        else if (original != null) values.add(original);
+        values.addAll(List.of(additions));
+        args.put(key, values);
     }
 
     /**
@@ -347,11 +356,7 @@ public final class CaliberQueryGate {
      * its index), filtered to one period or grouped by period; there is no time dimension to
      * roll up, and values must be written the way the column stores them.
      */
-    private static String time(
-            String cube,
-            CaliberList list,
-            Map<String, Object> args,
-            java.util.function.Function<CaliberList, String> latest) {
+    private static String time(String cube, CaliberList list, Map<String, Object> args) {
         CaliberList.Time t = list.scenario().time();
         if (t == null) return null;
         String unit = "month".equals(t.grain()) ? "月" : "日";
@@ -374,8 +379,8 @@ public final class CaliberQueryGate {
         boolean several = false;
         for (String filter : CaliberList.texts(args.get("filters"))) {
             String[] parts = filter.split(":", 3);
-            if (parts.length < 2 || !parts[0].strip().equals(CaliberCompiler.PERIOD)) continue;
-            String op = parts[1].strip().toLowerCase(java.util.Locale.ROOT);
+            if (!isPeriodFilter(filter)) continue;
+            String op = parts.length < 2 ? "" : parts[1].strip().toLowerCase(java.util.Locale.ROOT);
             if (!PERIOD_OPERATORS.contains(op) || parts.length < 3)
                 return "指标 "
                         + cube
@@ -384,6 +389,7 @@ public final class CaliberQueryGate {
                         + "。";
             List<String> values = new ArrayList<>();
             for (String v : parts[2].split(",")) if (!v.isBlank()) values.add(v.strip());
+            if (values.isEmpty()) return "指标 " + cube + " 的 period 筛选值不能为空，例如 " + example + "。";
             for (String v : values)
                 if (!CaliberCompiler.periodValueMatches(t, v))
                     return "指标 "
@@ -400,9 +406,7 @@ public final class CaliberQueryGate {
             filtered = true;
             if (!"eq".equals(op) && !("in".equals(op) && values.size() == 1)) several = true;
         }
-        // 2026-12-08: grouping by period without a range reads the whole history; a question
-        // without a time gets the default range either way.
-        if (!filtered) return defaultPeriod(cube, t, latest.apply(list), example);
+        if (!filtered) return "指标 " + cube + " 必须在 filters 中指定 period，例如 " + example + "。";
         if (several && !grouped)
             return "指标 "
                     + cube

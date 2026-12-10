@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -487,22 +488,35 @@ class CaliberSelectionTest {
         // 2026-11-28: the period is filtered by the column's raw value (index-friendly).
         assertThat(CaliberQueryGate.check(root, query.apply(List.of(), List.of())))
                 .contains("必须在 filters 中指定 period", "period:eq:20261001");
-        // spec160 §17: with the table's newest day known, no time means its last month.
-        assertThat(
-                        CaliberQueryGate.check(
-                                root,
-                                query.apply(List.of(), List.of()),
-                                gap -> {},
-                                list -> "20261205"))
-                .contains("period:gte:20261106", "period:lte:20261205", "逐日列出", "未指定时间");
-        // Grouping by period without a range would read the whole history.
-        assertThat(
-                        CaliberQueryGate.check(
-                                root,
-                                query.apply(List.of(), List.of("period")),
-                                gap -> {},
-                                list -> "20261205"))
-                .contains("period:gte:20261106", "period:lte:20261205");
+        var today = LocalDate.of(2026, 12, 10);
+        var unfiltered = query.apply(List.of(), List.of());
+        var daily = CaliberQueryGate.prepare(root, unfiltered, today, (args, gap) -> {});
+        assertThat(daily.refusal()).isNull();
+        assertThat(daily.args())
+                .containsEntry(
+                        "filters",
+                        List.of("caliber:in:全部用户", "period:gte:20261111", "period:lte:20261210"))
+                .containsEntry("dimensions", List.of("period"));
+        assertThat(unfiltered)
+                .containsEntry("filters", List.of("caliber:in:全部用户"))
+                .containsEntry("dimensions", List.of());
+        var grouped =
+                CaliberQueryGate.prepare(
+                        root, query.apply(List.of(), List.of("period")), today, (args, gap) -> {});
+        assertThat(grouped.args()).isEqualTo(daily.args());
+        var explicit = query.apply(List.of("period:eq:20261001"), List.of());
+        var prepared = CaliberQueryGate.prepare(root, explicit, today, (args, gap) -> {});
+        assertThat(prepared.refusal()).isNull();
+        assertThat(prepared.args()).isSameAs(explicit);
+        assertThat(prepared.defaultPeriod()).isNull();
+        var invalid =
+                CaliberQueryGate.prepare(
+                        root,
+                        query.apply(List.of("period:eq:"), List.of()),
+                        today,
+                        (args, gap) -> {});
+        assertThat(invalid.refusal()).contains("筛选值不能为空");
+        assertThat(invalid.defaultPeriod()).isNull();
         Map<String, Object> old = query.apply(List.of(), List.of());
         old.put("time_dimension", "period:day:2026-10-01,2026-10-02");
         assertThat(CaliberQueryGate.check(root, old))

@@ -8,6 +8,8 @@ ADR 记录"为什么这样做"。规则：
 
 ## 当前有效主线（按主题）
 
+[ADR0163](0163-caliber-default-period-in-query.md) 汇总指标问数未指定日期时，由平台直接补上日表含当天最近 30 天或月表上月的筛选，回执说明实际使用的账期。
+
 [ADR0161](0161-caliber-kb-detail-tables-and-single-federated-source.md) 口径知识库按表分口径表与明细表：表类型由人在文档中声明；明细表的硬约束写明细声明，平台生成查询入口视图，`run_sql` 只查入口并检查时间、范围与不可相加；多库数据经数据库联邦归为一个连接。
 
 [ADR0159](0159-caliber-deterministic-computation-in-generated-views.md)口径知识库把取数分段、单位换算、跨期聚合、目标比较等确定性计算下沉到平台生成的视图，模型只选口径与讲结论；口径验证在 EXPLAIN 评估后由平台试算真实数据，建模 Agent 仍不查询。
@@ -225,3 +227,4 @@ ADR 记录"为什么这样做"。规则：
 | [0160](0160-table-sync-target-naming.md) | 同步目标表默认沿用源表名 | 已接受，2026-12-06；对应 spec148 | 部分取代 ADR0152 |
 | [0161](0161-caliber-kb-detail-tables-and-single-federated-source.md) | 口径知识库按表区分口径表与明细表；多库经数据库联邦归为一个连接 | 已接受，2026-12-08；实施 spec160 | 部分取代 ADR0156 |
 | [0162](0162-iam-group-knowledge-access.md) | 分析主题复用分析云 IAM 群组授权 | 已接受，2026-12-10，实施 spec161 | |
+| [0163](0163-caliber-default-period-in-query.md) | 汇总指标问数在本次查询补齐默认账期 | 已接受，2026-12-10，补充 spec160 | 细化 ADR0155 第 4 条 |

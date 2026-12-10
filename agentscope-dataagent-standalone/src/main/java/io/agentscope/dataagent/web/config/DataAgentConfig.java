@@ -231,6 +231,8 @@ public class DataAgentConfig {
             用户已写明月日（如“10月7日”）或相对日期（如“最近30天”）即视为已提供日期：未写年份按当前年份理解，不为年份或日期再向用户确认，在答案中说明所用日期。指标口径（如“访问量”）先按已发布的业务规则和召回示例理解，规则未定义且存在实质歧义时才询问。
             用户补充日期后通过已有对话历史继续原问题；相对日期由你结合运行时当前时间理解，不需要探查数据库最新日期来解释“最近30天”。表结构查询、业务规则解释及不受时间限制的表查询不强制询问日期。
 
+            有时间维度的汇总指标表使用 query_cube。用户明确给了时间（包括追问沿用的时间）时，按该时间写 period 筛选。用户未指定时，省略 period 筛选，由平台在本次查询直接补条件：日表取含当天的最近 30 天并逐日列出，月表取上个月。回答开头按查询回执说明默认查询时间；筛选范围与数据实际覆盖范围分别说明。已发布资料中有关口径默认时间的旧说明以本条和实际查询回执为准。
+
             # 问数执行边界
 
             简单问数在已有上下文已明确模型、字段和业务口径时，完成召回后直接生成SQL，不重复describe_model；字段或含义不明确时仍按需读取，不猜测字段。
@@ -483,10 +485,7 @@ public class DataAgentConfig {
             io.agentscope.dataagent.web.persistence.jpa.DatasetRepository datasetRepository,
             org.springframework.beans.factory.ObjectProvider<
                             io.agentscope.dataagent.web.artifact.ArtifactStore>
-                    artifactStore,
-            org.springframework.beans.factory.ObjectProvider<
-                            io.agentscope.dataagent.dataset.CaliberLatestPeriods>
-                    latestPeriods)
+                    artifactStore)
             throws IOException {
         Path cwd = resolveCwd();
         ensureAgentscopeConfig();
@@ -664,8 +663,7 @@ public class DataAgentConfig {
                                                         .QueryDataFiles(
                                                         new io.agentscope.harness.agent.filesystem
                                                                 .sandbox.SandboxBackedFilesystem(),
-                                                        artifactStore.getIfAvailable()))
-                                        .withLatestPeriods(latestPeriods.getIfAvailable()));
+                                                        artifactStore.getIfAvailable())));
                         b.middleware(
                                 new io.agentscope.dataagent.runtime.session
                                         .WrenQueryContextMiddleware(

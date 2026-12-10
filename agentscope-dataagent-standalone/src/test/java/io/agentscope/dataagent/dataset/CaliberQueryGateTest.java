@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -164,24 +165,21 @@ class CaliberQueryGateTest {
                 .contains("assessment_results");
     }
 
-    /** spec160 §17: no time means the last month the table holds, never a guessed date. */
     @Test
-    void missingTimeDefaultsToTheLastMonthOfData() {
-        CaliberList.Time day = new CaliberList.Time("period_id", "day", "yyyymmdd");
-        CaliberList.Time month = new CaliberList.Time("period_id", "month", "yyyymm");
-        CaliberList.Time date = new CaliberList.Time("dayid", "day", "date");
-        assertThat(CaliberQueryGate.defaultPeriod("c", day, "20261205", "x"))
-                .contains("period:gte:20261106", "period:lte:20261205", "period:eq:20261205");
-        assertThat(CaliberQueryGate.defaultPeriod("c", month, "202611", "x"))
-                .contains("period:eq:202611", "最新一个月")
-                .doesNotContain("gte");
-        assertThat(CaliberQueryGate.defaultPeriod("c", date, "2026-12-07 00:00:00", "x"))
-                .contains("period:gte:2026-11-08", "period:lte:2026-12-07");
-        // Unreadable newest value: the old refusal plus the default rule, no invented dates.
-        assertThat(CaliberQueryGate.defaultPeriod("c", day, null, "period:eq:20261001"))
-                .contains("必须在 filters 中指定 period", "最近一个月")
-                .doesNotContain("period:gte");
-        assertThat(CaliberQueryGate.parsePeriod(day, "abc")).isNull();
+    void defaultPeriodUsesServerDateAndPreservesColumnFormat() {
+        var today = LocalDate.of(2026, 1, 10);
+        var day = new CaliberList.Time("period_id", "day", "yyyymmdd");
+        var month = new CaliberList.Time("period_id", "month", "yyyymm");
+        var date = new CaliberList.Time("dayid", "day", "date");
+        var monthDate = new CaliberList.Time("month_start", "month", "date");
+        assertThat(CaliberQueryGate.defaultPeriod(day, today))
+                .isEqualTo(new CaliberQueryGate.DefaultPeriod("day", "20251212", "20260110"));
+        assertThat(CaliberQueryGate.defaultPeriod(month, today))
+                .isEqualTo(new CaliberQueryGate.DefaultPeriod("month", "202512", "202512"));
+        assertThat(CaliberQueryGate.defaultPeriod(date, today))
+                .isEqualTo(new CaliberQueryGate.DefaultPeriod("day", "2025-12-12", "2026-01-10"));
+        assertThat(CaliberQueryGate.defaultPeriod(monthDate, today))
+                .isEqualTo(new CaliberQueryGate.DefaultPeriod("month", "2025-12-01", "2025-12-01"));
     }
 
     /** spec160 §17: summary sentences quote the platform's per-state counts. */

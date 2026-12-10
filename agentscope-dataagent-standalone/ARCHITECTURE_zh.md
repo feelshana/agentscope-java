@@ -1101,7 +1101,7 @@ ${cwd}/shared/               ← 运行态共享层（SharedWorkspaceSeeder 物�
 
 ### 14.4 问数提示
 
-- `WrenQueryContextMiddleware`：每轮注入服务时间、授权库与时间策略；`dateRules` 只在所选库登记了受限事实表时要求"缺日期先问"，有已发布口径清单或明细声明的表（`CaliberCompiler#governedModels`）不计入；口径 Cube 没有用 period 筛选时（只按 period 分组也算没写，否则会读出全部历史），`CaliberQueryGate#defaultPeriod` 用 `CaliberLatestPeriods`（`DatasetService#latestValue` 读表中最新账期，按用户 QUERY 权限、短时缓存）拒绝并给出默认范围：日表最近 30 天逐日、月表最新一个月；考核结果附 `CaliberQueryGate#stateCounts` 平台统计的各状态项数；口径页 `tableTypeSummary` 汇总两类表：面向用户称“汇总指标表”（口径清单，每行是预先算好的汇总数）与“对象统计表”（明细声明，原称明细表，每行是一个具体对象的统计，可按名称查找、排名）；范围超过表的最大天数（如整年）时直接请用户给出不超上限的范围，不提出拆分多次查询再汇总的方案。
+- `WrenQueryContextMiddleware`：每轮注入服务时间、授权库与时间策略；`dateRules` 只在所选库登记了受限事实表时要求"缺日期先问"，有已发布口径清单或明细声明的表（`CaliberCompiler#governedModels`）不计入；有时间的汇总指标 Cube 没有用 period 筛选时（只分组也算未筛选），`CaliberQueryGate#prepare` 在本次查询按服务日期和原账期格式直接补入日表含当天最近 30 天并逐日分组、或月表上个月；`WrenScopedMcpClient` 的查询回执和工具结果注明默认范围，显式账期保持原样并继续校验（ADR0163）；考核结果附 `CaliberQueryGate#stateCounts` 平台统计的各状态项数；口径页 `tableTypeSummary` 汇总两类表：面向用户称“汇总指标表”（口径清单，每行是预先算好的汇总数）与“对象统计表”（明细声明，原称明细表，每行是一个具体对象的统计，可按名称查找、排名）；范围超过表的最大天数（如整年）时直接请用户给出不超上限的范围，不提出拆分多次查询再汇总的方案。
 - `DataAgentConfig.QUERY_EFFICIENCY_RULES`：生成 SQL 前按已发布 MDL 核对分类与标记，必要时调用官方 `describe_model`。匹配到同口径的计算字段时，语义 SQL 直接引用字段，由 Wren 展开表达式，即使召回示例或规则复述了同一口径；独立指标定义和真正的默认过滤仍按其适用范围处理。已写月日即视为给了日期；统计结果必须来自 SQL 返回值；排名只按主体分组。
 
 - 指标与回答保真：`DataAgentConfig` 提示建模保留文档公式、阈值、分子分母及指标专属过滤，未验证标记列等价性不替代公式，不扩大为整表过滤；问数不以正确对照掩盖错误主口径，不新增未经工具计算的统计，不无证据归因。这是提示约束，不能保证模型总是遵循；独立验收方法见 [回答内容校验](docs/fixtures/answer-quality/README.md)。

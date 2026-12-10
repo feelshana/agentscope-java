@@ -1,5 +1,6 @@
 package io.agentscope.dataagent.tools.data;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.mcp.McpClientWrapper;
@@ -11,6 +12,9 @@ import io.agentscope.dataagent.dataset.WrenPublishedProject;
 import io.agentscope.dataagent.dataset.WrenQueryAccess;
 import io.agentscope.dataagent.runtime.wren.WrenQueryGateway;
 import io.modelcontextprotocol.spec.McpSchema;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -66,6 +70,7 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
     private final WrenQueryGateway gateway;
     private final WrenPublishedProject projects;
     private final FactQueryWindowPolicy windowPolicy;
+    private final Clock clock;
     private volatile boolean closed;
     private QueryDataFiles dataFiles;
     private QueryCheck pendingCheck;
@@ -82,22 +87,14 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
             CaliberQueryGate.RegistrationGap gap) {}
 
     /** Attaches the CSV handoff for {@code run_python}; without it results carry no data file. */
-    private io.agentscope.dataagent.dataset.CaliberLatestPeriods latestPeriods;
-
-    /** spec160 §17: caliber queries without a time get the table's last month as a default. */
-    public WrenScopedMcpClient withLatestPeriods(
-            io.agentscope.dataagent.dataset.CaliberLatestPeriods periods) {
-        this.latestPeriods = periods;
-        return this;
-    }
-
     public WrenScopedMcpClient withDataFiles(QueryDataFiles files) {
         this.dataFiles = files;
         return this;
     }
 
-    private final Map<String, McpSchema.CallToolResult> successfulQueries =
-            new java.util.HashMap<>();
+    private record SuccessfulQuery(Map<String, Object> receipt, String payload) {}
+
+    private final Map<String, SuccessfulQuery> successfulQueries = new java.util.HashMap<>();
 
     public WrenScopedMcpClient(
             RuntimeContext context,
@@ -107,6 +104,17 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
             WrenPublishedProject projects,
             MdlCatalog mdlCatalog,
             FactQueryWindowPolicy windowPolicy) {
+        this(context, groupId, access, gateway, projects, windowPolicy, Clock.systemDefaultZone());
+    }
+
+    WrenScopedMcpClient(
+            RuntimeContext context,
+            String groupId,
+            WrenQueryAccess access,
+            WrenQueryGateway gateway,
+            WrenPublishedProject projects,
+            FactQueryWindowPolicy windowPolicy,
+            Clock clock) {
         super("wren-" + Objects.requireNonNull(groupId));
         this.context = Objects.requireNonNull(context);
         this.groupId = groupId;
@@ -114,6 +122,7 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
         this.gateway = Objects.requireNonNull(gateway);
         this.projects = Objects.requireNonNull(projects);
         this.windowPolicy = windowPolicy;
+        this.clock = Objects.requireNonNull(clock);
     }
 
     public WrenScopedMcpClient(
@@ -258,34 +267,23 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                     if (refused != null) throw new DatasetException(refused, 400);
                                 }
                             }
-                            // spec149 P4: calibers overlap; a caliber Cube must be filtered or
-                            // grouped by caliber name, and names must exist. Refuse, never rewrite.
+                            CaliberQueryGate.DefaultPeriod defaultPeriod = null;
                             if ("query_cube".equals(tool)) {
-                                // Wren's time range end is exclusive; an empty range answers
-                                // "no data" for a month that has data.
+                                // Wren's time range end is exclusive.
                                 String emptyRange = CubeTimeRangeCheck.check(args);
                                 if (emptyRange != null) throw new DatasetException(emptyRange, 400);
-                            }
-                            if ("query_cube".equals(tool) && projects != null) {
                                 int version = access.resolve(context, groupId).getMdlVersion();
-                                String refused =
-                                        CaliberQueryGate.check(
+                                var prepared =
+                                        CaliberQueryGate.prepare(
                                                 projects.publishedRoot(groupId),
                                                 args,
-                                                gap -> recordGap(version, args, gap),
-                                                list ->
-                                                        latestPeriods == null
-                                                                        || list.scenario().time()
-                                                                                == null
-                                                                ? null
-                                                                : latestPeriods.latest(
-                                                                        context.getUserId(),
-                                                                        groupId,
-                                                                        list.model(),
-                                                                        list.scenario()
-                                                                                .time()
-                                                                                .column()));
-                                if (refused != null) throw new DatasetException(refused, 400);
+                                                LocalDate.now(clock),
+                                                (effective, gap) ->
+                                                        recordGap(version, effective, gap));
+                                if (prepared.refusal() != null)
+                                    throw new DatasetException(prepared.refusal(), 400);
+                                args = prepared.args();
+                                defaultPeriod = prepared.defaultPeriod();
                             }
                             // Analysis scripts need the whole result, so the row limit is not
                             // left to the model's guess.
@@ -314,7 +312,7 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                     var cached = successfulQueries.get(cacheKey);
                                     if (emptyQueries.contains(cacheKey))
                                         pendingCheck = new QueryCheck(version, tool, args, null);
-                                    return cached;
+                                    return queryResponse(cached, defaultPeriod);
                                 }
                                 long started = System.nanoTime();
                                 var result =
@@ -394,7 +392,7 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                                             .CaliberQueryGate.noSumNote(
                                                             compactRows(result.payload()));
                                 if (result.ok() && query) {
-                                    Map<String, Object> receipt = new java.util.LinkedHashMap<>();
+                                    Map<String, Object> receipt = new LinkedHashMap<>();
                                     receipt.put("groupId", groupId);
                                     receipt.put("tool", tool);
                                     receipt.put("sql", args.getOrDefault("sql", ""));
@@ -416,24 +414,40 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                             receipt.put("caliber", card);
                                         }
                                     }
-                                    payload =
-                                            "[WREN_QUERY_RECEIPT]"
-                                                    + JSON.writeValueAsString(receipt)
-                                                    + "\n"
-                                                    + payload;
+                                    var executed = new SuccessfulQuery(receipt, payload);
+                                    successfulQueries.put(cacheKey, executed);
+                                    return queryResponse(executed, defaultPeriod);
                                 }
-                                var response =
-                                        McpSchema.CallToolResult.builder()
-                                                .content(
-                                                        List.of(new McpSchema.TextContent(payload)))
-                                                .isError(!result.ok())
-                                                .build();
-                                // Preserve the execution receipt and file references on cache hits.
-                                if (query && result.ok()) successfulQueries.put(cacheKey, response);
-                                return response;
+                                return McpSchema.CallToolResult.builder()
+                                        .content(List.of(new McpSchema.TextContent(payload)))
+                                        .isError(!result.ok())
+                                        .build();
                             }
                         })
                 .subscribeOn(Schedulers.boundedElastic());
+    }
+
+    private static McpSchema.CallToolResult queryResponse(
+            SuccessfulQuery query, CaliberQueryGate.DefaultPeriod defaultPeriod)
+            throws JsonProcessingException {
+        Map<String, Object> receipt = query.receipt();
+        String payload = query.payload();
+        if (defaultPeriod != null) {
+            // The same rows can satisfy an implicit or explicit period within this turn.
+            receipt = new LinkedHashMap<>(receipt);
+            receipt.put("defaultPeriod", defaultPeriod);
+            payload += "\n\n**默认查询时间（平台）：** " + defaultPeriod.notice();
+        }
+        return McpSchema.CallToolResult.builder()
+                .content(
+                        List.of(
+                                new McpSchema.TextContent(
+                                        "[WREN_QUERY_RECEIPT]"
+                                                + JSON.writeValueAsString(receipt)
+                                                + "\n"
+                                                + payload)))
+                .isError(false)
+                .build();
     }
 
     private final Set<String> emptyQueries = new java.util.HashSet<>();

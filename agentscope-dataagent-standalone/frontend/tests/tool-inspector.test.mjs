@@ -37,6 +37,15 @@ test('query receipts retain executed SQL and valid empty rows', () => {
   assert.equal(result.state, 'success');
   assert.deepEqual(tableData(result.data).rows, []);
 });
+test('caliber receipts retain the default period and its notice alongside empty rows', () => {
+  const defaultPeriod = { grain: 'month', from: '202611', to: '202611' };
+  const note = '**默认查询时间（平台）：** 未指定时间，平台已默认按上月（202611）查询。';
+  const receipt = '[WREN_QUERY_RECEIPT]' + JSON.stringify({ tool: 'query_cube', defaultPeriod });
+  const result = inspectResult('query_cube', [receipt, '{"columns":["n"],"rows":[]}', note].join('\n'));
+  assert.deepEqual(result.receipt.defaultPeriod, defaultPeriod);
+  assert.deepEqual(tableData(result.data).rows, []);
+  assert.equal(parseUserToolNote(result.note).text, note);
+});
 test('appended artifact notes remain available', () => {
   const result = inspectResult('wren_call_tool', '{"rows":[{"n":100}]}\n[下载查询数据](/api/artifacts/test/content)');
   assert.equal(result.data.rows[0].n, 100);

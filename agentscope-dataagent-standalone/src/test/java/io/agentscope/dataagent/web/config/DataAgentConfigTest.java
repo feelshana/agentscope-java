@@ -148,6 +148,15 @@ class DataAgentConfigTest {
     }
 
     @Test
+    void caliberPromptUsesThePlatformDefaultPeriodAndReportsTheAppliedRange() {
+        assertThat(DataAgentConfig.QUERY_EFFICIENCY_RULES)
+                .contains(
+                        "省略 period 筛选，由平台在本次查询直接补条件",
+                        "日表取含当天的最近 30 天并逐日列出，月表取上个月",
+                        "按查询回执说明默认查询时间");
+    }
+
+    @Test
     void questionAnswersLeadWithTheConclusion() {
         // This rule must still apply when dataagent.agent.sys-prompt replaces the default prompt.
         assertThat(DataAgentConfig.QUERY_EFFICIENCY_RULES)
