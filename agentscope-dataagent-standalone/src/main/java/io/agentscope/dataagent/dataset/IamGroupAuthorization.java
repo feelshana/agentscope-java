@@ -1,7 +1,6 @@
 package io.agentscope.dataagent.dataset;
 
 import io.agentscope.dataagent.dataset.KnowledgeBaseAccessService.Role;
-import io.agentscope.dataagent.web.auth.UserStore.UserRecord;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -33,21 +32,21 @@ public class IamGroupAuthorization {
         this.jdbc = new NamedParameterJdbcTemplate(jdbc);
     }
 
-    Map<String, Role> roles(UserRecord user) {
-        return read(user, GRANTS, new MapSqlParameterSource());
+    Map<String, Role> roles(String username) {
+        return read(username, GRANTS, new MapSqlParameterSource());
     }
 
-    Map<String, Role> roles(UserRecord user, List<String> topicIds) {
+    Map<String, Role> roles(String username, List<String> topicIds) {
         if (topicIds.isEmpty()) return Map.of();
         return read(
-                user,
+                username,
                 GRANTS + " AND a.group_id IN (:topicIds)",
                 new MapSqlParameterSource("topicIds", topicIds));
     }
 
-    private Map<String, Role> read(UserRecord user, String sql, MapSqlParameterSource parameters) {
-        if (user.username() == null || user.username().isBlank()) return Map.of();
-        parameters.addValue("account", user.username().toLowerCase(Locale.ROOT));
+    private Map<String, Role> read(String username, String sql, MapSqlParameterSource parameters) {
+        if (username == null || username.isBlank()) return Map.of();
+        parameters.addValue("account", username.toLowerCase(Locale.ROOT));
         try {
             return jdbc.query(
                     sql,

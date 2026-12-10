@@ -71,7 +71,8 @@ public class KnowledgeBaseAccessService {
                         .map(g -> Role.valueOf(g.getRole()))
                         .orElse(group.isPublicQuery() ? Role.QUERY : null);
         if (direct == Role.MANAGE) return direct;
-        Role inherited = iam.roles(user.get(), List.of(group.getId())).get(group.getId());
+        Role inherited =
+                iam.roles(user.get().username(), List.of(group.getId())).get(group.getId());
         return inherited == null ? direct : strongest(direct, inherited);
     }
 
@@ -186,7 +187,7 @@ public class KnowledgeBaseAccessService {
                     search, publishedOnly, activeOnly, excludeExamples, paging);
         }
         List<String> iamTopicIds =
-                iam.roles(user).entrySet().stream()
+                iam.roles(user.username()).entrySet().stream()
                         .filter(entry -> !manageOnly || entry.getValue() == Role.MANAGE)
                         .map(Map.Entry::getKey)
                         .toList();
@@ -240,7 +241,7 @@ public class KnowledgeBaseAccessService {
         var ids = page.stream().map(DatasetGroupEntity::getId).toList();
         grants.findByUserIdAndGroupIdIn(userId, ids)
                 .forEach(g -> result.put(g.getGroupId(), Role.valueOf(g.getRole())));
-        iam.roles(user.get(), ids)
+        iam.roles(user.get().username(), ids)
                 .forEach(
                         (id, role) ->
                                 result.merge(id, role, KnowledgeBaseAccessService::strongest));
