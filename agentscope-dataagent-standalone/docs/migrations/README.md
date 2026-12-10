@@ -15,6 +15,8 @@
 
 ## 已有环境升级
 
+分析云群组授权（spec161/ADR0162）先在平台库执行 [0162 增量迁移](0162-iam-group-access-mysql.sql)。整份迁移在同一连接内执行，群组授权表的主题 ID 沿用现有分析主题表的字符集和排序规则。迁移可以重跑以修正已建授权表的排序规则。首批群组和成员 SQL 私下交付，在同一事务中导入。配置 IAM 只读连接后，全局管理员可在「成员与权限」手动同步。
+
 管理员在 BI 数据开发手工执行 [0152 同步元数据建表 SQL](0152-table-sync-mysql.sql)，在现有 `data_agent_platform` 新增四张表。权限和目标表的人工建表步骤见[表同步运维指引](../guides/configurable-table-sync.md)。
 
 知识库类型（spec149 P7-2/ADR0156）在升级应用前执行[0156迁移](0156-knowledge-base-mode-mysql.sql)：`dataagent_dataset_group` 新增可空列 `knowledge_mode`，已有知识库保持空值（按普通问数处理），不迁移旧口径清单。

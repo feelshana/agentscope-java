@@ -80,7 +80,14 @@ class SharedDraftWrenAuthorizationTest {
                 .thenAnswer(i -> Optional.ofNullable(memberships.get(i.getArgument(1))));
         grant("manager", "MANAGE");
         grant("reader", "QUERY");
-        acl = spy(new KnowledgeBaseAccessService(groups, grants, users, operations));
+        acl =
+                spy(
+                        new KnowledgeBaseAccessService(
+                                groups,
+                                grants,
+                                users,
+                                operations,
+                                mock(IamGroupAuthorization.class)));
         var data = new DatasetEntity();
         data.setId("d");
         data.setOwnerId("owner");

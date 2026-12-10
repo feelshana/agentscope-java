@@ -82,6 +82,10 @@ spring:
 # Property prefix is `dataagent.*`. Env vars use `DATAAGENT_*`.
 # --------------------------------------------------------------------------
 dataagent:
+  iam:
+    jdbc-url: ${DATAAGENT_IAM_JDBC_URL:}
+    username: ${DATAAGENT_IAM_USERNAME:}
+    password: ${DATAAGENT_IAM_PASSWORD:}
   model-services:
     encryption-key: ${DATAAGENT_MODEL_ENCRYPTION_KEY:}
 

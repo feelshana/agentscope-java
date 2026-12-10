@@ -45,6 +45,7 @@ public class KnowledgeBaseDeletionService {
                     "SemanticBusinessRuleEntity",
                     "DatasetKnowledgeEntity",
                     "KnowledgeBaseGrantEntity",
+                    "KnowledgeBaseGroupGrantEntity",
                     "DatasetEntity");
 
     public record Journal(

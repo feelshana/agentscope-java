@@ -717,6 +717,8 @@ manifest 尚不存在时（首次升级到该策略）执行一次性「采纳�
 
 ## 10. 认证、权限、审计与用量
 
+分析云群组授权（ADR0162）在主题「成员与权限」维护。列表先用后端登录账号查群组授权，再在数据库分页，全局管理员直接查主题。单主题、列表和批量角色读取群组授权失败时告警，只使用原有个人和公开权限。权限按最高角色合并，排队后仍复核。全局管理员可手动刷新快照，远端读取在平台事务外，查询失败保留旧快照。缺失账号的成员关系跳过并记录数量，群组名称异常时显示群组 ID。用户状态字段不参与判断。
+
 ### 知识库共享（ADR 0077、0116）
 
 `PublicKnowledgeBaseService` 仅允许当前全局管理员设置库的publicQuery，默认关闭，配置与审计同事务；已登录用户获得QUERY，显式MANAGE优先，统一列表与Wren排队后复核。关闭全员使用不删除显式成员授权。公司部门筛选由KnowledgeBaseMembershipService提供，批量授权保存具体人员快照，不随调岗自动变化。
@@ -877,6 +879,7 @@ spec 045 / ADR 0055：无已登记问题、无待确认原生 HITL 时，页面�
 | `spring.datasource.hikari.maximum-pool-size` / `minimum-idle` | `10` / `5` | 平台数据库单进程连接池。环境变量 `DATAAGENT_DB_POOL_MAX`、`DATAAGENT_DB_POOL_MIN_IDLE`。 |
 | `spring.datasource.hikari.connection-timeout` / `leak-detection-threshold` | `30000` / `15000` ms | 连接获取等待上限和长持有告警阈值。环境变量 `DATAAGENT_DB_POOL_CONN_TIMEOUT_MS`、`DATAAGENT_DB_POOL_LEAK_MS`。66 的应用环境变量由 `runtime.env` 传入容器。 |
 | `dataagent.jwt.secret` | dev 占位 | 生产必须覆盖（≥32 字符）。JWT 签发起固定有效 24 小时，到期重新认证。 |
+| `dataagent.iam.jdbc-url` / `username` / `password` | 空 | 手动同步的 IAM 只读 MySQL 连接，由 `DATAAGENT_IAM_JDBC_URL`、`DATAAGENT_IAM_USERNAME`、`DATAAGENT_IAM_PASSWORD` 设置。 |
 | `dataagent.workspace` | JVM cwd | 运行态工作目录 |
 | `dataagent.agent.name` | `data-agent` | 自动生成 `agentscope.json` 时的 agent 名；系统提示词默认用内置常量，覆盖用 `DATAAGENT_AGENT_SYS_PROMPT`（见 4.5） |
 | `dataagent.agent.subagents-enabled` | false | 子代理编排（harness `agent_spawn` / `agent_send` / `task_*`）。关闭可省下每轮固定约 6.2k 字符的 `## Subagents` 提示词段与相应工具 schema；**不影响网关、会话路由与聊天**（`buildSubagentEntries` 不读该开关），内置定义也不删（ADR 0009） |

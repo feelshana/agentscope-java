@@ -18,6 +18,7 @@ import io.agentscope.dataagent.dataset.DemoDataService;
 import io.agentscope.dataagent.dataset.ExternalDataSourceAccess;
 import io.agentscope.dataagent.dataset.ExternalDataSourcePolicy;
 import io.agentscope.dataagent.dataset.ExternalDataSourceService;
+import io.agentscope.dataagent.dataset.IamGroupAuthorization;
 import io.agentscope.dataagent.dataset.KnowledgeBaseAccessService;
 import io.agentscope.dataagent.dataset.KnowledgeBaseOperations;
 import io.agentscope.dataagent.dataset.MdlWorkspaceReader;
@@ -166,7 +167,12 @@ class SharedDataSourceHttpTest {
                     mock(DatasetImportService.class),
                     new SchemaGenerationService(Optional.empty()),
                     mock(MdlWorkspaceReader.class),
-                    new KnowledgeBaseAccessService(groups, knowledgeGrants, users, operations),
+                    new KnowledgeBaseAccessService(
+                            groups,
+                            knowledgeGrants,
+                            users,
+                            operations,
+                            mock(IamGroupAuthorization.class)),
                     operations,
                     null,
                     sourceAccess,

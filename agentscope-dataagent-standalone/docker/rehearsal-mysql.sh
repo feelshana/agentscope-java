@@ -28,7 +28,7 @@ if [[ "$action" == prepare ]]; then
     source_root="${DATAAGENT_SOURCE_MODULE:-$HOME/dataagent-source/agentscope-java/agentscope-dataagent-standalone}"
     ddl="$source_root/docs/migrations/0000-initial-platform-mysql.sql"
     [[ -f "$ddl" && -f "$source_root/docs/migrations/0000-create-databases-mysql.sql" ]] || fail '未找到完整初始化SQL'
-    [[ "$(grep -c '^CREATE TABLE ' "$ddl")" == 37 ]] || fail 'DDL表数量已变化，请先重新验收'
+    [[ "$(grep -c '^CREATE TABLE ' "$ddl")" == 42 ]] || fail 'DDL表数量已变化，请先重新验收'
     image="${DATAAGENT_REHEARSAL_MYSQL_IMAGE:-m.daocloud.io/docker.io/library/mysql:8.0}"
     [[ "$(d image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" == linux/amd64 ]] || fail '镜像不是linux/amd64'
     image_id="$(d image inspect --format '{{.Id}}' "$image")"
@@ -86,7 +86,7 @@ services:
         read_only: true
         bind: {create_host_path: false}
     healthcheck:
-      test: [CMD-SHELL, 'test "$$(MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql --protocol=TCP -h127.0.0.1 -uroot --connect-timeout=3 -Nse "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=''dataagent_platform''")" = 37']
+      test: [CMD-SHELL, 'test "$$(MYSQL_PWD="$$MYSQL_ROOT_PASSWORD" mysql --protocol=TCP -h127.0.0.1 -uroot --connect-timeout=3 -Nse "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=''dataagent_platform''")" = 42']
       interval: 5s
       timeout: 5s
       retries: 40
@@ -122,7 +122,7 @@ esac
 c exec -T mysql sh -ec '
   export MYSQL_PWD="$MYSQL_ROOT_PASSWORD"
   mysql --protocol=socket -uroot -e "SELECT VERSION() AS mysql_version; SELECT table_schema, COUNT(*) AS table_count FROM information_schema.tables WHERE table_schema IN ('\''dataagent_platform'\'', '\''data_agent'\'') GROUP BY table_schema; SHOW DATABASES LIKE '\''data_agent'\'';"
-  test "$(mysql --protocol=socket -uroot -Nse "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='\''dataagent_platform'\''")" = 37
+  test "$(mysql --protocol=socket -uroot -Nse "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='\''dataagent_platform'\''")" = 42
   MYSQL_PWD="$PLATFORM_PASSWORD" mysql --protocol=socket -udataagent_platform dataagent_platform -e "SELECT CURRENT_USER() AS platform_account, COUNT(*) AS users FROM dataagent_user;"
   MYSQL_PWD="$DATASET_PASSWORD" mysql --protocol=socket -udataagent_dataset data_agent -e "SELECT CURRENT_USER() AS dataset_account;"
 '

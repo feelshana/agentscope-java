@@ -24,6 +24,24 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Spring Data repository for {@link DatasetGroupEntity}. */
 public interface DatasetGroupRepository extends JpaRepository<DatasetGroupEntity, String> {
+    String TOPIC_FILTERS =
+            """
+              and (:search = '' or lower(g.name) like concat('%', :search, '%')
+                   or lower(g.description) like concat('%', :search, '%'))
+              and (:excludeExamples = false or coalesce(g.exampleKnowledgeBase, false) = false)
+              and (:activeOnly = false or g.mdlState is null or g.mdlState <> 'DELETING')
+              and (:publishedOnly = false or (
+                   g.mdlVersion > 0 and (g.mdlState is null or g.mdlState <> 'DELETING')
+                   and coalesce(g.modelingRevision, 0) <= coalesce(g.publishedModelingRevision, 0)
+                   and exists (select d.id from DatasetEntity d where d.groupId = g.id)))
+            """;
+
+    String PERSONAL_ACCESS =
+            """
+            g.ownerId = :userId or (:manageOnly = false and g.publicQuery = true) or exists
+              (select m.id from KnowledgeBaseGrantEntity m where m.groupId = g.id and m.userId = :userId
+               and (:manageOnly = false or m.role = 'MANAGE'))
+            """;
 
     /** Reads the current group row under the transaction's write lock. */
     @org.springframework.data.jpa.repository.Lock(
@@ -103,22 +121,40 @@ public interface DatasetGroupRepository extends JpaRepository<DatasetGroupEntity
                     + " g.recommendedQuestionManual = :manual where g.id = :id")
     void saveRecommendedQuestion(String id, String question, boolean manual);
 
+    @Query("select g from DatasetGroupEntity g where 1 = 1 " + TOPIC_FILTERS)
+    org.springframework.data.domain.Page<DatasetGroupEntity> findAdminTopics(
+            String search,
+            boolean publishedOnly,
+            boolean activeOnly,
+            boolean excludeExamples,
+            org.springframework.data.domain.Pageable pageable);
+
+    @Query("select g from DatasetGroupEntity g where (" + PERSONAL_ACCESS + ") " + TOPIC_FILTERS)
+    org.springframework.data.domain.Page<DatasetGroupEntity> findPersonalTopics(
+            String userId,
+            boolean manageOnly,
+            String search,
+            boolean publishedOnly,
+            boolean activeOnly,
+            boolean excludeExamples,
+            org.springframework.data.domain.Pageable pageable);
+
     @Query(
-            """
-            select g from DatasetGroupEntity g
-            where (:admin = true or g.ownerId = :userId or (:manageOnly = false and g.publicQuery = true) or exists
-              (select m.id from KnowledgeBaseGrantEntity m where m.groupId = g.id and m.userId = :userId
-               and (:manageOnly = false or m.role = 'MANAGE')))
-              and (:search = '' or lower(g.name) like concat('%', :search, '%')
-                   or lower(g.description) like concat('%', :search, '%'))
-              and (:excludeExamples = false or coalesce(g.exampleKnowledgeBase, false) = false)
-              and (:activeOnly = false or g.mdlState is null or g.mdlState <> 'DELETING')
-              and (:publishedOnly = false or (
-                   g.mdlVersion > 0 and (g.mdlState is null or g.mdlState <> 'DELETING')
-                   and coalesce(g.modelingRevision, 0) <= coalesce(g.publishedModelingRevision, 0)
-                   and exists (select d.id from DatasetEntity d where d.groupId = g.id)))
-            """)
-    org.springframework.data.domain.Page<DatasetGroupEntity> findAccessible(
+            "select g from DatasetGroupEntity g where ("
+                    + PERSONAL_ACCESS
+                    + " or g.id in :iamTopicIds) "
+                    + TOPIC_FILTERS)
+    org.springframework.data.domain.Page<DatasetGroupEntity> findPersonalAndIamTopics(
+            String userId,
+            boolean manageOnly,
+            String search,
+            boolean publishedOnly,
+            boolean activeOnly,
+            boolean excludeExamples,
+            List<String> iamTopicIds,
+            org.springframework.data.domain.Pageable pageable);
+
+    default org.springframework.data.domain.Page<DatasetGroupEntity> findAccessible(
             String userId,
             boolean admin,
             boolean manageOnly,
@@ -126,7 +162,12 @@ public interface DatasetGroupRepository extends JpaRepository<DatasetGroupEntity
             boolean publishedOnly,
             boolean activeOnly,
             boolean excludeExamples,
-            org.springframework.data.domain.Pageable pageable);
+            org.springframework.data.domain.Pageable pageable) {
+        if (admin)
+            return findAdminTopics(search, publishedOnly, activeOnly, excludeExamples, pageable);
+        return findPersonalTopics(
+                userId, manageOnly, search, publishedOnly, activeOnly, excludeExamples, pageable);
+    }
 
     default org.springframework.data.domain.Page<DatasetGroupEntity> findAccessible(
             String userId,

@@ -141,3 +141,35 @@
 .kw-samples li{display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border:1px solid var(--kw-line);border-radius:8px;font-size:13px}
 .kw-samples .da-btn{align-self:flex-start}
 @media(max-width:760px){.kw-source-grid{grid-template-columns:1fr}}
+
+/* IAM group grants panel (shared between inline members page and modal) */
+.kbw-iam-panel{display:flex;flex-direction:column;gap:12px}
+.kbw-iam-panel.is-inline{padding:14px 16px 16px}
+.kbw-iam-syncbar{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 12px;padding:8px 12px;border-radius:8px;background:#f8f8fc;border:1px solid #eceef4}
+.kbw-iam-syncmeta{font-size:12px;color:var(--da-text-muted)}
+.kbw-iam-syncactions{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.kbw-iam-pill{display:inline-flex;align-items:center;padding:2px 8px;border-radius:999px;background:#eef0f5;color:#62687a;font-size:11.5px;white-space:nowrap}
+.kbw-iam-banner{padding:8px 12px;border-radius:8px;font-size:12.5px;line-height:1.5;border:1px solid transparent}
+.kbw-iam-banner.is-error{background:#fff5f6;border-color:#f2cdd2;color:#b42336}
+.kbw-iam-banner.is-warn{background:#fffbeb;border-color:#f4dfa4;color:#9a5b13}
+.kbw-iam-banner.is-ok{background:#edf8f1;border-color:#c6e7d2;color:#17603e}
+.kbw-iam-form{display:flex;flex-direction:column;gap:8px}
+.kbw-iam-form-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.kbw-iam-search{width:170px;flex:0 1 170px;min-width:130px}
+.kbw-iam-picker{flex:1 1 200px;min-width:180px}
+.kbw-iam-role{width:92px;flex:0 0 92px}
+.kbw-iam-form-row .da-btn{flex:none;white-space:nowrap}
+.kbw-iam-warn{margin:0;font-size:12px;line-height:1.5;color:#9a5b13}
+.kbw-iam-empty{margin:0;padding:12px 0;font-size:12.5px;color:var(--da-text-muted)}
+.kbw-iam-tablewrap{overflow:visible}
+.kw-table.kbw-iam-table{width:100%;min-width:0;table-layout:fixed}
+.kw-table.kbw-iam-table th:nth-child(2){width:76px;text-align:right}
+.kw-table.kbw-iam-table th:nth-child(3){width:116px}
+.kw-table.kbw-iam-table th:nth-child(4){width:84px;text-align:end}
+.kw-table.kbw-iam-table td:nth-child(3),
+.kw-table.kbw-iam-table td.kbw-iam-actions-cell{overflow:visible;text-overflow:clip}
+.kw-table.kbw-iam-table td.kbw-iam-actions-cell{text-align:end;white-space:nowrap}
+.kbw-iam-name{font-weight:500;color:var(--da-text)}
+.kbw-iam-disabled-tag{display:inline-flex;align-items:center;margin-left:6px;padding:1px 6px;border-radius:4px;background:#f3f4f7;color:#7d8593;font-size:11px;font-weight:500}
+.kbw-iam-inline-select{width:88px;padding:5px 8px;font-size:12px}
+.kbw-iam-footnote{margin:0;font-size:11.5px;line-height:1.6;color:var(--da-text-muted)}

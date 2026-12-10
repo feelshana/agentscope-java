@@ -33,7 +33,9 @@ class SharedOfficialWrenAccessTest {
         var operations =
                 new KnowledgeBaseOperations(
                         new WrenProperties("wren", home.toString(), "test", "duckdb", 30));
-        var acl = new KnowledgeBaseAccessService(repository, grants, users, operations);
+        var acl =
+                new KnowledgeBaseAccessService(
+                        repository, grants, users, operations, mock(IamGroupAuthorization.class));
         var group = new DatasetGroupEntity("g", "owner", "shared", "");
         group.setMdlVersion(1);
         when(repository.findById("g")).thenReturn(Optional.of(group));

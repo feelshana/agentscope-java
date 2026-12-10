@@ -68,6 +68,7 @@ class BiAccountKnowledgeHttpTest {
         BiLoginService.class,
         SecurityConfig.class,
         KnowledgeBaseAccessService.class,
+        io.agentscope.dataagent.dataset.IamGroupAuthorization.class,
         KnowledgeBaseMembershipService.class,
         PublicKnowledgeBaseService.class,
         io.agentscope.dataagent.dataset.MdlCatalog.class,
@@ -82,6 +83,11 @@ class BiAccountKnowledgeHttpTest {
         UserDirectoryImportController.class
     })
     static class App {
+        @Bean
+        io.agentscope.dataagent.dataset.IamGroupService iamGroupService() {
+            return mock(io.agentscope.dataagent.dataset.IamGroupService.class);
+        }
+
         @Bean
         UserStore users(UserEntityRepository repository) {
             return new JpaUserStore(repository, false);

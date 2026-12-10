@@ -1,7 +1,7 @@
 -- Run each SELECT independently if the SQL editor accepts one statement at a time.
 SELECT DATABASE() AS selected_database, VERSION() AS mysql_version;
 
--- The complete initial platform schema currently contains 37 base tables.
+-- The complete initial platform schema currently contains 42 base tables.
 SELECT COUNT(*) AS platform_table_count
 FROM information_schema.tables
 WHERE table_schema='dataagent_platform' AND table_type='BASE TABLE';

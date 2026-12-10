@@ -21,6 +21,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import io.agentscope.dataagent.dataset.DatasetException;
+import io.agentscope.dataagent.dataset.IamGroupAuthorization;
 import io.agentscope.dataagent.dataset.KnowledgeBaseAccessService;
 import io.agentscope.dataagent.dataset.KnowledgeBaseAccessService.Listing;
 import io.agentscope.dataagent.dataset.KnowledgeBaseOperations;
@@ -200,7 +201,11 @@ class DatasetGroupMdlBackfillTest {
                                 new UserStore.UserRecord("reader", "reader", "", List.of("user"))));
         var access =
                 new KnowledgeBaseAccessService(
-                        repository, grants, users, mock(KnowledgeBaseOperations.class));
+                        repository,
+                        grants,
+                        users,
+                        mock(KnowledgeBaseOperations.class),
+                        mock(IamGroupAuthorization.class));
         var catalog = mock(MdlCatalog.class);
         var mdl = Optional.of(mock(MdlCatalog.GroupMdl.class));
         when(catalog.load("pin")).thenReturn(mdl);

@@ -1,6 +1,7 @@
 package io.agentscope.dataagent.dataset;
 
 import io.agentscope.dataagent.web.auth.UserStore;
+import io.agentscope.dataagent.web.auth.UserStore.UserRecord;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupEntity;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupRepository;
 import io.agentscope.dataagent.web.persistence.jpa.KnowledgeBaseGrantRepository;
@@ -11,6 +12,7 @@ import java.util.Locale;
 import java.util.Map;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 
@@ -32,16 +34,19 @@ public class KnowledgeBaseAccessService {
     private final KnowledgeBaseGrantRepository grants;
     private final UserStore users;
     private final KnowledgeBaseOperations operations;
+    private final IamGroupAuthorization iam;
 
     public KnowledgeBaseAccessService(
             DatasetGroupRepository groups,
             KnowledgeBaseGrantRepository grants,
             UserStore users,
-            KnowledgeBaseOperations operations) {
+            KnowledgeBaseOperations operations,
+            IamGroupAuthorization iam) {
         this.groups = groups;
         this.grants = grants;
         this.users = users;
         this.operations = operations;
+        this.iam = iam;
     }
 
     public boolean isAdmin(String userId) {
@@ -49,16 +54,29 @@ public class KnowledgeBaseAccessService {
     }
 
     public void requireUser(String userId) {
-        if (userId == null || users.findById(userId).isEmpty())
-            throw new DatasetException("用户不存在", 401);
+        requireIdentity(userId);
+    }
+
+    private UserRecord requireIdentity(String userId) {
+        if (userId == null) throw new DatasetException("用户不存在", 401);
+        return users.findById(userId).orElseThrow(() -> new DatasetException("用户不存在", 401));
     }
 
     public Role role(String userId, DatasetGroupEntity group) {
-        if (users.findById(userId).isEmpty()) return null;
-        if (group.getOwnerId().equals(userId) || isAdmin(userId)) return Role.MANAGE;
-        return grants.findByGroupIdAndUserId(group.getId(), userId)
-                .map(g -> Role.valueOf(g.getRole()))
-                .orElse(group.isPublicQuery() ? Role.QUERY : null);
+        var user = users.findById(userId);
+        if (user.isEmpty()) return null;
+        if (group.getOwnerId().equals(userId) || user.get().hasRole("admin")) return Role.MANAGE;
+        Role direct =
+                grants.findByGroupIdAndUserId(group.getId(), userId)
+                        .map(g -> Role.valueOf(g.getRole()))
+                        .orElse(group.isPublicQuery() ? Role.QUERY : null);
+        if (direct == Role.MANAGE) return direct;
+        Role inherited = iam.roles(user.get(), List.of(group.getId())).get(group.getId());
+        return inherited == null ? direct : strongest(direct, inherited);
+    }
+
+    private static Role strongest(Role left, Role right) {
+        return left == Role.MANAGE || right == Role.MANAGE ? Role.MANAGE : Role.QUERY;
     }
 
     public DatasetGroupEntity requireQuery(String userId, String groupId) {
@@ -114,13 +132,13 @@ public class KnowledgeBaseAccessService {
             boolean activeOnly,
             Listing listing,
             boolean includeExamples) {
-        requireUser(userId);
+        UserRecord user = requireIdentity(userId);
         if (page < 0 || size < 1 || size > 100)
             throw new DatasetException("分页参数无效，size 为 1-100", 400);
         String term = search == null ? "" : search.trim();
         if (term.length() > 100) throw new DatasetException("搜索内容最多 100 字", 400);
         String normalizedSearch = term.toLowerCase(Locale.ROOT);
-        boolean admin = isAdmin(userId);
+        boolean admin = user.hasRole("admin");
         boolean chat = listing == Listing.CHAT;
         boolean excludeExamples = admin && (chat || listing == Listing.LIBRARY && !includeExamples);
         Sort ordering;
@@ -135,31 +153,62 @@ public class KnowledgeBaseAccessService {
             ordering = Sort.by("adminQueryPin").descending().and(ordering);
         }
         var paging = PageRequest.of(page, size, ordering.and(Sort.by("id")));
-        if (excludeExamples)
-            return groups.findAccessible(
-                    userId, admin, manageOnly, normalizedSearch, false, activeOnly, true, paging);
-        if (activeOnly)
-            return groups.findAccessible(
-                    userId, admin, manageOnly, normalizedSearch, false, true, paging);
-        return groups.findAccessible(userId, admin, manageOnly, normalizedSearch, false, paging);
+        return accessiblePage(
+                user, manageOnly, normalizedSearch, false, activeOnly, excludeExamples, paging);
     }
 
     /** The default for new chat prefers the pin within the caller's queryable candidates. */
     public Page<DatasetGroupEntity> publishedPage(String userId, int page) {
-        requireUser(userId);
-        boolean admin = isAdmin(userId);
-        return groups.findAccessible(
-                userId,
-                admin,
+        UserRecord user = requireIdentity(userId);
+        return accessiblePage(
+                user,
                 false,
                 "",
                 true,
                 false,
-                admin,
+                user.hasRole("admin"),
                 PageRequest.of(
                         page,
                         20,
                         Sort.by("adminQueryPin", "updatedAt").descending().and(Sort.by("id"))));
+    }
+
+    private Page<DatasetGroupEntity> accessiblePage(
+            UserRecord user,
+            boolean manageOnly,
+            String search,
+            boolean publishedOnly,
+            boolean activeOnly,
+            boolean excludeExamples,
+            Pageable paging) {
+        if (user.hasRole("admin")) {
+            return groups.findAdminTopics(
+                    search, publishedOnly, activeOnly, excludeExamples, paging);
+        }
+        List<String> iamTopicIds =
+                iam.roles(user).entrySet().stream()
+                        .filter(entry -> !manageOnly || entry.getValue() == Role.MANAGE)
+                        .map(Map.Entry::getKey)
+                        .toList();
+        if (iamTopicIds.isEmpty()) {
+            return groups.findPersonalTopics(
+                    user.userId(),
+                    manageOnly,
+                    search,
+                    publishedOnly,
+                    activeOnly,
+                    excludeExamples,
+                    paging);
+        }
+        return groups.findPersonalAndIamTopics(
+                user.userId(),
+                manageOnly,
+                search,
+                publishedOnly,
+                activeOnly,
+                excludeExamples,
+                iamTopicIds,
+                paging);
     }
 
     public List<DatasetGroupEntity> visible(String userId, List<String> selected) {
@@ -178,16 +227,25 @@ public class KnowledgeBaseAccessService {
         return List.copyOf(result);
     }
 
-    /** One batch lookup for the list page, avoiding a grant query per card. */
+    /** Batch lookups for a list page, avoiding a grant query per card. */
     public Map<String, Role> roles(String userId, List<DatasetGroupEntity> page) {
         Map<String, Role> result = new HashMap<>();
         if (page.isEmpty()) return result;
-        boolean admin = isAdmin(userId);
-        grants.findByUserIdAndGroupIdIn(
-                        userId, page.stream().map(DatasetGroupEntity::getId).toList())
+        var user = users.findById(userId);
+        if (user.isEmpty()) return result;
+        if (user.get().hasRole("admin")) {
+            page.forEach(g -> result.put(g.getId(), Role.MANAGE));
+            return result;
+        }
+        var ids = page.stream().map(DatasetGroupEntity::getId).toList();
+        grants.findByUserIdAndGroupIdIn(userId, ids)
                 .forEach(g -> result.put(g.getGroupId(), Role.valueOf(g.getRole())));
+        iam.roles(user.get(), ids)
+                .forEach(
+                        (id, role) ->
+                                result.merge(id, role, KnowledgeBaseAccessService::strongest));
         page.stream()
-                .filter(g -> admin || userId.equals(g.getOwnerId()))
+                .filter(g -> userId.equals(g.getOwnerId()))
                 .forEach(g -> result.put(g.getId(), Role.MANAGE));
         page.stream()
                 .filter(DatasetGroupEntity::isPublicQuery)

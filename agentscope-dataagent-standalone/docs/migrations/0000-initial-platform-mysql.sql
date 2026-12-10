@@ -316,6 +316,34 @@ CREATE TABLE `dataagent_kg_relation` (
   PRIMARY KEY (`relation_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS dataagent_iam_group (
+    iam_group_id BIGINT NOT NULL PRIMARY KEY,
+    group_name VARCHAR(255) NOT NULL,
+    project_id BIGINT NULL,
+    enabled BIT(1) NOT NULL,
+    synced_at DATETIME(6) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dataagent_iam_group_member (
+    id VARCHAR(48) NOT NULL PRIMARY KEY,
+    iam_group_id BIGINT NOT NULL,
+    iam_user_id BIGINT NOT NULL,
+    account_name VARCHAR(191) COLLATE utf8mb4_bin NOT NULL,
+    UNIQUE KEY uq_iam_group_member (iam_group_id, iam_user_id),
+    KEY ix_iam_member_account (account_name, iam_group_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS dataagent_knowledge_base_group_grant (
+    id VARCHAR(64) NOT NULL PRIMARY KEY,
+    group_id VARCHAR(64) NOT NULL,
+    iam_group_id BIGINT NOT NULL,
+    role VARCHAR(16) NOT NULL,
+    granted_by VARCHAR(128) NOT NULL,
+    updated_at DATETIME(6) NOT NULL,
+    UNIQUE KEY uq_kb_iam_group (group_id, iam_group_id),
+    KEY ix_kb_iam_group_id (iam_group_id, group_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `dataagent_knowledge_base_grant` (
   `id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
   `created_at` datetime(6) NOT NULL,

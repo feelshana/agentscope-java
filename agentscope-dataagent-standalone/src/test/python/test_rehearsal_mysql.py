@@ -79,7 +79,7 @@ class RehearsalMysqlTest(unittest.TestCase):
             self.assertEqual(before, run("-c", 'sha256sum "$DATAAGENT_REHEARSAL_DB_DIR/mysql.env" "$DATAAGENT_REHEARSAL_DB_DIR/app-db.env"').stdout)
             control("verify")
             self.assertIn("演练库核对通过", control("verify").stdout.decode())
-            print("Verified first initialization, 37 tables, separate account grants, Wren Python MySQLdb over Docker DNS, no host port, restart persistence, idempotent secrets, foreign-directory refusal; project=" + project, flush=True)
+            print("Verified first initialization, platform schema, separate account grants, Wren Python MySQLdb over Docker DNS, no host port, restart persistence, idempotent secrets, foreign-directory refusal; project=" + project, flush=True)
         finally:
             if container:
                 subprocess.run(["docker", "stop", "--time", "30", container], capture_output=True, timeout=50)

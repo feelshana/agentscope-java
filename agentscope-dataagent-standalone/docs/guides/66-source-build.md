@@ -140,7 +140,7 @@ bash docker/rehearsal-mysql.sh start
 
 prepare先用已下载镜像断网运行mysql --version，然后只在新/data/dataagent/rehearsal-db目录生成专属Compose、两库DDL和随机密码。已标记的完整配置重复执行不会重置密码；其他已有目录拒绝覆盖。仅创建/自动移除这一个版本检查容器，符合此前人工检查通过脚本执行的约定。
 
-start只启动dataagent66-rehearsal-db项目的mysql服务，等待健康并核对37表/两个账号；不运行应用、不处理BI用户、不停止Dify。MySQL数据在演练目录mysql下，密码保存在mysql.env和app-db.env（600），初始化文件不含密码。Compose固定使用准备时已下载的image ID，启动不自动拉新镜像；2CPU/2GiB预算，不发布宿主端口。
+start只启动dataagent66-rehearsal-db项目的mysql服务，等待健康并核对42表/两个账号；不运行应用、不处理BI用户、不停止Dify。MySQL数据在演练目录mysql下，密码保存在mysql.env和app-db.env（600），初始化文件不含密码。Compose固定使用准备时已下载的image ID，启动不自动拉新镜像；2CPU/2GiB预算，不发布宿主端口。
 
 平台账号dataagent_platform仅有平台库DML权限，上传账号dataagent_dataset仅对data_agent授权。后续应用需要加入dataagent66-rehearsal-db_default网络，读取私有app-db.env，使用mysql:3306；该名称不在宿主DNS上，不使用localhost或66:3306。SQL初次建表只由官方MySQL入口对空数据目录执行，之后应用保持ddl-auto=validate及sql.init.mode=never。
 

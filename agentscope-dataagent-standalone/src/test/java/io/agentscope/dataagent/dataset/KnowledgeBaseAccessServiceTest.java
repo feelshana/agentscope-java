@@ -26,6 +26,7 @@ class KnowledgeBaseAccessServiceTest {
     private KnowledgeBaseGrantRepository grants;
     private UserStore users;
     private KnowledgeBaseOperations operations;
+    private IamGroupAuthorization iam;
     private KnowledgeBaseAccessService access;
     private DatasetGroupEntity group;
 
@@ -35,7 +36,8 @@ class KnowledgeBaseAccessServiceTest {
         grants = mock(KnowledgeBaseGrantRepository.class);
         users = mock(UserStore.class);
         operations = mock(KnowledgeBaseOperations.class);
-        access = new KnowledgeBaseAccessService(groups, grants, users, operations);
+        iam = mock(IamGroupAuthorization.class);
+        access = new KnowledgeBaseAccessService(groups, grants, users, operations, iam);
         group = new DatasetGroupEntity("g1", "owner", "共享库", null);
         when(groups.findById("g1")).thenReturn(Optional.of(group));
         for (String id : List.of("owner", "reader", "manager", "admin", "other")) {
@@ -134,7 +136,8 @@ class KnowledgeBaseAccessServiceTest {
         try {
             var props = new WrenProperties("wren", home.toString(), "dataagent", "mysql", 10);
             var realOperations = new KnowledgeBaseOperations(props);
-            var service = new KnowledgeBaseAccessService(groups, grants, users, realOperations);
+            var service =
+                    new KnowledgeBaseAccessService(groups, grants, users, realOperations, iam);
             java.nio.file.Files.createDirectories(props.groupRoot("g1"));
             var journal = props.groupRoot("g1").resolve(MdlPublicationStore.JOURNAL);
             java.nio.file.Files.writeString(journal, "pending");
@@ -157,11 +160,12 @@ class KnowledgeBaseAccessServiceTest {
         assertThat(access.visible("reader", List.of())).isEmpty();
         access.page("reader", 1, 20, " SaleS ", "name", true);
         verify(groups)
-                .findAccessible(
+                .findPersonalTopics(
                         eq("reader"),
-                        eq(false),
                         eq(true),
                         eq("sales"),
+                        eq(false),
+                        eq(false),
                         eq(false),
                         argThat(p -> p.getPageNumber() == 1 && p.getPageSize() == 20));
         assertThatThrownBy(() -> access.page("reader", 0, 101, "", "date", false))

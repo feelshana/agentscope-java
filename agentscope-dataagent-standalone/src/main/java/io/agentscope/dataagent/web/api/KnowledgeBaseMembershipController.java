@@ -1,11 +1,13 @@
 package io.agentscope.dataagent.web.api;
 
 import io.agentscope.dataagent.dataset.DatasetException;
+import io.agentscope.dataagent.dataset.IamGroupService;
 import io.agentscope.dataagent.dataset.KnowledgeBaseMembershipService;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,9 +23,47 @@ public class KnowledgeBaseMembershipController {
     public record GrantRequest(String role) {}
 
     private final KnowledgeBaseMembershipService service;
+    private final IamGroupService iamGroups;
 
-    public KnowledgeBaseMembershipController(KnowledgeBaseMembershipService service) {
+    public KnowledgeBaseMembershipController(
+            KnowledgeBaseMembershipService service, IamGroupService iamGroups) {
         this.service = service;
+        this.iamGroups = iamGroups;
+    }
+
+    @GetMapping("/iam-groups")
+    public Mono<IamGroupService.Directory> iamGroups(
+            @PathVariable String groupId, Authentication auth) {
+        return call(() -> iamGroups.list((String) auth.getPrincipal(), groupId));
+    }
+
+    @PutMapping("/iam-groups/{iamGroupId}")
+    public Mono<Void> grantIamGroup(
+            @PathVariable String groupId,
+            @PathVariable long iamGroupId,
+            @RequestBody GrantRequest request,
+            Authentication auth) {
+        return call(() -> {
+                    iamGroups.grant(
+                            (String) auth.getPrincipal(), groupId, iamGroupId, request.role());
+                    return true;
+                })
+                .then();
+    }
+
+    @DeleteMapping("/iam-groups/{iamGroupId}")
+    public Mono<Void> revokeIamGroup(
+            @PathVariable String groupId, @PathVariable long iamGroupId, Authentication auth) {
+        return call(() -> {
+                    iamGroups.revoke((String) auth.getPrincipal(), groupId, iamGroupId);
+                    return true;
+                })
+                .then();
+    }
+
+    @PostMapping("/iam-groups/sync")
+    public Mono<IamGroupService.SyncResult> syncIamGroups(Authentication auth) {
+        return call(() -> iamGroups.sync((String) auth.getPrincipal()));
     }
 
     @GetMapping

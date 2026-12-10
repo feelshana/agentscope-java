@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { grantMembers, memberFilters, grantMember, type KnowledgeBaseMember, type KnowledgeBaseRole, listMembers, type MemberPage, revokeMember, searchMemberUsers } from '../api/knowledgeBaseMembers';
+import { grantMembers, listIamGroups, memberFilters, grantMember, type IamGroupDirectory, type KnowledgeBaseMember, type KnowledgeBaseRole, listMembers, type MemberPage, revokeMember, searchMemberUsers } from '../api/knowledgeBaseMembers';
 import { isAdmin } from '../api/auth';
 import { knowledgeRequest } from '../api/knowledgeWorkspace';
 import { WorkspaceMenu } from './KnowledgeWorkspace';
 import Icon from './Icon';
+import KnowledgeBaseIamGrants from './KnowledgeBaseIamGrants';
 
 const roleLabel = (role: KnowledgeBaseRole | null) => role === 'MANAGE' ? '管理' : role === 'QUERY' ? '使用' : '无单独授权';
 
@@ -12,7 +13,10 @@ export default function KnowledgeBaseMembersModal({ groupId, name, onClose, onCh
 }) {
   const [members, setMembers] = useState<MemberPage | null>(null);
   const [users, setUsers] = useState<MemberPage | null>(null);
-  const [tab, setTab] = useState<'members' | 'add'>('members');
+  const [tab, setTab] = useState<'members' | 'add' | 'groups'>('members');
+  const [iamDirectory, setIamDirectory] = useState<IamGroupDirectory>();
+  const [iamLoading, setIamLoading] = useState(true);
+  const [iamError, setIamError] = useState('');
   const [search, setSearch] = useState('');
   const [company, setCompany] = useState('');
   const [department, setDepartment] = useState('');
@@ -58,6 +62,20 @@ export default function KnowledgeBaseMembersModal({ groupId, name, onClose, onCh
     return () => { document.removeEventListener('keydown', key); previous?.focus(); };
   }, [inline]);
   useEffect(() => {
+    const abort = new AbortController();
+    setIamLoading(true);
+    setIamError('');
+    void listIamGroups(groupId, abort.signal).then(result => {
+      if (!abort.signal.aborted) setIamDirectory(result);
+    }).catch((err: Error) => {
+      if (!abort.signal.aborted) setIamError(err.message);
+    }).finally(() => {
+      if (!abort.signal.aborted) setIamLoading(false);
+    });
+    return () => abort.abort();
+  }, [groupId]);
+  useEffect(() => {
+    if (tab === 'groups') return;
     const controller = new AbortController();
     setLoading(true);
     setError(null);
@@ -137,9 +155,10 @@ export default function KnowledgeBaseMembersModal({ groupId, name, onClose, onCh
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / 20));
   const creator = members?.creator;
   const total = memberTotal + Number(!!creator);
+  const iamGrantedCount = iamDirectory?.groups.filter(group => group.role != null).length;
   const displayRows = inline && tab === 'members' && page === 0 && creator && !members?.items.some(item => item.userId === creator.userId)
     ? [creator, ...(members?.items ?? [])] : data?.items ?? [];
-  const selectTab = (next: 'members' | 'add') => { setTab(next); setPage(0); };
+  const selectTab = (next: 'members' | 'add' | 'groups') => { setTab(next); setPage(0); };
   const grants = members && memberTotal <= 20 ? members.items : allGrants;
   const queryCount = grants?.filter(member => member.role === 'QUERY' && !member.admin).length;
   const manageCount = grants ? grants.filter(member => member.role === 'MANAGE' || member.admin).length + Number(!!creator) : undefined;
@@ -149,9 +168,21 @@ export default function KnowledgeBaseMembersModal({ groupId, name, onClose, onCh
       <div className="kw-tabs" style={{ marginBottom: 20 }}>
         <button type="button" className={tab === 'members' ? 'active' : ''} disabled={busy} onClick={() => selectTab('members')}>已授权成员</button>
         <button type="button" className={tab === 'add' ? 'active' : ''} disabled={busy} onClick={() => selectTab('add')}>添加成员</button>
+        <button type="button" className={tab === 'groups' ? 'active' : ''} disabled={busy} onClick={() => selectTab('groups')}>
+          分析云群组{iamGrantedCount !== undefined && iamGrantedCount > 0 && <span className="kw-badge">{iamGrantedCount}</span>}
+        </button>
       </div>
       {tab === 'members' && creator && <div className="kw-member-owner"><Icon name="user" size="sm" />{creator.username}<span>创建者 · 管理</span></div>}
     </>}
+    {tab === 'groups' ? <KnowledgeBaseIamGrants
+      groupId={groupId}
+      directory={iamDirectory}
+      loading={iamLoading}
+      loadError={iamError}
+      onDirectoryChange={setIamDirectory}
+      onChanged={onChanged}
+      inline={inline}
+    /> : <>
     {error && <div className="kw-alert" role="alert">{error}<button className="da-btn da-btn-sm" onClick={() => setRevision(value => value + 1)} disabled={busy}>刷新</button></div>}
     {tab === 'add' && <>
       <div className="kw-toolbar">
@@ -199,17 +230,29 @@ export default function KnowledgeBaseMembersModal({ groupId, name, onClose, onCh
     {(!inline || pages > 1 || page > 0) && <div className="kw-pagination"><span>共 {data?.total ?? 0} 位{tab === 'members' ? '授权成员' : '用户'}</span><span className="kw-spacer" />
       <button className="da-btn da-btn-sm" disabled={loading || busy || page === 0} onClick={() => setPage(value => value - 1)}>上一页</button><span>{page + 1} / {pages}</span>
       <button className="da-btn da-btn-sm" disabled={loading || busy || page + 1 >= pages} onClick={() => setPage(value => value + 1)}>下一页</button></div>}
+    </>}
   </div>;
 
   if (inline) return <div className="kbw-page kbw-members"><div className="kbw-members-frame">
     <header className="kbw-page-heading"><div><h1>成员与权限</h1><p>查看谁可以使用这个分析主题，以及谁能管理数据和模型。</p></div>
-      <div className="kbw-page-actions">{tab === 'members'
-        ? <button type="button" className="da-btn" disabled={busy} onClick={() => selectTab('add')}><Icon name="plus" size="sm" />邀请成员</button>
-        : <button type="button" className="da-btn" disabled={busy} onClick={() => selectTab('members')}>返回成员</button>}</div>
+      <div className="kbw-page-actions">
+        {tab === 'members' && <button type="button" className="da-btn" disabled={busy} onClick={() => selectTab('add')}><Icon name="plus" size="sm" />邀请成员</button>}
+        {tab === 'add' && <button type="button" className="da-btn" disabled={busy} onClick={() => selectTab('members')}>返回成员</button>}
+      </div>
     </header>
+    <div className="kw-tabs kbw-members-tabs" role="tablist" aria-label="权限配置维度">
+      <button type="button" role="tab" aria-selected={tab !== 'groups'} className={tab !== 'groups' ? 'active' : ''} disabled={busy} onClick={() => selectTab('members')}>
+        个人成员{members && <span className="kw-badge">{total}</span>}
+      </button>
+      <button type="button" role="tab" aria-selected={tab === 'groups'} className={tab === 'groups' ? 'active' : ''} disabled={busy} onClick={() => selectTab('groups')}>
+        分析云群组{iamGrantedCount !== undefined && <span className="kw-badge">{iamGrantedCount}</span>}
+      </button>
+    </div>
     <div className="kbw-members-layout">
       <section className="kbw-card kbw-members-column">
-        <div className="kbw-card-head"><h2>{tab === 'members' ? '分析主题成员' : '邀请成员'}</h2></div>
+        <div className="kbw-card-head">
+          <h2>{tab === 'groups' ? '分析云群组授权' : tab === 'members' ? '分析主题成员' : '邀请成员'}</h2>
+        </div>
         {body}
         {tab === 'members' && members && <footer className="kbw-members-total">共 {total} 位成员</footer>}
       </section>
@@ -221,7 +264,8 @@ export default function KnowledgeBaseMembersModal({ groupId, name, onClose, onCh
         </section>
         <section className="kbw-card kbw-card-pad kbw-members-facts"><h2><Icon name="book" size="sm" />这个库</h2>
           <dl className="kbw-meta-list"><div><dt>创建者</dt><dd>{creator?.username ?? '—'}</dd></div>
-            <div><dt>成员</dt><dd>{members ? total + ' 人' : '—'}</dd></div>
+            <div><dt>个人成员</dt><dd>{members ? total + ' 人' : '—'}</dd></div>
+            <div><dt>授权群组</dt><dd>{iamGrantedCount === undefined ? '—' : iamGrantedCount + ' 个'}</dd></div>
             <div><dt>可见范围</dt><dd>{publicQuery === undefined ? '由管理员配置' : publicQuery ? '全员可使用' : '按成员授权'}</dd></div></dl>
         </section>
       </aside>
@@ -242,7 +286,10 @@ export default function KnowledgeBaseMembersModal({ groupId, name, onClose, onCh
         <div><div id="kb-members-title" className="da-modal-title">成员与权限</div><div className="da-small" style={{ marginTop: 6 }}>{name}</div></div>
         <button className="da-btn da-btn-ghost" aria-label="关闭成员管理" disabled={busy} onClick={onClose}><Icon name="close" size="sm" /></button>
       </div>
-      {body}<div className="da-modal-foot" style={{ flexShrink: 0 }}><button className="da-btn" disabled={busy} onClick={onClose}>完成</button></div>
+      {body}
+      <div className="da-modal-foot" style={{ flexShrink: 0 }}>
+        <button className="da-btn" disabled={busy} onClick={onClose}>完成</button>
+      </div>
     </div>
   </div>;
 }
