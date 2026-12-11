@@ -402,7 +402,7 @@ public record CaliberList(
     private static Scenario scenario(Map<String, Object> m, List<String> errors) {
         unknown(m, SCENARIO_KEYS, "scenario", errors);
         String subject = text(m.get("subject"));
-        if (subject == null) errors.add("scenario.subject（这张表统计什么）不能为空");
+        if (subject == null) errors.add("scenario.subject（这张表回答什么，不是统计对象）不能为空");
         Time time = null;
         Map<String, Object> t = map(m.get("time"));
         if (t != null) {

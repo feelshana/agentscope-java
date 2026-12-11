@@ -1202,3 +1202,11 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 ## 2026-12-10 Asia/Shanghai · 口径默认日期一次查询
 
 按 spec160 §17 / ADR0163，已发布汇总指标 Cube 无账期筛选时按服务日期补参。日表取含当天最近 30 天并逐日分组，月表取上个月，显式账期继续按原条件执行。移除默认账期探查，回执注明实际筛选时间，更新提示词。后端专项 96 项、前端专项 24 项通过，Wren 使用模拟。额外架构检查报告当前分支已有的 IAM 群组授权反向依赖。本次变更留在本地工作区。
+
+## 2026-12-10 Asia/Shanghai · 本机 bvreport 环境与活跃归因知识库
+
+本机 MySQL 新建 `bvreport`（目录内导出文件，列名同正式库），Doris 建 `mysql_bvreport` Catalog 并原样执行用户的 `doris_views_非rpt.sql`，12 个视图都在 Doris `bvreport` 库；rpt 底表放 Doris `rpt_src`。脚本：`E:\doris\scripts\build-bvreport-mysql.sh`、`bvreport-doris.sh`、`attribution-check.sh`。平台新建数据源“Doris bvreport”和口径库“bvreport活跃播放归因”（6 表，清单与明细声明已起草，归因规则已写入草稿）；核查验证须由用户在口径页完成，未发布。活跃文档补指标含义与第 6 节归因顺序。本机启动需 `--spring.profiles.active=dev --spring.config.additional-location=optional:file:src/main/resources/`（jar 排除 dev 配置）。代码未改动。
+
+## 2026-12-11 Asia/Shanghai · 建模规则写明表说明字段对应
+
+线上建模对话把“统计对象”写进了 `scenario.subject`，`audience` 未改。`ModelingTurnRules` 的口径知识库对话与确认答复两段写明：业务→business、统计对象→audience（说法逐项）、这张表回答什么→subject、默认指标→default: true，只改一项时不动其他项；起草模板的 subject 提示改为“这张表回答什么，不是统计对象”。新增 `ModelingTurnRulesTest`。本地知识库“总部常规分析”五张考核表的场景已按考核文档修改，待人工核查与发布。未提交。
