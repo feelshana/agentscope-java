@@ -265,6 +265,80 @@ class DimensionDictionaryTest {
     }
 
     @Test
+    void groupedResultsSayHowToGetATotalAndWhereToSplitNext() throws Exception {
+        published();
+        String upper =
+                CaliberQueryGate.groupedScopeNote(
+                        root,
+                        prepared(args(List.of("caliber:eq:咪咕视频APP"), List.of("channel_one"))));
+        assertThat(upper)
+                .contains("按渠道一级分组", "不能相加", "另查一次不按这些维度分组")
+                .contains("channel_one:eq:取值，dimensions 加 channel_two（渠道二级）");
+        String lowest =
+                CaliberQueryGate.groupedScopeNote(
+                        root,
+                        prepared(args(List.of("caliber:eq:咪咕视频APP"), List.of("channel_two"))));
+        assertThat(lowest).contains("渠道二级", "渠道一级").doesNotContain("下一级拆");
+        assertThat(
+                        CaliberQueryGate.groupedScopeNote(
+                                root, prepared(args(List.of("caliber:eq:咪咕视频APP"), List.of()))))
+                .isNull();
+    }
+
+    @Test
+    void completionClimbsEveryLevelForFiltersAndGrouping() {
+        CaliberList list =
+                CaliberList.parse(
+                                "calibers/vip.yml",
+                                """
+                                model: vip_d
+                                name: vip
+                                scenario:
+                                  subject: 会员
+                                  measures:
+                                    - {column: cnt, name: members}
+                                  scope:
+                                    - {column: pay1, name: pay1_dim, total: 全部, default: 全部}
+                                    - {column: pay2, name: pay2_dim, total: 全部, default: 全部}
+                                    - {column: pay3, name: pay3_dim, total: 全部, default: 全部}
+                                calibers:
+                                  - name: 会员
+                                    where: {vip: 全部}
+                                """)
+                        .list();
+        DimensionDictionary dict =
+                DimensionDictionary.parse(
+                                """
+                                columns:
+                                  pay2:
+                                    parent: pay1
+                                    values:
+                                      话费直充: {parent: 话费支付}
+                                  pay3:
+                                    parent: pay2
+                                    values:
+                                      权益平台直充: {parent: 话费直充}
+                                """)
+                        .dictionary();
+        Map<String, Object> filtered =
+                CaliberQueryGate.completeScope(
+                        list,
+                        dict,
+                        args(List.of("caliber:eq:会员", "pay3_dim:eq:权益平台直充"), List.of()));
+        assertThat(CaliberList.texts(filtered.get("filters")))
+                .contains("pay2_dim:eq:话费直充", "pay1_dim:eq:话费支付")
+                .doesNotContain("pay1_dim:eq:全部", "pay2_dim:eq:全部");
+        Map<String, Object> grouped =
+                CaliberQueryGate.completeScope(
+                        list, dict, args(List.of("caliber:eq:会员"), List.of("pay3_dim")));
+        assertThat(CaliberList.texts(grouped.get("dimensions")))
+                .containsExactly("pay3_dim", "pay2_dim", "pay1_dim");
+        assertThat(CaliberList.texts(grouped.get("filters")))
+                .contains("pay3_dim:not_in:全部", "pay2_dim:not_in:全部", "pay1_dim:not_in:全部")
+                .doesNotContain("pay1_dim:eq:全部");
+    }
+
+    @Test
     void probeSkipsTimeDetailAndRegionColumnsUnlessAPersonSaysSo() {
         CaliberList list = CaliberList.parse("calibers/active.yml", LIST).list();
         assertThat(DimensionProbe.skipReason(list, "period_id", null)).isEqualTo("时间列");

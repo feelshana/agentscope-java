@@ -398,6 +398,16 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                                     : io.agentscope.dataagent.dataset
                                                             .CaliberQueryGate.noSumNote(
                                                             compactRows(result.payload()));
+                                String groupedNote =
+                                        finished
+                                                        && result.ok()
+                                                        && !emptyRows(compactRows(result.payload()))
+                                                ? io.agentscope.dataagent.dataset.CaliberQueryGate
+                                                        .groupedScopeNote(
+                                                                projects.publishedRoot(groupId),
+                                                                args)
+                                                : null;
+                                if (groupedNote != null) payload += groupedNote;
                                 if (result.ok() && query) {
                                     Map<String, Object> receipt = new LinkedHashMap<>();
                                     receipt.put("groupId", groupId);

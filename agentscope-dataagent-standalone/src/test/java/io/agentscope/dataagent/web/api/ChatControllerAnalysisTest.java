@@ -26,6 +26,21 @@ class ChatControllerAnalysisTest {
     }
 
     @Test
+    void caliberKnowledgeBasesRefuseOnlyAttribution() {
+        var attribution = ChatController.analysisTurn(request("attribution", null));
+        assertThatThrownBy(
+                        () ->
+                                ChatController.rejectCaliberAttribution(
+                                        request("attribution", null), attribution, g -> true))
+                .hasMessage(ChatController.CALIBER_ATTRIBUTION_REFUSAL);
+        ChatController.rejectCaliberAttribution(
+                request("attribution", null), attribution, g -> false);
+        var forecast = ChatController.analysisTurn(request("forecast", null));
+        ChatController.rejectCaliberAttribution(request("forecast", null), forecast, g -> true);
+        ChatController.rejectCaliberAttribution(request(null, null), null, g -> true);
+    }
+
+    @Test
     void confirmedParametersAreKeptAsJson() {
         var turn =
                 ChatController.analysisTurn(

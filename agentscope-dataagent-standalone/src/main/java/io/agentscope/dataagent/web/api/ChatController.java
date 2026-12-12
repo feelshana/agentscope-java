@@ -265,6 +265,24 @@ public class ChatController {
         return new io.agentscope.dataagent.tools.data.AnalysisTurn(method, params);
     }
 
+    static final String CALIBER_ATTRIBUTION_REFUSAL =
+            "口径问数知识库不使用“指标归因”：请直接提问，例如“按一级渠道看两天的变化”，再对变化大的渠道问“下面按二级渠道看”。";
+
+    /**
+     * 2026-12-12 (user decision): caliber tables hold finished statistics, so the row-level
+     * attribution skill does not apply; attribution there is asked level by level instead.
+     */
+    static void rejectCaliberAttribution(
+            ChatRequest req,
+            io.agentscope.dataagent.tools.data.AnalysisTurn analysis,
+            java.util.function.Predicate<String> caliberGroup) {
+        if (analysis == null || !"attribution".equals(analysis.method()) || req.groupIds() == null)
+            return;
+        for (String groupId : req.groupIds())
+            if (groupId != null && caliberGroup.test(groupId))
+                throw new IllegalArgumentException(CALIBER_ATTRIBUTION_REFUSAL);
+    }
+
     /**
      * spec104: a query with a knowledge base completes "问第一个问题", a confirmed analysis
      * "继续分析". Recorded off the event loop; a failure never affects the chat.
@@ -426,6 +444,15 @@ public class ChatController {
                             // spec102: every query request replaces the analysis choice, so it
                             // never carries over into the next turn.
                             var analysis = analysisTurn(req);
+                            String caller = (String) auth.getPrincipal();
+                            rejectCaliberAttribution(
+                                    req,
+                                    analysis,
+                                    groupId ->
+                                            datasetGroupService != null
+                                                    && datasetGroupService
+                                                            .queryGroup(caller, groupId)
+                                                            .isCaliberMode());
                             conversationScopes.putAnalysis(
                                     (String) auth.getPrincipal(), purposeConversation, analysis);
                             recordOnboarding((String) auth.getPrincipal(), req, analysis);

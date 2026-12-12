@@ -44,6 +44,12 @@ import org.slf4j.LoggerFactory;
  */
 public final class RunPythonTool {
 
+    /**
+     * 2026-12-12: with no sandbox the model added and subtracted large numbers in its head and got
+     * them wrong; without a computed result it lists the queried values instead.
+     */
+    static final String NO_RESULT_NOTE = "。本次没有计算结果：不要心算或估算差值、合计、占比，直接列出查询返回的原值，并说明暂时无法计算。";
+
     private static final Logger log = LoggerFactory.getLogger(RunPythonTool.class);
     private static final int EXEC_TIMEOUT_SECONDS = 120;
     private static final String OUTPUT_DIR = "outputs";
@@ -182,7 +188,7 @@ public final class RunPythonTool {
             try {
                 restoreNotice = artifactStore.restoreInputs(rc, filesystem);
             } catch (Exception e) {
-                return "error: 分析无法开始：" + e.getMessage();
+                return "error: 分析无法开始：" + e.getMessage() + NO_RESULT_NOTE;
             }
         }
 
@@ -222,7 +228,7 @@ public final class RunPythonTool {
                                     + scriptPath,
                             30);
             if (writeResp.exitCode() != 0) {
-                return "error: 无法写入 Python 脚本: " + writeResp.output();
+                return "error: 无法写入 Python 脚本: " + writeResp.output() + NO_RESULT_NOTE;
             }
         } else {
             // Ensure output directory exists even when upload succeeded

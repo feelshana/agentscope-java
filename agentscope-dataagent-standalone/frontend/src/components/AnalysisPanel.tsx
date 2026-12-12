@@ -28,12 +28,14 @@ export const METHOD_PLACEHOLDERS: Record<MethodChoice, string | null> = {
  * The composer's "分析" menu: hidden until opened, so a plain question stays a plain query. A
  * chosen method shows as a removable chip; methods are greyed out with the reason when unusable.
  */
-export function AnalysisMenu({ value, onChange, disabledReason, disabled }: {
+export function AnalysisMenu({ value, onChange, disabledReason, disabled, hidden = [] }: {
   value: MethodChoice;
   onChange: (m: MethodChoice) => void;
   /** Non-null greys out every method (no time field, several knowledge bases…). */
   disabledReason: string | null;
   disabled?: boolean;
+  /** Methods not offered for this knowledge base (caliber knowledge bases have no attribution). */
+  hidden?: AnalysisMethod[];
 }) {
   const [open, setOpen] = useState(false);
   const [placement, setPlacement] = useState<'up' | 'down'>('up');
@@ -77,7 +79,7 @@ export function AnalysisMenu({ value, onChange, disabledReason, disabled }: {
           <div className="da-analysis-popover-hint">
             {disabledReason ? `暂不可用：${disabledReason}` : '选择后提问，先确认参数再分析'}
           </div>
-          {METHODS.map(m => {
+          {METHODS.filter(m => !hidden.includes(m)).map(m => {
             const off = !!disabledReason;
             return (
               <button key={m} type="button" role="menuitemradio" aria-checked={value === m} aria-disabled={off}

@@ -418,6 +418,56 @@ public final class CaliberQueryGate {
     }
 
     /**
+     * 2026-12-12 (user decision): attribution on a caliber table is asked level by level. A result
+     * grouped by scope dimensions holds no total and its groups overlap, so the note says how to
+     * get a total and, from the person's parent settings, which lower dimension to split next.
+     */
+    public static String groupedScopeNote(Path published, Map<String, Object> args) {
+        String cube = CaliberList.text(args == null ? null : args.get("cube"));
+        if (published == null || cube == null || !cube.matches("[A-Za-z0-9_]{1,128}")) return null;
+        Map<String, Object> meta =
+                read(published.resolve("cubes").resolve(cube).resolve("metadata.yml"));
+        Map<String, Object> props = meta == null ? null : CaliberList.map(meta.get("properties"));
+        String listPath =
+                props == null ? null : CaliberList.text(props.get(CaliberCompiler.GENERATED_BY));
+        if (listPath == null || CaliberAssessment.OWNER.equals(listPath)) return null;
+        CaliberList list = list(published, listPath);
+        if (list == null) return null;
+        DimensionDictionary dict = DimensionDictionary.read(published, listPath);
+        List<String> dimensions = CaliberList.texts(args.get("dimensions"));
+        List<CaliberList.Scope> grouped = new ArrayList<>();
+        for (CaliberList.Scope d : list.scenario().scope())
+            if (dimensions.contains(d.name())) grouped.add(d);
+        if (grouped.isEmpty()) return null;
+        List<String> labels = new ArrayList<>();
+        for (CaliberList.Scope d : grouped) labels.add(CaliberCompiler.label(d));
+        StringBuilder note =
+                new StringBuilder("\n\n**分组结果说明（平台）：** 本次按")
+                        .append(String.join("、", labels))
+                        .append("分组，结果不含总数；各组人数可能重叠，不能相加，也不能用各组相加代替总数或总变化。")
+                        .append("比较变化时逐项对比同一取值在各期的数值。用户要总数、总变化或贡献占比时，另查一次不按这些维度分组的结果，用它的数。");
+        List<String> next = new ArrayList<>();
+        for (CaliberList.Scope d : grouped)
+            for (CaliberList.Scope lower : list.scenario().scope()) {
+                CaliberList.Scope upper = CaliberCompiler.upperScope(list, dict, lower);
+                if (upper != null
+                        && upper.name().equals(d.name())
+                        && !dimensions.contains(lower.name()))
+                    next.add(
+                            "在 filters 中写 "
+                                    + d.name()
+                                    + ":eq:取值，dimensions 加 "
+                                    + lower.name()
+                                    + "（"
+                                    + CaliberCompiler.label(lower)
+                                    + "）");
+            }
+        if (!next.isEmpty())
+            note.append("要继续找原因，固定变化大的取值再按下一级拆：").append(String.join("；", next)).append("。");
+        return note.toString();
+    }
+
+    /**
      * The adjacent scope dimension a value belongs to by the person's parent settings: an upper
      * value some of this dimension's values point at, or a lower value pointing at a value here.
      * A value this dimension itself registers, or one that is also its own upper value (the same
@@ -463,32 +513,51 @@ public final class CaliberQueryGate {
         List<String> added = new ArrayList<>();
         List<String> addedDimensions = new ArrayList<>();
         java.util.Set<String> settled = new java.util.HashSet<>();
-        for (CaliberList.Scope d : scope)
-            if (dimensions.contains(d.name()) || !values(filters, d.name()).isEmpty())
-                settled.add(d.name());
+        // What each dimension ends up with, including what is added below, so the completion
+        // climbs every level: level 3 pins level 2, which in turn pins level 1.
+        Map<String, List<String>> chosen = new java.util.HashMap<>();
+        java.util.Set<String> grouped = new java.util.HashSet<>();
+        java.util.Set<String> detailOnly = new java.util.HashSet<>();
+        java.util.ArrayDeque<CaliberList.Scope> pending = new java.util.ArrayDeque<>();
         for (CaliberList.Scope d : scope) {
-            CaliberList.Scope upper = CaliberCompiler.upperScope(list, dict, d);
-            List<String> chosen = values(filters, d.name());
-            boolean grouped = dimensions.contains(d.name());
-            if (chosen.isEmpty() && grouped && d.total() != null)
+            chosen.put(d.name(), values(filters, d.name()));
+            if (dimensions.contains(d.name())) grouped.add(d.name());
+            if (grouped.contains(d.name()) || !chosen.get(d.name()).isEmpty()) {
+                settled.add(d.name());
+                pending.add(d);
+            }
+            if (chosen.get(d.name()).isEmpty() && grouped.contains(d.name()) && d.total() != null)
                 added.add(d.name() + ":not_in:" + d.total());
+        }
+        while (!pending.isEmpty()) {
+            CaliberList.Scope d = pending.poll();
+            CaliberList.Scope upper = CaliberCompiler.upperScope(list, dict, d);
             if (upper == null || settled.contains(upper.name())) continue;
-            if (!chosen.isEmpty()) {
+            List<String> picked = chosen.get(d.name());
+            if (!picked.isEmpty()) {
                 java.util.Set<String> parents = new java.util.LinkedHashSet<>();
-                for (String v : chosen) {
+                for (String v : picked) {
                     DimensionDictionary.Value e = dict.value(d.column(), v);
                     parents.add(e == null ? null : e.parent());
                 }
-                if (parents.size() == 1 && !parents.contains(null))
-                    added.add(upper.name() + ":eq:" + parents.iterator().next());
-                else if (upper.total() != null)
-                    added.add(upper.name() + ":not_in:" + upper.total());
-                settled.add(upper.name());
-            } else if (grouped) {
+                if (parents.size() == 1 && !parents.contains(null)) {
+                    String parent = parents.iterator().next();
+                    added.add(upper.name() + ":eq:" + parent);
+                    chosen.put(upper.name(), List.of(parent));
+                } else {
+                    if (upper.total() != null) added.add(upper.name() + ":not_in:" + upper.total());
+                    detailOnly.add(upper.name());
+                }
+            } else if (grouped.contains(d.name())) {
                 addedDimensions.add(upper.name());
+                grouped.add(upper.name());
                 if (upper.total() != null) added.add(upper.name() + ":not_in:" + upper.total());
-                settled.add(upper.name());
-            }
+            } else if (detailOnly.contains(d.name())) {
+                if (upper.total() != null) added.add(upper.name() + ":not_in:" + upper.total());
+                detailOnly.add(upper.name());
+            } else continue;
+            settled.add(upper.name());
+            pending.add(upper);
         }
         for (CaliberList.Scope d : scope)
             if (!settled.contains(d.name()) && d.defaultValue() != null)

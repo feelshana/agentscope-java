@@ -157,6 +157,12 @@ class DataAgentConfigTest {
     }
 
     @Test
+    void whyQuestionsOnCaliberTablesDrillDownLevelByLevelInOneTurn() {
+        assertThat(DataAgentConfig.QUERY_EFFICIENCY_RULES)
+                .contains("在同一轮内自己逐级拆，不等用户追问", "先查不分组的两期总数", "固定该取值、按它的下级维度分组再查，直到最细一级", "各组不相加");
+    }
+
+    @Test
     void questionAnswersLeadWithTheConclusion() {
         // This rule must still apply when dataagent.agent.sys-prompt replaces the default prompt.
         assertThat(DataAgentConfig.QUERY_EFFICIENCY_RULES)

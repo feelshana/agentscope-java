@@ -907,6 +907,10 @@ export default function ChatPanel({
       : !analysisCaps.caps ? '暂时无法读取分析主题信息'
         : analysisCaps.caps.reason;
   useEffect(() => { if (analysisDisabledReason) setAnalysisMethod('auto'); }, [analysisDisabledReason]);
+  // 2026-12-12: caliber tables are attributed by asking level by level, not by the attribution skill.
+  const caliberSelected = selectedGroups.some(g => groupModes[g] === 'CALIBER');
+  const hiddenMethods = useMemo<AnalysisMethod[]>(() => caliberSelected ? ['attribution'] : [], [caliberSelected]);
+  useEffect(() => { if (caliberSelected) setAnalysisMethod(m => m === 'attribution' ? 'auto' : m); }, [caliberSelected]);
 
   // spec103: a new conversation on one knowledge base starts with its recommended question in the
   // input. Only an empty input (or the previous recommendation) is replaced; typing wins.
@@ -1377,7 +1381,7 @@ export default function ChatPanel({
         {scopeNotice && <button className="da-btn da-btn-sm" onClick={openGroupPicker}>重新选择分析主题</button>}
         {effectiveAgentId === 'data-agent' && !ordinaryChat && (
           <span className="da-chat-composer-analysis">
-            <AnalysisMenu value={analysisMethod} onChange={setAnalysisMethod} disabledReason={analysisDisabledReason}
+            <AnalysisMenu value={analysisMethod} onChange={setAnalysisMethod} disabledReason={analysisDisabledReason} hidden={hiddenMethods}
               disabled={busy || restoring} />
           </span>
         )}
@@ -1553,7 +1557,7 @@ export default function ChatPanel({
                         {latest && <OnboardingTip tip="analysis_params">参数已按你的问题预填。不确定时直接点“开始分析”，结果里会说明用了哪些参数。</OnboardingTip>}
                       </>);
                       if (m.failed || !curKey) return null;
-                      const methods = analysisSuggestions(m.tools);
+                      const methods = analysisSuggestions(m.tools).filter(x => !hiddenMethods.includes(x));
                       return <>
                         <AnalysisFollowUps methods={methods} disabled={busy || !!analysisDisabledReason}
                           onPick={method => handleSend({ text: `对上面的结果做${ANALYSIS_NAMES[method]}`, analysis: method })} />
