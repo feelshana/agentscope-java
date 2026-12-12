@@ -77,6 +77,12 @@ public final class CaliberCompiler {
     }
 
     public static Compiled compile(CaliberList list, String listPath, ModelColumns columns) {
+        return compile(list, listPath, columns, DimensionDictionary.EMPTY);
+    }
+
+    /** spec163 A3: with the list's value dictionary, whose aliases the Cube description names. */
+    public static Compiled compile(
+            CaliberList list, String listPath, ModelColumns columns, DimensionDictionary dict) {
         List<String> errors = new ArrayList<>();
         if (columns == null) {
             errors.add("模型 " + list.model() + " 不存在，请先完成该表的基础建模");
@@ -131,7 +137,7 @@ public final class CaliberCompiler {
                 viewPath,
                 write(view(list, listPath, columns)),
                 cubePath,
-                write(cube(list, listPath, columns)),
+                write(cube(list, listPath, columns, dict)),
                 List.of());
     }
 
@@ -441,14 +447,14 @@ public final class CaliberCompiler {
     /** How a measure reads one row; a list without calibers has no caliber to choose. */
     private static String oneRow(CaliberList list) {
         return list.wholeTable()
-                ? "。统计结果已预先算好，每个结果只取一行：本表不分口径，不用筛选 caliber；范围维度逐一指定取值或分组，时间用"
+                ? "。统计结果已预先算好，每个结果只取一行：本表不分口径，不用筛选 caliber；范围维度说了取值就筛选、说“按××”就分组，没说的由平台取默认值，时间用"
                         + " period 筛选单个周期或按 period 分组，不能把多天、多月或汇总行与明细行相加；对应多行时返回空。"
                 : "。统计结果已预先算好，每个结果只取一行：必须按 caliber 筛选单个口径或按 caliber 分组，时间用"
                         + " period 筛选单个周期或按 period 分组，不能把多个口径、多天或多月相加；对应多行时返回空。";
     }
 
     private static Map<String, Object> cube(
-            CaliberList list, String listPath, ModelColumns columns) {
+            CaliberList list, String listPath, ModelColumns columns, DimensionDictionary dict) {
         CaliberList.Scenario s = list.scenario();
         List<Map<String, Object>> measures = new ArrayList<>();
         for (CaliberList.Measure m : s.measures()) {
@@ -531,7 +537,7 @@ public final class CaliberCompiler {
                             "caliber_unit",
                             "VARCHAR",
                             "口径值 " + VALUE_MEASURE + " 的单位。"));
-        for (CaliberList.Scope d : s.scope()) dimensions.add(scopeMember(d));
+        for (CaliberList.Scope d : s.scope()) dimensions.add(scopeMember(d, list, dict));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("name", list.cubeName());
         out.put("base_object", list.viewName());
@@ -564,28 +570,81 @@ public final class CaliberCompiler {
         return "CASE WHEN COUNT(*) = 1 THEN MAX(" + quote(column) + ") END";
     }
 
-    private static Map<String, Object> scopeMember(CaliberList.Scope d) {
-        return member(
-                d.name(),
-                d.column(),
-                "VARCHAR",
-                label(d)
-                        + "（来源列 "
-                        + d.column()
-                        + "）"
-                        + (d.description() == null ? "" : "：" + d.description())
-                        + (d.synonyms().isEmpty() ? "" : "。常见说法：" + String.join("、", d.synonyms()))
-                        + (d.total() == null ? "" : "；" + d.total() + " 为汇总行，与明细行同时存在，不能相加")
-                        + "。查询时必须在 filters 中指定（如 "
-                        + d.name()
-                        + ":eq:"
-                        + d.defaultValue()
-                        + "）或按它分组；用户没说时取 "
-                        + d.defaultValue()
-                        + "。"
-                        + (d.values().isEmpty()
-                                ? ""
-                                : "可选取值：" + String.join("、", d.values()) + "。"));
+    private static Map<String, Object> scopeMember(
+            CaliberList.Scope d, CaliberList list, DimensionDictionary dict) {
+        DimensionDictionary.Column written = dict.column(d.column());
+        CaliberList.Scope upper = upperScope(list, dict, d);
+        List<String> values = describedValues(d, dict);
+        StringBuilder text =
+                new StringBuilder(label(d))
+                        .append("（来源列 ")
+                        .append(d.column())
+                        .append("）")
+                        .append(d.description() == null ? "" : "：" + d.description())
+                        .append(
+                                d.synonyms().isEmpty()
+                                        ? ""
+                                        : "。常见说法：" + String.join("、", d.synonyms()));
+        if (written != null && !written.words().isEmpty())
+            text.append("。用户说“").append(String.join("”“", written.words())).append("”时指本维度");
+        if (upper != null)
+            text.append("。上级维度是").append(label(upper)).append(" ").append(upper.name());
+        text.append(d.total() == null ? "" : "；" + d.total() + " 为汇总行，与明细行同时存在，不能相加")
+                .append("。用户说了取值或别名时在 filters 中用取值原文筛选（如 ")
+                .append(d.name())
+                .append(":eq:取值）；说“按")
+                .append(label(d))
+                .append("”时在 dimensions 中加入 ")
+                .append(d.name())
+                .append("，平台会排除汇总行")
+                .append(upper == null ? "" : "并一并按上级维度分组")
+                .append("；用户没说时不用写，平台按 ")
+                .append(d.defaultValue())
+                .append(" 取。");
+        if (!values.isEmpty()) {
+            List<String> shown = new ArrayList<>();
+            for (String v : values) {
+                DimensionDictionary.Value e = dict.value(d.column(), v);
+                if (e != null && e.hidden()) continue;
+                List<String> notes = new ArrayList<>();
+                if (e != null && !e.aliases().isEmpty())
+                    notes.add("也叫" + String.join("、", e.aliases()));
+                if (e != null && e.parent() != null && upper != null) notes.add("属于" + e.parent());
+                shown.add(notes.isEmpty() ? v : v + "（" + String.join("；", notes) + "）");
+            }
+            text.append(d.values().isEmpty() ? "已登记说法的取值：" : "可选取值：")
+                    .append(String.join("、", shown))
+                    .append("。别名不能直接写进 filters，要换成取值原文。");
+        }
+        return member(d.name(), d.column(), "VARCHAR", text.toString());
+    }
+
+    /**
+     * The values a scope dimension is checked against: an older list's own value list plus the
+     * values with registered aliases. Lists saved on the dimensions page (spec163 A4) have no value
+     * list, so only the aliased values are known and nothing is checked against them.
+     */
+    static List<String> scopeValues(CaliberList.Scope d, DimensionDictionary dict) {
+        if (d.values().isEmpty()) return List.of();
+        java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>(d.values());
+        out.addAll(dict.values(d.column()));
+        return List.copyOf(out);
+    }
+
+    /** The values the Cube description lists: the older value list, else the aliased values. */
+    static List<String> describedValues(CaliberList.Scope d, DimensionDictionary dict) {
+        List<String> listed = scopeValues(d, dict);
+        return listed.isEmpty() ? dict.values(d.column()) : listed;
+    }
+
+    /** spec163 A3: the scope dimension the dictionary names as {@code d}'s upper column. */
+    static CaliberList.Scope upperScope(
+            CaliberList list, DimensionDictionary dict, CaliberList.Scope d) {
+        DimensionDictionary.Column written = dict.column(d.column());
+        if (written == null || written.parent() == null) return null;
+        for (CaliberList.Scope x : list.scenario().scope())
+            if (x.column().equalsIgnoreCase(written.parent()) && x != d) return x;
+        return null;
     }
 
     static String label(CaliberList.Scope d) {
@@ -618,7 +677,7 @@ public final class CaliberCompiler {
             d.append("已固定范围：").append(String.join("；", scope)).append("。");
         }
         if (!s.scope().isEmpty())
-            d.append("范围维度（每个都要指定取值或分组，用户没说时用默认值）：")
+            d.append("范围维度（用户说了取值就筛选，说“按××”就分组，没说的由平台按默认值取）：")
                     .append(
                             String.join(
                                     "；",
@@ -771,7 +830,11 @@ public final class CaliberCompiler {
     public static Compiled compile(Path root, String listPath, String yaml) {
         CaliberList.Parsed parsed = CaliberList.parse(listPath, yaml);
         if (!parsed.ok()) return new Compiled(null, null, null, null, null, parsed.errors());
-        return compile(parsed.list(), listPath, modelColumns(root, parsed.list().model()));
+        return compile(
+                parsed.list(),
+                listPath,
+                modelColumns(root, parsed.list().model()),
+                DimensionDictionary.read(root, listPath));
     }
 
     /**
@@ -783,6 +846,13 @@ public final class CaliberCompiler {
         Map<String, String> expected = new LinkedHashMap<>();
         List<CaliberAssessment.Source> sources = new ArrayList<>();
         for (Map.Entry<String, String> list : lists(root).entrySet()) {
+            // A removed table's list generates nothing, so its stale View and Cube are deleted.
+            String dormant = dormantModel(root, list.getValue());
+            if (dormant != null) {
+                issues.add(
+                        new MdlIssue("warning", dormantWarning(list.getKey(), dormant), "local"));
+                continue;
+            }
             Compiled compiled = compile(root, list.getKey(), list.getValue());
             if (compiled.ok())
                 sources.add(
@@ -807,6 +877,11 @@ public final class CaliberCompiler {
         }
         // spec160: each detail declaration generates its query entry View.
         for (Map.Entry<String, String> d : DetailDeclaration.declarations(root).entrySet()) {
+            String dormant = dormantModel(root, d.getValue());
+            if (dormant != null) {
+                issues.add(new MdlIssue("warning", dormantWarning(d.getKey(), dormant), "local"));
+                continue;
+            }
             DetailDeclaration.Compiled compiled =
                     DetailDeclaration.compile(root, d.getKey(), d.getValue());
             if (!compiled.ok()) {
@@ -1377,6 +1452,7 @@ public final class CaliberCompiler {
         Map<String, String> owners = new LinkedHashMap<>();
         List<CaliberAssessment.Source> sources = new ArrayList<>();
         for (Map.Entry<String, String> list : lists(root).entrySet()) {
+            if (dormantModel(root, list.getValue()) != null) continue;
             Compiled compiled = compile(root, list.getKey(), list.getValue());
             if (compiled.ok())
                 sources.add(
@@ -1409,6 +1485,7 @@ public final class CaliberCompiler {
             }
         }
         for (Map.Entry<String, String> d : DetailDeclaration.declarations(root).entrySet()) {
+            if (dormantModel(root, d.getValue()) != null) continue;
             DetailDeclaration.Compiled compiled =
                     DetailDeclaration.compile(root, d.getKey(), d.getValue());
             if (!compiled.ok()) {
@@ -1432,9 +1509,13 @@ public final class CaliberCompiler {
                                 "local"));
         }
         CaliberAssessment.Result assessment = CaliberAssessment.compile(sources);
-        if (!assessment.ok())
+        if (!assessment.ok()) {
             assessment.errors().forEach(e -> issues.add(new MdlIssue("error", e, "local")));
-        else if (!assessment.empty())
+            // The lists still declare an assessment; its files wait for the errors above to be
+            // fixed rather than being reported as left over from a deleted list.
+            owners.put(CaliberAssessment.VIEW_PATH, CaliberAssessment.OWNER);
+            owners.put(CaliberAssessment.CUBE_PATH, CaliberAssessment.OWNER);
+        } else if (!assessment.empty())
             for (String[] file :
                     List.of(
                             new String[] {CaliberAssessment.VIEW_PATH, assessment.view()},
@@ -1770,6 +1851,53 @@ public final class CaliberCompiler {
         } catch (IOException e) {
             return false;
         }
+    }
+
+    /**
+     * The model a caliber list or detail declaration names when that model is gone from a
+     * workspace that has models, i.e. its table was removed from the knowledge base; null
+     * otherwise. Such a file is kept for when the table comes back, but generates nothing and is
+     * not published.
+     */
+    public static String dormantModel(Path root, String yaml) {
+        Path models = root.resolve("models");
+        if (!Files.isDirectory(models, LinkOption.NOFOLLOW_LINKS)) return null;
+        String model;
+        try {
+            Map<String, Object> parsed = CaliberList.map(READER.readValue(yaml, Object.class));
+            model = parsed == null ? null : CaliberList.text(parsed.get("model"));
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+        if (model == null || !model.matches("[A-Za-z0-9_]+")) return null;
+        return Files.isDirectory(models.resolve(model), LinkOption.NOFOLLOW_LINKS) ? null : model;
+    }
+
+    static String dormantWarning(String path, String model) {
+        return path + " 对应的表 " + model + " 已不在知识库中：这份文件保留在草稿里，但不生成查询视图和指标、不发布；把该表加回知识库后自动恢复";
+    }
+
+    /**
+     * Removes, from a publish staging copy, the caliber lists and detail declarations whose table
+     * left the knowledge base, together with the Views and Cubes they generated. Returns one
+     * warning per removed file.
+     */
+    public static List<MdlIssue> dropDormant(Path root) {
+        List<MdlIssue> issues = new ArrayList<>();
+        Map<String, String> files = new TreeMap<>(lists(root));
+        files.putAll(DetailDeclaration.declarations(root));
+        try {
+            for (Map.Entry<String, String> e : files.entrySet()) {
+                String model = dormantModel(root, e.getValue());
+                if (model == null) continue;
+                for (String g : generatedFrom(root, e.getKey())) deleteGenerated(root, g);
+                Files.deleteIfExists(root.resolve(e.getKey()));
+                issues.add(new MdlIssue("warning", dormantWarning(e.getKey(), model), "calibers"));
+            }
+        } catch (IOException ex) {
+            throw new DatasetException("整理已移出知识库的口径清单失败：" + ex.getMessage(), ex);
+        }
+        return issues;
     }
 
     /** Generated metadata files by workspace-relative path. */

@@ -158,5 +158,94 @@ export const verifyCalibers = (groupId: string, listPath: string, calibers?: str
   post<CaliberCheck[]>(groupId, '/verify', { listPath, calibers: calibers ?? null });
 export const editCaliber = (groupId: string, listPath: string, name: string, row: CaliberRowEdit) =>
   post<CaliberTable>(groupId, '/row', { listPath, name, row });
+/** spec163 A4: create ({@code original} null), change or rename, or delete one caliber on the page. */
+export interface CaliberRowChange { original: string | null; name: string | null; row: CaliberRowEdit | null; delete: boolean }
+/** Saves page changes; the rows saved count as reviewed by this person and still need verification. */
+export const saveCaliberRows = (groupId: string, listPath: string, changes: CaliberRowChange[]) =>
+  post<CaliberTable>(groupId, '/rows', { listPath, changes });
 export const judgeCalibers =(groupId: string, listPath: string, verdicts: Record<string, 'EXPECTED' | 'PROBLEM'>) =>
   post<CaliberTable>(groupId, '/verdict', { listPath, verdicts });
+
+/** spec163 A3/A4: one value of a column on the dimensions tab. */
+export interface DimensionValue {
+  value: string;
+  total: boolean;
+  /** Where the list or the page uses it (口径、汇总值、已登记别名…); empty for values only the data has. */
+  writtenIn: string[];
+  /** null: the column was not profiled or has too many values. */
+  inData: boolean | null;
+  aliases: string[];
+  description: string | null;
+  parent: string | null;
+  hidden: boolean;
+  keep: boolean;
+}
+
+/** scope: 统计范围（有汇总值）; condition: 口径条件; off: 不使用; unset: 未设置. */
+export type DimensionRole = 'scope' | 'condition' | 'off' | 'unset';
+
+export interface DimensionColumn {
+  column: string;
+  label: string;
+  role: DimensionRole;
+  scopeName: string | null;
+  total: string | null;
+  defaultValue: string | null;
+  skipReason: string | null;
+  profile: 'PROFILED' | 'TOO_MANY' | 'PENDING' | 'SKIPPED';
+  words: string[];
+  parent: string | null;
+  probe: 'auto' | 'on' | 'off';
+  /** Calibers whose conditions use this column. */
+  usedBy: string[];
+  values: DimensionValue[];
+}
+
+export interface DimensionView { listPath: string; dictionaryPath: string; model: string; unrestricted: string; columns: DimensionColumn[] }
+
+/** A value's page settings as saved. */
+export interface DimensionValueSetting { value: string; aliases: string[]; description: string | null; parent: string | null; hidden: boolean; keep: boolean }
+/** A column's page settings as saved; total and default only for scope columns. */
+export interface DimensionColumnSetting {
+  column: string; role: DimensionRole; label: string | null; words: string[]; total: string | null; defaultValue: string | null;
+  parent: string | null; probe: 'auto' | 'on' | 'off'; values: DimensionValueSetting[];
+}
+
+async function dimensionsRequest(groupId: string, method: string, suffix: string, body?: unknown): Promise<DimensionView> {
+  const token = getToken();
+  const response = await apiFetch(`/api/dataset-groups/${encodeURIComponent(groupId)}/calibers/dimensions${suffix}`, {
+    method,
+    headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!response.ok) {
+    const detail = await response.json().catch(() => ({})) as { message?: string; detail?: string };
+    throw new Error(detail.message || detail.detail || `维度设置操作失败（${response.status}）`);
+  }
+  return response.json() as Promise<DimensionView>;
+}
+
+export const getDimensions = (groupId: string, listPath: string) =>
+  dimensionsRequest(groupId, 'GET', `?listPath=${encodeURIComponent(listPath)}`);
+/** Saves every column at once: scope columns go to the list, the rest to the dictionary. */
+export const saveDimensions = (groupId: string, listPath: string, columns: DimensionColumnSetting[]) =>
+  dimensionsRequest(groupId, 'PUT', '', { listPath, columns });
+/** spec163 A4: each value's parent value read from recent data; values seen with several parents are listed apart. */
+export interface InferredParents { parents: Record<string, string>; ambiguous: string[] }
+export async function inferDimensionParents(groupId: string, listPath: string, column: string, parent: string,
+  total: string | null, parentTotal: string | null): Promise<InferredParents> {
+  const token = getToken();
+  const query = new URLSearchParams({ listPath, column, parent });
+  if (total) query.set('total', total);
+  if (parentTotal) query.set('parentTotal', parentTotal);
+  const response = await apiFetch(`/api/dataset-groups/${encodeURIComponent(groupId)}/calibers/dimensions/parents?${query}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    const detail = await response.json().catch(() => ({})) as { message?: string; detail?: string };
+    throw new Error(detail.message || detail.detail || `读取上级取值失败（${response.status}）`);
+  }
+  return response.json() as Promise<InferredParents>;
+}
+export const reprofileDimensions = (groupId: string, listPath: string) =>
+  dimensionsRequest(groupId, 'POST', '/profile', { listPath });

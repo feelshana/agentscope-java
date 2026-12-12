@@ -2,9 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { getCalibers } from '../../api/calibers';
 import type { CaliberTable } from '../../api/calibers';
+import CaliberDimensions from './CaliberDimensions';
 import CaliberOverview from './CaliberOverview';
 import CaliberPublishDrawer from './CaliberPublishDrawer';
 import CaliberReview from './CaliberReview';
+import CaliberRows from './CaliberRows';
 import CaliberVerify from './CaliberVerify';
 import { caliberLabel, caliberRequest, caliberStage, nextCaliberTable } from './caliberPresentation';
 import type { CaliberStep, CheckItem } from './caliberPresentation';
@@ -71,7 +73,10 @@ export default function CaliberPanel({ groupId, assistantIdle, manualDraft, onDr
   };
 
   const table = tables?.find(t => t.model === params.get('table')) ?? null;
-  const step: CaliberStep | null = params.get('step') === 'verify' ? 'verify' : params.get('step') === 'review' ? 'review' : null;
+  const rawStep = params.get('step');
+  const step: CaliberStep | null = rawStep === 'verify' || rawStep === 'review' || rawStep === 'dimensions' || rawStep === 'calibers' ? rawStep : null;
+  const openDimensions = () => navigate({ step: 'dimensions', item: null });
+  const openCalibers = () => navigate({ step: 'calibers', item: null });
   const back = () => navigate({ table: null, step: null, item: null });
   const work = table && tables && caliberStage(table) === 'ready' ? nextCaliberTable(tables, table.model) : null;
   const next = work?.next;
@@ -86,18 +91,24 @@ export default function CaliberPanel({ groupId, assistantIdle, manualDraft, onDr
     : work?.blocked ? '可回到口径总览查看剩余事项。'
     : canPublish ? '全库口径已就绪，可以进入发布检查。' : '';
 
-  return <section className="sm-pane cw-pane" aria-label="口径">
+  return <section className="sm-pane cw-pane" aria-label="口径与维度">
     {error && <div role="alert" className="da-alert da-alert-error">{error}</div>}
     {tables === null ? <div className="da-small">{error ? '读取失败' : '加载中…'}</div>
       : table && step === 'review' ? <CaliberReview key={table.model} groupId={groupId} table={table} item={params.get('item')}
         onItem={item => navigate({ item })} onReplace={replace} onBack={back} onVerify={() => navigate({ step: 'verify', item: null })}
         onAsk={onAsk} onDraft={() => draft(table)} assistantIdle={assistantIdle} onCheck={() => navigate({ check: true })}
-        onPublish={canPublish ? onPublish : undefined} completionAction={completionAction} />
+        onPublish={canPublish ? onPublish : undefined} onDimensions={openDimensions} onCalibers={openCalibers} completionAction={completionAction} />
+      : table && step === 'dimensions' ? <CaliberDimensions key={table.model} groupId={groupId} table={table}
+        onBack={back} onCalibers={openCalibers}
+        onSaved={() => window.dispatchEvent(new CustomEvent('modeling:updated', { detail: { groupId } }))} />
+      : table && step === 'calibers' ? <CaliberRows key={table.model} groupId={groupId} table={table}
+        onBack={back} onDimensions={openDimensions} onReplace={replace} />
       : table && step === 'verify' ? <CaliberVerify key={table.model} groupId={groupId} table={table} item={params.get('item')}
         onItem={item => navigate({ item })} onReplace={replace} onBack={back} onReview={item => navigate({ step: 'review', item })}
-        onCheck={() => navigate({ check: true })} onPublish={canPublish ? onPublish : undefined}
+        onCheck={() => navigate({ check: true })} onPublish={canPublish ? onPublish : undefined} onDimensions={openDimensions} onCalibers={openCalibers}
         completionAction={completionAction} completionMessage={completionMessage} />
-      : <CaliberOverview groupId={groupId} tables={tables} assistantIdle={assistantIdle} manualDraft={manualDraft} onGo={go} onCheck={() => navigate({ check: true })} onPublish={onPublish} />}
+      : <CaliberOverview groupId={groupId} tables={tables} assistantIdle={assistantIdle} manualDraft={manualDraft} onGo={go}
+        onOpen={(model, next) => navigate({ table: model, step: next, item: null })} onCheck={() => navigate({ check: true })} onPublish={onPublish} />}
     {tables !== null && params.get('check') === '1' && <CaliberPublishDrawer tables={tables} assistantIdle={assistantIdle}
       onGo={go} onClose={() => navigate({ check: false })}
       onPublish={() => { navigate({ check: false }); onPublish(); }} />}

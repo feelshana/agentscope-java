@@ -19,8 +19,10 @@ const STATE: Record<CaseState, { mark: string; label: string }> = {
  * database without running it (ADR0132). The person compares the conditions and judges each one;
  * "does not match" sends the caliber back to review.
  */
-export default function CaliberVerify({ groupId, table, item, onItem, onReplace, onBack, onReview, onCheck, onPublish, completionAction, completionMessage }: {
+export default function CaliberVerify({ groupId, table, item, onItem, onReplace, onBack, onReview, onCheck, onPublish, onDimensions, onCalibers, completionAction, completionMessage }: {
   onPublish?: () => void;
+  onDimensions?: () => void;
+  onCalibers?: () => void;
   completionAction: ReactNode;
   completionMessage: string;
   groupId: string;
@@ -117,7 +119,7 @@ export default function CaliberVerify({ groupId, table, item, onItem, onReplace,
   const showRowCondition = !!row?.condition && !isRedundantConditionText(row.condition, rowLines);
 
   return <div className="cw-step-page">
-    <CaliberStepper table={table} step="verify" onBack={onBack} onCheck={onCheck} onPublish={onPublish}
+    <CaliberStepper table={table} step="verify" onBack={onBack} onCheck={onCheck} onPublish={onPublish} onDimensions={onDimensions} onCalibers={onCalibers}
       onStep={next => { if (next === 'review') onReview(current); }}
       extraAction={<span className="cw-verify-shield"><Icon name="shield" size="sm" />仅编译校验，不扫描业务数据</span>} />
     {error && <div role="alert" className="da-alert da-alert-error">{error}</div>}

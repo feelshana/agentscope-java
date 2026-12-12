@@ -3,10 +3,7 @@ package io.agentscope.dataagent.dataset;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * spec149 P7-3: a caliber list drafted from documents copies them. Words a person reads as facts
@@ -18,8 +15,6 @@ import java.util.regex.Pattern;
  */
 public final class CaliberDocumentCheck {
     /** A backticked name, also as the start of a condition such as `channel_type='全部'`. */
-    private static final Pattern BACKTICKED = Pattern.compile("`([A-Za-z_][A-Za-z0-9_]*)");
-
     private CaliberDocumentCheck() {}
 
     /** Problems in Chinese for the drafting assistant; empty when the list copies the documents. */
@@ -43,17 +38,9 @@ public final class CaliberDocumentCheck {
         }
         key(s.business(), "business", text, invented);
         key(s.audience(), "audience", text, invented);
-        for (CaliberList.Caliber c : list.calibers()) {
-            // 2026-12-08: a caliber copied from the document keeps the document's name, so a
-            // stale caliber from an earlier version of the document is caught here.
-            if (fromDocument(c) && !named(c.name(), text))
-                invented.add("口径名「" + c.name() + "」（重新读取文档原文后照抄）");
-            if (c.unit() != null && !text.contains(c.unit()))
-                invented.add("口径「" + c.name() + "」的 unit「" + c.unit() + "」");
-            for (String w : c.synonyms())
-                if (!text.contains(w)) invented.add("口径「" + c.name() + "」的说法「" + w + "」");
-            assessment(c, text, invented);
-        }
+        // spec163 A4: a caliber's name, unit, wordings and conditions are set on the caliber page;
+        // only the assessment cells the assistant copies onto an existing caliber are checked.
+        for (CaliberList.Caliber c : list.calibers()) assessment(c, text, invented);
         // 2026-12-06: offline assessment items are copied from the document's table as well.
         for (CaliberList.Offline o : list.offline()) {
             String at = "线下考核项「" + o.name() + "」";
@@ -87,29 +74,8 @@ public final class CaliberDocumentCheck {
                             + "。每行写一项 {name, owner, item, role, main, target}，逐格照抄（target"
                             + " 照抄目标原文）。");
 
-        Set<String> used = new LinkedHashSet<>();
-        s.measures().forEach(m -> used.add(m.column().toLowerCase(Locale.ROOT)));
-        if (s.time() != null) used.add(s.time().column().toLowerCase(Locale.ROOT));
-        s.scope().forEach(d -> used.add(d.column().toLowerCase(Locale.ROOT)));
-        s.fixedScope().keySet().forEach(k -> used.add(k.toLowerCase(Locale.ROOT)));
-        list.calibers()
-                .forEach(
-                        c ->
-                                c.conditionColumns()
-                                        .forEach(k -> used.add(k.toLowerCase(Locale.ROOT))));
-        Set<String> missing = new LinkedHashSet<>();
-        Matcher named = BACKTICKED.matcher(text);
-        while (named.find()) {
-            String column = named.group(1);
-            String key = column.toLowerCase(Locale.ROOT);
-            if (modelColumns.contains(key) && !used.contains(key)) missing.add(column);
-        }
-        if (!missing.isEmpty())
-            out.add(
-                    "文档写到的列 "
-                            + String.join("、", missing)
-                            + " 没有出现在口径条件、scope 或 fixed_scope 中：汇总值与明细值并存的列（如渠道、支付方式）写进 scope"
-                            + " 并照抄文档的汇总值和默认值；所有口径都只取一个值的列写进 fixed_scope。漏写会让一个结果对应多行。");
+        // spec163 A4: which columns are scope dimensions or caliber conditions is set on the
+        // caliber page's dimensions tab, so document columns are no longer required in the list.
         return out;
     }
 
@@ -179,31 +145,6 @@ public final class CaliberDocumentCheck {
     }
 
     /** Whether the caliber says it was copied from a business document (not from chat). */
-    private static boolean fromDocument(CaliberList.Caliber c) {
-        return c.source() != null
-                && c.source().get("document") != null
-                && !CaliberList.WHOLE_TABLE.equals(c.name());
-    }
-
-    /**
-     * Whether a table cell of the document is exactly the caliber's name: names are copied from
-     * the document's caliber tables, and a mere substring (a heading or a sentence that mentions
-     * the name) would let a caliber the document no longer lists pass. A split caliber
-     * "原口径名-取值" (several values without a merge rule) is named by its original name.
-     */
-    static boolean named(String name, String text) {
-        Set<String> cells = new java.util.HashSet<>();
-        for (String line : text.split("\n")) {
-            String row = line.strip();
-            if (!row.startsWith("|")) continue;
-            for (String cell : row.replaceAll("^\\||\\|$", "").split("\\|"))
-                cells.add(cell.strip().replaceAll("^[`*]+|[`*]+$", ""));
-        }
-        if (cells.contains(name)) return true;
-        int dash = name.lastIndexOf('-');
-        return dash > 0 && cells.contains(name.substring(0, dash));
-    }
-
     private static void word(String where, String value, String text, List<String> out) {
         if (value != null && !value.isBlank() && !text.contains(value))
             out.add(where + "「" + value + "」");

@@ -1,4 +1,4 @@
-import type { CaliberColumn, CaliberKey, CaliberMeasure, CaliberRoute, CaliberRow, CaliberRowEdit, CaliberScope, CaliberTable, CaliberValueIssue } from '../../api/calibers';
+import type { CaliberColumn, CaliberKey, CaliberMeasure, CaliberRoute, CaliberRow, CaliberRowChange, CaliberRowEdit, CaliberScope, CaliberTable, CaliberValueIssue, DimensionColumn, DimensionColumnSetting } from '../../api/calibers';
 
 const SOURCE: Record<string, string> = { document: '文档', chat: '对话', edit: '手工编辑' };
 const VALUE_SCOPES: Record<CaliberValueIssue['kind'], string> = {
@@ -131,7 +131,7 @@ export function reviewProgress(table: Pick<CaliberTable, 'rows'>): { passed: num
 // spec153: the caliber page in steps (draft → review → verify → publish).
 
 export type CaliberStage = 'draft' | 'review' | 'verify' | 'ready';
-export type CaliberStep = 'review' | 'verify';
+export type CaliberStep = 'review' | 'verify' | 'dimensions' | 'calibers';
 /** Where a next-step button leads: a step of this page, a caliber turn, the documents page or the release. */
 export type CaliberAction = CaliberStep | 'draft' | 'document' | 'publish';
 type StageTable = Pick<CaliberTable, 'listPath' | 'status' | 'errors' | 'rows' | 'conflicts' | 'scenarioReviewed'>;
@@ -170,6 +170,35 @@ export function nextStep(table: StageTable & Partial<Pick<CaliberTable, 'publish
   if (stage === 'verify') return { label: '开始验证', step: 'verify' };
   // Finished but not yet what query uses: the next step is the knowledge base's release.
   return table.published === 'CURRENT' ? { label: '查看口径', step: 'review' } : { label: '去发布', step: 'publish' };
+}
+
+export type StatusTone = 'ok' | 'todo' | 'warn' | 'problem';
+
+/** spec163 A4: one status word per table for the overview row and the table header. */
+export function tableStatus(table: StageTable & Pick<CaliberTable, 'scenario'> & Partial<Pick<CaliberTable, 'published' | 'kind'>>): { label: string; tone: StatusTone } {
+  if (table.status === 'NO_DOCUMENT') return { label: '缺业务文档', tone: 'warn' };
+  if (!table.listPath) return { label: '待起草', tone: 'todo' };
+  if (table.errors.length) return { label: table.kind === 'DETAIL' ? '声明有错误' : '清单有错误', tone: 'problem' };
+  const p = stepProgress(table);
+  if (p.problems) return { label: `${p.problems} 个验证不符合`, tone: 'problem' };
+  if (table.conflicts.length) return { label: `${table.conflicts.length} 个冲突`, tone: 'problem' };
+  if (table.status === 'OUTDATED') return { label: '文档有更新', tone: 'warn' };
+  const stage = caliberStage(table);
+  if (stage === 'review') return { label: `待核对 ${p.reviewed}/${p.reviewTotal}`, tone: 'todo' };
+  if (stage === 'verify') return { label: `待验证 ${p.passed}/${p.verifyTotal}`, tone: 'todo' };
+  return table.published === 'CURRENT' ? { label: '已发布', tone: 'ok' } : { label: '就绪，待发布', tone: 'ok' };
+}
+
+/** Tables grouped by business (from the table description), groups and tables in a stable order. */
+export function businessGroups<T extends Pick<CaliberTable, 'model' | 'subject' | 'scenario'>>(tables: T[]): { business: string; tables: T[] }[] {
+  const groups = new Map<string, T[]>();
+  for (const t of tables) {
+    const name = t.scenario?.business?.name?.trim() || '未写业务';
+    groups.set(name, [...(groups.get(name) ?? []), t]);
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a === '未写业务' ? 1 : 0) - (b === '未写业务' ? 1 : 0) || a.localeCompare(b, 'zh-CN'))
+    .map(([business, list]) => ({ business, tables: [...list].sort((a, b) => (a.subject ?? a.model).localeCompare(b.subject ?? b.model, 'zh-CN')) }));
 }
 
 /** How many tables wait in each stage, for the overview counters. */
@@ -477,4 +506,72 @@ export function tableTypeSummary(tables: CaliberTable[]) {
   const detail = tables.filter(t => t.kind === 'DETAIL' && t.listPath).map(t => ({ model: t.model, title: t.subject ?? t.model, entry: t.viewName }));
   const undrafted = tables.filter(t => !t.listPath).map(t => t.subject ?? t.model);
   return { caliber, detail, undrafted };
+}
+
+/** spec163 A4: what keeps the dimensions tab from saving. */
+export function dimensionProblems(columns: DimensionColumn[]): string[] {
+  const out: string[] = [];
+  const words = new Map<string, string>();
+  for (const c of columns) {
+    if (c.role === 'scope' && !c.total) out.push(`统计范围「${c.label}」要选择汇总值`);
+    if (c.role === 'off') continue;
+    for (const w of c.words) {
+      const other = words.get(w);
+      if (other && other !== c.column) out.push(`叫法「${w}」同时用于 ${other} 和 ${c.column}`);
+      words.set(w, c.column);
+    }
+  }
+  return out;
+}
+
+/** spec163 A4: the dimensions tab as saved; values keep only what a person wrote about them. */
+export function toDimensionSettings(columns: DimensionColumn[]): DimensionColumnSetting[] {
+  return columns.map(c => ({
+    column: c.column, role: c.role, label: c.label || null, words: c.words,
+    total: c.role === 'scope' ? c.total : null, defaultValue: c.role === 'scope' ? c.defaultValue : null,
+    parent: c.role === 'scope' ? c.parent : null, probe: c.probe,
+    // Without a parent column the values' parent values go too, so clearing the parent saves cleanly.
+    values: c.values.map(v => ({ ...v, parent: c.role === 'scope' && c.parent ? v.parent : null }))
+      .filter(v => v.aliases.length || v.description || v.parent || v.hidden || v.keep)
+      .map(v => ({ value: v.value, aliases: v.aliases, description: v.description, parent: v.parent, hidden: v.hidden, keep: v.keep })),
+  }));
+}
+
+/** spec163 A4: fills the parent values read from data into values that have none; a person's choice stays. */
+export function withParents(column: DimensionColumn, parents: Record<string, string>): { column: DimensionColumn; filled: number } {
+  let filled = 0;
+  const values = column.values.map(v => {
+    const parent = parents[v.value];
+    if (v.parent || !parent || v.total) return v;
+    filled++;
+    return { ...v, parent };
+  });
+  return { column: { ...column, values }, filled };
+}
+
+/** spec163 A4: the columns a caliber's conditions may use — condition columns and those already used. */
+export function conditionColumns(columns: DimensionColumn[]): CaliberColumn[] {
+  return columns.filter(c => c.role === 'condition' || c.usedBy.length > 0)
+    .map(c => ({ name: c.column, label: c.label, values: c.profile === 'PROFILED' ? c.values.filter(v => !v.hidden).map(v => v.value) : null }));
+}
+
+/**
+ * spec163 A4: one new caliber per chosen value of a column, named by a template where {取值} is the
+ * value; other conditions are copied from {@code base}. Names already in the list are skipped.
+ */
+export function batchRows(column: string, values: string[], template: string, base: CaliberRowEdit, existing: string[]): CaliberRowChange[] {
+  const taken = new Set(existing);
+  const out: CaliberRowChange[] = [];
+  for (const value of values) {
+    const name = (template.includes('{取值}') ? template.split('{取值}').join(value) : `${template}${value}`).trim();
+    if (!name || taken.has(name)) continue;
+    taken.add(name);
+    out.push({ original: null, name, delete: false, row: { ...base, synonyms: [], where: { ...base.where, [column]: [value] } } });
+  }
+  return out;
+}
+
+/** An empty caliber form. */
+export function emptyRowEdit(): CaliberRowEdit {
+  return { group: '', synonyms: [], where: {}, unit: '', note: '', pending: '', combine: false };
 }

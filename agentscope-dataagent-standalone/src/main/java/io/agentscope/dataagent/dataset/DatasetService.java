@@ -948,9 +948,13 @@ public class DatasetService implements DatasetContextProvider {
 
     /**
      * Optional time-column hint (matching {@link CaliberList.Time}) used to limit distinct-value
-     * reads to the table's latest period instead of scanning the full table.
+     * reads to the table's latest period (a monthly table) or latest 7 days (a daily table)
+     * instead of scanning the full table.
      */
     public record TimeWindow(String column, String grain, String format) {}
+
+    /** spec163 A3: days of a daily table read when profiling its dimension values. */
+    static final int PROFILE_DAYS = 7;
 
     private static final java.time.format.DateTimeFormatter FMT_YYYYMM =
             java.time.format.DateTimeFormatter.ofPattern("yyyyMM");
@@ -1066,6 +1070,69 @@ public class DatasetService implements DatasetContextProvider {
         }
     }
 
+    /**
+     * spec163 A4: the distinct (child, parent) value pairs of two columns over the same recent
+     * window as profiling, so a parent value can be proposed for each child value. Returns null
+     * when a column is unknown, there are more than {@code limit} pairs, or the table cannot be
+     * read.
+     */
+    public java.util.Map<String, java.util.Set<String>> distinctPairs(
+            DatasetEntity entity, String child, String parent, int limit, TimeWindow timeWindow) {
+        if (entity == null || child == null || parent == null || limit < 1) return null;
+        if (!child.matches("[A-Za-z0-9_]{1,128}") || !parent.matches("[A-Za-z0-9_]{1,128}"))
+            return null;
+        java.util.Map<String, ColumnSchema> schemaByCol = new java.util.HashMap<>();
+        for (ColumnSchema c : readColumns(entity))
+            if (c.name() != null) schemaByCol.put(c.name().toLowerCase(java.util.Locale.ROOT), c);
+        if (!schemaByCol.containsKey(child.toLowerCase(java.util.Locale.ROOT))
+                || !schemaByCol.containsKey(parent.toLowerCase(java.util.Locale.ROOT))) return null;
+        ExternalDataSourceEntity ext =
+                "datasource".equals(entity.getOrigin()) ? resolveExternal(entity) : null;
+        String quote = ext != null && "postgresql".equalsIgnoreCase(ext.getKind()) ? "\"" : "`";
+        String table = qualifiedTable(entity);
+        String a = quote + child + quote;
+        String b = quote + parent + quote;
+        try (java.sql.Connection c = openFor(entity)) {
+            String timePredicate =
+                    resolveTimeWindowPredicate(c, table, quote, timeWindow, schemaByCol);
+            String sql =
+                    "SELECT DISTINCT "
+                            + a
+                            + ", "
+                            + b
+                            + " FROM "
+                            + table
+                            + " WHERE "
+                            + (timePredicate != null ? timePredicate + " AND " : "")
+                            + a
+                            + " IS NOT NULL AND "
+                            + b
+                            + " IS NOT NULL LIMIT "
+                            + (limit + 1);
+            java.util.Map<String, java.util.Set<String>> out = new java.util.TreeMap<>();
+            int rows = 0;
+            try (java.sql.Statement st = c.createStatement()) {
+                st.setQueryTimeout(30);
+                try (java.sql.ResultSet rs = st.executeQuery(sql)) {
+                    while (rs.next()) {
+                        if (++rows > limit) return null;
+                        out.computeIfAbsent(rs.getString(1), k -> new java.util.TreeSet<>())
+                                .add(rs.getString(2));
+                    }
+                }
+            }
+            return out;
+        } catch (java.sql.SQLException | RuntimeException e) {
+            log.warn(
+                    "Value pairs of {}.{}/{} unavailable: {}",
+                    entity.getTableName(),
+                    child,
+                    parent,
+                    e.getMessage());
+            return null;
+        }
+    }
+
     private String resolveTimeWindowPredicate(
             java.sql.Connection c,
             String table,
@@ -1119,12 +1186,19 @@ public class DatasetService implements DatasetContextProvider {
                 }
                 case "yyyymmdd" -> {
                     if (!raw.matches("\\d{8}")) return null;
-                    bound = java.time.LocalDate.parse(raw, FMT_YYYYMMDD).format(FMT_YYYYMMDD);
+                    // spec163 A3: daily tables are profiled over their latest 7 days.
+                    bound =
+                            java.time.LocalDate.parse(raw, FMT_YYYYMMDD)
+                                    .minusDays(PROFILE_DAYS - 1)
+                                    .format(FMT_YYYYMMDD);
+                    op = " >= ";
                 }
                 case "date" -> {
                     String datePart = raw.length() >= 10 ? raw.substring(0, 10) : raw;
-                    bound = java.time.LocalDate.parse(datePart).toString();
-                    // A datetime column holds several times on the latest date.
+                    bound =
+                            java.time.LocalDate.parse(datePart)
+                                    .minusDays(PROFILE_DAYS - 1)
+                                    .toString();
                     op = " >= ";
                 }
                 default -> {

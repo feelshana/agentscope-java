@@ -42,7 +42,8 @@ public final class WrenProjectAccess {
                     "target",
                     "wren_project.yml",
                     CaliberList.DIRECTORY,
-                    DetailDeclaration.DIRECTORY);
+                    DetailDeclaration.DIRECTORY,
+                    DimensionDictionary.DIRECTORY);
     private final DatasetGroupService groups;
     private final MdlWorkspaceService workspace;
     private final DatasetKnowledgeRepository knowledge;
@@ -299,6 +300,10 @@ public final class WrenProjectAccess {
                     throw new DatasetException(
                             "明细声明只能写 details/<名称>.yml（名称用小写字母、数字、下划线），不要创建子目录或其他文件。", 403);
             }
+            // spec163 A4: dimension settings and value aliases are a person's, set on the caliber
+            // page; no assistant turn writes them.
+            if (first.equals(DimensionDictionary.DIRECTORY))
+                throw new DatasetException("维度设置与取值别名只在口径页的“维度”中由人配置，助手不能写入；需要时请告诉用户到口径页操作。", 403);
             boolean caliberFile = first.equals(CaliberList.DIRECTORY);
             // spec149 P7-2 (ADR0156): only a caliber knowledge base keeps caliber lists.
             if (caliberFile && !project.caliberKb())
@@ -322,7 +327,7 @@ public final class WrenProjectAccess {
             // else.
             if (project.caliberTurn() && !caliberFile && !detailFile) {
                 throw new DatasetException(
-                        "本轮只起草口径清单或明细声明：只能写 calibers/<名称>.yml 或 details/<名称>.yml。", 403);
+                        "本轮只起草口径清单的表说明与指标或明细声明：只能写 calibers/<名称>.yml 或 details/<名称>.yml。", 403);
             }
             // spec149 P4: the selection index is generated from the lists.
             if (relative.equals(CaliberCompiler.RULES_FILE))

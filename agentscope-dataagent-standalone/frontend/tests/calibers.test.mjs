@@ -298,3 +298,68 @@ test('the overview says which tables answer only their calibers and which are de
   assert.deepEqual(summary.detail, [{ model: 'rpt', title: '内容播放', entry: 'play_detail' }]);
   assert.deepEqual(summary.undrafted, ['vip']);
 });
+
+test('spec163 A4: batch creation names one caliber per value and skips names in use', async () => {
+  const { batchRows, emptyRowEdit } = await import('../src/components/modeling/caliberPresentation.ts');
+  const rows = batchRows('vip_type_6', ['足球通', '篮球通', '足球通'], '{取值}会员', emptyRowEdit(), ['篮球通会员']);
+  assert.deepEqual(rows.map(r => r.name), ['足球通会员']);
+  assert.deepEqual(rows[0].row.where, { vip_type_6: ['足球通'] });
+  assert.equal(rows[0].original, null);
+  assert.deepEqual(batchRows('c', ['x'], '前缀', emptyRowEdit(), []).map(r => r.name), ['前缀x']);
+});
+
+test('spec163 A4: dimension settings need a total for scope and one column per wording', async () => {
+  const { conditionColumns, dimensionProblems, toDimensionSettings } = await import('../src/components/modeling/caliberPresentation.ts');
+  const column = (over) => ({ column: 'c', label: '渠道', role: 'unset', scopeName: null, total: null, defaultValue: null, skipReason: null,
+    profile: 'PROFILED', words: [], parent: null, probe: 'auto', usedBy: [], values: [], ...over });
+  const value = (v, over = {}) => ({ value: v, total: false, writtenIn: [], inData: true, aliases: [], description: null, parent: null, hidden: false, keep: false, ...over });
+  const columns = [
+    column({ column: 'channel', role: 'scope', words: ['渠道'], values: [value('全部'), value('省专渠道', { aliases: ['省专'] })] }),
+    column({ column: 'vip', role: 'condition', words: ['渠道'], values: [value('足球通'), value('旧', { hidden: true })] }),
+    column({ column: 'other', role: 'off', words: ['渠道'] }),
+  ];
+  const problems = dimensionProblems(columns);
+  assert.ok(problems.some(p => p.includes('汇总值')));
+  assert.ok(problems.some(p => p.includes('叫法「渠道」')));
+  assert.equal(problems.length, 2);
+  const saved = toDimensionSettings(columns);
+  assert.deepEqual(saved[0].values.map(v => v.value), ['省专渠道']);
+  assert.equal(saved[1].total, null);
+  assert.deepEqual(conditionColumns(columns).map(c => [c.name, c.values]), [['vip', ['足球通']]]);
+  // Clearing the parent column drops the values' parent values with it.
+  const cleared = toDimensionSettings([column({ column: 'l2', role: 'scope', total: '全部', parent: null,
+    values: [value('外部导流', { parent: '合作导流类' }), value('公共池', { parent: '公共池', aliases: ['自然池'] })] })]);
+  assert.deepEqual(cleared[0].values.map(v => [v.value, v.parent]), [['公共池', null]]);
+  const kept = toDimensionSettings([column({ column: 'l2', role: 'scope', total: '全部', parent: 'l1',
+    values: [value('外部导流', { parent: '合作导流类' })] })]);
+  assert.deepEqual(kept[0].values.map(v => [v.value, v.parent]), [['外部导流', '合作导流类']]);
+});
+
+test('spec163 A4: parent values read from data fill only values without one', async () => {
+  const { withParents } = await import('../src/components/modeling/caliberPresentation.ts');
+  const value = (v, over = {}) => ({ value: v, total: false, writtenIn: [], inData: true, aliases: [], description: null, parent: null, hidden: false, keep: false, ...over });
+  const column = { column: 'pay_type3', label: '支付三级', role: 'scope', scopeName: null, total: '全部', defaultValue: '全部', skipReason: null,
+    profile: 'PROFILED', words: [], parent: 'pay_type2', probe: 'auto', usedBy: [],
+    values: [value('全部', { total: true }), value('公网MDN直充'), value('赠送', { parent: '人工' })] };
+  const { column: next, filled } = withParents(column, { '全部': '全部', '公网MDN直充': '三方直充', '赠送': '赠送' });
+  assert.equal(filled, 1);
+  assert.deepEqual(next.values.map(v => [v.value, v.parent]), [['全部', null], ['公网MDN直充', '三方直充'], ['赠送', '人工']]);
+});
+
+test('spec163 A4: each table gets one status word and tables group by business in pinyin order', async () => {
+  const { tableStatus, businessGroups } = await import('../src/components/modeling/caliberPresentation.ts');
+  assert.deepEqual(tableStatus(table({ status: 'NO_DOCUMENT' })), { label: '缺业务文档', tone: 'warn' });
+  assert.deepEqual(tableStatus(table({})), { label: '待起草', tone: 'todo' });
+  assert.deepEqual(tableStatus(listed({ rows: [row('a', 'PROBLEM')] })), { label: '1 个验证不符合', tone: 'problem' });
+  assert.deepEqual(tableStatus(listed({ rows: [row('a', 'REVIEW_PENDING'), row('b', 'PASSED')] })), { label: '待核对 1/2', tone: 'todo' });
+  assert.deepEqual(tableStatus(listed({ rows: [row('a', 'VERIFY_PENDING'), row('b', 'PASSED')] })), { label: '待验证 1/2', tone: 'todo' });
+  assert.deepEqual(tableStatus(listed({ rows: [row('a', 'PASSED')], published: 'CURRENT' })), { label: '已发布', tone: 'ok' });
+  assert.deepEqual(tableStatus(listed({ rows: [row('a', 'PASSED')], published: 'NONE' })), { label: '就绪，待发布', tone: 'ok' });
+  const groups = businessGroups([
+    listed({ model: 'b', subject: '会员', scenario: scenario() }),
+    listed({ model: 'x', subject: '无业务' }),
+    listed({ model: 'k', subject: '考核', scenario: scenario({ business: { name: '考核指标', synonyms: [] } }) }),
+    listed({ model: 'a', subject: '活跃', scenario: scenario() }),
+  ]);
+  assert.deepEqual(groups.map(g => [g.business, g.tables.map(t => t.model)]), [['考核指标', ['k']], ['咪咕视频', ['b', 'a']], ['未写业务', ['x']]]);
+});

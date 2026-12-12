@@ -215,23 +215,25 @@ class DataAgentConfigTest {
                 .contains("不执行 context show、memory status", "raw/docs/ 下的业务文档");
         assertThat(ModelingTurnRules.forPurpose("document"))
                 .contains("不执行 context show、memory status", "只读有变化的文档");
-        // spec149 P6: caliber conditions never go into rules; chat edits only an existing list.
-        // 2026-11-25: asking about them stays allowed, the answers are written back to the list.
+        // spec163 A4 (ADR0165): document caliber tables are neither copied into rules nor asked
+        // about; calibers and scope are configured on the caliber page.
         for (String purpose : new String[] {"auto", "document"})
             assertThat(ModelingTurnRules.forPurpose(purpose))
-                    .contains("不把各口径的取数条件写进规则", "答复会写回口径清单，不写进规则")
-                    .doesNotContain("不就口径条件");
+                    .contains("口径表（例如会员口径表）不写进规则", "口径由人在口径页配置", "本轮不就口径条件、范围取值提问");
         // 2026-12-06: an unchanged list is written back so the table stops reading as outdated.
         assertThat(ModelingTurnRules.forPurpose(ModelingTurnPurpose.CALIBER))
-                .contains("没有任何差异时，也用 write_file 把清单原样写回一次", "offline:");
+                .contains("没有任何差异时，也用 write_file 把清单原样写回一次", "顶层 offline");
         assertThat(ModelingTurnRules.forPurpose(null))
-                .contains("该表已有清单就只改这份清单", "还没有清单时不新建", "与口径、指标及统计范围无关时不改清单");
+                .contains("还没有清单时不新建", "口径页", "只改这份清单的表说明与指标");
         // 2026-11-25: the caliber turn asks about its pending items, and the answers go back into
         // the list rather than into rules.
         assertThat(ModelingTurnRules.forPurpose("caliber"))
-                .contains("用 request_user_confirmation 一次性提问", "由那一轮改清单", "此前轮次已经提出的同一事项不再重复提问");
+                .contains(
+                        "用 request_user_confirmation 一次性提问",
+                        "此前轮次已经提出的同一事项不再重复提问",
+                        "不就口径、统计范围或取值提问");
         assertThat(ModelingTurnRules.forPurpose("confirm"))
-                .contains("只改这份清单", "删去已确定的 pending", "不把这些条件写进规则或列描述");
+                .contains("口径页", "只改这份清单的表说明与指标", "涉及口径、统计范围或取值时不改清单");
         // spec149 P7-2: an ordinary knowledge base hears nothing about caliber lists.
         for (String purpose : new String[] {"auto", "document", "confirm", null})
             assertThat(ModelingTurnRules.forPurpose(purpose, false))
@@ -262,7 +264,7 @@ class DataAgentConfigTest {
                             "不新建其他小节标题",
                             "不写“列 = 取值”这类取数条件",
                             "软知识也不写进口径清单的任何说明文字",
-                            "用户没说的列先用 request_user_confirmation 问清")
+                            "回复到口径页“口径”或“维度”中怎么填")
                     .doesNotContain("不写 knowledge/ 下的规则");
         assertThat(ModelingTurnRules.forPurpose("confirm", true)).contains("不改列描述");
         // spec159 P3 (ADR0159): assessments are drafted into value/assess from fixed document
@@ -274,17 +276,17 @@ class DataAgentConfigTest {
                         "区间平均→avg",
                         "年内累计值→ytd_cumulative",
                         "不低于→\">=\"",
-                        "不写 value 或 assess，写进 pending")
+                        "不写 value 或 assess，写进该口径的 pending")
                 .doesNotContain("考核目标：<数值>");
         for (String purpose : new String[] {"confirm", null})
             assertThat(ModelingTurnRules.forPurpose(purpose, true))
-                    .contains("写该口径的 value、assess", "问数助手不计算（ADR0159）")
+                    .contains("只给清单已有的口径写 value、assess", "问数助手不计算（ADR0159）")
                     .doesNotContain("考核目标：<数值>", "由问数助手按考核方式查询各期后计算");
         assertThat(ModelingTurnRules.forPurpose(null, true))
                 .startsWith("# 口径问数知识库")
                 .contains("用户对话");
         assertThat(ModelingTurnRules.forPurpose("caliber", true))
-                .contains("采样只是部分数据", "不写 values", "unit", "month_to_date")
+                .contains("不写 dimensions/", "unit", "month_to_date")
                 .doesNotContain("改写成一句指引");
         assertThat(ModelingTurnRules.forPurpose("confirm"))
                 .contains(

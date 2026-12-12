@@ -1210,3 +1210,32 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 ## 2026-12-11 Asia/Shanghai · 建模规则写明表说明字段对应
 
 线上建模对话把“统计对象”写进了 `scenario.subject`，`audience` 未改。`ModelingTurnRules` 的口径知识库对话与确认答复两段写明：业务→business、统计对象→audience（说法逐项）、这张表回答什么→subject、默认指标→default: true，只改一项时不动其他项；起草模板的 subject 提示改为“这张表回答什么，不是统计对象”。新增 `ModelingTurnRulesTest`。本地知识库“总部常规分析”五张考核表的场景已按考核文档修改，待人工核查与发布。未提交。
+
+## 2026-12-11 Asia/Shanghai · spec163 A 数据确定维度组合（会员表试点）
+
+用户提出“不预设组合、按数据找维度”，确认改为“一次查出组合→合并等价→唯一即用、多个列出或问”。spec163 A 节改写，新增 ADR0164（试点中）。实现 `DimensionCombos`、`DimensionComboService`、`resolve_dimensions`、清单 `combos`/`aliases`，补 `DimensionCombosTest`、`DimensionComboServiceTest`、`CaliberCompilerTest` 用例。本地会员清单改为 combos 草稿，待用户核查发布后真实问数。未提交。
+
+## 2026-12-11 · Claude · spec163 A 设计调整
+
+- 用户确认：组合不随日期变化，发布时按基准账期（月表上月、日表最近一天）生成组合表；问数按所提取值筛组合，先补汇总值，上级不同取最大值并说明，再叠加日期查 Cube；兼容考核表。
+- 已更新 spec163 A、验收与测试要求，ADR0164 追加补充节，spec 索引与 CURRENT_TASK 同步。未改代码，未提交。
+- 追加：没提的维度取不到汇总值时保留实际取值（黄金会员→二级标准会员）；汇总值按列标注（全部/剔重汇总）；省份、作者、内容名称等明细维度不参与组合展开，只记汇总/具体值，另存取值清单，部分匹配多候选时让用户选一次。
+- 实施 spec163 A 第二轮：发布后按基准账期生成并保存组合表、上级/明细标注、取最大值规则、aliases 与名单规整匹配；相关测试通过，真实表 SQL 与解析试算通过（足球通取体育赛事路径并说明公网）。本机重启后仅启动了 MySQL（启动脚本含防火墙变更，未运行），平台未重启。未提交。
+- 用户要求代为发布并测试：重启后 WSL 注册丢失，经 start-local.ps1 重新导入并启动 Doris；会员试点清单核查验证发布，组合表生成；9 题真实问数通过，修复明细维度无明细时的拒绝信息。报告 docs/test-reports/20261211-spec163-combo-pilot.md。未提交。
+
+## 2026-12-12 · Claude · spec163 改为 A3
+
+- 冷启动：按业务算法文档给三张视图加衍生指标列，汇总文档改为 15 个赛道口径 + 3 个统计范围（沿用现有口径模式），用样例数据核对一行一值与取值覆盖。
+- 用户决定放弃 spec163 A/A2，新写 A3：口径与维度取值字典由文档起草、页面增删改，问数取值理解与门禁。只改文档，未改代码，未提交。
+- 用户确认 A3 并开始一期：先把组合模式改动备份到 `E:/backup-spec163-combo-20261212/` 后回退（组合代码、旧 ADR0164 草稿删除，试点报告保留）。实现取值字典 `dimensions/<名称>.yml`（`DimensionDictionary`、`DimensionProbe`）、7 天取值探查、Cube 维度说明暴露叫法/取值/别名/上级、门禁别名提示与范围补齐（`CaliberQueryGate#completeScope`）、发布检查、口径轮起草与写入限制、`DimensionDictionaryService` 与 `/dimensions` 接口、口径页“取值字典”；新 ADR0164 部分取代 ADR0158、ADR0135。相关后端测试通过，单元通道除本机回环连接类 32 个错误外通过，前端构建通过。真实模型验收未做，未提交。
+- 恢复会员清单（14 行哈希与核对记录一致）并启动本机服务，经用户同意放开 WSL 访问 MySQL 3306 的防火墙规则。
+- 用户提出 A4（取值只来自采样，口径与别名只在页面配置，入口提升）并确认。实现：`CaliberPageParts` 写入守卫与删除保护、`WrenProjectAccess` 拒写 `dimensions/`、提示词改为只起草表说明与指标、`CaliberDocumentCheck` 去掉口径与范围列核对；`DimensionDictionaryService` 按列设置（角色、显示名、范围写回清单）、`CaliberService#saveRows` 口径增删改与批量、`stampReviewed`；前端“口径与维度”页签、`CaliberDimensions` 重写、`CaliberRows`、`CaliberRowForm` 支持新建改名；ADR0165 部分取代 ADR0164/0158/0156。相关后端与前端测试、构建通过；真实模型验收未做，未提交。
+
+## 2026-12-12 · Claude · 删表残留、上级自动填充、口径页改版
+
+- 本机 MySQL `bvreport` 13 张表按 Doris 视图导出重建（原表备份 `E:/backup-bvreport-raw-20261212/`），本机 Doris 视图改为透传；按 A4 写测试业务文档到 `E:/总部经营分析新/`。
+- 修复：数据集删除后其口径清单仍生成引用缺失模型的 View，wren 校验失败阻断发布；现在保留清单但不生成、不发布并给出警告。
+- 新增：维度保存按近 7 天数据补唯一上级取值；口径总览改为分组表格，表页统一页签“表说明/维度/口径/验证”。
+- 验证：`CaliberReviewsTest`、`DimensionDictionaryTest`、`CaliberPageConfigTest` 等通过，前端 `calibers.test.mjs` 29 项、tsc、build 通过；本机发布检查 wren 通过，剩考核取值“保留”待人处理。未在真实知识库上保存维度验证上级填充（用 SQL 按同一规则核对了结果）。
+- 追加：选上级列即按数据预填（`GET /dimensions/parents`）；维度未保存离开提醒；删除或改名挂着扣分项的考核主指标被拒，考核编译失败不再误报生成文件“由已删除清单生成”；门禁按人设上下级拒绝写错层级的取值，空结果多维分组提示；清单与维度设置未改的表，近 7 天缺值降为警告，保护线上考核表发布。
+- 真实问数（本机，12-05 数据）：“话费直充在订会员”平台补支付一级=话费支付，结果 33,126,760 与库一致；“按支付三级看”联动一、二级分组并排除汇总，9 行与库一致。回答文字有把支付方式说成“口径”等小误差。

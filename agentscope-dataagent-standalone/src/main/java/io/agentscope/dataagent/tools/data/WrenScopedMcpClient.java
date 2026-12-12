@@ -350,6 +350,13 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                             "\n\n"
                                                 + "**取数核查（平台）：** 本次筛选没有返回记录。若一个明确的范围值需要核实，可调用"
                                                 + " check_query_dimension，保留本次账期、指标及其余条件。空结果本身不构成口径配置问题。";
+                                    String grouped =
+                                            "query_cube".equals(tool) && projects != null
+                                                    ? io.agentscope.dataagent.dataset
+                                                            .CaliberQueryGate.emptyScopeNote(
+                                                            projects.publishedRoot(groupId), args)
+                                                    : null;
+                                    if (grouped != null) payload += grouped;
                                 }
                                 boolean partial =
                                         analysis != null

@@ -254,7 +254,8 @@ public final class CaliberReviews {
      */
     public static List<MdlIssue> stage(
             Path draft, Path staging, Path published, boolean blockIncomplete) {
-        List<MdlIssue> issues = new ArrayList<>();
+        // A removed table's list and declaration stay in the draft but never ship.
+        List<MdlIssue> issues = new ArrayList<>(CaliberCompiler.dropDormant(staging));
         Map<String, ListReview> reviews = read(draft);
         CaliberSources.State sources = CaliberSources.read(draft);
         Set<String> paths = new LinkedHashSet<>(CaliberCompiler.lists(staging).keySet());
@@ -273,6 +274,8 @@ public final class CaliberReviews {
                                 : null;
                 if (now != null && now.equals(before)) continue;
                 if (now == null) {
+                    // A removed table's list was already reported by dropDormant.
+                    if (CaliberCompiler.dormantModel(staging, before) != null) continue;
                     // Deleting a list removes calibers from query; that needs no row review.
                     issues.add(
                             new MdlIssue(
@@ -318,6 +321,8 @@ public final class CaliberReviews {
         } catch (IOException e) {
             throw new DatasetException("准备口径发布内容失败：" + e.getMessage(), e);
         }
+        // spec163 A3: value dictionaries and the values written against the recent profile.
+        issues.addAll(DimensionProbe.stageIssues(draft, staging, published));
         // The selection rules must describe the lists that actually ship.
         CaliberCompiler.writeRules(staging);
         CaliberCompiler.writeAssessment(staging);
@@ -347,6 +352,7 @@ public final class CaliberReviews {
                             : null;
             if (now != null && now.equals(before)) continue;
             if (now == null) {
+                if (CaliberCompiler.dormantModel(staging, before) != null) continue;
                 issues.add(
                         new MdlIssue(
                                 "warning", "明细声明 " + path + " 已删除，本次发布后不再提供该对象统计表", "calibers"));

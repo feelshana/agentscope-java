@@ -30,7 +30,7 @@ const modelingEntries: { id: KnowledgeSection; label: string; manager?: boolean;
   { id: 'rules', label: '业务规则' },
   { id: 'coach', label: '问数优化' },
   // spec149 P7-2: only a caliber knowledge base keeps caliber lists.
-  { id: 'calibers', label: '口径', manager: true, caliber: true },
+  { id: 'calibers', label: '口径与维度', manager: true, caliber: true },
   { id: 'assets', label: '公共视图', manager: true },
   { id: 'materials', label: '资料', manager: true },
   { id: 'engineering', label: '工程' },

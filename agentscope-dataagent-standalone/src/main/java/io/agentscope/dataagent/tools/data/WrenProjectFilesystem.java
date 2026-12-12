@@ -273,6 +273,16 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
                     return "未写入：" + generated + " 已是手工建设的资产，请在口径清单中另写 name 避免同名。";
             }
             model = compiled.list().model();
+            // spec163 A4: calibers and scope are set by a person on the caliber page only.
+            String pageOwned =
+                    io.agentscope.dataagent.dataset.CaliberPageParts.agentViolation(
+                            before == null
+                                    ? null
+                                    : io.agentscope.dataagent.dataset.CaliberList.parse(
+                                                    relative, before)
+                                            .list(),
+                            compiled.list());
+            if (pageOwned != null) return pageOwned;
             if (p.chatTurn()) {
                 var previous =
                         before == null
@@ -307,6 +317,10 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
         } else if (before != null) {
             var parsed = io.agentscope.dataagent.dataset.CaliberList.parse(relative, before);
             model = parsed.list() == null ? null : parsed.list().model();
+            if (parsed.list() != null
+                    && io.agentscope.dataagent.dataset.CaliberPageParts.agentViolation(
+                                    null, parsed.list())
+                            != null) return "未删除：这份清单有人在口径页配置的口径或统计范围，助手不能删除；需要删除时请用户在口径页操作。";
         }
         return io.agentscope.dataagent.dataset.CaliberSources.apply(
                 p.root(),
@@ -421,6 +435,8 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
     /** Regenerates caliber Views and Cubes (and detail entries) after a list changed. */
     private static void caliberSync(Project p, String relative) {
         if (relative.startsWith(io.agentscope.dataagent.dataset.CaliberList.DIRECTORY + "/")
+                || relative.startsWith(
+                        io.agentscope.dataagent.dataset.DimensionDictionary.DIRECTORY + "/")
                 || io.agentscope.dataagent.dataset.DetailDeclaration.isPath(relative))
             io.agentscope.dataagent.dataset.CaliberCompiler.sync(p.root());
     }

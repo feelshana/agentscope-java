@@ -53,36 +53,8 @@ class CaliberDocumentCheckTest {
         assertThat(CaliberDocumentCheck.problems(copied, DOC, COLUMNS)).isEmpty();
     }
 
-    /** A caliber copied from the document keeps its name; a stale one is caught. */
     @Test
-    void documentCalibersMustBeNamedInTheDocument() {
-        String yaml =
-                """
-                model: vip_m
-                name: vip
-                scenario:
-                  subject: 会员
-                  measures:
-                    - {column: cnt_zd, name: members, label: 主动订购数}
-                  scope:
-                    - {column: province_name, name: province, total: 全国, default: 全国}
-                    - {column: channel_type, name: channel, total: 全部, default: 全部}
-                calibers:
-                  - {name: %s, where: {vip_type_6: 足球通会员}, source: {document: 会员.md}}
-                """;
-        String doc = DOC + "| 足球通 | 足球通会员 |\n";
-        var stale = CaliberList.parse("calibers/vip.yml", yaml.formatted("篮球通")).list();
-        assertThat(CaliberDocumentCheck.problems(stale, doc, COLUMNS))
-                .anyMatch(p -> p.contains("口径名「篮球通」"));
-        var copied = CaliberList.parse("calibers/vip.yml", yaml.formatted("足球通")).list();
-        assertThat(CaliberDocumentCheck.problems(copied, doc, COLUMNS)).isEmpty();
-        assertThat(CaliberDocumentCheck.named("足球通-省内", doc)).isTrue();
-        // A sentence that merely mentions the name is not the caliber table.
-        assertThat(CaliberDocumentCheck.named("足球通", "足球通的会员数")).isFalse();
-    }
-
-    @Test
-    void inventedWordsAndDroppedColumnsAreReported() {
+    void inventedWordsAreReportedButScopeColumnsAreThePagesToSet() {
         var invented =
                 list(
                         "{column: cnt_zd, name: members, label: 总订单数, unit: 笔, synonyms: [用户规模]}",
@@ -93,10 +65,8 @@ class CaliberDocumentCheckTest {
                                 p.contains("label「总订单数」")
                                         && p.contains("unit「笔」")
                                         && p.contains("说法「用户规模」"))
-                .anyMatch(
-                        p ->
-                                p.contains("channel_type")
-                                        && p.contains("没有出现在口径条件、scope 或 fixed_scope 中"));
+                // spec163 A4: scope columns are set on the page, so a missing one is not reported.
+                .noneMatch(p -> p.contains("channel_type"));
         // A label equal to the column is how an undefined metric is written, so it passes.
         var undefined =
                 list(

@@ -22,8 +22,10 @@ const typing = (target: EventTarget | null) => target instanceof HTMLElement
  * spec153 review: one caliber (or the table description) at a time. Passing binds to the content as
  * shown, so the person reads every condition before the click; J/K move, A passes and moves on.
  */
-export default function CaliberReview({ groupId, table, item, assistantIdle, onItem, onReplace, onBack, onVerify, onAsk, onDraft, onCheck, onPublish, completionAction }: {
+export default function CaliberReview({ groupId, table, item, assistantIdle, onItem, onReplace, onBack, onVerify, onAsk, onDraft, onCheck, onPublish, onDimensions, onCalibers, completionAction }: {
   onPublish?: () => void;
+  onDimensions?: () => void;
+  onCalibers?: () => void;
   completionAction: ReactNode;
   groupId: string;
   table: CaliberTable;
@@ -144,7 +146,7 @@ export default function CaliberReview({ groupId, table, item, assistantIdle, onI
   }
 
   return <div className="cw-step-page">
-    <CaliberStepper table={table} step="review" onBack={onBack} onCheck={onCheck} onPublish={onPublish}
+    <CaliberStepper table={table} step="review" onBack={onBack} onCheck={onCheck} onPublish={onPublish} onDimensions={onDimensions} onCalibers={onCalibers}
       onStep={next => { if (next === 'verify') onVerify(); }}
       extraAction={table.documents.length > 0 ? <button type="button" className={`da-btn da-btn-sm ${docOpen ? 'cw-doc-toggle-on' : ''}`}
         aria-pressed={docOpen} title="切换右侧业务文档原文高亮溯源（快捷键 D）" onClick={() => setDocOpen(v => !v)}>

@@ -137,8 +137,9 @@ class CaliberSelectionTest {
                 .doesNotContain("province_name = ", "channel_type = ");
         assertThat(compiled.cube().replaceAll("\\s+", " "))
                 .contains("name: province", "expression: province_name")
-                .contains("全国 为汇总行", "province:eq:全国", "可选取值：全国、浙江、广东")
-                .contains("name: channel", "用户没说时取 全部")
+                .contains("全国 为汇总行", "province:eq:取值", "可选取值：全国、浙江、广东")
+                // spec163 A3: unmentioned dimensions are completed by the platform.
+                .contains("name: channel", "平台按 全部 取")
                 .contains("默认指标：用户只说统计对象", "常见说法：会员数、用户数")
                 .contains("业务：咪咕视频、视频；统计对象：会员、会员数、订购用户");
         assertThat(CaliberCompiler.defaultFilters(compiled.list()))
@@ -213,10 +214,14 @@ class CaliberSelectionTest {
         write("calibers/vip.yml", VIP);
         CaliberCompiler.sync(root);
         List<String> scope = List.of("province:eq:全国", "channel:eq:全部");
-        assertThat(
-                        CaliberQueryGate.check(
-                                root, args(List.of("caliber:in:篮球通", "province:eq:浙江"), List.of())))
-                .contains("每个都要指定取值或分组", "channel:eq:全部")
+        // spec163 A3: a dimension left out is no longer refused; prepare fills its default.
+        Map<String, Object> partial = args(List.of("caliber:in:篮球通", "province:eq:浙江"), List.of());
+        assertThat(CaliberQueryGate.check(root, partial)).isNull();
+        CaliberQueryGate.PreparedQuery prepared =
+                CaliberQueryGate.prepare(root, partial, null, (e, g) -> {});
+        assertThat(prepared.refusal()).isNull();
+        assertThat((List<Object>) prepared.args().get("filters"))
+                .contains("province:eq:浙江", "channel:eq:全部")
                 .doesNotContain("province:eq:全国");
         assertThat(CaliberQueryGate.check(root, args(concat("caliber:in:篮球通", scope), List.of())))
                 .isNull();

@@ -902,14 +902,10 @@ class OfficialWrenToolkitTest {
                 .thenReturn(
                         new io.agentscope.dataagent.dataset.ModelingTurnPurpose(
                                 io.agentscope.dataagent.dataset.ModelingTurnPurpose.CALIBER));
-        assertThat(
-                        files.write(
-                                        alice,
-                                        "calibers/vip.yml",
-                                        list.replace("vip_type_6: 足", "vip_type_9: 足"))
-                                .error())
-                .contains("vip_type_9", "不在模型 vip_m");
-        assertThat(files.write(alice, "calibers/sub/vip.yml", list).isSuccess()).isFalse();
+        // spec163 A4: calibers and scope are set on the caliber page; a draft with them is refused.
+        assertThat(files.write(alice, "calibers/vip.yml", list).error()).contains("只在口径页由人配置");
+        String whole = list.substring(0, list.indexOf("calibers:"));
+        assertThat(files.write(alice, "calibers/sub/vip.yml", whole).isSuccess()).isFalse();
         assertThat(files.write(alice, "models/vip_m/metadata.yml", "name: vip_m\n").error())
                 .contains("本轮只起草口径清单");
         // spec149 P7-3: a document draft cannot invent names, units or wordings.
@@ -917,41 +913,41 @@ class OfficialWrenToolkitTest {
                         files.write(
                                         alice,
                                         "calibers/vip.yml",
-                                        list.replace("label: 会员数}", "label: 总订单数, unit: 笔}"))
+                                        whole.replace("label: 会员数}", "label: 总订单数, unit: 笔}"))
                                 .error())
                 .contains("业务文档中找不到", "label「总订单数」", "unit「笔」");
-        assertThat(files.write(alice, "calibers/vip.yml", list).isSuccess()).isTrue();
+        assertThat(files.write(alice, "calibers/vip.yml", whole).error()).isNull();
         assertThat(root.resolve("views/vip_caliber/metadata.yml")).exists();
         assertThat(root.resolve("cubes/vip_metrics/metadata.yml")).exists();
         assertThat(files.read(alice, "calibers/vip.yml", 0, 100).isSuccess()).isTrue();
 
-        var sources = io.agentscope.dataagent.dataset.CaliberSources.read(root);
-        assertThat(sources.rows().get("calibers/vip.yml").get("足球通").document()).isEqualTo("会员.md");
-        assertThat(sources.documents().get("calibers/vip.yml")).containsKey("会员.md");
-
-        // A person's edit of 篮球通 (P3 entry) must survive a later document draft.
-        var state = io.agentscope.dataagent.dataset.CaliberSources.read(root);
-        var rows = new java.util.LinkedHashMap<>(state.rows().get("calibers/vip.yml"));
-        var basketball = rows.get("篮球通");
-        rows.put(
-                "篮球通",
-                new io.agentscope.dataagent.dataset.CaliberSources.RowSource(
-                        "edit", null, "alice", basketball.at(), basketball.hash()));
-        var all = new java.util.TreeMap<>(state.rows());
-        all.put("calibers/vip.yml", rows);
-        Files.writeString(
-                root.resolve(".platform/caliber-sources.json"),
-                new com.fasterxml.jackson.databind.ObjectMapper()
-                        .writeValueAsString(
-                                new io.agentscope.dataagent.dataset.CaliberSources.State(
-                                        all, state.conflicts(), state.documents())));
-        String redrafted = list.replace("vip_type_6: 篮球通会员", "vip_type_6: 篮球会员");
-        assertThat(files.write(alice, "calibers/vip.yml", redrafted).error())
-                .contains("篮球通", "文档起草不能覆盖");
+        // A person adds the calibers on the page (simulated by writing the file).
+        Files.writeString(root.resolve("calibers/vip.yml"), list);
+        io.agentscope.dataagent.dataset.CaliberCompiler.sync(root);
+        // The assistant keeps them exactly: no change, no removal, no deletion of the list.
+        assertThat(
+                        files.write(
+                                        alice,
+                                        "calibers/vip.yml",
+                                        list.replace("vip_type_6: 篮球通会员", "vip_type_6: 篮球会员"))
+                                .error())
+                .contains("只在口径页由人配置");
+        assertThat(files.write(alice, "calibers/vip.yml", whole).error()).contains("只在口径页由人配置");
+        assertThat(files.delete(alice, "calibers/vip.yml").error()).contains("未删除");
         assertThat(Files.readString(root.resolve("calibers/vip.yml"))).contains("篮球通会员");
-        assertThat(io.agentscope.dataagent.dataset.CaliberSources.read(root).conflicts())
-                .singleElement()
-                .satisfies(c -> assertThat(c.caliber()).isEqualTo("篮球通"));
+        // Table description changes with the calibers untouched are the assistant's to draft.
+        assertThat(files.write(alice, "calibers/vip.yml", list.replace("会员规模", "会员规模（月）")).error())
+                .isNull();
+
+        // spec163 A4: dimension settings and value aliases are written on the page only.
+        String dictionary =
+                "columns:\n"
+                        + "  vip_type_6:\n"
+                        + "    words: [会员类型]\n"
+                        + "    values:\n"
+                        + "      足球通会员: {aliases: [足球会员]}\n";
+        assertThat(files.write(alice, "dimensions/vip.yml", dictionary).error())
+                .contains("只在口径页的“维度”中由人配置");
 
         // Generated files change only through their list, even in an asset turn.
         when(alice.get(io.agentscope.dataagent.dataset.ModelingTurnPurpose.class))
@@ -963,31 +959,23 @@ class OfficialWrenToolkitTest {
                                 .error())
                 .contains("由口径清单或明细声明生成");
         assertThat(files.write(alice, "calibers/vip.yml", list).isSuccess()).isFalse();
+        assertThat(files.write(alice, "dimensions/vip.yml", dictionary).isSuccess()).isFalse();
 
-        // spec149 P6: the user's chat turn edits the existing list; the row is the person's own
-        // change, so it is recorded as chat and a later document draft cannot overwrite it.
+        // The user's chat turn cannot change calibers either; it points to the page.
         when(alice.get(io.agentscope.dataagent.dataset.ModelingTurnPurpose.class)).thenReturn(null);
+        assertThat(files.write(alice, "dimensions/vip.yml", dictionary).isSuccess()).isFalse();
         String chatted =
                 Files.readString(root.resolve("calibers/vip.yml"))
                         .replace("vip_type_6: 足球通会员", "vip_type_6: 足球通会员新");
-        assertThat(files.write(alice, "calibers/vip.yml", chatted).isSuccess()).isTrue();
-        assertThat(
-                        io.agentscope.dataagent.dataset.CaliberSources.read(root)
-                                .rows()
-                                .get("calibers/vip.yml")
-                                .get("足球通")
-                                .kind())
-                .isEqualTo("chat");
+        assertThat(files.write(alice, "calibers/vip.yml", chatted).error()).contains("只在口径页由人配置");
         assertThat(Files.readString(root.resolve("views/vip_caliber/metadata.yml")))
-                .contains("足球通会员新");
+                .doesNotContain("足球通会员新");
         // Generated files stay read-only in chat as well.
         assertThat(
                         files.write(alice, "views/vip_caliber/metadata.yml", "name: vip_caliber\n")
                                 .isSuccess())
                 .isFalse();
-
-        // 2026-11-25: the user's confirmation answers settle a pending caliber in the list itself
-        // (they were refused and leaked into rules); the row is recorded as the person's own.
+        // Confirmation answers are held to the same split.
         when(alice.get(io.agentscope.dataagent.dataset.ModelingTurnPurpose.class))
                 .thenReturn(
                         new io.agentscope.dataagent.dataset.ModelingTurnPurpose(
@@ -995,18 +983,7 @@ class OfficialWrenToolkitTest {
         String confirmed =
                 Files.readString(root.resolve("calibers/vip.yml"))
                         .replace("vip_type_6: 篮球通会员", "vip_type_6: 篮球通会员确");
-        assertThat(files.write(alice, "calibers/vip.yml", confirmed).isSuccess()).isTrue();
-        assertThat(
-                        io.agentscope.dataagent.dataset.CaliberSources.read(root)
-                                .rows()
-                                .get("calibers/vip.yml")
-                                .get("篮球通")
-                                .kind())
-                .isEqualTo("chat");
-        assertThat(
-                        files.write(alice, "views/vip_caliber/metadata.yml", "name: vip_caliber\n")
-                                .isSuccess())
-                .isFalse();
+        assertThat(files.write(alice, "calibers/vip.yml", confirmed).error()).contains("只在口径页由人配置");
     }
 
     /**

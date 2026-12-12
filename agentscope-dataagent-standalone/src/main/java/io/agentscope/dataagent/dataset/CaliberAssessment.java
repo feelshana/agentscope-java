@@ -91,7 +91,8 @@ public final class CaliberAssessment {
                                 + e.getKey()
                                 + "」的 main「"
                                 + e.getValue()
-                                + "」不是知识库中写了 assess 的口径或线下考核项，请照抄主指标的口径名");
+                                + "」在知识库中找不到（主指标口径被删除、改名或去掉了考核设置）。请恢复该主指标口径，或把扣分项的 main"
+                                + " 改为现有主指标的口径名");
             else if (!CaliberList.Assess.MAIN.equals(role))
                 errors.add("扣分项「" + e.getKey() + "」的 main「" + e.getValue() + "」本身不是主指标");
         }

@@ -233,9 +233,14 @@ class CaliberQueryGateTest {
 
         Map<String, Object> bare =
                 Map.of("cube", "hq_metrics", "measures", List.of("hq_users"), "filters", List.of());
-        assertThat(CaliberQueryGate.check(published, bare))
-                .contains("play_type_dim:eq:全部")
-                .doesNotContain("口径名");
+        // spec163 A3: an unmentioned scope dimension takes its default in this query.
+        assertThat(CaliberQueryGate.check(published, bare)).isNull();
+        assertThat(
+                        CaliberList.texts(
+                                CaliberQueryGate.prepare(published, bare, null, (e, g) -> {})
+                                        .args()
+                                        .get("filters")))
+                .containsExactly("play_type_dim:eq:全部");
         Map<String, Object> scoped =
                 Map.of(
                         "cube",

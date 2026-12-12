@@ -5,7 +5,7 @@ import type { CheckItem } from './caliberPresentation';
 import Icon from '../Icon';
 import './CaliberPanel.css';
 
-const ACTION: Record<NonNullable<CheckItem['step']>, string> = { draft: '去起草', review: '去核对', verify: '去验证', document: '去上传' };
+const ACTION: Record<NonNullable<CheckItem['step']>, string> = { draft: '去起草', review: '去核对', verify: '去验证', dimensions: '去维度', calibers: '去口径', document: '去上传' };
 
 /**
  * spec153 publish check: blocking items keep the knowledge base from publishing (the draft bar's

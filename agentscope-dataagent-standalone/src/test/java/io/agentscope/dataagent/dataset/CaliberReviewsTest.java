@@ -157,6 +157,50 @@ class CaliberReviewsTest {
     }
 
     @Test
+    void aRemovedTablesListStaysInTheDraftButNeitherGeneratesNorShips() throws Exception {
+        Path draft = home.resolve("draft");
+        Path staging = home.resolve("staging");
+        Path published = home.resolve("published");
+        String other = "name: other_m\ncolumns:\n  - {name: n, type: BIGINT}\n";
+        for (Path p : new Path[] {draft, staging, published}) {
+            write(p, "models/vip_m/metadata.yml", MODEL);
+            write(p, "models/other_m/metadata.yml", other);
+            write(p, "calibers/vip.yml", V1);
+            CaliberCompiler.sync(p);
+        }
+        assertThat(draft.resolve("views/vip_caliber/metadata.yml")).exists();
+        // The table leaves the knowledge base: its model is gone, the published list is unchanged.
+        for (Path p : new Path[] {draft, staging}) {
+            Files.delete(p.resolve("models/vip_m/metadata.yml"));
+            Files.delete(p.resolve("models/vip_m"));
+        }
+
+        assertThat(CaliberCompiler.sync(draft))
+                .singleElement()
+                .satisfies(
+                        i -> {
+                            assertThat(i.severity()).isEqualTo("warning");
+                            assertThat(i.message()).contains("calibers/vip.yml", "vip_m", "不发布");
+                        });
+        assertThat(draft.resolve("calibers/vip.yml")).exists();
+        assertThat(draft.resolve("views/vip_caliber")).doesNotExist();
+        assertThat(draft.resolve("cubes/vip_metrics")).doesNotExist();
+        assertThat(CaliberCompiler.check(draft)).isEmpty();
+
+        assertThat(CaliberReviews.stage(draft, staging, published, true))
+                .singleElement()
+                .satisfies(i -> assertThat(i.severity()).isEqualTo("warning"));
+        assertThat(staging.resolve("calibers/vip.yml")).doesNotExist();
+        assertThat(staging.resolve("views/vip_caliber")).doesNotExist();
+        assertThat(CaliberCompiler.check(staging)).isEmpty();
+
+        // Adding the table back brings the list back.
+        write(draft, "models/vip_m/metadata.yml", MODEL);
+        assertThat(CaliberCompiler.sync(draft)).isEmpty();
+        assertThat(draft.resolve("views/vip_caliber/metadata.yml")).exists();
+    }
+
+    @Test
     void ruleLinesSpellingOutACaliberConditionAreFlagged() throws Exception {
         Path root = home.resolve("draft");
         write(root, "models/vip_m/metadata.yml", MODEL);

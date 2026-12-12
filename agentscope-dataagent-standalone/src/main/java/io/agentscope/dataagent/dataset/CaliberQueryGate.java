@@ -75,6 +75,7 @@ public final class CaliberQueryGate {
         if (dimension == null) dimension = "caliber";
         CaliberList list = list(published, listPath);
         if (list == null) return new PreparedQuery(args, null, null);
+        DimensionDictionary dict = DimensionDictionary.read(published, listPath);
         CaliberList.Time time = list.scenario().time();
         DefaultPeriod period =
                 today != null && time != null && !hasPeriodFilter(args)
@@ -86,22 +87,25 @@ public final class CaliberQueryGate {
                         cube,
                         dimension,
                         list,
+                        dict,
                         effective,
                         gap -> onRegistrationGap.accept(effective, gap));
-        return new PreparedQuery(effective, period, refusal);
+        if (refusal != null) return new PreparedQuery(effective, period, refusal);
+        return new PreparedQuery(completeScope(list, dict, effective), period, null);
     }
 
     private static String validate(
             String cube,
             String dimension,
             CaliberList list,
+            DimensionDictionary dict,
             Map<String, Object> args,
             Consumer<RegistrationGap> onRegistrationGap) {
         String time = time(cube, list, args);
         if (time != null) return time;
 
         // A list without calibers is one statistic: only its scope dimensions need a value.
-        if (list.wholeTable()) return scope(cube, list, args, onRegistrationGap);
+        if (list.wholeTable()) return scope(cube, list, dict, args, onRegistrationGap);
         boolean grouped = CaliberList.texts(args.get("dimensions")).contains(dimension);
         List<String> named = new ArrayList<>();
         for (String filter : CaliberList.texts(args.get("filters"))) {
@@ -129,7 +133,7 @@ public final class CaliberQueryGate {
                     + " 按口径分别列出。可用口径："
                     + String.join("、", names(list))
                     + "。";
-        String scope = scope(cube, list, args, onRegistrationGap);
+        String scope = scope(cube, list, dict, args, onRegistrationGap);
         if (scope != null) return scope;
         List<String> unknown = new ArrayList<>();
         List<String> hints = new ArrayList<>();
@@ -286,16 +290,13 @@ public final class CaliberQueryGate {
     private static String scope(
             String cube,
             CaliberList list,
+            DimensionDictionary dict,
             Map<String, Object> args,
             java.util.function.Consumer<RegistrationGap> onRegistrationGap) {
         if (list.scenario().scope().isEmpty()) return null;
-        List<String> dimensions = CaliberList.texts(args.get("dimensions"));
         List<String> filters = CaliberList.texts(args.get("filters"));
-        List<String> missing = new ArrayList<>();
         for (CaliberList.Scope d : list.scenario().scope()) {
-            boolean grouped = dimensions.contains(d.name());
             List<String> values = new ArrayList<>();
-            boolean filtered = false;
             for (String filter : filters) {
                 String[] parts = filter.split(":", 3);
                 if (parts.length < 2 || !parts[0].equals(d.name())) continue;
@@ -311,40 +312,192 @@ public final class CaliberQueryGate {
                             + ":eq:取值 筛选，或在 dimensions 中加入 "
                             + d.name()
                             + " 分别列出。";
-                filtered = true;
                 for (String v : parts[2].split(",")) if (!v.isBlank()) values.add(v.strip());
             }
-            if (!filtered && !grouped) {
-                missing.add(d.name() + ":eq:" + d.defaultValue());
-                continue;
-            }
-            if (d.values().isEmpty()) continue;
-            for (String v : values)
-                if (!d.values().contains(v)) {
-                    if (values.size() == 1)
-                        onRegistrationGap.accept(
-                                new RegistrationGap(d.name(), CaliberCompiler.label(d), v, false));
-                    List<String> near = nearestValues(d.values(), v);
+            List<String> allowed = CaliberCompiler.scopeValues(d, dict);
+            for (String v : values) {
+                if (allowed.contains(v) || dict.values(d.column()).contains(v)) continue;
+                // spec163 A3: an alias names a value; the query must carry the value itself.
+                String named = dict.valueOfAlias(d.column(), v);
+                // A value registered under another scope dimension (e.g. a level-2 value written
+                // on level 3) would silently match nothing: point at the right dimension instead.
+                if (named == null) {
+                    CaliberList.Scope owner = otherScopeOf(list, dict, d, v);
+                    if (owner != null)
+                        return "指标 "
+                                + cube
+                                + " 的「"
+                                + v
+                                + "」是"
+                                + CaliberCompiler.label(owner)
+                                + "的取值，不是"
+                                + CaliberCompiler.label(d)
+                                + "的取值；请在 filters 中写 "
+                                + owner.name()
+                                + ":eq:"
+                                + v
+                                + "，不要写在 "
+                                + d.name()
+                                + " 上。";
+                }
+                // spec163 A4: values come from sampling, which the published project does not
+                // carry; without an older value list only aliases are checked here.
+                if (named == null && allowed.isEmpty()) continue;
+                if (named != null)
                     return "指标 "
                             + cube
                             + " 的"
                             + CaliberCompiler.label(d)
-                            + "没有取值「"
+                            + "中「"
                             + v
-                            + "」。"
-                            + (near.isEmpty()
-                                    ? "可选取值：" + String.join("、", d.values())
-                                    : "可能对应：" + String.join("、", near))
-                            + "。请用取值原文。若一个明确的业务取值未登记，可调用 check_query_dimension 核查该范围维度的实际数据后再判断。";
-                }
+                            + "」是取值「"
+                            + named
+                            + "」的别名，请在 filters 中写 "
+                            + d.name()
+                            + ":eq:"
+                            + named
+                            + "，回答时说明「"
+                            + v
+                            + "」按「"
+                            + named
+                            + "」计算。";
+                if (values.size() == 1)
+                    onRegistrationGap.accept(
+                            new RegistrationGap(d.name(), CaliberCompiler.label(d), v, false));
+                List<String> near = nearestValues(allowed, v);
+                return "指标 "
+                        + cube
+                        + " 的"
+                        + CaliberCompiler.label(d)
+                        + "没有取值「"
+                        + v
+                        + "」。"
+                        + (near.isEmpty()
+                                ? "可选取值：" + String.join("、", allowed)
+                                : "可能对应：" + String.join("、", near))
+                        + "。请用取值原文。若一个明确的业务取值未登记，可调用 check_query_dimension 核查该范围维度的实际数据后再判断。";
+            }
         }
-        if (missing.isEmpty()) return null;
-        return "指标 "
-                + cube
-                + " 的范围维度有汇总值和明细值，每个都要指定取值或分组，否则会把汇总行和明细行相加。"
-                + "用户没说的范围请用默认值，在 filters 中加入："
-                + String.join("、", missing)
-                + "。";
+        return null;
+    }
+
+    /**
+     * For an empty result of a caliber Cube: when several scope dimensions were grouped (upper
+     * dimensions implied by a lower one aside), their detail rows may not exist together, so the
+     * model is told to group only what the user asked for. Null when it does not apply.
+     */
+    public static String emptyScopeNote(Path published, Map<String, Object> args) {
+        String cube = CaliberList.text(args == null ? null : args.get("cube"));
+        if (published == null || cube == null || !cube.matches("[A-Za-z0-9_]{1,128}")) return null;
+        Map<String, Object> meta =
+                read(published.resolve("cubes").resolve(cube).resolve("metadata.yml"));
+        Map<String, Object> props = meta == null ? null : CaliberList.map(meta.get("properties"));
+        String listPath =
+                props == null ? null : CaliberList.text(props.get(CaliberCompiler.GENERATED_BY));
+        if (listPath == null || CaliberAssessment.OWNER.equals(listPath)) return null;
+        CaliberList list = list(published, listPath);
+        if (list == null) return null;
+        DimensionDictionary dict = DimensionDictionary.read(published, listPath);
+        List<String> dimensions = CaliberList.texts(args.get("dimensions"));
+        List<String> filters = CaliberList.texts(args.get("filters"));
+        Set<String> implied = new java.util.HashSet<>();
+        for (CaliberList.Scope d : list.scenario().scope()) {
+            boolean used = dimensions.contains(d.name()) || !values(filters, d.name()).isEmpty();
+            CaliberList.Scope upper = CaliberCompiler.upperScope(list, dict, d);
+            if (used && upper != null) implied.add(upper.name());
+        }
+        List<String> grouped = new ArrayList<>();
+        for (CaliberList.Scope d : list.scenario().scope())
+            if (dimensions.contains(d.name()) && !implied.contains(d.name()))
+                grouped.add(CaliberCompiler.label(d));
+        if (grouped.size() < 2) return null;
+        return "本次同时按"
+                + String.join("、", grouped)
+                + "分组；这些范围维度的明细行不一定同时存在。用户没说“按××”的维度不要放进 dimensions"
+                + "（不写时平台按默认值取），只保留用户要求的分组后重查。";
+    }
+
+    /**
+     * The adjacent scope dimension a value belongs to by the person's parent settings: an upper
+     * value some of this dimension's values point at, or a lower value pointing at a value here.
+     * A value this dimension itself registers, or one that is also its own upper value (the same
+     * name on both levels), is never redirected; without parent settings nothing is.
+     */
+    private static CaliberList.Scope otherScopeOf(
+            CaliberList list, DimensionDictionary dict, CaliberList.Scope self, String value) {
+        if (dict.values(self.column()).contains(value)) return null;
+        CaliberList.Scope upper = CaliberCompiler.upperScope(list, dict, self);
+        if (upper != null && !value.equals(upper.total()))
+            for (String v : dict.values(self.column())) {
+                DimensionDictionary.Value e = dict.value(self.column(), v);
+                if (e != null && value.equals(e.parent())) return upper;
+            }
+        for (CaliberList.Scope lower : list.scenario().scope()) {
+            if (lower == self || CaliberCompiler.upperScope(list, dict, lower) != self) continue;
+            DimensionDictionary.Value e = dict.value(lower.column(), value);
+            if (e == null || e.parent() == null || value.equals(e.parent())) continue;
+            boolean alsoUpper = false;
+            for (String v : dict.values(lower.column())) {
+                DimensionDictionary.Value o = dict.value(lower.column(), v);
+                if (o != null && value.equals(o.parent())) alsoUpper = true;
+            }
+            if (!alsoUpper) return lower;
+        }
+        return null;
+    }
+
+    /**
+     * spec163 A3: completes the scope of a checked query in this query only (like the default
+     * period, ADR0163). A dimension the query neither filters nor groups takes its default; a
+     * grouped one leaves out its summary rows; grouping a lower dimension groups its upper one
+     * too, and filtering lower values pins the upper dimension to their upper value (or, unknown,
+     * to its non-summary rows).
+     */
+    static Map<String, Object> completeScope(
+            CaliberList list, DimensionDictionary dict, Map<String, Object> args) {
+        List<CaliberList.Scope> scope = list.scenario().scope();
+        if (scope.isEmpty()) return args;
+        Map<String, Object> effective = new LinkedHashMap<>(args);
+        List<String> dimensions = new ArrayList<>(CaliberList.texts(args.get("dimensions")));
+        List<String> filters = new ArrayList<>(CaliberList.texts(args.get("filters")));
+        List<String> added = new ArrayList<>();
+        List<String> addedDimensions = new ArrayList<>();
+        java.util.Set<String> settled = new java.util.HashSet<>();
+        for (CaliberList.Scope d : scope)
+            if (dimensions.contains(d.name()) || !values(filters, d.name()).isEmpty())
+                settled.add(d.name());
+        for (CaliberList.Scope d : scope) {
+            CaliberList.Scope upper = CaliberCompiler.upperScope(list, dict, d);
+            List<String> chosen = values(filters, d.name());
+            boolean grouped = dimensions.contains(d.name());
+            if (chosen.isEmpty() && grouped && d.total() != null)
+                added.add(d.name() + ":not_in:" + d.total());
+            if (upper == null || settled.contains(upper.name())) continue;
+            if (!chosen.isEmpty()) {
+                java.util.Set<String> parents = new java.util.LinkedHashSet<>();
+                for (String v : chosen) {
+                    DimensionDictionary.Value e = dict.value(d.column(), v);
+                    parents.add(e == null ? null : e.parent());
+                }
+                if (parents.size() == 1 && !parents.contains(null))
+                    added.add(upper.name() + ":eq:" + parents.iterator().next());
+                else if (upper.total() != null)
+                    added.add(upper.name() + ":not_in:" + upper.total());
+                settled.add(upper.name());
+            } else if (grouped) {
+                addedDimensions.add(upper.name());
+                if (upper.total() != null) added.add(upper.name() + ":not_in:" + upper.total());
+                settled.add(upper.name());
+            }
+        }
+        for (CaliberList.Scope d : scope)
+            if (!settled.contains(d.name()) && d.defaultValue() != null)
+                added.add(d.name() + ":eq:" + d.defaultValue());
+        if (added.isEmpty() && addedDimensions.isEmpty()) return args;
+        if (!added.isEmpty()) append(effective, "filters", added.toArray(String[]::new));
+        if (!addedDimensions.isEmpty())
+            append(effective, "dimensions", addedDimensions.toArray(String[]::new));
+        return effective;
     }
 
     private static final Set<String> PERIOD_OPERATORS =

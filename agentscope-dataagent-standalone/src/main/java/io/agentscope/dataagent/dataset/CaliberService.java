@@ -11,6 +11,7 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -279,6 +280,8 @@ public class CaliberService {
         Map<String, CaliberCompiler.Compiled> compiled = new LinkedHashMap<>();
         Set<String> models = new LinkedHashSet<>();
         for (Map.Entry<String, String> list : CaliberCompiler.lists(root).entrySet()) {
+            // A removed table's list stays on disk but is not a table of this knowledge base.
+            if (CaliberCompiler.dormantModel(root, list.getValue()) != null) continue;
             CaliberCompiler.Compiled c =
                     CaliberCompiler.compile(root, list.getKey(), list.getValue());
             String model =
@@ -291,6 +294,7 @@ public class CaliberService {
         Map<String, String> draftDetails = DetailDeclaration.declarations(root);
         Map<String, String> detailPathByModel = new LinkedHashMap<>();
         for (Map.Entry<String, String> d : draftDetails.entrySet()) {
+            if (CaliberCompiler.dormantModel(root, d.getValue()) != null) continue;
             DetailDeclaration.Parsed parsed = DetailDeclaration.parse(d.getKey(), d.getValue());
             String model = parsed.declaration() == null ? d.getKey() : parsed.declaration().model();
             detailPathByModel.put(model.toLowerCase(Locale.ROOT), d.getKey());
@@ -934,7 +938,17 @@ public class CaliberService {
         if (row == null && CaliberList.WHOLE_TABLE.equals(name))
             throw new DatasetException("本表不分口径，没有可编辑的口径条件；要改指标或范围请改表说明", 409);
         if (row == null) throw new DatasetException("口径不存在：" + name, 404);
+        applyRow(row, edit);
+        try {
+            return EDIT_YAML.writeValueAsString(root);
+        } catch (IOException e) {
+            throw new DatasetException("生成口径清单失败：" + e.getMessage(), e);
+        }
+    }
 
+    /** Writes a person's fields into one caliber node; blank texts are removed. */
+    private static void applyRow(com.fasterxml.jackson.databind.node.ObjectNode row, RowEdit edit) {
+        if (edit == null) throw new DatasetException("缺少口径内容", 400);
         Map<String, List<String>> where = new LinkedHashMap<>();
         if (edit.where() != null)
             for (Map.Entry<String, List<String>> e : edit.where().entrySet()) {
@@ -972,11 +986,273 @@ public class CaliberService {
         text(row, "pending", edit.pending());
         if (edit.combine()) row.put("combine", "sum");
         else row.remove("combine");
+    }
+
+    /** The model's column names in file order; empty when the model is unknown. */
+    static Set<String> modelColumnNames(Path root, String model) {
+        CaliberCompiler.ModelColumns columns = CaliberCompiler.modelColumns(root, model);
+        return columns == null ? Set.of() : new LinkedHashSet<>(columns.types().keySet());
+    }
+
+    /**
+     * spec163 A4: one change from the caliber page — create ({@code original} null), update or
+     * rename ({@code original} the current name), or delete.
+     */
+    public record RowChange(String original, String name, RowEdit row, boolean delete) {}
+
+    static final int MAX_ROW_CHANGES = 200;
+    static final int MAX_NAME_LENGTH = 60;
+
+    /** The list YAML with the page's changes applied; other content is kept. */
+    static String changed(String yaml, List<RowChange> changes, String unrestricted) {
+        com.fasterxml.jackson.databind.node.ObjectNode root;
+        try {
+            root = (com.fasterxml.jackson.databind.node.ObjectNode) EDIT_YAML.readTree(yaml);
+        } catch (IOException | ClassCastException e) {
+            throw new DatasetException("读取口径清单失败：" + e.getMessage(), 409);
+        }
+        com.fasterxml.jackson.databind.node.ArrayNode rows =
+                root.path("calibers") instanceof com.fasterxml.jackson.databind.node.ArrayNode a
+                        ? a
+                        : root.arrayNode();
+        boolean usesUnrestricted = false;
+        for (RowChange change : changes) {
+            if (change == null) throw new DatasetException("缺少口径内容", 400);
+            int at = indexOf(rows, change.original());
+            if (change.delete()) {
+                if (at < 0) throw new DatasetException("口径不存在：" + change.original(), 404);
+                rows.remove(at);
+                continue;
+            }
+            String name = change.name() == null ? "" : change.name().strip();
+            if (name.isEmpty()) throw new DatasetException("口径名称不能为空", 400);
+            if (name.length() > MAX_NAME_LENGTH)
+                throw new DatasetException("口径名称最多 " + MAX_NAME_LENGTH + " 个字", 400);
+            if (CaliberList.WHOLE_TABLE.equals(name))
+                throw new DatasetException("「" + name + "」是平台保留名称，请换一个口径名", 400);
+            if (change.original() != null && at < 0)
+                throw new DatasetException("口径不存在：" + change.original(), 404);
+            int same = indexOf(rows, name);
+            if (same >= 0 && same != at) throw new DatasetException("已有同名口径「" + name + "」", 409);
+            com.fasterxml.jackson.databind.node.ObjectNode row;
+            if (at >= 0) {
+                row = (com.fasterxml.jackson.databind.node.ObjectNode) rows.get(at);
+            } else {
+                row = rows.addObject();
+            }
+            row.put("name", name);
+            applyRow(row, change.row());
+            for (List<String> values : change.row().where().values())
+                if (values.contains(unrestricted)) usesUnrestricted = true;
+        }
+        if (rows.isEmpty()) root.remove("calibers");
+        else root.set("calibers", rows);
+        // "不限" in a condition only means "no condition" when the list declares it.
+        if (usesUnrestricted && !root.has("conventions")) {
+            com.fasterxml.jackson.databind.node.ObjectNode conventions = root.objectNode();
+            conventions.put("unrestricted", unrestricted);
+            root.set("conventions", conventions);
+        }
         try {
             return EDIT_YAML.writeValueAsString(root);
         } catch (IOException e) {
             throw new DatasetException("生成口径清单失败：" + e.getMessage(), e);
         }
+    }
+
+    private static int indexOf(com.fasterxml.jackson.databind.node.ArrayNode rows, String name) {
+        if (name == null) return -1;
+        for (int i = 0; i < rows.size(); i++)
+            if (name.equals(rows.get(i).path("name").asText(null))) return i;
+        return -1;
+    }
+
+    /**
+     * spec163 A4: what makes a page-configured list ambiguous for questions — a caliber name or
+     * synonym used twice, two calibers with the same conditions, or clashes with value aliases.
+     */
+    static List<String> rowProblems(CaliberList list, DimensionDictionary dict) {
+        List<String> problems = new ArrayList<>();
+        if (list.wholeTable()) return problems;
+        Map<String, String> words = new LinkedHashMap<>();
+        Map<Map<String, List<String>>, String> conditions = new LinkedHashMap<>();
+        for (CaliberList.Caliber c : list.calibers()) {
+            List<String> own = new ArrayList<>();
+            own.add(c.name());
+            own.addAll(c.synonyms());
+            for (String w : new LinkedHashSet<>(own)) {
+                String key = DimensionDictionary.normalize(w);
+                String other = words.putIfAbsent(key, c.name());
+                if (other != null && !other.equals(c.name()))
+                    problems.add("说法「" + w + "」同时指口径「" + other + "」和「" + c.name() + "」");
+            }
+            Map<String, List<String>> where = new java.util.TreeMap<>(c.where());
+            String twin = conditions.putIfAbsent(where, c.name());
+            if (twin != null) problems.add("口径「" + c.name() + "」与「" + twin + "」的条件完全相同");
+        }
+        problems.addAll(DimensionProbe.crossCheck(list, dict));
+        return problems;
+    }
+
+    /**
+     * spec163 A4: a person creates, changes, renames, deletes or batch-creates calibers on the
+     * caliber page. The whole list is compiled and checked before anything is written; rows the
+     * person saved count as reviewed by them and still need verification.
+     */
+    public Table saveRows(String userId, String groupId, String listPath, List<RowChange> changes) {
+        groups.getGroup(userId, groupId);
+        if (DetailDeclaration.isPath(listPath)) throw new DatasetException("明细声明没有口径，请在文档中修改", 400);
+        if (changes == null || changes.isEmpty()) throw new DatasetException("没有要保存的口径", 400);
+        if (changes.size() > MAX_ROW_CHANGES)
+            throw new DatasetException("一次最多保存 " + MAX_ROW_CHANGES + " 个口径", 400);
+        workspace.withWorkspaceLock(
+                groupId,
+                () -> {
+                    // Re-check after waiting for the lock: access may have been revoked meanwhile.
+                    groups.getGroup(userId, groupId);
+                    Path root = workspace.workspaceRoot(groupId);
+                    CaliberList list = requireList(root, listPath);
+                    Set<String> conflicted = conflicted(root, listPath);
+                    for (RowChange change : changes)
+                        if (change != null
+                                && change.original() != null
+                                && conflicted.contains(change.original()))
+                            throw new DatasetException(
+                                    "口径「" + change.original() + "」有待处理的冲突，先选择保留哪个版本再修改", 409);
+                    String before = CaliberCompiler.lists(root).get(listPath);
+                    String after = changed(before, changes, list.unrestricted());
+                    CaliberCompiler.Compiled compiled =
+                            CaliberCompiler.compile(root, listPath, after);
+                    if (!compiled.ok())
+                        throw new DatasetException(
+                                "未保存：" + String.join("；", compiled.errors()), 400);
+                    List<String> problems =
+                            rowProblems(compiled.list(), DimensionDictionary.read(root, listPath));
+                    if (!problems.isEmpty())
+                        throw new DatasetException("未保存：" + String.join("；", problems), 400);
+                    String orphaned = orphanedMains(root, listPath, compiled.list());
+                    if (orphaned != null) throw new DatasetException("未保存：" + orphaned, 400);
+                    String refused =
+                            CaliberSources.apply(
+                                    root,
+                                    listPath,
+                                    before,
+                                    after,
+                                    CaliberSources.EDIT,
+                                    userId,
+                                    BusinessDocumentService.documentsFor(root, list.model()));
+                    if (refused != null) throw new DatasetException(refused, 409);
+                    try {
+                        Files.writeString(root.resolve(listPath), after, StandardCharsets.UTF_8);
+                    } catch (IOException e) {
+                        throw new DatasetException("保存口径清单失败：" + e.getMessage(), e);
+                    }
+                    Set<String> saved = new LinkedHashSet<>();
+                    for (RowChange change : changes)
+                        if (change != null && !change.delete()) saved.add(change.name().strip());
+                    stampReviewed(root, listPath, compiled.list(), saved, false, userId);
+                    CaliberCompiler.sync(root);
+                    DraftChangeLog.record(root, listPath, ModelingTurnPurpose.EDIT, userId);
+                    return null;
+                });
+        groups.markMdlDirty(userId, groupId);
+        return tableOf(userId, groupId, listPath);
+    }
+
+    /**
+     * Refuses a save that removes or renames a caliber deduction items hang under: the assessment
+     * results could no longer be generated. Returns the message, or null when nothing breaks.
+     */
+    static String orphanedMains(Path root, String listPath, CaliberList after) {
+        Map<String, CaliberList> lists = new LinkedHashMap<>();
+        for (Map.Entry<String, String> e : CaliberCompiler.lists(root).entrySet()) {
+            CaliberCompiler.Compiled c = CaliberCompiler.compile(root, e.getKey(), e.getValue());
+            if (c.ok()) lists.put(e.getKey(), c.list());
+        }
+        Map<String, List<String>> before = missingMains(lists);
+        lists.put(listPath, after);
+        Map<String, List<String>> now = missingMains(lists);
+        List<String> broken = new ArrayList<>();
+        now.forEach(
+                (main, deductions) -> {
+                    if (!before.containsKey(main))
+                        broken.add(
+                                "口径「"
+                                        + main
+                                        + "」是考核主指标，扣分项「"
+                                        + String.join("、", deductions)
+                                        + "」挂在它下面，删除、改名或去掉考核设置会让考核结果无法生成");
+                });
+        if (broken.isEmpty()) return null;
+        return String.join("；", broken) + "。如果只是近期没有数据，请到“维度”里勾选该取值的“保留”";
+    }
+
+    /** Main names deduction items point at that no assessed caliber or offline item carries. */
+    private static Map<String, List<String>> missingMains(Map<String, CaliberList> lists) {
+        Set<String> assessed = new HashSet<>();
+        Map<String, List<String>> wanted = new LinkedHashMap<>();
+        for (CaliberList list : lists.values()) {
+            for (CaliberList.Caliber c : list.calibers()) {
+                if (c.assess() == null) continue;
+                assessed.add(c.name());
+                if (c.assess().main() != null)
+                    wanted.computeIfAbsent(c.assess().main(), k -> new ArrayList<>()).add(c.name());
+            }
+            for (CaliberList.Offline o : list.offline()) {
+                assessed.add(o.name());
+                if (o.main() != null)
+                    wanted.computeIfAbsent(o.main(), k -> new ArrayList<>()).add(o.name());
+            }
+        }
+        wanted.keySet().removeAll(assessed);
+        return wanted;
+    }
+
+    /**
+     * Records the rows (and optionally the table description) a person just saved on the page as
+     * reviewed by them; a verification stays only when the row is unchanged. Reviews of rows that
+     * no longer exist are dropped.
+     */
+    static void stampReviewed(
+            Path root,
+            String listPath,
+            CaliberList list,
+            Set<String> rows,
+            boolean scenario,
+            String userId) {
+        Map<String, CaliberReviews.ListReview> all = CaliberReviews.read(root);
+        CaliberReviews.ListReview old =
+                all.getOrDefault(listPath, CaliberReviews.ListReview.empty());
+        String at = java.time.Instant.now().toString();
+        Map<String, CaliberReviews.RowReview> next = new TreeMap<>();
+        for (CaliberList.Caliber c : list.calibers()) {
+            CaliberReviews.RowReview r = old.rows().get(c.name());
+            String hash = CaliberSources.hash(c);
+            if (rows.contains(c.name())) {
+                boolean same = r != null && hash.equals(r.verifiedHash());
+                next.put(
+                        c.name(),
+                        new CaliberReviews.RowReview(
+                                hash,
+                                userId,
+                                at,
+                                same ? r.verifiedHash() : null,
+                                same ? r.verifiedBy() : null,
+                                same ? r.verifiedAt() : null,
+                                r != null && hash.equals(r.problemHash())
+                                        ? r.problemHash()
+                                        : null));
+            } else if (r != null) next.put(c.name(), r);
+        }
+        all.put(
+                listPath,
+                new CaliberReviews.ListReview(
+                        scenario ? CaliberReviews.scenarioHash(list) : old.scenarioHash(),
+                        scenario ? userId : old.scenarioReviewedBy(),
+                        scenario ? at : old.scenarioReviewedAt(),
+                        next,
+                        old.lastRun()));
+        CaliberReviews.write(root, all);
     }
 
     private static void text(
@@ -1296,9 +1572,15 @@ public class CaliberService {
         for (DatasetEntity d : datasets.findByGroupId(groupId)) byId.put(d.getId(), d);
         Map<String, CaliberValues> updated = new LinkedHashMap<>();
         List<ExternalRefreshTarget> pendingExternal = new ArrayList<>();
-        for (CaliberCompiler.Compiled compiled : s.compiled().values()) {
-            CaliberList list = compiled.list();
+        for (Map.Entry<String, CaliberCompiler.Compiled> entry : s.compiled().entrySet()) {
+            CaliberList list = entry.getValue().list();
             if (list == null) continue;
+            // spec163 A3: time, detail and region columns are not profiled.
+            Set<String> profiled =
+                    DimensionProbe.profiled(
+                            list,
+                            DimensionDictionary.read(s.root(), entry.getKey()),
+                            modelColumnNames(s.root(), list.model()));
             DatasetEntity dataset = byId.get(s.datasetByModel().get(list.model()));
             if (dataset == null) continue;
             CaliberValues cached =
@@ -1310,7 +1592,7 @@ public class CaliberService {
                             ? new TreeMap<>(cached.columns())
                             : new TreeMap<>();
             Set<String> missing = new LinkedHashSet<>();
-            for (String column : referencedColumns(list))
+            for (String column : profiled)
                 if (!known.containsKey(column.toLowerCase(Locale.ROOT))) missing.add(column);
             CaliberList.Time time = list.scenario().time();
             DatasetService.TimeWindow window =
@@ -1516,6 +1798,76 @@ public class CaliberService {
         list.scenario().scope().forEach(d -> columns.add(d.column()));
         for (CaliberList.Caliber c : list.calibers()) columns.addAll(c.where().keySet());
         return columns;
+    }
+
+    /**
+     * spec163 A3: the profiled values of a model's table recorded in the draft workspace (lower-case
+     * column to values; a column over the limit or unread maps to null). Empty when the table was
+     * never profiled or only a sample is known.
+     */
+    static Map<String, List<String>> profile(Path draftRoot, String model) {
+        String dataset = datasetMapping(draftRoot).get(model);
+        CaliberValues values = dataset == null ? null : readValues(draftRoot).get(dataset);
+        if (values == null || values.columns() == null || "sample".equals(values.kind()))
+            return Map.of();
+        return usableValues(values.columns());
+    }
+
+    /**
+     * spec163 A3: forgets the recorded values of a list's table so the next visit of the caliber
+     * page profiles them again (latest 7 days). Requires MANAGE.
+     */
+    public void reprofile(String userId, String groupId, String listPath) {
+        groups.getGroup(userId, groupId);
+        workspace.withWorkspaceLock(
+                groupId,
+                () -> {
+                    groups.getGroup(userId, groupId);
+                    Path root = workspace.workspaceRoot(groupId);
+                    Path file = root.resolve(listPath == null ? "" : listPath).normalize();
+                    if (listPath == null
+                            || !listPath.matches("calibers/[a-z0-9_-]{1,64}\\.yml")
+                            || !Files.isRegularFile(file))
+                        throw new DatasetException("口径清单不存在：" + listPath, 404);
+                    CaliberList.Parsed parsed;
+                    try {
+                        parsed =
+                                CaliberList.parse(
+                                        listPath, Files.readString(file, StandardCharsets.UTF_8));
+                    } catch (IOException e) {
+                        throw new DatasetException("读取口径清单失败：" + e.getMessage(), e);
+                    }
+                    if (!parsed.ok()) throw new DatasetException("口径清单有错误，先修正再探查", 400);
+                    String dataset = datasetMapping(root).get(parsed.list().model());
+                    Map<String, CaliberValues> all = new TreeMap<>(readValues(root));
+                    if (dataset != null && all.remove(dataset) != null) writeValues(root, all);
+                    return null;
+                });
+    }
+
+    /**
+     * spec163 A4: the (child, parent) value pairs of a list's table over its recent window, read
+     * by the platform. Null when there is no table, it cannot be read or has too many pairs. The
+     * caller runs on a blocking scheduler.
+     */
+    Map<String, Set<String>> valuePairs(
+            String groupId, CaliberList list, String child, String parent) {
+        if (datasets == null || datasetService == null) return null;
+        Path root = workspace.workspaceRoot(groupId);
+        String datasetId = datasetMapping(root).get(list.model());
+        if (datasetId == null) return null;
+        DatasetEntity dataset =
+                datasets.findByGroupId(groupId).stream()
+                        .filter(d -> datasetId.equals(d.getId()))
+                        .findFirst()
+                        .orElse(null);
+        if (dataset == null) return null;
+        CaliberList.Time time = list.scenario().time();
+        DatasetService.TimeWindow window =
+                time == null
+                        ? null
+                        : new DatasetService.TimeWindow(time.column(), time.grain(), time.format());
+        return datasetService.distinctPairs(dataset, child, parent, VALUE_LIMIT * 4, window);
     }
 
     private static Map<String, CaliberValues> readValues(Path root) {

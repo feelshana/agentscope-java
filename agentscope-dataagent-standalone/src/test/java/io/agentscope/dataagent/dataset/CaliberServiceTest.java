@@ -581,14 +581,14 @@ class CaliberServiceTest {
                                 "20261130",
                                 new DatasetService.TimeWindow("period_id", "day", "yyyymmdd"),
                                 "VARCHAR"))
-                .isEqualTo("`period_id` = '20261130'");
+                .isEqualTo("`period_id` >= '20261124'");
         assertThat(
                         DatasetService.buildTimeWindowPredicate(
                                 "\"dt\"",
                                 "2026-11-30 00:00:00",
                                 new DatasetService.TimeWindow("dt", "day", "date"),
                                 "DATE"))
-                .isEqualTo("\"dt\" >= '2026-11-30'");
+                .isEqualTo("\"dt\" >= '2026-11-24'");
         assertThat(
                         DatasetService.buildTimeWindowPredicate(
                                 "`period_id`",
