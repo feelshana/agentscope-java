@@ -268,6 +268,7 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                 }
                             }
                             CaliberQueryGate.DefaultPeriod defaultPeriod = null;
+                            List<String> scopeNotes = List.of();
                             if ("query_cube".equals(tool)) {
                                 // Wren's time range end is exclusive.
                                 String emptyRange = CubeTimeRangeCheck.check(args);
@@ -284,6 +285,7 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                     throw new DatasetException(prepared.refusal(), 400);
                                 args = prepared.args();
                                 defaultPeriod = prepared.defaultPeriod();
+                                scopeNotes = prepared.notes();
                             }
                             // Analysis scripts need the whole result, so the row limit is not
                             // left to the model's guess.
@@ -312,7 +314,7 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                     var cached = successfulQueries.get(cacheKey);
                                     if (emptyQueries.contains(cacheKey))
                                         pendingCheck = new QueryCheck(version, tool, args, null);
-                                    return queryResponse(cached, defaultPeriod);
+                                    return queryResponse(cached, defaultPeriod, scopeNotes);
                                 }
                                 long started = System.nanoTime();
                                 var result =
@@ -433,7 +435,7 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                     }
                                     var executed = new SuccessfulQuery(receipt, payload);
                                     successfulQueries.put(cacheKey, executed);
-                                    return queryResponse(executed, defaultPeriod);
+                                    return queryResponse(executed, defaultPeriod, scopeNotes);
                                 }
                                 return McpSchema.CallToolResult.builder()
                                         .content(List.of(new McpSchema.TextContent(payload)))
@@ -445,10 +447,14 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
     }
 
     private static McpSchema.CallToolResult queryResponse(
-            SuccessfulQuery query, CaliberQueryGate.DefaultPeriod defaultPeriod)
+            SuccessfulQuery query,
+            CaliberQueryGate.DefaultPeriod defaultPeriod,
+            List<String> scopeNotes)
             throws JsonProcessingException {
         Map<String, Object> receipt = query.receipt();
         String payload = query.payload();
+        if (scopeNotes != null && !scopeNotes.isEmpty())
+            payload += "\n\n**取值说明（平台）：** " + String.join("", scopeNotes);
         if (defaultPeriod != null) {
             // The same rows can satisfy an implicit or explicit period within this turn.
             receipt = new LinkedHashMap<>(receipt);

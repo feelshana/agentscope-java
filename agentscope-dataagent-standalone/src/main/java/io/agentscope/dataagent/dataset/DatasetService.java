@@ -953,7 +953,7 @@ public class DatasetService implements DatasetContextProvider {
      */
     public record TimeWindow(String column, String grain, String format) {}
 
-    /** spec163 A3: days of a daily table read when profiling its dimension values. */
+    /** Daily tables are profiled on one day: the day before yesterday, or up to this many days older. */
     static final int PROFILE_DAYS = 7;
 
     private static final java.time.format.DateTimeFormatter FMT_YYYYMM =
@@ -998,7 +998,33 @@ public class DatasetService implements DatasetContextProvider {
     }
 
     /** Whether the returned distinct values were limited to the latest period. */
-    record DistinctValues(Map<String, List<String>> columns, boolean recent) {}
+    /** {@code day}: the one day (or month) read, as the time column stores it; null when unknown. */
+    record DistinctValues(
+            Map<String, List<String>> columns,
+            boolean recent,
+            Map<String, String> failures,
+            String day) {
+        DistinctValues(Map<String, List<String>> columns, boolean recent) {
+            this(columns, recent, Map.of(), null);
+        }
+
+        DistinctValues(
+                Map<String, List<String>> columns, boolean recent, Map<String, String> failures) {
+            this(columns, recent, failures, null);
+        }
+    }
+
+    /** spec164: one person-triggered read takes at most this long. */
+    static final int SAMPLE_TIMEOUT_SECONDS = 120;
+
+    /** The day or month a single-period predicate reads, e.g. {@code 20261211}. */
+    static String dayOf(String predicate) {
+        if (predicate == null) return null;
+        java.util.regex.Matcher m =
+                java.util.regex.Pattern.compile("(\\d{4}-\\d{2}-\\d{2}|\\d{8}|\\d{6})")
+                        .matcher(predicate);
+        return m.find() ? m.group(1) : null;
+    }
 
     DistinctValues readDistinctValues(
             DatasetEntity entity,
@@ -1013,17 +1039,20 @@ public class DatasetService implements DatasetContextProvider {
             if (c.name() != null) schemaByCol.put(c.name().toLowerCase(java.util.Locale.ROOT), c);
         }
         java.util.List<String> validColumns = new java.util.ArrayList<>();
+        java.util.Map<String, String> failures = new java.util.TreeMap<>();
         for (String column : columns) {
             if (column == null) continue;
             String key = column.toLowerCase(java.util.Locale.ROOT);
             if (!column.matches("[A-Za-z0-9_]{1,128}") || !schemaByCol.containsKey(key)) {
+                // Otherwise the page would read a silent null as "too many values".
                 out.put(key, null);
+                failures.put(key, "数据集的字段信息里没有这一列，先在数据集中刷新字段后再重新采样");
             } else if (!out.containsKey(key)) {
                 out.put(key, null);
                 validColumns.add(column);
             }
         }
-        if (validColumns.isEmpty()) return new DistinctValues(out, false);
+        if (validColumns.isEmpty()) return new DistinctValues(out, false, failures);
         ExternalDataSourceEntity ext =
                 "datasource".equals(entity.getOrigin()) ? resolveExternal(entity) : null;
         String quote = ext != null && "postgresql".equalsIgnoreCase(ext.getKind()) ? "\"" : "`";
@@ -1045,7 +1074,7 @@ public class DatasetService implements DatasetContextProvider {
                                 + " IS NOT NULL LIMIT "
                                 + (limit + 1);
                 try (java.sql.Statement st = c.createStatement()) {
-                    st.setQueryTimeout(30);
+                    st.setQueryTimeout(SAMPLE_TIMEOUT_SECONDS);
                     java.util.List<String> values = new java.util.ArrayList<>();
                     try (java.sql.ResultSet rs = st.executeQuery(sql)) {
                         while (rs.next()) values.add(rs.getString(1));
@@ -1058,9 +1087,10 @@ public class DatasetService implements DatasetContextProvider {
                             column,
                             e.getMessage());
                     out.put(key, null);
+                    failures.put(key, readFailure(e, timePredicate == null));
                 }
             }
-            return new DistinctValues(out, timePredicate != null);
+            return new DistinctValues(out, timePredicate != null, failures, dayOf(timePredicate));
         } catch (java.sql.SQLException | RuntimeException e) {
             log.warn(
                     "Connection for distinct values of {} unavailable: {}",
@@ -1071,67 +1101,119 @@ public class DatasetService implements DatasetContextProvider {
     }
 
     /**
-     * spec163 A4: the distinct (child, parent) value pairs of two columns over the same recent
-     * window as profiling, so a parent value can be proposed for each child value. Returns null
-     * when a column is unknown, there are more than {@code limit} pairs, or the table cannot be
-     * read.
+     * 2026-12-12: why a column could not be profiled, shown on the dimensions page instead of
+     * leaving it as "not sampled" forever.
      */
-    public java.util.Map<String, java.util.Set<String>> distinctPairs(
-            DatasetEntity entity, String child, String parent, int limit, TimeWindow timeWindow) {
-        if (entity == null || child == null || parent == null || limit < 1) return null;
-        if (!child.matches("[A-Za-z0-9_]{1,128}") || !parent.matches("[A-Za-z0-9_]{1,128}"))
-            return null;
+    static String readFailure(Exception e, boolean wholeTable) {
+        String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+        if (message.length() > 120) message = message.substring(0, 120) + "…";
+        boolean timeout =
+                e instanceof java.sql.SQLTimeoutException
+                        || message.toLowerCase(java.util.Locale.ROOT).contains("timeout")
+                        || message.contains("超时");
+        String scope = wholeTable ? "（未读到采样日期，按全表读取）" : "（单日采样）";
+        return (timeout ? "读取超时" : "读取失败") + scope + "：" + message;
+    }
+
+    /**
+     * spec164: the distinct value combinations of a hierarchy's columns (upper level first) on
+     * the same single day as value sampling. Null when a column is unknown, there are more than
+     * {@code limit} combinations, or the table cannot be read.
+     */
+    public Combos distinctCombos(
+            DatasetEntity entity, List<String> columns, int limit, TimeWindow timeWindow) {
+        return distinctCombos(entity, columns, Map.of(), limit, timeWindow);
+    }
+
+    /**
+     * spec164: the combinations under {@code where} (column → allowed values, e.g. the default
+     * caliber's conditions), so combinations seen only under other calibers are left out.
+     */
+    public Combos distinctCombos(
+            DatasetEntity entity,
+            List<String> columns,
+            Map<String, List<String>> where,
+            int limit,
+            TimeWindow timeWindow) {
+        if (entity == null || columns == null || columns.size() < 2 || limit < 1) return null;
         java.util.Map<String, ColumnSchema> schemaByCol = new java.util.HashMap<>();
         for (ColumnSchema c : readColumns(entity))
             if (c.name() != null) schemaByCol.put(c.name().toLowerCase(java.util.Locale.ROOT), c);
-        if (!schemaByCol.containsKey(child.toLowerCase(java.util.Locale.ROOT))
-                || !schemaByCol.containsKey(parent.toLowerCase(java.util.Locale.ROOT))) return null;
+        for (String column : columns)
+            if (column == null
+                    || !column.matches("[A-Za-z0-9_]{1,128}")
+                    || !schemaByCol.containsKey(column.toLowerCase(java.util.Locale.ROOT)))
+                return null;
+        Map<String, List<String>> conditions = where == null ? Map.of() : where;
+        for (String column : conditions.keySet())
+            if (column == null
+                    || !column.matches("[A-Za-z0-9_]{1,128}")
+                    || !schemaByCol.containsKey(column.toLowerCase(java.util.Locale.ROOT)))
+                return null;
         ExternalDataSourceEntity ext =
                 "datasource".equals(entity.getOrigin()) ? resolveExternal(entity) : null;
         String quote = ext != null && "postgresql".equalsIgnoreCase(ext.getKind()) ? "\"" : "`";
         String table = qualifiedTable(entity);
-        String a = quote + child + quote;
-        String b = quote + parent + quote;
+        List<String> quoted = columns.stream().map(c -> quote + c + quote).toList();
+        List<String> filters = new ArrayList<>();
+        List<String> params = new ArrayList<>();
+        conditions.forEach(
+                (column, values) -> {
+                    if (values == null || values.isEmpty()) return;
+                    filters.add(
+                            quote
+                                    + column
+                                    + quote
+                                    + " IN ("
+                                    + String.join(
+                                            ", ", java.util.Collections.nCopies(values.size(), "?"))
+                                    + ")");
+                    params.addAll(values);
+                });
         try (java.sql.Connection c = openFor(entity)) {
             String timePredicate =
                     resolveTimeWindowPredicate(c, table, quote, timeWindow, schemaByCol);
             String sql =
                     "SELECT DISTINCT "
-                            + a
-                            + ", "
-                            + b
+                            + String.join(", ", quoted)
                             + " FROM "
                             + table
                             + " WHERE "
                             + (timePredicate != null ? timePredicate + " AND " : "")
-                            + a
-                            + " IS NOT NULL AND "
-                            + b
-                            + " IS NOT NULL LIMIT "
+                            + String.join(
+                                    " AND ",
+                                    java.util.stream.Stream.concat(
+                                                    quoted.stream().map(q -> q + " IS NOT NULL"),
+                                                    filters.stream())
+                                            .toList())
+                            + " LIMIT "
                             + (limit + 1);
-            java.util.Map<String, java.util.Set<String>> out = new java.util.TreeMap<>();
-            int rows = 0;
-            try (java.sql.Statement st = c.createStatement()) {
-                st.setQueryTimeout(30);
-                try (java.sql.ResultSet rs = st.executeQuery(sql)) {
+            List<List<String>> rows = new ArrayList<>();
+            try (java.sql.PreparedStatement st = c.prepareStatement(sql)) {
+                st.setQueryTimeout(SAMPLE_TIMEOUT_SECONDS);
+                for (int k = 0; k < params.size(); k++) st.setString(k + 1, params.get(k));
+                try (java.sql.ResultSet rs = st.executeQuery()) {
                     while (rs.next()) {
-                        if (++rows > limit) return null;
-                        out.computeIfAbsent(rs.getString(1), k -> new java.util.TreeSet<>())
-                                .add(rs.getString(2));
+                        if (rows.size() >= limit) return null;
+                        List<String> row = new ArrayList<>();
+                        for (int k = 1; k <= columns.size(); k++) row.add(rs.getString(k));
+                        rows.add(row);
                     }
                 }
             }
-            return out;
+            return new Combos(rows, dayOf(timePredicate));
         } catch (java.sql.SQLException | RuntimeException e) {
             log.warn(
-                    "Value pairs of {}.{}/{} unavailable: {}",
+                    "Value combinations of {}.{} unavailable: {}",
                     entity.getTableName(),
-                    child,
-                    parent,
+                    columns,
                     e.getMessage());
             return null;
         }
     }
+
+    /** Rows of a hierarchy's value combinations and the day they were read on. */
+    public record Combos(List<List<String>> rows, String day) {}
 
     private String resolveTimeWindowPredicate(
             java.sql.Connection c,
@@ -1146,6 +1228,10 @@ public class DatasetService implements DatasetContextProvider {
                 schemaByCol.get(timeWindow.column().toLowerCase(java.util.Locale.ROOT));
         if (colSchema == null) return null;
         String timeCol = quote + timeWindow.column() + quote;
+        // Daily tables: read one day, the day before yesterday, found by cheap single-day probes
+        // instead of MAX() over a large table.
+        String day = probeRecentDay(c, table, timeCol, timeWindow, colSchema.sqlType());
+        if (day != null) return day;
         String maxSql =
                 "SELECT MAX(" + timeCol + ") FROM " + table + " WHERE " + timeCol + " IS NOT NULL";
         String maxValue = null;
@@ -1155,19 +1241,89 @@ public class DatasetService implements DatasetContextProvider {
                 if (rs.next()) maxValue = rs.getString(1);
             }
         } catch (java.sql.SQLException | RuntimeException e) {
-            log.debug(
+            log.warn(
                     "Time window MAX({}) unavailable on {}: {}",
                     timeWindow.column(),
                     table,
                     e.getMessage());
             return null;
         }
-        return buildTimeWindowPredicate(timeCol, maxValue, timeWindow, colSchema.sqlType());
+        String predicate =
+                buildTimeWindowPredicate(timeCol, maxValue, timeWindow, colSchema.sqlType());
+        if (predicate == null)
+            log.warn(
+                    "Time window on {} skipped: MAX({}) = '{}' does not match format {}",
+                    table,
+                    timeWindow.column(),
+                    maxValue,
+                    timeWindow.format());
+        return predicate;
+    }
+
+    /** Days tried for daily tables, newest first: the day before yesterday, then older ones. */
+    static java.util.List<java.time.LocalDate> profileDays(java.time.LocalDate today) {
+        java.util.List<java.time.LocalDate> days = new java.util.ArrayList<>();
+        for (int back = 2; back < 2 + PROFILE_DAYS; back++) days.add(today.minusDays(back));
+        return days;
+    }
+
+    /** {@code col = <day>} for a daily window, quoted unless the column is numeric. */
+    static String dayPredicate(
+            String quotedTimeCol, java.time.LocalDate day, TimeWindow timeWindow, String sqlType) {
+        if (timeWindow == null || timeWindow.format() == null) return null;
+        String format = timeWindow.format().toLowerCase(java.util.Locale.ROOT);
+        if ("date".equals(format))
+            // A range, so DATETIME columns match too.
+            return quotedTimeCol
+                    + " >= '"
+                    + day
+                    + "' AND "
+                    + quotedTimeCol
+                    + " < '"
+                    + day.plusDays(1)
+                    + "'";
+        String value = "yyyymmdd".equals(format) ? day.format(FMT_YYYYMMDD) : null;
+        if (value == null) return null;
+        boolean numeric =
+                sqlType != null
+                        && sqlType.toUpperCase(java.util.Locale.ROOT)
+                                .matches(".*(INT|DECIMAL|NUMERIC|NUMBER).*")
+                        && value.matches("\\d+");
+        return quotedTimeCol + " = " + (numeric ? value : "'" + value + "'");
+    }
+
+    private String probeRecentDay(
+            java.sql.Connection c,
+            String table,
+            String timeCol,
+            TimeWindow timeWindow,
+            String sqlType) {
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
+        for (java.time.LocalDate day : profileDays(today)) {
+            String predicate = dayPredicate(timeCol, day, timeWindow, sqlType);
+            if (predicate == null) return null;
+            try (java.sql.Statement st = c.createStatement()) {
+                st.setQueryTimeout(15);
+                try (java.sql.ResultSet rs =
+                        st.executeQuery(
+                                "SELECT 1 FROM " + table + " WHERE " + predicate + " LIMIT 1")) {
+                    if (rs.next()) return predicate;
+                }
+            } catch (java.sql.SQLException | RuntimeException e) {
+                log.warn("Profile day {} on {} unavailable: {}", day, table, e.getMessage());
+                return null;
+            }
+        }
+        log.warn(
+                "No data on {} in the {} days before yesterday; falling back to MAX",
+                table,
+                PROFILE_DAYS);
+        return null;
     }
 
     /**
      * Restricts a distinct-value read to the latest period only: {@code yyyymm} and {@code
-     * yyyymmdd} columns equal the newest value, {@code date} columns start at its date. Caliber
+     * yyyymmdd} columns equal the newest value, {@code date} columns cover its day. Caliber
      * scope values are the same in every period, so one period is enough. Null when the newest
      * value does not match the format.
      */
@@ -1186,20 +1342,20 @@ public class DatasetService implements DatasetContextProvider {
                 }
                 case "yyyymmdd" -> {
                     if (!raw.matches("\\d{8}")) return null;
-                    // spec163 A3: daily tables are profiled over their latest 7 days.
-                    bound =
-                            java.time.LocalDate.parse(raw, FMT_YYYYMMDD)
-                                    .minusDays(PROFILE_DAYS - 1)
-                                    .format(FMT_YYYYMMDD);
-                    op = " >= ";
+                    // spec164: daily tables are sampled on one day only.
+                    bound = java.time.LocalDate.parse(raw, FMT_YYYYMMDD).format(FMT_YYYYMMDD);
                 }
                 case "date" -> {
                     String datePart = raw.length() >= 10 ? raw.substring(0, 10) : raw;
-                    bound =
-                            java.time.LocalDate.parse(datePart)
-                                    .minusDays(PROFILE_DAYS - 1)
-                                    .toString();
-                    op = " >= ";
+                    java.time.LocalDate day = java.time.LocalDate.parse(datePart);
+                    return quotedTimeCol
+                            + " >= '"
+                            + day
+                            + "' AND "
+                            + quotedTimeCol
+                            + " < '"
+                            + day.plusDays(1)
+                            + "'";
                 }
                 default -> {
                     return null;

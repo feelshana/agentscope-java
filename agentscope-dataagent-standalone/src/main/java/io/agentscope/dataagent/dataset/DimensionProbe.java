@@ -120,7 +120,7 @@ public final class DimensionProbe {
                     + value
                     + "」（"
                     + where
-                    + "）最近 7 天的数据中没有"
+                    + "）采样数据中没有"
                     + (near.isEmpty() ? "" : "，可能对应：" + String.join("、", near));
         }
     }

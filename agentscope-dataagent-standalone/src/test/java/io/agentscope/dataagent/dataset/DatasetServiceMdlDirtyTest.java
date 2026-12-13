@@ -490,4 +490,18 @@ class DatasetServiceMdlDirtyTest {
         service.refreshSample("owner", "t1");
         assertEquals(2, g.getModelingRevision());
     }
+
+    @Test
+    void profilingTellsWhyAColumnMissingFromTheSchemaIsUnread() {
+        DatasetEntity d = new DatasetEntity();
+        d.setId("d1");
+        d.setTableName("ds_t");
+        d.setColumnSchemaJson("[{\"name\":\"period_id\",\"sqlType\":\"VARCHAR\"}]");
+        DatasetService.DistinctValues read =
+                service.readDistinctValues(d, List.of("channel_id_1"), 500, null);
+        org.assertj.core.api.Assertions.assertThat(read.columns())
+                .containsEntry("channel_id_1", null);
+        org.assertj.core.api.Assertions.assertThat(read.failures().get("channel_id_1"))
+                .contains("字段信息里没有这一列");
+    }
 }

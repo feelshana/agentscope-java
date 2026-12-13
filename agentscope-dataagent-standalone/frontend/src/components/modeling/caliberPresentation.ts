@@ -1,4 +1,4 @@
-import type { CaliberColumn, CaliberKey, CaliberMeasure, CaliberRoute, CaliberRow, CaliberRowChange, CaliberRowEdit, CaliberScope, CaliberTable, CaliberValueIssue, DimensionColumn, DimensionColumnSetting } from '../../api/calibers';
+import type { CaliberColumn, CaliberKey, CaliberMeasure, CaliberRoute, CaliberRow, CaliberRowChange, CaliberRowEdit, CaliberScope, CaliberTable, CaliberValueIssue, DimensionChain, DimensionColumn, DimensionColumnSetting } from '../../api/calibers';
 
 const SOURCE: Record<string, string> = { document: '文档', chat: '对话', edit: '手工编辑' };
 const VALUE_SCOPES: Record<CaliberValueIssue['kind'], string> = {
@@ -530,23 +530,37 @@ export function toDimensionSettings(columns: DimensionColumn[]): DimensionColumn
     column: c.column, role: c.role, label: c.label || null, words: c.words,
     total: c.role === 'scope' ? c.total : null, defaultValue: c.role === 'scope' ? c.defaultValue : null,
     parent: c.role === 'scope' ? c.parent : null, probe: c.probe,
-    // Without a parent column the values' parent values go too, so clearing the parent saves cleanly.
-    values: c.values.map(v => ({ ...v, parent: c.role === 'scope' && c.parent ? v.parent : null }))
-      .filter(v => v.aliases.length || v.description || v.parent || v.hidden || v.keep)
-      .map(v => ({ value: v.value, aliases: v.aliases, description: v.description, parent: v.parent, hidden: v.hidden, keep: v.keep })),
+    // spec164: upper values come from the hierarchy combinations, so none are saved per value.
+    values: c.values.filter(v => v.aliases.length || v.description || v.hidden || v.keep)
+      .map(v => ({ value: v.value, aliases: v.aliases, description: v.description, parent: null, hidden: v.hidden, keep: v.keep })),
   }));
 }
 
-/** spec163 A4: fills the parent values read from data into values that have none; a person's choice stays. */
-export function withParents(column: DimensionColumn, parents: Record<string, string>): { column: DimensionColumn; filled: number } {
-  let filled = 0;
-  const values = column.values.map(v => {
-    const parent = parents[v.value];
-    if (v.parent || !parent || v.total) return v;
-    filled++;
-    return { ...v, parent };
-  });
-  return { column: { ...column, values }, filled };
+/** spec164: one node of a hierarchy tree: a value, its marks and the values under it. */
+export interface ChainNode { value: string; marks: string[]; children: ChainNode[] }
+
+/**
+ * spec164: the combinations of a hierarchy as a tree. A row's detail values form a path; the path stops at the
+ * first summary value (a row whose lower levels are summary values belongs to its upper path).
+ */
+export function chainTree(chain: DimensionChain, totals: (string | null)[]): ChainNode[] {
+  const roots: ChainNode[] = [];
+  const mark = (v: string) => [
+    ...(chain.crossLevel.includes(v) ? ['跨层同名，按最高一级'] : []),
+    ...(chain.sameNameOnly.includes(v) ? ['只有同名下级，查数和归因到此为止'] : []),
+    ...(chain.multiParent.includes(v) ? ['有多个上级，分别列出'] : []),
+  ];
+  for (const row of chain.rows) {
+    let level = roots;
+    for (let i = 0; i < row.length; i++) {
+      const v = row[i];
+      if (v === totals[i]) break;
+      let node = level.find(n => n.value === v);
+      if (!node) { node = { value: v, marks: mark(v), children: [] }; level.push(node); }
+      level = node.children;
+    }
+  }
+  return roots;
 }
 
 /** spec163 A4: the columns a caliber's conditions may use — condition columns and those already used. */

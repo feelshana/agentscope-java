@@ -458,7 +458,8 @@ public final class CaliberAssessment {
                    + " state，不要换算、相加、平均，也不要自己判断是否达标；按 main_group"
                    + " 归组，每个主指标后紧跟它的全部扣分项，只谈某一项或未达标项时也列出同组的主指标和扣分项；state"
                    + " 为平台无数据时注明该指标数据不来源于平台、完成情况需业务另行提供，目标照引 target_text；present_periods 少于"
-                   + " window_periods 时注明已到几期、截至 last_period。本指标给不出的计算（如还差多少才能达标）如实说明不支持。";
+                   + " window_periods 时注明已到几期、截至"
+                   + " last_period。本指标给不出的计算（如还差多少才能达标）如实说明不支持；原因与建议可依据同组指标和逐期走势分析，写明是推断、需业务验证。";
     }
 
     private static Map<String, Object> member(

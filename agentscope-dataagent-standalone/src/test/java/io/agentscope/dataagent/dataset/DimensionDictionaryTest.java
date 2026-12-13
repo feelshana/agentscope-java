@@ -14,60 +14,163 @@ import org.junit.jupiter.api.io.TempDir;
 
 /** spec163 A3: value dictionary, query completion, probe classification and publish checks. */
 class DimensionDictionaryTest {
+    private static final String PAY_LIST =
+            """
+            model: vip_d
+            name: vip
+            scenario:
+              subject: 会员
+              measures:
+                - {column: cnt, name: members}
+              scope:
+                - {column: pay1, name: pay1_dim, total: 全部, default: 全部}
+                - {column: pay2, name: pay2_dim, total: 全部, default: 全部}
+                - {column: pay3, name: pay3_dim, total: 全部, default: 全部}
+                - {column: channel, name: channel_dim, total: 全部, default: 全部}
+            calibers:
+              - name: 会员
+                where: {vip: 全部}
+            """;
+
+    /** The sampled member table's shape: a total at each level, 赠送 on two levels, same-name children. */
+    private static final String PAY_DICT =
+            """
+            columns:
+              pay2: {parent: pay1}
+              pay3: {parent: pay2}
+            chains:
+              - columns: [pay1, pay2, pay3]
+                day: '20261211'
+                rows:
+                  - [全部, 全部, 全部]
+                  - [话费支付, 全部, 全部]
+                  - [话费支付, 话费直充, 全部]
+                  - [话费支付, 话费直充, 权益平台直充]
+                  - [话费支付, 话费直充, 公网MDN直充]
+                  - [三方支付, 全部, 全部]
+                  - [三方支付, 赠送, 全部]
+                  - [赠送, 全部, 全部]
+                  - [话费, 全部, 全部]
+                  - [话费, 话费, 全部]
+                  - [话费, 话费, 话费]
+            """;
+
     @Test
-    void parentValuesComeFromTheOneParentEachValueAppearsWithInRecentData() {
-        var child =
-                new DimensionDictionaryService.ColumnSetting(
-                        "channel_level2",
-                        DimensionDictionaryService.ROLE_SCOPE,
-                        null,
-                        List.of(),
-                        "全部",
-                        "全部",
-                        "channel_level1",
-                        null,
-                        List.of(
-                                // A person's choice is kept.
-                                new DimensionDictionaryService.ValueSetting(
-                                        "公共池", List.of("自然池"), null, "人工上级", false, false)));
-        var parent =
-                new DimensionDictionaryService.ColumnSetting(
-                        "channel_level1",
-                        DimensionDictionaryService.ROLE_SCOPE,
-                        null,
-                        List.of(),
-                        "全部",
-                        "全部",
-                        null,
-                        null,
-                        List.of());
-        Map<String, java.util.Set<String>> pairs =
-                Map.of(
-                        "全部", java.util.Set.of("全部", "合作导流类"),
-                        "外部导流", java.util.Set.of("合作导流类", "全部"),
-                        "公共池", java.util.Set.of("公共池"),
-                        "复合型渠道", java.util.Set.of("线下酬金类", "运营类"));
+    void chainsRoundTripAndComeFromUpperColumns() {
+        DimensionDictionary dict = DimensionDictionary.parse(PAY_DICT).dictionary();
+        assertThat(dict.chains()).hasSize(1);
+        assertThat(dict.chainOf("PAY3").columns()).containsExactly("pay1", "pay2", "pay3");
+        assertThat(dict.chainOf("channel")).isNull();
+        assertThat(DimensionDictionary.parse(dict.toYaml()).dictionary()).isEqualTo(dict);
+        assertThat(DimensionDictionary.parse("chains: [{columns: [a], rows: []}]").errors())
+                .anyMatch(e -> e.contains("至少两列"));
 
-        var out =
-                DimensionDictionaryService.withInferredParents(
-                        List.of(child, parent),
-                        (c, p) -> c.equals("channel_level2") ? pairs : null);
-
-        Map<String, String> parents = new java.util.TreeMap<>();
-        out.get(0).values().forEach(v -> parents.put(v.value(), v.parent()));
-        // The summary value gets none, an ambiguous value is left to a person.
-        assertThat(parents)
-                .containsExactlyInAnyOrderEntriesOf(Map.of("外部导流", "合作导流类", "公共池", "人工上级"));
-        assertThat(out.get(0).values())
-                .filteredOn(v -> v.value().equals("公共池"))
-                .singleElement()
-                .satisfies(v -> assertThat(v.aliases()).containsExactly("自然池"));
-        assertThat(out.get(1)).isSameAs(parent);
-        // Unreadable pairs change nothing.
+        var setting =
+                (java.util.function.BiFunction<
+                                String, String, DimensionDictionaryService.ColumnSetting>)
+                        (column, parent) ->
+                                new DimensionDictionaryService.ColumnSetting(
+                                        column,
+                                        DimensionDictionaryService.ROLE_SCOPE,
+                                        null,
+                                        List.of(),
+                                        "全部",
+                                        "全部",
+                                        parent,
+                                        null,
+                                        List.of());
         assertThat(
-                        DimensionDictionaryService.withInferredParents(
-                                List.of(child, parent), (c, p) -> null))
-                .containsExactly(child, parent);
+                        DimensionDictionaryService.chainColumns(
+                                List.of(
+                                        setting.apply("pay3", "pay2"),
+                                        setting.apply("pay1", null),
+                                        setting.apply("pay2", "pay1"),
+                                        setting.apply("channel", null))))
+                .containsExactly(List.of("pay1", "pay2", "pay3"));
+    }
+
+    @Test
+    void hierarchyCombinationsAreReadUnderTheFirstCaliberAndOtherDefaults() {
+        CaliberList list =
+                CaliberList.parse(
+                                "calibers/vip.yml",
+                                PAY_LIST.replace(
+                                        "    where: {vip: 全部}",
+                                        "    where: {vip: 全部, vip2: 不限}\n"
+                                                + "  - name: 大屏\n"
+                                                + "    where: {vip: 大屏}"))
+                        .list();
+        // Other scope dimensions take their default; the hierarchy's own columns stay open.
+        assertThat(CaliberService.defaultConditions(list, List.of("pay1", "pay2", "pay3")))
+                .isEqualTo(Map.of("channel", List.of("全部"), "vip", List.of("全部")));
+    }
+
+    @Test
+    void chainShapeMarksCrossLevelSameNameAndSeveralUppers() {
+        DimensionDictionary dict = DimensionDictionary.parse(PAY_DICT).dictionary();
+        var shape =
+                DimensionDictionaryService.shape(dict.chains().get(0), List.of("全部", "全部", "全部"));
+        // 话费 → 话费 → 话费 is a same-name chain, not a value on two levels.
+        assertThat(shape.crossLevel()).containsExactly("赠送");
+        assertThat(shape.sameNameOnly()).containsExactly("话费");
+        assertThat(shape.multiParent()).isEmpty();
+    }
+
+    @Test
+    void completionPinsUpperValuesFromTheChainAndSetsLowerLevelsToTotal() {
+        CaliberList list = CaliberList.parse("calibers/vip.yml", PAY_LIST).list();
+        DimensionDictionary dict = DimensionDictionary.parse(PAY_DICT).dictionary();
+        // A level-3 value pins level 2 and level 1 to concrete values; nothing is grouped.
+        Map<String, Object> leaf =
+                CaliberQueryGate.completeScope(
+                        list,
+                        dict,
+                        args(List.of("caliber:eq:会员", "pay3_dim:eq:权益平台直充"), List.of()));
+        assertThat(CaliberList.texts(leaf.get("filters")))
+                .contains("pay2_dim:eq:话费直充", "pay1_dim:eq:话费支付", "channel_dim:eq:全部");
+        assertThat(CaliberList.texts(leaf.get("dimensions"))).isEmpty();
+        // A level-1 value: lower levels take the summary value.
+        Map<String, Object> top =
+                CaliberQueryGate.completeScope(
+                        list, dict, args(List.of("caliber:eq:会员", "pay1_dim:eq:话费支付"), List.of()));
+        assertThat(CaliberList.texts(top.get("filters")))
+                .contains("pay2_dim:eq:全部", "pay3_dim:eq:全部");
+        // Drilling: level 1 fixed, grouped by level 2 → level 3 is the summary value.
+        Map<String, Object> drill =
+                CaliberQueryGate.completeScope(
+                        list,
+                        dict,
+                        args(List.of("caliber:eq:会员", "pay1_dim:eq:话费支付"), List.of("pay2_dim")));
+        assertThat(CaliberList.texts(drill.get("filters")))
+                .contains("pay2_dim:not_in:全部", "pay3_dim:eq:全部")
+                .doesNotContain("pay1_dim:not_in:全部");
+        // A value missing from the combinations falls back to reading the upper levels grouped.
+        Map<String, Object> unknown =
+                CaliberQueryGate.completeScope(
+                        list, dict, args(List.of("caliber:eq:会员", "pay3_dim:eq:新方式"), List.of()));
+        assertThat(CaliberList.texts(unknown.get("filters")))
+                .contains("pay2_dim:not_in:全部", "pay1_dim:not_in:全部");
+        assertThat(CaliberList.texts(unknown.get("dimensions")))
+                .containsExactly("pay2_dim", "pay1_dim");
+    }
+
+    @Test
+    void aValueOnSeveralLevelsIsReadAtTheHighestUnlessItsUpperIsNamed() {
+        CaliberList list = CaliberList.parse("calibers/vip.yml", PAY_LIST).list();
+        DimensionDictionary dict = DimensionDictionary.parse(PAY_DICT).dictionary();
+        Map<String, Object> moved =
+                CaliberQueryGate.relocate(
+                        list, dict, args(List.of("caliber:eq:会员", "pay2_dim:eq:赠送"), List.of()));
+        assertThat(CaliberList.texts(moved.get("filters")))
+                .contains("pay1_dim:eq:赠送")
+                .doesNotContain("pay2_dim:eq:赠送");
+        Map<String, Object> completed = CaliberQueryGate.completeScope(list, dict, moved);
+        assertThat(CaliberList.texts(completed.get("filters")))
+                .contains("pay2_dim:eq:全部", "pay3_dim:eq:全部");
+        // 三方支付 → 赠送 stays on level 2.
+        Map<String, Object> named =
+                args(List.of("caliber:eq:会员", "pay1_dim:eq:三方支付", "pay2_dim:eq:赠送"), List.of());
+        assertThat(CaliberQueryGate.relocate(list, dict, named)).isSameAs(named);
     }
 
     @TempDir Path root;
@@ -149,12 +252,51 @@ class DimensionDictionaryTest {
     }
 
     @Test
-    void aliasInFiltersIsRefusedWithTheValue() throws Exception {
+    void anAliasInFiltersIsReadAsItsValueWithANote() throws Exception {
         published();
-        String refusal =
-                CaliberQueryGate.check(
-                        root, args(List.of("caliber:eq:咪咕视频APP", "channel_two:eq:省测"), List.of()));
-        assertThat(refusal).contains("「省测」是取值「省侧渠道」的别名").contains("channel_two:eq:省侧渠道");
+        var prepared =
+                CaliberQueryGate.prepare(
+                        root,
+                        args(List.of("caliber:eq:咪咕视频APP", "channel_two:eq:省测"), List.of()),
+                        null,
+                        (effective, gap) -> {});
+        assertThat(prepared.refusal()).isNull();
+        assertThat(CaliberList.texts(prepared.args().get("filters")))
+                .contains("channel_two:eq:省侧渠道")
+                .doesNotContain("channel_two:eq:省测");
+        assertThat(prepared.notes())
+                .singleElement()
+                .satisfies(n -> assertThat(n).contains("「省测」").contains("「省侧渠道」"));
+    }
+
+    @Test
+    void sampledValuesArePublishedListedAndChecked() {
+        CaliberList list = CaliberList.parse("calibers/vip.yml", PAY_LIST).list();
+        DimensionDictionary dict =
+                DimensionDictionary.parse(PAY_DICT)
+                        .dictionary()
+                        .withSampled("channel", List.of("全部", "省专渠道", "运营类渠道"), "20261211");
+        // Sampled values survive the file and other settings are kept.
+        DimensionDictionary read = DimensionDictionary.parse(dict.toYaml()).dictionary();
+        assertThat(read.sampled("channel")).containsExactly("全部", "省专渠道", "运营类渠道");
+        assertThat(read.column("channel").sampledOn()).isEqualTo("20261211");
+        assertThat(read.chains()).hasSize(1);
+        CaliberList.Scope channel = list.scenario().scope().get(3);
+        assertThat(CaliberCompiler.scopeValues(channel, read)).contains("省专渠道", "运营类渠道");
+        // The query index lists them without the summary value.
+        assertThat(CaliberCompiler.scopeValueLines(list, read))
+                .contains("channel_dim")
+                .contains("省专渠道、运营类渠道")
+                .doesNotContain("：全部");
+        // A value outside the sample is refused with the nearest values.
+        Map<String, Object> wrong = args(List.of("caliber:eq:会员", "channel_dim:eq:省专"), List.of());
+        assertThat(CaliberQueryGate.resolveAliases(list, read, wrong, new java.util.ArrayList<>()))
+                .isSameAs(wrong);
+        // The page's save keeps sampled values it does not carry.
+        assertThat(
+                        DimensionDictionaryService.withSampled(DimensionDictionary.EMPTY, read)
+                                .sampled("channel"))
+                .containsExactly("全部", "省专渠道", "运营类渠道");
     }
 
     @Test
@@ -248,13 +390,15 @@ class DimensionDictionaryTest {
     }
 
     @Test
-    void aLowerValueAloneFillsItsUpperValue() throws Exception {
+    void aLowerValueAloneReadsItsUpperLevelFromTheData() throws Exception {
         published();
         Map<String, Object> one =
                 prepared(args(List.of("caliber:eq:咪咕视频APP", "channel_two:eq:省侧渠道"), List.of()));
+        // The upper value is read from the data: non-summary rows, grouped by the upper level.
         assertThat(CaliberList.texts(one.get("filters")))
-                .contains("channel_one:eq:省专渠道")
+                .contains("channel_one:not_in:全部")
                 .doesNotContain("channel_one:eq:全部");
+        assertThat(CaliberList.texts(one.get("dimensions"))).contains("channel_one");
         // Two lower values with different upper values pin the upper one to its non-summary rows.
         Map<String, Object> two =
                 prepared(
@@ -325,9 +469,26 @@ class DimensionDictionaryTest {
                         list,
                         dict,
                         args(List.of("caliber:eq:会员", "pay3_dim:eq:权益平台直充"), List.of()));
+        // Upper levels come from the data, not from parent settings: non-summary rows, grouped.
         assertThat(CaliberList.texts(filtered.get("filters")))
-                .contains("pay2_dim:eq:话费直充", "pay1_dim:eq:话费支付")
+                .contains("pay3_dim:eq:权益平台直充", "pay2_dim:not_in:全部", "pay1_dim:not_in:全部")
                 .doesNotContain("pay1_dim:eq:全部", "pay2_dim:eq:全部");
+        assertThat(CaliberList.texts(filtered.get("dimensions")))
+                .containsExactly("pay2_dim", "pay1_dim");
+        // A value under two parents (赠送), with no parent value set: still two labelled rows.
+        Map<String, Object> twoParents =
+                CaliberQueryGate.completeScope(
+                        list, dict, args(List.of("caliber:eq:会员", "pay2_dim:eq:赠送"), List.of()));
+        assertThat(CaliberList.texts(twoParents.get("filters")))
+                .contains("pay1_dim:not_in:全部", "pay3_dim:eq:全部");
+        assertThat(CaliberList.texts(twoParents.get("dimensions"))).containsExactly("pay1_dim");
+        // Asking for a level's summary keeps the defaults of the others.
+        Map<String, Object> summary =
+                CaliberQueryGate.completeScope(
+                        list, dict, args(List.of("caliber:eq:会员", "pay2_dim:eq:全部"), List.of()));
+        assertThat(CaliberList.texts(summary.get("filters")))
+                .contains("pay1_dim:eq:全部", "pay3_dim:eq:全部");
+        assertThat(CaliberList.texts(summary.get("dimensions"))).isEmpty();
         Map<String, Object> grouped =
                 CaliberQueryGate.completeScope(
                         list, dict, args(List.of("caliber:eq:会员"), List.of("pay3_dim")));
@@ -431,6 +592,63 @@ class DimensionDictionaryTest {
     }
 
     @Test
+    void pageViewTellsFailedAndTooManyReadsFromNotYetRead() throws Exception {
+        published();
+        write(".platform/datasets.json", "{\"ds1\": \"active_d\"}");
+        write(
+                ".platform/caliber-values.json",
+                """
+                {"ds1": {"stamp": "1@x", "kind": "recent", "checkedAtMs": 1,
+                  "columns": {"channel_level1": ["全部", "省专渠道"], "channel_level2": null,
+                              "user_type": null},
+                  "failures": {"channel_level2": "读取超时（单日采样）：Query timeout"}}}
+                """);
+        CaliberList list = CaliberList.parse("calibers/active.yml", LIST).list();
+        Map<String, DimensionDictionaryService.Column> byName = new java.util.HashMap<>();
+        for (DimensionDictionaryService.Column c :
+                DimensionDictionaryService.view(
+                                root,
+                                "calibers/active.yml",
+                                list,
+                                DimensionDictionary.read(root, "calibers/active.yml"))
+                        .columns()) byName.put(c.column(), c);
+        assertThat(byName.get("channel_level1").profile()).isEqualTo("PROFILED");
+        assertThat(byName.get("channel_level2").profile()).isEqualTo("FAILED");
+        assertThat(byName.get("channel_level2").skipReason()).contains("读取超时");
+        assertThat(byName.get("user_type").profile()).isEqualTo("TOO_MANY");
+        assertThat(
+                        DatasetService.readFailure(
+                                new java.sql.SQLTimeoutException("Query timed out"), false))
+                .startsWith("读取超时（单日采样）");
+        // Daily tables are sampled on one day: the day before yesterday first, then older days.
+        assertThat(DatasetService.profileDays(java.time.LocalDate.of(2026, 12, 13)))
+                .first()
+                .isEqualTo(java.time.LocalDate.of(2026, 12, 11));
+        DatasetService.TimeWindow daily =
+                new DatasetService.TimeWindow("period_id", "day", "yyyymmdd");
+        assertThat(
+                        DatasetService.dayPredicate(
+                                "`period_id`",
+                                java.time.LocalDate.of(2026, 12, 11),
+                                daily,
+                                "VARCHAR"))
+                .isEqualTo("`period_id` = '20261211'");
+        assertThat(
+                        DatasetService.dayPredicate(
+                                "`period_id`", java.time.LocalDate.of(2026, 12, 11), daily, "INT"))
+                .isEqualTo("`period_id` = 20261211");
+        assertThat(
+                        DatasetService.dayPredicate(
+                                "`m`",
+                                java.time.LocalDate.of(2026, 12, 11),
+                                new DatasetService.TimeWindow("m", "month", "yyyymm"),
+                                "VARCHAR"))
+                .isNull();
+        assertThat(DatasetService.readFailure(new java.sql.SQLException("denied"), true))
+                .startsWith("读取失败（未读到采样日期，按全表读取）");
+    }
+
+    @Test
     void pageViewShowsWrittenValuesAliasesAndWhyAColumnIsNotProfiled() throws Exception {
         published();
         CaliberList list = CaliberList.parse("calibers/active.yml", LIST).list();
@@ -454,7 +672,8 @@ class DimensionDictionaryTest {
                         v -> {
                             assertThat(v.value()).isEqualTo("省侧渠道");
                             assertThat(v.aliases()).containsExactly("省测");
-                            assertThat(v.parent()).isEqualTo("省专渠道");
+                            // spec164: upper values come from hierarchy combinations.
+                            assertThat(v.parent()).isNull();
                             assertThat(v.writtenIn()).contains("已登记别名");
                         })
                 .anySatisfy(
@@ -467,8 +686,9 @@ class DimensionDictionaryTest {
                         .filter(c -> c.column().equals("province_name"))
                         .findFirst()
                         .orElseThrow();
-        assertThat(province.profile()).isEqualTo("SKIPPED");
-        assertThat(province.skipReason()).isEqualTo("地域维度");
+        // spec164: a person decides what to sample; only unused columns are not sampled.
+        assertThat(province.profile()).isEqualTo("PENDING");
+        assertThat(province.skipReason()).isNull();
         assertThat(view.columns())
                 .anyMatch(c -> c.column().equals("product") && c.scopeName() == null);
     }
@@ -517,19 +737,5 @@ class DimensionDictionaryTest {
         Path file = root.resolve(relative);
         Files.createDirectories(file.getParent());
         Files.writeString(file, content, StandardCharsets.UTF_8);
-    }
-
-    @Test
-    void inferredParentsKeepTheOneParentAndListValuesSeenWithSeveral() {
-        var found =
-                DimensionDictionaryService.inferParents(
-                        Map.of(
-                                "全部", java.util.Set.of("全部"),
-                                "公网MDN直充", java.util.Set.of("三方直充", "全部"),
-                                "赠送", java.util.Set.of("三方支付", "赠送")),
-                        "全部",
-                        "全部");
-        assertThat(found.parents()).isEqualTo(Map.of("公网MDN直充", "三方直充"));
-        assertThat(found.ambiguous()).isEqualTo(List.of("赠送"));
     }
 }

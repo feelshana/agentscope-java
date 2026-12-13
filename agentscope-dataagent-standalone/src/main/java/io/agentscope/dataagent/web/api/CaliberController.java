@@ -56,23 +56,6 @@ public class CaliberController {
         return blocking(() -> dictionaries.view(userId, groupId, listPath));
     }
 
-    /** spec163 A4: parent values read from data when a parent column is picked on the page. */
-    @GetMapping("/dimensions/parents")
-    public Mono<DimensionDictionaryService.InferredParents> dimensionParents(
-            @PathVariable String groupId,
-            @RequestParam String listPath,
-            @RequestParam String column,
-            @RequestParam String parent,
-            @RequestParam(required = false) String total,
-            @RequestParam(required = false) String parentTotal,
-            Authentication auth) {
-        String userId = (String) auth.getPrincipal();
-        return blocking(
-                () ->
-                        dictionaries.parents(
-                                userId, groupId, listPath, column, parent, total, parentTotal));
-    }
-
     public record DimensionsRequest(
             String listPath, List<DimensionDictionaryService.ColumnSetting> columns) {}
 
@@ -84,14 +67,24 @@ public class CaliberController {
         return blocking(() -> dictionaries.save(userId, groupId, req.listPath(), req.columns()));
     }
 
-    public record ProfileRequest(String listPath) {}
+    public record SampleRequest(String listPath, String column) {}
 
-    /** spec163 A3: reads the list's dimension values again over the latest 7 days. */
-    @PostMapping("/dimensions/profile")
-    public Mono<DimensionDictionaryService.View> reprofile(
-            @PathVariable String groupId, @RequestBody ProfileRequest req, Authentication auth) {
+    /** spec164: samples one column on a single day (the day before yesterday or latest month). */
+    @PostMapping("/dimensions/sample")
+    public Mono<DimensionDictionaryService.View> sample(
+            @PathVariable String groupId, @RequestBody SampleRequest req, Authentication auth) {
         String userId = (String) auth.getPrincipal();
-        return blocking(() -> dictionaries.reprofile(userId, groupId, req.listPath()));
+        return blocking(() -> dictionaries.sample(userId, groupId, req.listPath(), req.column()));
+    }
+
+    public record ChainsRequest(String listPath) {}
+
+    /** spec164: samples the saved hierarchies' value combinations again. */
+    @PostMapping("/dimensions/chains/sample")
+    public Mono<DimensionDictionaryService.View> sampleChains(
+            @PathVariable String groupId, @RequestBody ChainsRequest req, Authentication auth) {
+        String userId = (String) auth.getPrincipal();
+        return blocking(() -> dictionaries.resampleChains(userId, groupId, req.listPath()));
     }
 
     public record ReviewRequest(String listPath, boolean scenario, List<String> calibers) {}

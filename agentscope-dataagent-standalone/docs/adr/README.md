@@ -8,6 +8,10 @@ ADR 记录"为什么这样做"。规则：
 
 ## 当前有效主线（按主题）
 
+[ADR0167](0167-dimension-sampling-by-column-and-hierarchy-combinations.md) 维度由人逐列采样（只读前天一天），上下级取值来自保存层级时采样的组合表；问数时平台按“上级取具体值、本级按问题、下级取汇总”补条件。
+
+[ADR0166](0166-caliber-assessment-cause-inference.md) 考核指标的原因与建议可依据同组指标和逐期走势推断，须注明是推断、需业务验证；平台算不出的数仍说明不支持。
+
 [ADR0165](0165-caliber-and-dimensions-configured-on-page.md) 口径问数知识库的口径（名称、条件、别名）与维度（用途、叫法、汇总值与默认值、取值别名）只在口径页“口径与维度”中由人配置，助手只起草表说明与指标；取值只来自平台最近 7 天采样。
 
 [ADR0164](0164-caliber-value-dictionary.md) 口径问数知识库每份清单可有同名取值字典（取值、别名、叫法、上下级；来源已由 ADR0165 改为口径页）；平台按最近 7 天探查取值用于提示与发布检查；问数门禁对分组排除汇总值、补上级与默认值，别名须改写成原值。
@@ -232,5 +236,7 @@ ADR 记录"为什么这样做"。规则：
 | [0161](0161-caliber-kb-detail-tables-and-single-federated-source.md) | 口径知识库按表区分口径表与明细表；多库经数据库联邦归为一个连接 | 已接受，2026-12-08；实施 spec160 | 部分取代 ADR0156 |
 | [0162](0162-iam-group-knowledge-access.md) | 分析主题复用分析云 IAM 群组授权 | 已接受，2026-12-10，实施 spec161 | |
 | [0163](0163-caliber-default-period-in-query.md) | 汇总指标问数在本次查询补齐默认账期 | 已接受，2026-12-10，补充 spec160 | 细化 ADR0155 第 4 条 |
-| [0164](0164-caliber-value-dictionary.md) | 口径问数的维度取值字典与平台取值探查 | 已接受，2026-12-12，实施 spec163 A3；部分被 ADR0165 取代 | 部分取代 ADR0158、ADR0135 |
-| [0165](0165-caliber-and-dimensions-configured-on-page.md) | 口径与维度只在口径页由人配置，取值只来自采样 | 已接受，2026-12-12，实施 spec163 A4 | 部分取代 ADR0164、ADR0158、ADR0156 |
+| [0164](0164-caliber-value-dictionary.md) | 口径问数的维度取值字典与平台取值探查 | 已接受，2026-12-12，实施 spec163 A3；部分被 ADR0165、ADR0167 取代 | 部分取代 ADR0158、ADR0135 |
+| [0165](0165-caliber-and-dimensions-configured-on-page.md) | 口径与维度只在口径页由人配置，取值只来自采样 | 已接受，2026-12-12，实施 spec163 A4；部分被 ADR0167 取代 | 部分取代 ADR0164、ADR0158、ADR0156 |
+| [0166](0166-caliber-assessment-cause-inference.md) | 考核指标原因与建议允许推断并注明 | 已接受，2026-12-13 | 部分取代 ADR0159 |
+| [0167](0167-dimension-sampling-by-column-and-hierarchy-combinations.md) | 维度逐列单日采样，上下级取值来自层级组合表 | 已接受，2026-12-13，实施 spec164 | 部分取代 ADR0164、ADR0165 |

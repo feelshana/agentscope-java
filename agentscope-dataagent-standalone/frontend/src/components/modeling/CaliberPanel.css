@@ -457,3 +457,13 @@
 .cw-dim-table input.da-input { min-width: 96px; }
 .cw-dim-col code { font-family: var(--da-mono, monospace); font-size: 12px; }
 .cw-dim-col .da-small { color: var(--da-text-muted); white-space: nowrap; }
+.cw-dim-failed { color: var(--da-danger, #c0392b); display: inline-block; max-width: 260px; white-space: normal; }
+
+/* spec164: hierarchy trees under the dimensions table. */
+.cw-dim-chains { margin-top: 16px; }
+.cw-dim-chains-head { display: flex; align-items: center; gap: 12px; }
+.cw-dim-chains-head h3 { margin: 0; font-size: 14px; }
+.cw-dim-chain { margin-top: 8px; }
+.cw-dim-chain summary { cursor: pointer; }
+.cw-dim-tree { margin: 4px 0 4px 18px; padding: 0; }
+.cw-dim-mark { margin-left: 6px; padding: 0 4px; border-radius: 3px; font-size: 12px; background: var(--da-warn-bg, #fff4e5); color: var(--da-warn-fg, #8a5300); }

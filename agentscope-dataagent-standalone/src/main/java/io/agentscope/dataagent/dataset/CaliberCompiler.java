@@ -612,9 +612,24 @@ public final class CaliberCompiler {
                 if (e != null && e.parent() != null && upper != null) notes.add("属于" + e.parent());
                 shown.add(notes.isEmpty() ? v : v + "（" + String.join("；", notes) + "）");
             }
-            text.append(d.values().isEmpty() ? "已登记说法的取值：" : "可选取值：")
+            boolean listed = !d.values().isEmpty() || dict.sampled(d.column()) != null;
+            text.append(listed ? "可选取值：" : "已登记说法的取值：")
                     .append(String.join("、", shown))
                     .append("。别名不能直接写进 filters，要换成取值原文。");
+        }
+        DimensionDictionary.Chain chain = dict.chainOf(d.column());
+        if (chain != null && chain.level(d.column()) < chain.columns().size() - 1) {
+            // spec164: values whose only lower value has the same name end a drill-down.
+            int level = chain.level(d.column());
+            DimensionDictionaryService.Shape shape =
+                    DimensionDictionaryService.shape(
+                            chain, DimensionDictionaryService.totals(list, chain));
+            List<String> here = new ArrayList<>();
+            for (List<String> row : chain.rows())
+                if (shape.sameNameOnly().contains(row.get(level)) && !here.contains(row.get(level)))
+                    here.add(row.get(level));
+            if (!here.isEmpty())
+                text.append("这些取值下级只有同名取值，归因下钻到此为止：").append(String.join("、", here)).append("。");
         }
         return member(d.name(), d.column(), "VARCHAR", text.toString());
     }
@@ -625,8 +640,11 @@ public final class CaliberCompiler {
      * list, so only the aliased values are known and nothing is checked against them.
      */
     static List<String> scopeValues(CaliberList.Scope d, DimensionDictionary dict) {
-        if (d.values().isEmpty()) return List.of();
+        List<String> sampled = dict.sampled(d.column());
+        if (d.values().isEmpty() && sampled == null) return List.of();
         java.util.LinkedHashSet<String> out = new java.util.LinkedHashSet<>(d.values());
+        // spec164: values sampled on the page are published with the dimension settings.
+        if (sampled != null) out.addAll(sampled);
         out.addAll(dict.values(d.column()));
         return List.copyOf(out);
     }
@@ -634,7 +652,46 @@ public final class CaliberCompiler {
     /** The values the Cube description lists: the older value list, else the aliased values. */
     static List<String> describedValues(CaliberList.Scope d, DimensionDictionary dict) {
         List<String> listed = scopeValues(d, dict);
-        return listed.isEmpty() ? dict.values(d.column()) : listed;
+        if (listed.isEmpty()) return dict.values(d.column());
+        if (listed.size() <= LISTED_VALUES) return listed;
+        // Too many to list: the aliased values only; the gate still checks every value.
+        return dict.values(d.column());
+    }
+
+    /** spec164: a scope dimension with more values than this lists only its aliased values. */
+    static final int LISTED_VALUES = 100;
+
+    /**
+     * spec164: the values of each scope dimension for the query index, summary and hidden values
+     * left out, so the model maps what the user says (a short form, a typo) to the value itself.
+     */
+    static String scopeValueLines(CaliberList list, DimensionDictionary dict) {
+        StringBuilder out = new StringBuilder();
+        for (CaliberList.Scope d : list.scenario().scope()) {
+            List<String> shown = new ArrayList<>();
+            for (String v : describedValues(d, dict)) {
+                if (v.equals(d.total())) continue;
+                DimensionDictionary.Value e = dict.value(d.column(), v);
+                if (e != null && e.hidden()) continue;
+                shown.add(
+                        e == null || e.aliases().isEmpty()
+                                ? v
+                                : v + "（也叫" + String.join("、", e.aliases()) + "）");
+            }
+            if (shown.isEmpty()) continue;
+            out.append("- ")
+                    .append(list.cubeName())
+                    .append(" 的")
+                    .append(label(d))
+                    .append("（")
+                    .append(d.name())
+                    .append("，汇总值 ")
+                    .append(d.total() == null ? "无" : d.total())
+                    .append("）：")
+                    .append(cell(String.join("、", shown)))
+                    .append("\n");
+        }
+        return out.toString();
     }
 
     /** spec163 A3: the scope dimension the dictionary names as {@code d}'s upper column. */
@@ -1044,6 +1101,20 @@ public final class CaliberCompiler {
                     .append(s.notFor().isEmpty() ? "—" : cell(String.join("；", s.notFor())))
                     .append(" |\n");
         }
+        StringBuilder valueLines = new StringBuilder();
+        for (Map.Entry<String, String> entry : lists(root).entrySet()) {
+            Compiled compiled = compile(root, entry.getKey(), entry.getValue());
+            if (compiled.ok())
+                valueLines.append(
+                        scopeValueLines(
+                                compiled.list(), DimensionDictionary.read(root, entry.getKey())));
+        }
+        if (!valueLines.isEmpty())
+            out.append("\n## 统计范围取值\n\n")
+                    .append(
+                            "filters"
+                                + " 里的范围取值必须是下列原值。用户说的是简称、别称或错字（如“省专”“省测”）时，从对应维度里选意思最接近的原值；能对应多个原值时先问用户；列表里没有的不要编造，说明没有这个取值。\n\n")
+                    .append(valueLines);
         if (!details.isEmpty()) out.append(detailRules(root, details.values()));
         boolean assessed =
                 lists.stream()
@@ -1065,7 +1136,9 @@ public final class CaliberCompiler {
                     .append(
                             "- 状态为“平台无数据”的口径，注明该指标数据不来源于平台、完成情况需业务另行提供，目标照引"
                                     + " target_text；回答中不是本轮平台查询返回的数字（如业务文档、用户提供的数字），也要注明来源。\n")
-                    .append("- 考核结果给不出的计算（如还差多少才能达标、原因分析）如实说明目前不支持。\n");
+                    .append("- 考核结果给不出的计算（如还差多少才能达标）如实说明目前不支持，不要自己估算。\n")
+                    .append(
+                            "- 问未达标、变化的原因或建议时可以分析：依据同组主指标和扣分项的状态、相关指标的逐期走势（需要时另查对应表的指标），结论写明是基于数据的推断、需业务验证，不写成确定的归因；本轮提供联网搜索时可补充公开资料并注明来源。\n");
         }
         out.append("\n## 通用规则\n\n")
                 .append("- 先看“问题路由”：用户的说法命中时按该行选表和指标；命中多行、或与问题明显不符时，先向用户确认。\n")

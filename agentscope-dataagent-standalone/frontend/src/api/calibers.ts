@@ -192,16 +192,24 @@ export interface DimensionColumn {
   total: string | null;
   defaultValue: string | null;
   skipReason: string | null;
-  profile: 'PROFILED' | 'TOO_MANY' | 'PENDING' | 'SKIPPED';
+  profile: 'PROFILED' | 'TOO_MANY' | 'FAILED' | 'PENDING' | 'SKIPPED';
   words: string[];
   parent: string | null;
   probe: 'auto' | 'on' | 'off';
   /** Calibers whose conditions use this column. */
   usedBy: string[];
   values: DimensionValue[];
+  /** spec164: the day (or month) the values were sampled on. */
+  sampledOn: string | null;
 }
 
-export interface DimensionView { listPath: string; dictionaryPath: string; model: string; unrestricted: string; columns: DimensionColumn[] }
+/** spec164: one hierarchy's value combinations on the day it was sampled, with the values the page marks. */
+export interface DimensionChain {
+  columns: string[]; labels: string[]; day: string | null; rows: string[][];
+  crossLevel: string[]; sameNameOnly: string[]; multiParent: string[];
+}
+
+export interface DimensionView { listPath: string; dictionaryPath: string; model: string; unrestricted: string; columns: DimensionColumn[]; chains: DimensionChain[] }
 
 /** A value's page settings as saved. */
 export interface DimensionValueSetting { value: string; aliases: string[]; description: string | null; parent: string | null; hidden: boolean; keep: boolean }
@@ -230,22 +238,9 @@ export const getDimensions = (groupId: string, listPath: string) =>
 /** Saves every column at once: scope columns go to the list, the rest to the dictionary. */
 export const saveDimensions = (groupId: string, listPath: string, columns: DimensionColumnSetting[]) =>
   dimensionsRequest(groupId, 'PUT', '', { listPath, columns });
-/** spec163 A4: each value's parent value read from recent data; values seen with several parents are listed apart. */
-export interface InferredParents { parents: Record<string, string>; ambiguous: string[] }
-export async function inferDimensionParents(groupId: string, listPath: string, column: string, parent: string,
-  total: string | null, parentTotal: string | null): Promise<InferredParents> {
-  const token = getToken();
-  const query = new URLSearchParams({ listPath, column, parent });
-  if (total) query.set('total', total);
-  if (parentTotal) query.set('parentTotal', parentTotal);
-  const response = await apiFetch(`/api/dataset-groups/${encodeURIComponent(groupId)}/calibers/dimensions/parents?${query}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
-  });
-  if (!response.ok) {
-    const detail = await response.json().catch(() => ({})) as { message?: string; detail?: string };
-    throw new Error(detail.message || detail.detail || `读取上级取值失败（${response.status}）`);
-  }
-  return response.json() as Promise<InferredParents>;
-}
-export const reprofileDimensions = (groupId: string, listPath: string) =>
-  dimensionsRequest(groupId, 'POST', '/profile', { listPath });
+/** spec164: samples one column on a single day (the day before yesterday, or the latest month). */
+export const sampleDimension = (groupId: string, listPath: string, column: string) =>
+  dimensionsRequest(groupId, 'POST', '/sample', { listPath, column });
+/** spec164: samples the saved hierarchies' value combinations again. */
+export const sampleDimensionChains = (groupId: string, listPath: string) =>
+  dimensionsRequest(groupId, 'POST', '/chains/sample', { listPath });

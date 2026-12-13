@@ -40,8 +40,24 @@ public final class CaliberQueryGate {
         }
     }
 
+    /**
+     * A checked query. {@code notes} tell the model what the platform changed in this query (such
+     * as an alias read as its value) so the answer can say so.
+     */
     public record PreparedQuery(
-            Map<String, Object> args, DefaultPeriod defaultPeriod, String refusal) {}
+            Map<String, Object> args,
+            DefaultPeriod defaultPeriod,
+            String refusal,
+            List<String> notes) {
+        public PreparedQuery {
+            notes = notes == null ? List.of() : List.copyOf(notes);
+        }
+
+        public PreparedQuery(
+                Map<String, Object> args, DefaultPeriod defaultPeriod, String refusal) {
+            this(args, defaultPeriod, refusal, List.of());
+        }
+    }
 
     /** Checks a query that already has all its intended conditions, such as a scope probe. */
     public static String check(Path published, Map<String, Object> args) {
@@ -81,7 +97,10 @@ public final class CaliberQueryGate {
                 today != null && time != null && !hasPeriodFilter(args)
                         ? defaultPeriod(time, today)
                         : null;
-        Map<String, Object> effective = period == null ? args : withDefaultPeriod(args, period);
+        Map<String, Object> dated = period == null ? args : withDefaultPeriod(args, period);
+        List<String> notes = new ArrayList<>();
+        Map<String, Object> effective =
+                relocate(list, dict, resolveAliases(list, dict, dated, notes));
         String refusal =
                 validate(
                         cube,
@@ -90,8 +109,66 @@ public final class CaliberQueryGate {
                         dict,
                         effective,
                         gap -> onRegistrationGap.accept(effective, gap));
-        if (refusal != null) return new PreparedQuery(effective, period, refusal);
-        return new PreparedQuery(completeScope(list, dict, effective), period, null);
+        if (refusal != null) return new PreparedQuery(effective, period, refusal, notes);
+        return new PreparedQuery(completeScope(list, dict, effective), period, null, notes);
+    }
+
+    /**
+     * A value people registered as an alias is read as the value itself in this query (the
+     * person's page settings are the source; the model need not retry), with a note for the
+     * answer.
+     */
+    static Map<String, Object> resolveAliases(
+            CaliberList list,
+            DimensionDictionary dict,
+            Map<String, Object> args,
+            List<String> notes) {
+        if (args == null) return args;
+        List<String> filters = CaliberList.texts(args.get("filters"));
+        List<String> out = new ArrayList<>();
+        boolean changed = false;
+        for (String filter : filters) {
+            String[] p = filter.split(":", 3);
+            CaliberList.Scope d =
+                    p.length == 3 && SELECTING.contains(p[1]) ? scopeByName(list, p[0]) : null;
+            if (d == null) {
+                out.add(filter);
+                continue;
+            }
+            List<String> values = new ArrayList<>();
+            for (String raw : p[2].split(",")) {
+                String v = raw.strip();
+                if (v.isEmpty()) continue;
+                boolean known =
+                        CaliberCompiler.scopeValues(d, dict).contains(v)
+                                || dict.values(d.column()).contains(v);
+                String named = known ? null : dict.valueOfAlias(d.column(), v);
+                if (named == null) values.add(v);
+                else {
+                    values.add(named);
+                    changed = true;
+                    notes.add(
+                            "「"
+                                    + v
+                                    + "」是"
+                                    + CaliberCompiler.label(d)
+                                    + "取值「"
+                                    + named
+                                    + "」的别名，平台已按「"
+                                    + named
+                                    + "」查询；回答时说明「"
+                                    + v
+                                    + "」按「"
+                                    + named
+                                    + "」计算。");
+                }
+            }
+            out.add(p[0] + ":" + p[1] + ":" + String.join(",", values));
+        }
+        if (!changed) return args;
+        Map<String, Object> next = new LinkedHashMap<>(args);
+        next.put("filters", out);
+        return next;
     }
 
     private static String validate(
@@ -500,8 +577,8 @@ public final class CaliberQueryGate {
      * spec163 A3: completes the scope of a checked query in this query only (like the default
      * period, ADR0163). A dimension the query neither filters nor groups takes its default; a
      * grouped one leaves out its summary rows; grouping a lower dimension groups its upper one
-     * too, and filtering lower values pins the upper dimension to their upper value (or, unknown,
-     * to its non-summary rows).
+     * too, and filtering lower detail values reads every upper level from the data: its
+     * non-summary rows, grouped, so the answer says which upper value a value sits under.
      */
     static Map<String, Object> completeScope(
             CaliberList list, DimensionDictionary dict, Map<String, Object> args) {
@@ -534,20 +611,30 @@ public final class CaliberQueryGate {
             CaliberList.Scope upper = CaliberCompiler.upperScope(list, dict, d);
             if (upper == null || settled.contains(upper.name())) continue;
             List<String> picked = chosen.get(d.name());
-            if (!picked.isEmpty()) {
-                java.util.Set<String> parents = new java.util.LinkedHashSet<>();
-                for (String v : picked) {
-                    DimensionDictionary.Value e = dict.value(d.column(), v);
-                    parents.add(e == null ? null : e.parent());
+            boolean detailValues =
+                    !picked.isEmpty() && (d.total() == null || !picked.contains(d.total()));
+            List<String> pins = detailValues ? chainUppers(list, dict, d, picked) : null;
+            if (pins != null) {
+                // spec164: one known path above these values: every upper level takes its value.
+                List<String> columns = dict.chainOf(d.column()).columns();
+                for (int i = 0; i < pins.size(); i++) {
+                    CaliberList.Scope s = scopeOfColumn(list, columns.get(i));
+                    if (s == null || settled.contains(s.name())) continue;
+                    added.add(s.name() + ":eq:" + pins.get(i));
+                    chosen.put(s.name(), List.of(pins.get(i)));
+                    settled.add(s.name());
                 }
-                if (parents.size() == 1 && !parents.contains(null)) {
-                    String parent = parents.iterator().next();
-                    added.add(upper.name() + ":eq:" + parent);
-                    chosen.put(upper.name(), List.of(parent));
-                } else {
-                    if (upper.total() != null) added.add(upper.name() + ":not_in:" + upper.total());
-                    detailOnly.add(upper.name());
-                }
+                continue;
+            }
+            if (detailValues || grouped.contains(d.name())) {
+                // A detail value only has rows under detail values of every upper level, so the
+                // upper level is read from the data (non-summary rows, grouped) rather than from
+                // per-value parent settings: a value under two parents comes back as two labelled
+                // rows instead of an empty result.
+                if (!dimensions.contains(upper.name()) && !addedDimensions.contains(upper.name()))
+                    addedDimensions.add(upper.name());
+                grouped.add(upper.name());
+                if (upper.total() != null) added.add(upper.name() + ":not_in:" + upper.total());
             } else if (grouped.contains(d.name())) {
                 addedDimensions.add(upper.name());
                 grouped.add(upper.name());
@@ -559,6 +646,27 @@ public final class CaliberQueryGate {
             settled.add(upper.name());
             pending.add(upper);
         }
+        // spec164: below a level that is grouped or holds a detail value, every lower level of
+        // its hierarchy takes its summary value.
+        for (DimensionDictionary.Chain chain : dict.chains()) {
+            int deepest = -1;
+            for (int i = 0; i < chain.columns().size(); i++) {
+                CaliberList.Scope s = scopeOfColumn(list, chain.columns().get(i));
+                if (s == null) continue;
+                List<String> picked = chosen.getOrDefault(s.name(), List.of());
+                boolean detail =
+                        grouped.contains(s.name())
+                                || (!picked.isEmpty()
+                                        && (s.total() == null || !picked.contains(s.total())));
+                if (detail) deepest = i;
+            }
+            for (int i = deepest + 1; deepest >= 0 && i < chain.columns().size(); i++) {
+                CaliberList.Scope s = scopeOfColumn(list, chain.columns().get(i));
+                if (s == null || settled.contains(s.name()) || s.total() == null) continue;
+                added.add(s.name() + ":eq:" + s.total());
+                settled.add(s.name());
+            }
+        }
         for (CaliberList.Scope d : scope)
             if (!settled.contains(d.name()) && d.defaultValue() != null)
                 added.add(d.name() + ":eq:" + d.defaultValue());
@@ -567,6 +675,109 @@ public final class CaliberQueryGate {
         if (!addedDimensions.isEmpty())
             append(effective, "dimensions", addedDimensions.toArray(String[]::new));
         return effective;
+    }
+
+    /**
+     * spec164: the one upper path (upper level first) above detail values of {@code d} in its
+     * hierarchy's combinations; null when the hierarchy is unknown, a value is not in it, or the
+     * values sit under different paths (then the upper levels are read from the data, grouped).
+     */
+    static List<String> chainUppers(
+            CaliberList list, DimensionDictionary dict, CaliberList.Scope d, List<String> picked) {
+        DimensionDictionary.Chain chain = dict.chainOf(d.column());
+        if (chain == null) return null;
+        int level = chain.level(d.column());
+        if (level <= 0) return null;
+        List<String> totals = new ArrayList<>();
+        for (String col : chain.columns()) {
+            CaliberList.Scope s = scopeOfColumn(list, col);
+            totals.add(s == null ? null : s.total());
+        }
+        java.util.Set<List<String>> paths = new java.util.LinkedHashSet<>();
+        for (String v : picked) {
+            boolean found = false;
+            for (List<String> row : chain.rows()) {
+                if (!v.equals(row.get(level))) continue;
+                List<String> path = row.subList(0, level);
+                boolean detail = true;
+                for (int i = 0; i < level; i++)
+                    if (path.get(i) == null || path.get(i).equals(totals.get(i))) detail = false;
+                if (!detail) continue;
+                paths.add(List.copyOf(path));
+                found = true;
+            }
+            if (!found) return null;
+        }
+        return paths.size() == 1 ? paths.iterator().next() : null;
+    }
+
+    /**
+     * spec164: a detail value written on a level of a hierarchy is read at the highest level the
+     * combinations hold it on (e.g. 赠送 on level 3 is read as level 1, lower levels summary), and
+     * one written on a level that never holds it moves to the level that does.
+     */
+    static Map<String, Object> relocate(
+            CaliberList list, DimensionDictionary dict, Map<String, Object> args) {
+        if (dict.chains().isEmpty() || args == null) return args;
+        List<String> filters = CaliberList.texts(args.get("filters"));
+        List<String> out = new ArrayList<>();
+        boolean changed = false;
+        for (String filter : filters) {
+            String[] p = filter.split(":", 3);
+            CaliberList.Scope d =
+                    p.length == 3 && "eq".equals(p[1]) ? scopeByName(list, p[0]) : null;
+            DimensionDictionary.Chain chain = d == null ? null : dict.chainOf(d.column());
+            String value = d == null ? null : p[2].strip();
+            if (chain == null
+                    || value.equals(d.total())
+                    || upperFiltered(list, chain, d, filters)) {
+                // A value asked under a named upper value (e.g. 三方支付 → 赠送) stays where it is.
+                out.add(filter);
+                continue;
+            }
+            int highest = -1;
+            for (List<String> row : chain.rows())
+                for (int i = 0; i < row.size(); i++)
+                    if (value.equals(row.get(i)) && (highest < 0 || i < highest)) highest = i;
+            CaliberList.Scope target =
+                    highest < 0 ? null : scopeOfColumn(list, chain.columns().get(highest));
+            if (target == null || target == d) {
+                out.add(filter);
+                continue;
+            }
+            out.add(target.name() + ":eq:" + value);
+            changed = true;
+        }
+        if (!changed) return args;
+        Map<String, Object> next = new LinkedHashMap<>(args);
+        next.put("filters", out);
+        return next;
+    }
+
+    private static boolean upperFiltered(
+            CaliberList list,
+            DimensionDictionary.Chain chain,
+            CaliberList.Scope d,
+            List<String> filters) {
+        for (int i = 0; i < chain.level(d.column()); i++) {
+            CaliberList.Scope s = scopeOfColumn(list, chain.columns().get(i));
+            if (s == null) continue;
+            List<String> picked = values(filters, s.name());
+            if (!picked.isEmpty() && (s.total() == null || !picked.contains(s.total())))
+                return true;
+        }
+        return false;
+    }
+
+    private static CaliberList.Scope scopeOfColumn(CaliberList list, String column) {
+        for (CaliberList.Scope s : list.scenario().scope())
+            if (s.column().equalsIgnoreCase(column)) return s;
+        return null;
+    }
+
+    private static CaliberList.Scope scopeByName(CaliberList list, String name) {
+        for (CaliberList.Scope s : list.scenario().scope()) if (s.name().equals(name)) return s;
+        return null;
     }
 
     private static final Set<String> PERIOD_OPERATORS =

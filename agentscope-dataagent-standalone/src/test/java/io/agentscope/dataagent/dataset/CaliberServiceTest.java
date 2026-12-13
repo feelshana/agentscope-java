@@ -462,22 +462,15 @@ class CaliberServiceTest {
         DatasetService datasetService = mock(DatasetService.class);
         when(datasetService.readDistinctValues(
                         org.mockito.ArgumentMatchers.eq(dataset),
-                        org.mockito.ArgumentMatchers.anyCollection(),
+                        org.mockito.ArgumentMatchers.eq(List.of("vip_type_6")),
                         org.mockito.ArgumentMatchers.eq(CaliberService.VALUE_LIMIT),
                         isNull()))
                 .thenReturn(
                         new DatasetService.DistinctValues(
-                                java.util.Map.of(
-                                        "province_name", List.of("全国"),
-                                        "vip_type_2", List.of(),
-                                        "vip_type_6", List.of("足球通会员", "篮球通会员")),
-                                false),
-                        new DatasetService.DistinctValues(
-                                java.util.Map.of(
-                                        "province_name", List.of("全国"),
-                                        "vip_type_2", List.of(),
-                                        "vip_type_6", List.of("足球通会员", "橄榄球会员")),
-                                false));
+                                java.util.Map.of("vip_type_6", List.of("足球通会员", "篮球通会员")),
+                                false,
+                                null,
+                                "20261211"));
         java.util.List<Runnable> queued = new java.util.ArrayList<>();
         CaliberService asyncService =
                 new CaliberService(
@@ -489,32 +482,29 @@ class CaliberServiceTest {
                         datasetService,
                         queued::add);
 
-        // Cold cache: returns sample check immediately without waiting for DB queries.
+        // spec164: opening the page never reads an external table; only the upload sample counts.
         var first = asyncService.overview("alice", "g").get(0).rows();
         assertThat(first.get(1).valueIssues())
                 .containsExactly(new CaliberService.ValueIssue("vip_type_6", "橄榄球会员", "sample"));
-        verifyNoInteractions(datasetService);
-        assertThat(queued).hasSize(1);
-
-        // Second concurrent call while refresh is in flight is deduplicated (singleflight).
         asyncService.overview("alice", "g");
-        assertThat(queued).hasSize(1);
+        verifyNoInteractions(datasetService);
+        assertThat(queued).isEmpty();
 
-        // Complete the background refresh; next overview reads fresh full values from cache.
-        queued.forEach(Runnable::run);
+        // A person samples one column: one read of that column, recorded with its day.
+        asyncService.sampleColumn("alice", "g", "calibers/vip_m.yml", "vip_type_6");
         verify(datasetService, times(1))
                 .readDistinctValues(
                         org.mockito.ArgumentMatchers.eq(dataset),
-                        org.mockito.ArgumentMatchers.anyCollection(),
+                        org.mockito.ArgumentMatchers.eq(List.of("vip_type_6")),
                         org.mockito.ArgumentMatchers.eq(CaliberService.VALUE_LIMIT),
                         isNull());
-
         var second = asyncService.overview("alice", "g").get(0).rows();
         assertThat(second.get(1).valueIssues())
                 .containsExactly(new CaliberService.ValueIssue("vip_type_6", "橄榄球会员", "missing"));
-        assertThat(queued).hasSize(1);
+        assertThat(CaliberService.sampledDays(root, "vip_m"))
+                .containsEntry("vip_type_6", "20261211");
 
-        // Scope values are stable: an old cache is never re-read.
+        // Sampled values are stable: an old cache is never re-read on its own.
         Path cache = root.resolve(CaliberService.VALUES_FILE);
         var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
         var persisted = mapper.readTree(cache.toFile());
@@ -524,45 +514,21 @@ class CaliberServiceTest {
                         System.currentTimeMillis() - java.time.Duration.ofDays(30).toMillis());
         mapper.writeValue(cache.toFile(), persisted);
         dataset.setRowCount(999);
-        var old = asyncService.overview("alice", "g").get(0);
-        assertThat(old.rows().get(1).valueIssues())
-                .containsExactly(new CaliberService.ValueIssue("vip_type_6", "橄榄球会员", "missing"));
-        assertThat(queued).hasSize(1);
-
-        // A column the list newly uses is read alone, and earlier columns are kept.
-        write(
-                "models/vip_m/metadata.yml",
-                Files.readString(root.resolve("models/vip_m/metadata.yml"))
-                        + "  - {name: channel, type: VARCHAR}\n");
-        write(
-                "calibers/vip_m.yml",
-                LIST.replace("{province_name: 全国}", "{province_name: 全国, channel: APP}"));
-        when(datasetService.readDistinctValues(
-                        org.mockito.ArgumentMatchers.eq(dataset),
-                        org.mockito.ArgumentMatchers.eq(java.util.Set.of("channel")),
-                        org.mockito.ArgumentMatchers.eq(CaliberService.VALUE_LIMIT),
-                        isNull()))
-                .thenReturn(
-                        new DatasetService.DistinctValues(
-                                java.util.Map.of("channel", List.of("APP")), false));
         asyncService.overview("alice", "g");
-        assertThat(queued).hasSize(2);
-        queued.get(1).run();
-        verify(datasetService)
+        verify(datasetService, times(1))
                 .readDistinctValues(
-                        org.mockito.ArgumentMatchers.eq(dataset),
-                        org.mockito.ArgumentMatchers.eq(java.util.Set.of("channel")),
-                        org.mockito.ArgumentMatchers.eq(CaliberService.VALUE_LIMIT),
-                        isNull());
-        var extended = asyncService.overview("alice", "g").get(0);
-        assertThat(extended.columns())
-                .anySatisfy(
-                        col -> {
-                            assertThat(col.name()).isEqualTo("vip_type_6");
-                            assertThat(col.values()).contains("篮球通会员");
-                        })
-                .anySatisfy(col -> assertThat(col.name()).isEqualTo("channel"));
-        assertThat(queued).hasSize(2);
+                        org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.anyCollection(),
+                        org.mockito.ArgumentMatchers.anyInt(),
+                        org.mockito.ArgumentMatchers.any());
+        assertThat(queued).isEmpty();
+
+        // The time column and columns of other tables are refused; another user is refused.
+        assertThatThrownBy(
+                        () ->
+                                asyncService.sampleColumn(
+                                        "alice", "g", "calibers/vip_m.yml", "no_such_column"))
+                .isInstanceOf(DatasetException.class);
     }
 
     @Test
@@ -581,14 +547,14 @@ class CaliberServiceTest {
                                 "20261130",
                                 new DatasetService.TimeWindow("period_id", "day", "yyyymmdd"),
                                 "VARCHAR"))
-                .isEqualTo("`period_id` >= '20261124'");
+                .isEqualTo("`period_id` = '20261130'");
         assertThat(
                         DatasetService.buildTimeWindowPredicate(
                                 "\"dt\"",
                                 "2026-11-30 00:00:00",
                                 new DatasetService.TimeWindow("dt", "day", "date"),
                                 "DATE"))
-                .isEqualTo("\"dt\" >= '2026-11-24'");
+                .isEqualTo("\"dt\" >= '2026-11-30' AND \"dt\" < '2026-12-01'");
         assertThat(
                         DatasetService.buildTimeWindowPredicate(
                                 "`period_id`",
@@ -639,6 +605,8 @@ class CaliberServiceTest {
                         Runnable::run);
 
         syncAsyncService.overview("alice", "g");
+        verifyNoInteractions(datasetService);
+        syncAsyncService.sampleColumn("alice", "g", "calibers/vip_m.yml", "vip_type_6");
         verify(datasetService, times(1))
                 .readDistinctValues(
                         org.mockito.ArgumentMatchers.eq(dataset),

@@ -23,8 +23,9 @@ import org.springframework.stereotype.Service;
  * spec163 A4: the "dimensions" tab of the caliber page. Every column of a table that can be a
  * dimension is listed with its role (caliber condition, scope dimension or not used), display
  * name, user wordings, total and default (scope), upper dimension, and the values the platform
- * sampled over the latest 7 days with the aliases people gave them. Values come only from
- * sampling and aliases only from this page. Saving writes the draft {@code dimensions/<name>.yml}
+ * sampled on a single day (spec164: a person samples each column; upper columns form hierarchies
+ * whose value combinations the platform samples) with the aliases people gave them. Values come
+ * only from sampling and aliases only from this page. Saving writes the draft {@code dimensions/<name>.yml}
  * and the list's {@code scenario.scope}, regenerates the Cube and takes effect on publish.
  * Requires MANAGE, like the caliber page.
  */
@@ -63,21 +64,40 @@ public class DimensionDictionaryService {
             String defaultValue,
             // null when profiled; otherwise why not (time, detail, region, set by a person).
             String skipReason,
-            // PROFILED, TOO_MANY (over 500 values), PENDING (not read yet) or SKIPPED.
+            // PROFILED, TOO_MANY (over 500 values), FAILED (read failed; skipReason says why),
+            // PENDING (not read yet) or SKIPPED.
             String profile,
             List<String> words,
             String parent,
             String probe,
             // Calibers whose conditions use this column.
             List<String> usedBy,
-            List<Value> values) {}
+            List<Value> values,
+            // spec164: the day (or month) the values were sampled on; null when not sampled.
+            String sampledOn) {}
+
+    /**
+     * spec164: one hierarchy as the page shows it. {@code crossLevel}: values on more than one
+     * level (read at the highest); {@code sameNameOnly}: values whose only lower value has the
+     * same name (skipped when drilling down); {@code multiParent}: values under several upper
+     * values (listed apart).
+     */
+    public record ChainView(
+            List<String> columns,
+            List<String> labels,
+            String day,
+            List<List<String>> rows,
+            List<String> crossLevel,
+            List<String> sameNameOnly,
+            List<String> multiParent) {}
 
     public record View(
             String listPath,
             String dictionaryPath,
             String model,
             String unrestricted,
-            List<Column> columns) {}
+            List<Column> columns,
+            List<ChainView> chains) {}
 
     /** A value as the page sends it back. */
     public record ValueSetting(
@@ -120,6 +140,8 @@ public class DimensionDictionaryService {
 
     static View view(Path root, String listPath, CaliberList list, DimensionDictionary dict) {
         Map<String, List<String>> profile = CaliberService.profile(root, list.model());
+        Map<String, String> unread = CaliberService.unreadColumns(root, list.model());
+        Map<String, String> days = CaliberService.sampledDays(root, list.model());
         Map<String, String> labels = CaliberService.displayNames(root, list.model());
         Set<String> modelColumns = CaliberService.modelColumnNames(root, list.model());
         List<Column> columns = new ArrayList<>();
@@ -138,10 +160,8 @@ public class DimensionDictionaryService {
                                                             .containsKey(column)
                                             ? DimensionDictionary.ROLE_CONDITION
                                             : ROLE_UNSET;
-            String skip =
-                    DimensionDictionary.ROLE_OFF.equals(role)
-                            ? "已设为不使用"
-                            : DimensionProbe.skipReason(list, column, dict);
+            // spec164: people sample columns one by one; only unused columns are not sampled.
+            String skip = DimensionDictionary.ROLE_OFF.equals(role) ? "已设为不使用" : null;
             String key = column.toLowerCase(Locale.ROOT);
             List<String> known = skip == null ? profile.get(key) : null;
             String status =
@@ -149,7 +169,10 @@ public class DimensionDictionaryService {
                             ? "SKIPPED"
                             : known != null
                                     ? "PROFILED"
-                                    : profile.containsKey(key) ? "TOO_MANY" : "PENDING";
+                                    : !unread.containsKey(key)
+                                            ? "PENDING"
+                                            : unread.get(key) == null ? "TOO_MANY" : "FAILED";
+            if ("FAILED".equals(status)) skip = unread.get(key);
             Map<String, Set<String>> written = writtenValues(list, column);
             if (entry != null)
                 entry.values()
@@ -171,7 +194,7 @@ public class DimensionDictionaryService {
                                 known == null ? null : known.contains(v),
                                 e == null ? List.of() : e.aliases(),
                                 e == null ? null : e.description(),
-                                e == null ? null : e.parent(),
+                                null,
                                 e != null && e.hidden(),
                                 e != null && e.keep()));
             }
@@ -195,14 +218,16 @@ public class DimensionDictionaryService {
                             entry == null ? null : entry.parent(),
                             entry == null ? "auto" : entry.probe().name().toLowerCase(Locale.ROOT),
                             usedBy,
-                            values));
+                            values,
+                            days.get(key)));
         }
         return new View(
                 listPath,
                 DimensionDictionary.pathFor(listPath),
                 list.model(),
                 list.unrestricted(),
-                columns);
+                columns,
+                chainViews(list, dict, columns));
     }
 
     /**
@@ -217,13 +242,14 @@ public class DimensionDictionaryService {
         String path = DimensionDictionary.pathFor(listPath);
         if (path == null) throw new DatasetException("口径清单路径不正确：" + listPath, 400);
         // Data reads happen before taking the lock; the settings are re-checked inside it.
-        if (calibers != null) {
-            CaliberList current = requireList(workspace.workspaceRoot(groupId), listPath);
-            body =
-                    withInferredParents(
-                            body,
-                            (child, parent) ->
-                                    calibers.valuePairs(groupId, current, child, parent));
+        // spec164: hierarchies whose columns changed are sampled before taking the lock.
+        CaliberList current = requireList(workspace.workspaceRoot(groupId), listPath);
+        DimensionDictionary stored =
+                DimensionDictionary.read(workspace.workspaceRoot(groupId), listPath);
+        List<DimensionDictionary.Chain> chains = new ArrayList<>();
+        for (List<String> columns : chainColumns(body)) {
+            DimensionDictionary.Chain kept = sameChain(stored, columns);
+            chains.add(kept != null ? kept : sampleChain(groupId, current, columns));
         }
         List<ColumnSetting> settings = body;
         workspace.withWorkspaceLock(
@@ -243,7 +269,10 @@ public class DimensionDictionaryService {
                         if (c == null || c.column() == null || !known.contains(c.column()))
                             throw new DatasetException(
                                     "列 " + (c == null ? null : c.column()) + " 不是本表可用的维度列", 400);
-                    DimensionDictionary dict = dictionaryOf(settings);
+                    DimensionDictionary dict =
+                            withSampled(
+                                    dictionaryOf(settings).withChains(chains),
+                                    DimensionDictionary.read(root, listPath));
                     String before = CaliberCompiler.lists(root).get(listPath);
                     String after = withScope(before, list, settings);
                     CaliberCompiler.Compiled compiled =
@@ -285,119 +314,217 @@ public class DimensionDictionaryService {
         return view(userId, groupId, listPath);
     }
 
-    /** Samples the list's table again (latest 7 days) and returns the refreshed tab. */
-    public View reprofile(String userId, String groupId, String listPath) {
-        calibers.reprofile(userId, groupId, listPath);
-        // The caliber overview reads columns not recorded yet; external tables refresh in the
-        // background and show up on the next visit.
-        calibers.overview(userId, groupId);
+    /** spec164: samples one column on a single day and returns the refreshed tab. */
+    public View sample(String userId, String groupId, String listPath, String column) {
+        calibers.sampleColumn(userId, groupId, listPath, column);
+        Path root = workspace.workspaceRoot(groupId);
+        String path = DimensionDictionary.pathFor(listPath);
+        // The values go into the draft settings too, so they are published and the query side
+        // can list and check them.
+        workspace.withWorkspaceLock(
+                groupId,
+                () -> {
+                    groups.getGroup(userId, groupId);
+                    CaliberList list = requireList(root, listPath);
+                    String key = column.toLowerCase(Locale.ROOT);
+                    List<String> values = CaliberService.profile(root, list.model()).get(key);
+                    String day = CaliberService.sampledDays(root, list.model()).get(key);
+                    DimensionDictionary latest = DimensionDictionary.read(root, listPath);
+                    if (values == null && latest.sampled(column) == null) return null;
+                    try {
+                        Files.createDirectories(root.resolve(path).getParent());
+                        Files.writeString(
+                                root.resolve(path),
+                                latest.withSampled(column, values, day).toYaml(),
+                                StandardCharsets.UTF_8);
+                    } catch (IOException e) {
+                        throw new DatasetException("保存采样取值失败：" + e.getMessage(), e);
+                    }
+                    DraftChangeLog.record(root, path, ModelingTurnPurpose.EDIT, userId);
+                    return null;
+                });
+        groups.markMdlDirty(userId, groupId);
         return view(userId, groupId, listPath);
     }
 
+    /** The page's settings keep the sampled values already recorded for each column. */
+    static DimensionDictionary withSampled(DimensionDictionary next, DimensionDictionary stored) {
+        DimensionDictionary out = next;
+        for (Map.Entry<String, DimensionDictionary.Column> e : stored.columns().entrySet())
+            if (e.getValue().sampled() != null)
+                out = out.withSampled(e.getKey(), e.getValue().sampled(), e.getValue().sampledOn());
+        return out;
+    }
+
+    /** spec164: samples every saved hierarchy again and records the new combinations. */
+    public View resampleChains(String userId, String groupId, String listPath) {
+        groups.getGroup(userId, groupId);
+        Path root = workspace.workspaceRoot(groupId);
+        CaliberList list = requireList(root, listPath);
+        DimensionDictionary stored = DimensionDictionary.read(root, listPath);
+        List<DimensionDictionary.Chain> chains = new ArrayList<>();
+        for (DimensionDictionary.Chain c : stored.chains())
+            chains.add(sampleChain(groupId, list, c.columns()));
+        String path = DimensionDictionary.pathFor(listPath);
+        workspace.withWorkspaceLock(
+                groupId,
+                () -> {
+                    groups.getGroup(userId, groupId);
+                    DimensionDictionary latest = DimensionDictionary.read(root, listPath);
+                    // Keep only hierarchies still set while the read ran.
+                    List<DimensionDictionary.Chain> next = new ArrayList<>();
+                    for (DimensionDictionary.Chain c : chains)
+                        if (sameChain(latest, c.columns()) != null) next.add(c);
+                    try {
+                        Files.writeString(
+                                root.resolve(path),
+                                latest.withChains(next).toYaml(),
+                                StandardCharsets.UTF_8);
+                    } catch (IOException e) {
+                        throw new DatasetException("保存层级组合失败：" + e.getMessage(), e);
+                    }
+                    DraftChangeLog.record(root, path, ModelingTurnPurpose.EDIT, userId);
+                    return null;
+                });
+        groups.markMdlDirty(userId, groupId);
+        return view(userId, groupId, listPath);
+    }
+
+    private DimensionDictionary.Chain sampleChain(
+            String groupId, CaliberList list, List<String> columns) {
+        DatasetService.Combos combos =
+                calibers == null ? null : calibers.hierarchyCombos(groupId, list, columns);
+        if (combos == null)
+            throw new DatasetException(
+                    "未保存：层级 " + String.join(" → ", columns) + " 的取值组合读取失败（超时、组合过多或连接失败），详见服务日志",
+                    400);
+        return new DimensionDictionary.Chain(columns, combos.day(), combos.rows());
+    }
+
+    private static DimensionDictionary.Chain sameChain(
+            DimensionDictionary dict, List<String> columns) {
+        for (DimensionDictionary.Chain c : dict.chains())
+            if (c.columns().size() == columns.size()) {
+                boolean same = true;
+                for (int i = 0; i < columns.size(); i++)
+                    same &= c.columns().get(i).equalsIgnoreCase(columns.get(i));
+                if (same) return c;
+            }
+        return null;
+    }
+
     /**
-     * spec163 A4: for each scope column with a parent column, the values whose parent value is not
-     * set get the one parent value they appear with in recent data (summary values aside). A value
-     * seen with several parent values, or a column whose pairs cannot be read, is left to a person.
+     * spec164: the hierarchies the page's upper columns form, upper column first: one per lowest
+     * scope column that has an upper column.
      */
-    static List<ColumnSetting> withInferredParents(
-            List<ColumnSetting> body,
-            java.util.function.BiFunction<String, String, Map<String, Set<String>>> pairs) {
-        Map<String, ColumnSetting> byColumn =
-                new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+    static List<List<String>> chainColumns(List<ColumnSetting> body) {
+        Map<String, String> parent = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        Set<String> scope = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         for (ColumnSetting c : body)
-            if (c != null && c.column() != null) byColumn.put(c.column(), c);
-        List<ColumnSetting> out = new ArrayList<>();
-        for (ColumnSetting c : body) {
-            ColumnSetting up = c == null || isBlank(c.parent()) ? null : byColumn.get(c.parent());
-            if (up == null || !ROLE_SCOPE.equals(c.role()) || !ROLE_SCOPE.equals(up.role())) {
-                out.add(c);
-                continue;
-            }
-            Map<String, Set<String>> found = pairs.apply(c.column(), up.column());
-            if (found == null || found.isEmpty()) {
-                out.add(c);
-                continue;
-            }
-            Map<String, ValueSetting> values = new LinkedHashMap<>();
-            if (c.values() != null)
-                for (ValueSetting v : c.values())
-                    if (v != null && v.value() != null) values.put(v.value(), v);
-            inferParents(found, c.total(), up.total())
-                    .parents()
-                    .forEach(
-                            (value, parent) -> {
-                                ValueSetting v = values.get(value);
-                                if (v == null)
-                                    values.put(
-                                            value,
-                                            new ValueSetting(
-                                                    value, List.of(), null, parent, false, false));
-                                else if (isBlank(v.parent()))
-                                    values.put(
-                                            value,
-                                            new ValueSetting(
-                                                    value,
-                                                    v.aliases(),
-                                                    v.description(),
-                                                    parent,
-                                                    v.hidden(),
-                                                    v.keep()));
-                            });
-            out.add(
-                    new ColumnSetting(
-                            c.column(),
-                            c.role(),
-                            c.label(),
-                            c.words(),
-                            c.total(),
-                            c.defaultValue(),
-                            c.parent(),
-                            c.probe(),
-                            new ArrayList<>(values.values())));
+            if (c != null && c.column() != null && ROLE_SCOPE.equals(c.role()))
+                scope.add(c.column());
+        for (ColumnSetting c : body)
+            if (c != null
+                    && scope.contains(c.column())
+                    && !isBlank(c.parent())
+                    && scope.contains(c.parent())) parent.put(c.column(), c.parent());
+        Set<String> uppers = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        uppers.addAll(parent.values());
+        List<List<String>> out = new ArrayList<>();
+        for (String leaf : parent.keySet()) {
+            if (uppers.contains(leaf)) continue;
+            List<String> chain = new ArrayList<>();
+            Set<String> seen = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+            for (String c = leaf; c != null && seen.add(c); c = parent.get(c)) chain.add(0, c);
+            if (chain.size() >= 2) out.add(chain);
         }
         return out;
     }
 
-    /** Parent values read from data: each value's single parent, and the values seen with several. */
-    public record InferredParents(Map<String, String> parents, List<String> ambiguous) {}
-
-    /**
-     * spec163 A4: the parent value of each value of {@code child}, read from the list's recent data
-     * (the profiling window), for the page to fill in as soon as a parent column is picked.
-     */
-    public InferredParents parents(
-            String userId,
-            String groupId,
-            String listPath,
-            String child,
-            String parent,
-            String childTotal,
-            String parentTotal) {
-        groups.getGroup(userId, groupId);
-        if (isBlank(child) || isBlank(parent) || child.equalsIgnoreCase(parent))
-            throw new DatasetException("请选择不同的列和上级列", 400);
-        CaliberList list = requireList(workspace.workspaceRoot(groupId), listPath);
-        Map<String, Set<String>> found =
-                calibers == null ? null : calibers.valuePairs(groupId, list, child, parent);
-        if (found == null) return new InferredParents(Map.of(), List.of());
-        return inferParents(found, childTotal, parentTotal);
+    /** spec164: each hierarchy with the values the page marks. */
+    static List<ChainView> chainViews(
+            CaliberList list, DimensionDictionary dict, List<Column> columns) {
+        Map<String, Column> byName = new java.util.TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (Column c : columns) byName.put(c.column(), c);
+        List<ChainView> out = new ArrayList<>();
+        for (DimensionDictionary.Chain chain : dict.chains()) {
+            List<String> labels = new ArrayList<>();
+            for (String col : chain.columns()) {
+                Column c = byName.get(col);
+                labels.add(c == null ? col : c.label());
+            }
+            Shape shape = shape(chain, totals(list, chain));
+            out.add(
+                    new ChainView(
+                            chain.columns(),
+                            labels,
+                            chain.day(),
+                            chain.rows(),
+                            shape.crossLevel(),
+                            shape.sameNameOnly(),
+                            shape.multiParent()));
+        }
+        return out;
     }
 
-    /** Keeps each value's one parent value; summary values on either side do not count. */
-    static InferredParents inferParents(
-            Map<String, Set<String>> found, String childTotal, String parentTotal) {
-        Map<String, String> parents = new java.util.TreeMap<>();
-        List<String> ambiguous = new ArrayList<>();
-        found.forEach(
-                (value, seen) -> {
-                    if (value == null || value.equals(childTotal) || seen == null) return;
-                    Set<String> real = new java.util.TreeSet<>(seen);
-                    if (parentTotal != null) real.remove(parentTotal);
-                    if (real.size() == 1) parents.put(value, real.iterator().next());
-                    else if (real.size() > 1) ambiguous.add(value);
+    /** The summary value of each column of a hierarchy, null where not a scope column. */
+    static List<String> totals(CaliberList list, DimensionDictionary.Chain chain) {
+        List<String> totals = new ArrayList<>();
+        for (String col : chain.columns()) {
+            CaliberList.Scope s = scopeOf(list, col);
+            totals.add(s == null ? null : s.total());
+        }
+        return totals;
+    }
+
+    /** What a hierarchy's combinations say about its values; summary values never count. */
+    record Shape(List<String> crossLevel, List<String> sameNameOnly, List<String> multiParent) {}
+
+    static Shape shape(DimensionDictionary.Chain chain, List<String> totals) {
+        int n = chain.columns().size();
+        List<Set<String>> levels = new ArrayList<>();
+        for (int i = 0; i < n; i++) levels.add(new java.util.TreeSet<>());
+        Map<String, Set<String>> children = new java.util.TreeMap<>();
+        Map<String, Set<String>> parents = new java.util.TreeMap<>();
+        for (List<String> row : chain.rows()) {
+            for (int i = 0; i < n; i++) {
+                String v = row.get(i);
+                if (v == null || v.equals(totals.get(i))) continue;
+                levels.get(i).add(v);
+                if (i + 1 < n) {
+                    String down = row.get(i + 1);
+                    if (down != null && !down.equals(totals.get(i + 1)))
+                        children.computeIfAbsent(i + "\u0000" + v, k -> new java.util.TreeSet<>())
+                                .add(down);
+                }
+                if (i > 0) {
+                    String up = row.get(i - 1);
+                    if (up != null && !up.equals(totals.get(i - 1)))
+                        parents.computeIfAbsent(i + "\u0000" + v, k -> new java.util.TreeSet<>())
+                                .add(up);
+                }
+            }
+        }
+        // A value repeated only as its own same-name lower value is not on two levels.
+        Set<String> cross = new java.util.TreeSet<>();
+        for (List<String> row : chain.rows())
+            for (int j = 1; j < n; j++) {
+                String v = row.get(j);
+                if (v == null || v.equals(totals.get(j)) || v.equals(row.get(j - 1))) continue;
+                for (int i = 0; i < j; i++) if (levels.get(i).contains(v)) cross.add(v);
+            }
+        Set<String> same = new java.util.TreeSet<>();
+        children.forEach(
+                (k, down) -> {
+                    String v = k.substring(k.indexOf('\u0000') + 1);
+                    if (down.size() == 1 && down.contains(v)) same.add(v);
                 });
-        java.util.Collections.sort(ambiguous);
-        return new InferredParents(parents, ambiguous);
+        Set<String> multi = new java.util.TreeSet<>();
+        parents.forEach(
+                (k, up) -> {
+                    if (up.size() > 1) multi.add(k.substring(k.indexOf('\u0000') + 1));
+                });
+        return new Shape(List.copyOf(cross), List.copyOf(same), List.copyOf(multi));
     }
 
     private static boolean isBlank(String s) {
@@ -430,13 +557,13 @@ public class DimensionDictionaryService {
                             new DimensionDictionary.Value(
                                     trimmed(v.aliases()),
                                     v.description(),
-                                    v.parent(),
+                                    // spec164: upper values come from the hierarchy combinations.
+                                    null,
                                     v.hidden(),
                                     v.keep());
                     boolean written =
                             !value.aliases().isEmpty()
                                     || value.description() != null
-                                    || value.parent() != null
                                     || value.hidden()
                                     || value.keep();
                     if (written) values.put(v.value(), value);

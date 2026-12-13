@@ -85,7 +85,7 @@ export default function CaliberRowForm({ groupId, table, row, columns, onSaved, 
           <div className="cw-cond-values">
             {unrestricted ? <span className="cw-chip cw-chip-muted">不限（不加条件）</span>
               : values.map(v => <span key={v} className={`cw-chip ${info?.values && !info.values.includes(v) ? 'cw-chip-warn' : ''}`}
-                title={info?.values && !info.values.includes(v) ? '最近 7 天采样中没有这个取值' : undefined}>{v}
+                title={info?.values && !info.values.includes(v) ? '采样中没有这个取值' : undefined}>{v}
                 <button type="button" aria-label={`删除取值 ${v}`} onClick={() => setValues(column, values.filter(x => x !== v))}>×</button></span>)}
             <input className="da-input cw-cond-input" list={listId} value={drafts[column] ?? ''} placeholder="输入或选取值，回车添加"
               aria-label={`${columnText(known, column)} 的取值`}
@@ -105,7 +105,7 @@ export default function CaliberRowForm({ groupId, table, row, columns, onSaved, 
           <option value="">选择列…</option>
           {unused.map(c => <option key={c.name} value={c.name}>{columnText(known, c.name)}</option>)}
         </select></label>}
-      <p className="da-small">候选取值来自最近 7 天采样；采样中没有的取值也可输入（标为琥珀色），发布检查会提示。可选的列在“维度”中设为口径条件。</p>
+      <p className="da-small">候选取值来自采样（日表前天一天）；采样中没有的取值也可输入（标为琥珀色），发布检查会提示。可选的列在“维度”中设为口径条件。</p>
       {multiple && <label className="cw-check-line"><input type="checkbox" checked={edit.combine}
         onChange={e => setEdit(x => ({ ...x, combine: e.target.checked }))} />
         合并统计：业务已确认这几个取值对应的行可以相加（统计结果表通常不能相加，不确定时请拆成多个口径）</label>}

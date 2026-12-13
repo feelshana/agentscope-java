@@ -26,7 +26,29 @@ import java.util.Set;
  * only checks and completes them. Written by the caliber drafting turn and the page, published
  * with the project.
  */
-public record DimensionDictionary(Map<String, Column> columns) {
+public record DimensionDictionary(Map<String, Column> columns, List<Chain> chains) {
+
+    /**
+     * spec164: one hierarchy (upper column first) and its value combinations on the day it was
+     * sampled. Written by the platform when a person sets upper columns on the page.
+     */
+    public record Chain(List<String> columns, String day, List<List<String>> rows) {
+        public Chain {
+            columns = columns == null ? List.of() : List.copyOf(columns);
+            rows = rows == null ? List.of() : rows.stream().map(r -> List.copyOf(r)).toList();
+        }
+
+        /** Index of a column in this chain, or -1. */
+        public int level(String column) {
+            for (int i = 0; i < columns.size(); i++)
+                if (columns.get(i).equalsIgnoreCase(column)) return i;
+            return -1;
+        }
+    }
+
+    public DimensionDictionary(Map<String, Column> columns) {
+        this(columns, List.of());
+    }
 
     public static final String DIRECTORY = "dimensions";
 
@@ -62,8 +84,13 @@ public record DimensionDictionary(Map<String, Column> columns) {
             Probe probe,
             Map<String, Value> values,
             String role,
-            String label) {
+            String label,
+            // spec164: the values the platform sampled (null: not sampled) and their day.
+            List<String> sampled,
+            String sampledOn) {
         public Column {
+            sampled = sampled == null ? null : List.copyOf(new LinkedHashSet<>(sampled));
+            sampledOn = blankToNull(sampledOn);
             words = words == null ? List.of() : List.copyOf(new LinkedHashSet<>(words));
             parent = blankToNull(parent);
             probe = probe == null ? Probe.AUTO : probe;
@@ -78,6 +105,21 @@ public record DimensionDictionary(Map<String, Column> columns) {
         public Column(List<String> words, String parent, Probe probe, Map<String, Value> values) {
             this(words, parent, probe, values, null, null);
         }
+
+        public Column(
+                List<String> words,
+                String parent,
+                Probe probe,
+                Map<String, Value> values,
+                String role,
+                String label) {
+            this(words, parent, probe, values, role, label, null, null);
+        }
+
+        /** The same settings with these sampled values. */
+        public Column withSampled(List<String> values, String day) {
+            return new Column(words, parent, probe, this.values, role, label, values, day);
+        }
     }
 
     /** A parsed file, or why it cannot be used. */
@@ -89,7 +131,7 @@ public record DimensionDictionary(Map<String, Column> columns) {
                             .disable(YAMLGenerator.Feature.WRITE_DOC_START_MARKER)
                             .enable(YAMLGenerator.Feature.MINIMIZE_QUOTES));
     private static final Set<String> COLUMN_KEYS =
-            Set.of("words", "parent", "probe", "values", "role", "label");
+            Set.of("words", "parent", "probe", "values", "role", "label", "sampled", "sampled_on");
     private static final Set<String> VALUE_KEYS =
             Set.of("aliases", "description", "parent", "hidden", "keep");
     private static final String COLUMN_PATTERN = "[A-Za-z0-9_]{1,128}";
@@ -101,6 +143,18 @@ public record DimensionDictionary(Map<String, Column> columns) {
                 columns == null
                         ? Map.of()
                         : Collections.unmodifiableMap(new LinkedHashMap<>(columns));
+        chains = chains == null ? List.of() : List.copyOf(chains);
+    }
+
+    /** The same settings with these hierarchy combinations. */
+    public DimensionDictionary withChains(List<Chain> next) {
+        return new DimensionDictionary(columns, next);
+    }
+
+    /** The hierarchy a column belongs to, or null. */
+    public Chain chainOf(String column) {
+        for (Chain c : chains) if (c.level(column) >= 0) return c;
+        return null;
     }
 
     /** The dictionary path of a caliber list, e.g. calibers/vip.yml → dimensions/vip.yml. */
@@ -136,7 +190,28 @@ public record DimensionDictionary(Map<String, Column> columns) {
         if (top == null)
             return new Parsed(null, List.of("维度设置写成 columns: {列名: {values: {取值: {}}}}"));
         for (String k : top.keySet())
-            if (!"columns".equals(k)) errors.add("维度设置只写 columns，不认识：" + k);
+            if (!"columns".equals(k) && !"chains".equals(k))
+                errors.add("维度设置只写 columns 和 chains，不认识：" + k);
+        List<Chain> chains = new ArrayList<>();
+        if (top.get("chains") instanceof List<?> rawChains)
+            for (Object raw : rawChains) {
+                Map<String, Object> m = CaliberList.map(raw);
+                if (m == null) {
+                    errors.add("chains 写成 [{columns: [上级列, 下级列], day: 采样日, rows: [[取值, 取值]]}]");
+                    continue;
+                }
+                List<String> cols = CaliberList.texts(m.get("columns"));
+                List<List<String>> rows = new ArrayList<>();
+                if (m.get("rows") instanceof List<?> rawRows)
+                    for (Object r : rawRows)
+                        if (r instanceof List<?> cells && cells.size() == cols.size())
+                            rows.add(cells.stream().map(String::valueOf).toList());
+                if (cols.size() < 2 || cols.stream().anyMatch(c -> !c.matches(COLUMN_PATTERN)))
+                    errors.add("chains 的 columns 至少两列且列名合法：" + cols);
+                else chains.add(new Chain(cols, CaliberList.text(m.get("day")), rows));
+            }
+        else if (top.get("chains") != null)
+            errors.add("chains 写成 [{columns: [上级列, 下级列], day: 采样日, rows: [[取值, 取值]]}]");
         Map<String, Column> columns = new LinkedHashMap<>();
         Object rawColumns = top.get("columns");
         Map<String, Object> cols = CaliberList.map(rawColumns);
@@ -144,7 +219,7 @@ public record DimensionDictionary(Map<String, Column> columns) {
             errors.add(
                     "columns 写成 {列名: {words: [说法], parent: 上级列, values: {取值: {aliases: [别名]}}}}");
         if (cols != null) cols.forEach((name, raw) -> column(name, raw, columns, errors));
-        DimensionDictionary dict = new DimensionDictionary(columns);
+        DimensionDictionary dict = new DimensionDictionary(columns, chains);
         errors.addAll(dict.conflicts());
         return new Parsed(dict, errors);
     }
@@ -214,7 +289,33 @@ public record DimensionDictionary(Map<String, Column> columns) {
                         probe,
                         values,
                         role,
-                        CaliberList.text(m.get("label"))));
+                        CaliberList.text(m.get("label")),
+                        m.get("sampled") instanceof List<?>
+                                ? CaliberList.texts(m.get("sampled"))
+                                : null,
+                        CaliberList.text(m.get("sampled_on"))));
+    }
+
+    /** spec164: the same dictionary with one column's sampled values (other settings kept). */
+    public DimensionDictionary withSampled(String column, List<String> values, String day) {
+        Map<String, Column> next = new LinkedHashMap<>();
+        boolean found = false;
+        for (Map.Entry<String, Column> e : columns.entrySet())
+            if (e.getKey().equalsIgnoreCase(column)) {
+                next.put(e.getKey(), e.getValue().withSampled(values, day));
+                found = true;
+            } else next.put(e.getKey(), e.getValue());
+        if (!found)
+            next.put(
+                    column,
+                    new Column(List.of(), null, Probe.AUTO, Map.of(), null, null, values, day));
+        return new DimensionDictionary(next, chains);
+    }
+
+    /** spec164: the sampled values of a column, or null when it was not sampled. */
+    public List<String> sampled(String column) {
+        Column c = column(column);
+        return c == null ? null : c.sampled();
     }
 
     /**
@@ -274,11 +375,29 @@ public record DimensionDictionary(Map<String, Column> columns) {
                                         vs.put(value, e);
                                     });
                     if (!vs.isEmpty()) m.put("values", vs);
+                    if (c.sampled() != null) {
+                        m.put("sampled", c.sampled());
+                        if (c.sampledOn() != null) m.put("sampled_on", c.sampledOn());
+                    }
                     cols.put(column, m);
                 });
         try {
-            return "# 维度设置：各列的用途、显示名、说法、上级列，以及取值的别名、说明、上级取值（只在口径页的“维度”中由人配置）\n"
-                    + YAML.writeValueAsString(Map.of("columns", cols));
+            Map<String, Object> top = new LinkedHashMap<>();
+            top.put("columns", cols);
+            if (!chains.isEmpty()) {
+                List<Map<String, Object>> cs = new ArrayList<>();
+                for (Chain c : chains) {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("columns", c.columns());
+                    if (c.day() != null) m.put("day", c.day());
+                    m.put("rows", c.rows());
+                    cs.add(m);
+                }
+                top.put("chains", cs);
+            }
+            return "# 维度设置：各列的用途、显示名、说法、上级列和取值别名、说明（只在口径页的“维度”中由人配置）；"
+                    + "chains 是平台按上级列采样的层级取值组合\n"
+                    + YAML.writeValueAsString(top);
         } catch (IOException e) {
             throw new DatasetException("维度设置写出失败", e);
         }

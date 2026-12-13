@@ -326,24 +326,24 @@ test('spec163 A4: dimension settings need a total for scope and one column per w
   assert.deepEqual(saved[0].values.map(v => v.value), ['省专渠道']);
   assert.equal(saved[1].total, null);
   assert.deepEqual(conditionColumns(columns).map(c => [c.name, c.values]), [['vip', ['足球通']]]);
-  // Clearing the parent column drops the values' parent values with it.
-  const cleared = toDimensionSettings([column({ column: 'l2', role: 'scope', total: '全部', parent: null,
+  // spec164: upper values come from hierarchy combinations; none are saved per value.
+  const cleared = toDimensionSettings([column({ column: 'l2', role: 'scope', total: '全部', parent: 'l1',
     values: [value('外部导流', { parent: '合作导流类' }), value('公共池', { parent: '公共池', aliases: ['自然池'] })] })]);
   assert.deepEqual(cleared[0].values.map(v => [v.value, v.parent]), [['公共池', null]]);
-  const kept = toDimensionSettings([column({ column: 'l2', role: 'scope', total: '全部', parent: 'l1',
-    values: [value('外部导流', { parent: '合作导流类' })] })]);
-  assert.deepEqual(kept[0].values.map(v => [v.value, v.parent]), [['外部导流', '合作导流类']]);
 });
 
-test('spec163 A4: parent values read from data fill only values without one', async () => {
-  const { withParents } = await import('../src/components/modeling/caliberPresentation.ts');
-  const value = (v, over = {}) => ({ value: v, total: false, writtenIn: [], inData: true, aliases: [], description: null, parent: null, hidden: false, keep: false, ...over });
-  const column = { column: 'pay_type3', label: '支付三级', role: 'scope', scopeName: null, total: '全部', defaultValue: '全部', skipReason: null,
-    profile: 'PROFILED', words: [], parent: 'pay_type2', probe: 'auto', usedBy: [],
-    values: [value('全部', { total: true }), value('公网MDN直充'), value('赠送', { parent: '人工' })] };
-  const { column: next, filled } = withParents(column, { '全部': '全部', '公网MDN直充': '三方直充', '赠送': '赠送' });
-  assert.equal(filled, 1);
-  assert.deepEqual(next.values.map(v => [v.value, v.parent]), [['全部', null], ['公网MDN直充', '三方直充'], ['赠送', '人工']]);
+test('spec164: a hierarchy tree stops at summary values and marks values', async () => {
+  const { chainTree } = await import('../src/components/modeling/caliberPresentation.ts');
+  const chain = { columns: ['p1', 'p2', 'p3'], labels: ['一级', '二级', '三级'], day: '20261211',
+    rows: [['全部', '全部', '全部'], ['赠送', '全部', '全部'], ['三方支付', '全部', '全部'], ['三方支付', '赠送', '全部'],
+      ['话费', '全部', '全部'], ['话费', '话费', '全部'], ['话费', '话费', '话费']],
+    crossLevel: ['赠送'], sameNameOnly: ['话费'], multiParent: [] };
+  const tree = chainTree(chain, ['全部', '全部', '全部']);
+  assert.deepEqual(tree.map(n => n.value), ['赠送', '三方支付', '话费']);
+  assert.deepEqual(tree[1].children.map(n => n.value), ['赠送']);
+  assert.ok(tree[0].marks.includes('跨层同名，按最高一级'));
+  assert.deepEqual(tree[2].children[0].children.map(n => n.value), ['话费']);
+  assert.ok(tree[2].marks.includes('只有同名下级，查数和归因到此为止'));
 });
 
 test('spec163 A4: each table gets one status word and tables group by business in pinyin order', async () => {

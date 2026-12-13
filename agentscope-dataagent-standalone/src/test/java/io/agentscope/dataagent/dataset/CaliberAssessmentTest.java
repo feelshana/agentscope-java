@@ -266,7 +266,11 @@ class CaliberAssessmentTest {
                 .contains("non_additive_dimension: caliber");
         assertThat(CaliberCompiler.check(root)).isEmpty();
         assertThat(Files.readString(root.resolve(CaliberCompiler.RULES_FILE)))
-                .contains("## 考核结果", "assessment_results");
+                .contains("## 考核结果", "assessment_results")
+                // Causes and advice may be inferred, but must be marked as inference.
+                .contains("还差多少才能达标）如实说明目前不支持", "基于数据的推断、需业务验证")
+                .doesNotContain("原因分析）如实说明目前不支持");
+        assertThat(cube).contains("写明是推断、需业务验证");
 
         // A hand edit is reported; the platform owns these files.
         write(CaliberAssessment.CUBE_PATH, cube.replace("目标值", "目标"));

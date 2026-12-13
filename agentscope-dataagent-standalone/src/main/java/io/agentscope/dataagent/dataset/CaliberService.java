@@ -64,7 +64,6 @@ public class CaliberService {
     private final DatasetService datasetService;
     private final Executor refreshExecutor;
     private final ExecutorService ownedRefreshPool;
-    private final Set<String> refreshingGroups = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<String, InFlightVerify> verifyingGroups =
             new ConcurrentHashMap<>();
 
@@ -1552,13 +1551,30 @@ public class CaliberService {
             Map<String, List<String>> columns,
             String kind,
             long checkedAtMs,
-            DatasetService.TimeWindow timeWindow) {}
+            DatasetService.TimeWindow timeWindow,
+            // Lower-case column to why it could not be read; null in files written before.
+            Map<String, String> failures,
+            // spec164: lower-case column to the day (or month) it was sampled on.
+            Map<String, String> days) {
+        CaliberValues(
+                String stamp,
+                Map<String, List<String>> columns,
+                String kind,
+                long checkedAtMs,
+                DatasetService.TimeWindow timeWindow) {
+            this(stamp, columns, kind, checkedAtMs, timeWindow, null, null);
+        }
 
-    private record ExternalRefreshTarget(
-            DatasetEntity dataset,
-            String stamp,
-            Set<String> columns,
-            DatasetService.TimeWindow timeWindow) {}
+        CaliberValues(
+                String stamp,
+                Map<String, List<String>> columns,
+                String kind,
+                long checkedAtMs,
+                DatasetService.TimeWindow timeWindow,
+                Map<String, String> failures) {
+            this(stamp, columns, kind, checkedAtMs, timeWindow, failures, null);
+        }
+    }
 
     /**
      * Caliber scope values are stable, so each referenced column is read once: only columns the
@@ -1571,7 +1587,6 @@ public class CaliberService {
         Map<String, DatasetEntity> byId = new LinkedHashMap<>();
         for (DatasetEntity d : datasets.findByGroupId(groupId)) byId.put(d.getId(), d);
         Map<String, CaliberValues> updated = new LinkedHashMap<>();
-        List<ExternalRefreshTarget> pendingExternal = new ArrayList<>();
         for (Map.Entry<String, CaliberCompiler.Compiled> entry : s.compiled().entrySet()) {
             CaliberList list = entry.getValue().list();
             if (list == null) continue;
@@ -1606,11 +1621,7 @@ public class CaliberService {
                     putSampleValues(out, list.model(), dataset);
                     continue;
                 }
-                // External reads run in the background; the page uses what is cached so far.
-                if (!missing.isEmpty())
-                    pendingExternal.add(
-                            new ExternalRefreshTarget(
-                                    dataset, valueStamp(dataset), missing, window));
+                // spec164: external tables are sampled only when a person asks, column by column.
                 Map<String, List<String>> usable = usableValues(known);
                 if (kind != null && !usable.isEmpty()) {
                     out.put(list.model(), new ValueEvidence(usable, kind));
@@ -1621,6 +1632,7 @@ public class CaliberService {
             }
             if (!missing.isEmpty()) {
                 String fetchedKind = "missing";
+                Map<String, String> failures = null;
                 if (datasetService != null) {
                     DatasetService.DistinctValues fetched =
                             datasetService.readDistinctValues(
@@ -1628,6 +1640,8 @@ public class CaliberService {
                     if (fetched != null) {
                         fetched.columns().forEach(known::put);
                         if (fetched.recent()) fetchedKind = "recent";
+                        if (fetched.failures() != null && !fetched.failures().isEmpty())
+                            failures = fetched.failures();
                     }
                 } else {
                     for (String column : missing)
@@ -1645,14 +1659,14 @@ public class CaliberService {
                                 known,
                                 kind,
                                 System.currentTimeMillis(),
-                                window));
+                                window,
+                                failures));
             }
             out.put(
                     list.model(),
                     new ValueEvidence(usableValues(known), kind == null ? "missing" : kind));
         }
         if (!updated.isEmpty()) persistValues(groupId, updated);
-        if (!pendingExternal.isEmpty()) scheduleExternalRefresh(groupId, pendingExternal);
         return out;
     }
 
@@ -1699,81 +1713,26 @@ public class CaliberService {
         Map<String, List<String>> columns = new TreeMap<>();
         if (before.columns() != null) columns.putAll(before.columns());
         if (added.columns() != null) added.columns().forEach((k, v) -> columns.putIfAbsent(k, v));
+        Map<String, String> failures = new TreeMap<>();
+        if (before.failures() != null) failures.putAll(before.failures());
+        if (added.failures() != null)
+            added.failures()
+                    .forEach(
+                            (k, v) -> {
+                                if (before.columns() == null || !before.columns().containsKey(k))
+                                    failures.putIfAbsent(k, v);
+                            });
+        Map<String, String> days = new TreeMap<>();
+        if (before.days() != null) days.putAll(before.days());
+        if (added.days() != null) added.days().forEach(days::putIfAbsent);
         return new CaliberValues(
                 added.stamp(),
                 columns,
                 mergeKind(before.kind(), added.kind()),
                 added.checkedAtMs(),
-                added.timeWindow());
-    }
-
-    private void scheduleExternalRefresh(String groupId, List<ExternalRefreshTarget> targets) {
-        if (!refreshingGroups.add(groupId)) return;
-        try {
-            List<CompletableFuture<Map.Entry<String, CaliberValues>>> futures = new ArrayList<>();
-            for (ExternalRefreshTarget target : targets) {
-                futures.add(
-                        CompletableFuture.supplyAsync(
-                                () -> {
-                                    DatasetService.DistinctValues fetched =
-                                            datasetService.readDistinctValues(
-                                                    target.dataset(),
-                                                    target.columns(),
-                                                    VALUE_LIMIT,
-                                                    target.timeWindow());
-                                    // A connection failure leaves the column unread until the next
-                                    // visit.
-                                    if (fetched == null) return null;
-                                    return Map.entry(
-                                            target.dataset().getId(),
-                                            new CaliberValues(
-                                                    target.stamp(),
-                                                    fetched.columns(),
-                                                    fetched.recent() ? "recent" : "missing",
-                                                    System.currentTimeMillis(),
-                                                    target.timeWindow()));
-                                },
-                                refreshExecutor));
-            }
-            CompletableFuture.allOf(futures.toArray(CompletableFuture[]::new))
-                    .whenComplete(
-                            (ignored, err) -> {
-                                try {
-                                    if (err != null) {
-                                        log.warn(
-                                                "Background caliber values refresh for group {}"
-                                                        + " failed: {}",
-                                                groupId,
-                                                err.getMessage());
-                                    }
-                                    Map<String, CaliberValues> refreshed = new LinkedHashMap<>();
-                                    for (CompletableFuture<Map.Entry<String, CaliberValues>> f :
-                                            futures) {
-                                        if (!f.isCompletedExceptionally()) {
-                                            Map.Entry<String, CaliberValues> entry = f.join();
-                                            if (entry != null) {
-                                                refreshed.put(entry.getKey(), entry.getValue());
-                                            }
-                                        }
-                                    }
-                                    if (!refreshed.isEmpty()) persistValues(groupId, refreshed);
-                                } catch (RuntimeException e) {
-                                    log.warn(
-                                            "Saving background caliber values for group {}"
-                                                    + " failed: {}",
-                                            groupId,
-                                            e.getMessage());
-                                } finally {
-                                    refreshingGroups.remove(groupId);
-                                }
-                            });
-        } catch (RuntimeException e) {
-            refreshingGroups.remove(groupId);
-            log.warn(
-                    "Scheduling background caliber values refresh for group {} failed: {}",
-                    groupId,
-                    e.getMessage());
-        }
+                added.timeWindow(),
+                failures.isEmpty() ? null : failures,
+                days.isEmpty() ? null : days);
     }
 
     /** External tables: only values seen in the platform's sample, never a new query (ADR0135). */
@@ -1805,6 +1764,29 @@ public class CaliberService {
      * column to values; a column over the limit or unread maps to null). Empty when the table was
      * never profiled or only a sample is known.
      */
+    /**
+     * 2026-12-12: columns read without usable values, with why: a recorded failure, or null when
+     * the column had more values than the limit.
+     */
+    static Map<String, String> unreadColumns(Path draftRoot, String model) {
+        String dataset = datasetMapping(draftRoot).get(model);
+        CaliberValues values = dataset == null ? null : readValues(draftRoot).get(dataset);
+        if (values == null || values.columns() == null || "sample".equals(values.kind()))
+            return Map.of();
+        Map<String, String> out = new TreeMap<>();
+        values.columns()
+                .forEach(
+                        (k, v) -> {
+                            if (v == null)
+                                out.put(
+                                        k,
+                                        values.failures() == null
+                                                ? null
+                                                : values.failures().get(k));
+                        });
+        return out;
+    }
+
     static Map<String, List<String>> profile(Path draftRoot, String model) {
         String dataset = datasetMapping(draftRoot).get(model);
         CaliberValues values = dataset == null ? null : readValues(draftRoot).get(dataset);
@@ -1813,61 +1795,138 @@ public class CaliberService {
         return usableValues(values.columns());
     }
 
+    /** spec164: the day each sampled column was read on, by lower-case column. */
+    static Map<String, String> sampledDays(Path draftRoot, String model) {
+        String dataset = datasetMapping(draftRoot).get(model);
+        CaliberValues values = dataset == null ? null : readValues(draftRoot).get(dataset);
+        return values == null || values.days() == null ? Map.of() : values.days();
+    }
+
     /**
-     * spec163 A3: forgets the recorded values of a list's table so the next visit of the caliber
-     * page profiles them again (latest 7 days). Requires MANAGE.
+     * spec164: reads one column's values on a single day (the day before yesterday, or the
+     * latest month) when a person asks, replacing what was recorded for it. Requires MANAGE;
+     * the database is read outside the workspace lock and access is checked again before saving.
      */
-    public void reprofile(String userId, String groupId, String listPath) {
+    public void sampleColumn(String userId, String groupId, String listPath, String column) {
         groups.getGroup(userId, groupId);
+        Path root = workspace.workspaceRoot(groupId);
+        CaliberList list = requireList(root, listPath);
+        if (column == null
+                || !column.matches("[A-Za-z0-9_]{1,128}")
+                || !modelColumnNames(root, list.model()).stream()
+                        .anyMatch(column::equalsIgnoreCase))
+            throw new DatasetException("列 " + column + " 不是本表的列", 400);
+        if (list.scenario().time() != null
+                && column.equalsIgnoreCase(list.scenario().time().column()))
+            throw new DatasetException("时间列不采样", 400);
+        DatasetEntity dataset = datasetOf(groupId, root, list);
+        if (dataset == null) throw new DatasetException("找不到本表对应的数据集，无法采样", 400);
+        String key = column.toLowerCase(Locale.ROOT);
+        DatasetService.DistinctValues read =
+                datasetService == null
+                        ? null
+                        : datasetService.readDistinctValues(
+                                dataset, List.of(column), VALUE_LIMIT, window(list));
+        List<String> values = read == null ? null : read.columns().get(key);
+        String failure =
+                read == null
+                        ? "连接数据源失败，详见服务日志"
+                        : read.failures() == null ? null : read.failures().get(key);
+        String day = read == null ? null : read.day();
         workspace.withWorkspaceLock(
                 groupId,
                 () -> {
                     groups.getGroup(userId, groupId);
-                    Path root = workspace.workspaceRoot(groupId);
-                    Path file = root.resolve(listPath == null ? "" : listPath).normalize();
-                    if (listPath == null
-                            || !listPath.matches("calibers/[a-z0-9_-]{1,64}\\.yml")
-                            || !Files.isRegularFile(file))
-                        throw new DatasetException("口径清单不存在：" + listPath, 404);
-                    CaliberList.Parsed parsed;
-                    try {
-                        parsed =
-                                CaliberList.parse(
-                                        listPath, Files.readString(file, StandardCharsets.UTF_8));
-                    } catch (IOException e) {
-                        throw new DatasetException("读取口径清单失败：" + e.getMessage(), e);
-                    }
-                    if (!parsed.ok()) throw new DatasetException("口径清单有错误，先修正再探查", 400);
-                    String dataset = datasetMapping(root).get(parsed.list().model());
                     Map<String, CaliberValues> all = new TreeMap<>(readValues(root));
-                    if (dataset != null && all.remove(dataset) != null) writeValues(root, all);
+                    CaliberValues before = all.get(dataset.getId());
+                    Map<String, List<String>> columns = new TreeMap<>();
+                    Map<String, String> failures = new TreeMap<>();
+                    Map<String, String> days = new TreeMap<>();
+                    if (before != null && !"sample".equals(before.kind())) {
+                        if (before.columns() != null) columns.putAll(before.columns());
+                        if (before.failures() != null) failures.putAll(before.failures());
+                        if (before.days() != null) days.putAll(before.days());
+                    }
+                    columns.put(key, values);
+                    failures.remove(key);
+                    days.remove(key);
+                    if (values == null && failure != null) failures.put(key, failure);
+                    if (day != null) days.put(key, day);
+                    all.put(
+                            dataset.getId(),
+                            new CaliberValues(
+                                    valueStamp(dataset),
+                                    columns,
+                                    read != null && read.recent() ? "recent" : "missing",
+                                    System.currentTimeMillis(),
+                                    window(list),
+                                    failures.isEmpty() ? null : failures,
+                                    days.isEmpty() ? null : days));
+                    writeValues(root, all);
                     return null;
                 });
     }
 
     /**
-     * spec163 A4: the (child, parent) value pairs of a list's table over its recent window, read
-     * by the platform. Null when there is no table, it cannot be read or has too many pairs. The
-     * caller runs on a blocking scheduler.
+     * spec164: the value combinations of a hierarchy (upper column first) on the same single day
+     * as column sampling. Null when they cannot be read; the caller runs on a blocking scheduler.
      */
-    Map<String, Set<String>> valuePairs(
-            String groupId, CaliberList list, String child, String parent) {
+    DatasetService.Combos hierarchyCombos(String groupId, CaliberList list, List<String> columns) {
         if (datasets == null || datasetService == null) return null;
         Path root = workspace.workspaceRoot(groupId);
+        DatasetEntity dataset = datasetOf(groupId, root, list);
+        if (dataset == null) return null;
+        return datasetService.distinctCombos(
+                dataset, columns, defaultConditions(list, columns), COMBO_LIMIT, window(list));
+    }
+
+    /**
+     * spec164: hierarchy combinations are read under the default caliber — the list's first
+     * caliber (usually the overall one) — the fixed scope, and every scope dimension outside the
+     * hierarchy at its default value; "unrestricted" conditions and whole-table lists add no
+     * caliber condition.
+     */
+    static Map<String, List<String>> defaultConditions(CaliberList list, List<String> hierarchy) {
+        Map<String, List<String>> out = new java.util.LinkedHashMap<>();
+        list.scenario().fixedScope().forEach((column, value) -> out.put(column, List.of(value)));
+        for (CaliberList.Scope s : list.scenario().scope()) {
+            boolean inHierarchy = hierarchy.stream().anyMatch(s.column()::equalsIgnoreCase);
+            String value = s.defaultValue() != null ? s.defaultValue() : s.total();
+            if (!inHierarchy && value != null) out.put(s.column(), List.of(value));
+        }
+        if (!list.wholeTable() && !list.calibers().isEmpty())
+            list.calibers()
+                    .get(0)
+                    .where()
+                    .forEach(
+                            (column, values) -> {
+                                List<String> kept =
+                                        values.stream()
+                                                .filter(v -> !v.equals(list.unrestricted()))
+                                                .toList();
+                                if (!kept.isEmpty()) out.put(column, kept);
+                            });
+        return out;
+    }
+
+    /** spec164: a hierarchy with more combinations than this is not recorded. */
+    static final int COMBO_LIMIT = 5000;
+
+    private DatasetEntity datasetOf(String groupId, Path root, CaliberList list) {
+        if (datasets == null) return null;
         String datasetId = datasetMapping(root).get(list.model());
         if (datasetId == null) return null;
-        DatasetEntity dataset =
-                datasets.findByGroupId(groupId).stream()
-                        .filter(d -> datasetId.equals(d.getId()))
-                        .findFirst()
-                        .orElse(null);
-        if (dataset == null) return null;
+        return datasets.findByGroupId(groupId).stream()
+                .filter(d -> datasetId.equals(d.getId()))
+                .findFirst()
+                .orElse(null);
+    }
+
+    private static DatasetService.TimeWindow window(CaliberList list) {
         CaliberList.Time time = list.scenario().time();
-        DatasetService.TimeWindow window =
-                time == null
-                        ? null
-                        : new DatasetService.TimeWindow(time.column(), time.grain(), time.format());
-        return datasetService.distinctPairs(dataset, child, parent, VALUE_LIMIT * 4, window);
+        return time == null
+                ? null
+                : new DatasetService.TimeWindow(time.column(), time.grain(), time.format());
     }
 
     private static Map<String, CaliberValues> readValues(Path root) {

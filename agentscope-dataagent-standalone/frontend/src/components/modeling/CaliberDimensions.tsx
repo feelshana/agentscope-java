@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useState } from 'react';
-import { getDimensions, inferDimensionParents, reprofileDimensions, saveDimensions } from '../../api/calibers';
-import type { CaliberTable, DimensionColumn, DimensionRole, DimensionView } from '../../api/calibers';
+import { getDimensions, sampleDimension, sampleDimensionChains, saveDimensions } from '../../api/calibers';
+import type { CaliberTable, DimensionChain, DimensionColumn, DimensionRole, DimensionView } from '../../api/calibers';
 import CaliberStepper from './CaliberStepper';
-import { dimensionProblems, toDimensionSettings, withParents } from './caliberPresentation';
+import { chainTree, dimensionProblems, toDimensionSettings } from './caliberPresentation';
+import type { ChainNode } from './caliberPresentation';
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const split = (text: string) => text.split(/[,，、\s]+/).map(s => s.trim()).filter(Boolean);
@@ -10,6 +11,7 @@ const split = (text: string) => text.split(/[,，、\s]+/).map(s => s.trim()).fi
 const PROFILE_TEXT: Record<DimensionColumn['profile'], string> = {
   PROFILED: '已采样',
   TOO_MANY: '取值超过 500 个',
+  FAILED: '采样失败',
   PENDING: '尚未采样',
   SKIPPED: '不采样',
 };
@@ -23,8 +25,9 @@ const ROLE_TEXT: Record<DimensionRole, string> = {
 
 /**
  * spec163 A4: the dimensions tab of one caliber list. Every column that can be a dimension is listed with
- * its role — caliber condition, scope dimension (with a total and a default) or not used. Values come only
- * from sampling the latest 7 days; aliases, upper values and descriptions are given here and nowhere else.
+ * its role — caliber condition, scope dimension (with a total and a default) or not used. spec164: a person
+ * samples each column on its own (one day); upper columns form hierarchies whose value combinations are
+ * sampled on saving and shown as trees. Aliases and descriptions are given here and nowhere else.
  * Saving writes the draft (scope into the list, the rest into the dictionary); it takes effect on publish.
  */
 export default function CaliberDimensions({ groupId, table, onBack, onCalibers, onSaved }: {
@@ -42,10 +45,14 @@ export default function CaliberDimensions({ groupId, table, onBack, onCalibers, 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [chains, setChains] = useState<DimensionChain[]>([]);
+  // The column being sampled, so only its button shows progress.
+  const [sampling, setSampling] = useState<string | null>(null);
 
   useEffect(() => {
     if (!listPath) return;
-    getDimensions(groupId, listPath).then(v => { setColumns(v.columns); setDirty(false); }).catch(e => setError(message(e)));
+    getDimensions(groupId, listPath).then(v => { setColumns(v.columns); setChains(v.chains ?? []); setDirty(false); })
+      .catch(e => setError(message(e)));
   }, [groupId, listPath]);
 
   // Unsaved settings are lost on leaving: warn on closing the page and on going back to the list.
@@ -71,26 +78,22 @@ export default function CaliberDimensions({ groupId, table, onBack, onCalibers, 
     const total = role === 'scope' ? c.total ?? guess : c.total;
     updateColumn(c.column, { role, total, defaultValue: role === 'scope' ? c.defaultValue ?? total : c.defaultValue });
   };
-  /** Picking a parent column fills each value's parent value from recent data right away. */
-  const setParent = async (c: DimensionColumn, parent: string | null) => {
-    updateColumn(c.column, { parent });
-    setNotice('');
-    const up = columns?.find(x => x.column === parent);
-    if (!parent || !up) return;
+  /** Samples one column; the other columns keep what is being edited. */
+  const sample = async (c: DimensionColumn) => {
+    setSampling(c.column); setError(''); setNotice('');
     try {
-      const found = await inferDimensionParents(groupId, listPath, c.column, parent, c.total, up.total);
-      const { filled } = withParents(c, found.parents);
-      setColumns(prev => prev?.map(x => x.column === c.column && x.parent === parent ? withParents(x, found.parents).column : x) ?? prev);
-      setOpen(c.column);
-      const several = found.ambiguous.length ? `；${found.ambiguous.join('、')} 对应多个上级，需手选` : '';
-      setNotice(filled || several ? `已按最近数据填好 ${filled} 个上级取值${several}。点右上角“保存”后才会写入草稿` : '最近数据中读不出上级取值，请手选');
-    } catch (e) { setError(message(e)); }
+      const view = await sampleDimension(groupId, listPath, c.column);
+      const fresh = view.columns.find(x => x.column === c.column);
+      setColumns(prev => prev?.map(x => x.column === c.column && fresh
+        ? { ...fresh, role: x.role, label: x.label, words: x.words, total: x.total, defaultValue: x.defaultValue, parent: x.parent } : x) ?? prev);
+      setNotice(fresh?.profile === 'FAILED' ? `${c.column} 采样失败` : `${c.column} 已采样${fresh?.sampledOn ? `（${fresh.sampledOn}）` : ''}`);
+    } catch (e) { setError(message(e)); } finally { setSampling(null); }
   };
   const run = async (action: () => Promise<DimensionView>, done: string) => {
     setBusy(true); setError(''); setNotice('');
     try {
       const view = await action();
-      setColumns(view.columns); setDirty(false); setNotice(done); onSaved();
+      setColumns(view.columns); setChains(view.chains ?? []); setDirty(false); setNotice(done); onSaved();
     } catch (e) { setError(message(e)); } finally { setBusy(false); }
   };
 
@@ -99,11 +102,8 @@ export default function CaliberDimensions({ groupId, table, onBack, onCalibers, 
 
   return <div className="cw-step-page">
     <CaliberStepper table={table} step="dimensions" onBack={leave} lockedReason={dirty ? '先保存维度设置' : undefined}
-      hint="设定每列的用途、上级和取值别名；取值来自最近 7 天采样。选好上级维度后，会按最近数据填好各取值的上级取值。保存进入草稿，发布后问数生效。"
+      hint="逐列点“采样”读取取值（日表取前天一天，月表取最新一期），再设定用途、上级和取值别名。给已采样的统计范围维度选好上级后，保存时平台读取这条层级的取值组合。保存进入草稿，发布后问数生效。"
       actions={<>
-        <button type="button" className="da-btn da-btn-sm" disabled={busy || dirty}
-          title={dirty ? '先保存再重新采样' : '按最近 7 天重新读取各列取值'}
-          onClick={() => void run(() => reprofileDimensions(groupId, listPath), '已重新采样；外部数据源的结果稍后刷新')}>重新采样</button>
         <button type="button" className="da-btn da-btn-sm da-btn-primary" disabled={busy || !dirty || !columns || problems.length > 0}
           onClick={() => columns && void run(() => saveDimensions(groupId, listPath, toDimensionSettings(columns)), '已保存到草稿')}>保存</button>
       </>} />
@@ -134,37 +134,35 @@ export default function CaliberDimensions({ groupId, table, onBack, onCalibers, 
               <td>{c.role === 'scope' ? <ValuePick label={`${c.column}的默认值`} value={c.defaultValue} values={values}
                 onChange={defaultValue => updateColumn(c.column, { defaultValue })} /> : <span className="da-small">—</span>}</td>
               <td>{c.role === 'scope' ? <select className="da-input" aria-label={`${c.column}的上级维度`} value={c.parent ?? ''}
-                onChange={e => void setParent(c, e.target.value || null)}>
+                onChange={e => updateColumn(c.column, { parent: e.target.value || null })}>
                 <option value="">无</option>
-                {scopeColumns.filter(x => x.column !== c.column).map(x => <option key={x.column} value={x.column}>{x.label}</option>)}
+                {scopeColumns.filter(x => x.column !== c.column && (x.profile === 'PROFILED' || x.column === c.parent)).map(x => <option key={x.column} value={x.column}>{x.label}</option>)}
               </select> : <span className="da-small">—</span>}</td>
-              <td className="da-small">{c.profile === 'SKIPPED' ? `不采样：${c.skipReason}` : `${PROFILE_TEXT[c.profile]}${c.values.length ? ` · ${c.values.length} 个` : ''}`}</td>
+              <td className="da-small">{c.profile === 'SKIPPED' ? `不采样：${c.skipReason}`
+                : <>{c.profile === 'FAILED' ? <span title={c.skipReason ?? ''} className="cw-dim-failed">{`采样失败：${c.skipReason ?? ''}`}</span>
+                  : c.profile === 'PENDING' ? null
+                  : `${PROFILE_TEXT[c.profile]}${c.values.length ? ` · ${c.values.length} 个` : ''}${c.sampledOn ? ` · ${c.sampledOn}` : ''}`}
+                  {' '}<button type="button" className="da-btn da-btn-sm" disabled={busy || sampling !== null}
+                    title="只读这一列在前天（月表最新一期）的取值" onClick={() => void sample(c)}>
+                    {sampling === c.column ? '采样中…' : c.profile === 'PENDING' ? '采样' : '重新采样'}</button></>}</td>
               <td><button type="button" className="da-btn da-btn-sm" aria-expanded={open === c.column}
                 disabled={!c.values.length} onClick={() => setOpen(open === c.column ? null : c.column)}>取值与别名</button></td>
             </tr>
             {open === c.column && <tr><td colSpan={9}>
-              <label className="da-small">采样
-                <select className="da-input" aria-label={`${c.column}是否采样`} value={c.probe}
-                  onChange={e => updateColumn(c.column, { probe: e.target.value as DimensionColumn['probe'] })}>
-                  <option value="auto">由平台判断</option><option value="on">采样</option><option value="off">不采样</option>
-                </select></label>
               <table className="da-table" aria-label={`${c.label}的取值`}>
-                <thead><tr><th>取值</th><th>使用处</th><th>最近 7 天</th><th>别名</th>{c.parent && <th>上级取值</th>}<th>说明</th><th>隐藏</th><th>保留</th></tr></thead>
+                <thead><tr><th>取值</th><th>使用处</th><th>采样中</th><th>别名</th><th>说明</th><th>隐藏</th><th>保留</th></tr></thead>
                 <tbody>{c.values.map(v => <tr key={v.value}>
                   <td>{v.value}{v.total && <span className="da-small">（汇总值）</span>}</td>
                   <td className="da-small">{v.writtenIn.join('、') || '—'}</td>
-                  <td>{v.inData === null ? '—' : v.inData ? '有' : <strong>无</strong>}</td>
+                  <td>{v.inData === null ? (v.writtenIn.length ? <span className="da-small" title="来自表说明或文档，未经采样">来自文档</span> : '—')
+                    : v.inData ? '有' : <strong>无</strong>}</td>
                   <td><input className="da-input" aria-label={`${v.value}的别名`} value={v.aliases.join('、')}
                     onChange={e => updateValue(c.column, v.value, { aliases: split(e.target.value) })} /></td>
-                  {c.parent && <td>{v.total ? <span className="da-small">—</span>
-                    : <ValuePick label={`${v.value}的上级取值`} value={v.parent}
-                      values={(columns?.find(x => x.column === c.parent)?.values ?? []).filter(x => !x.total).map(x => x.value)}
-                      onChange={parent => updateValue(c.column, v.value, { parent })} />}</td>}
                   <td><input className="da-input" aria-label={`${v.value}的说明`} value={v.description ?? ''}
                     onChange={e => updateValue(c.column, v.value, { description: e.target.value || null })} /></td>
                   <td><input type="checkbox" aria-label={`隐藏${v.value}`} checked={v.hidden}
                     onChange={e => updateValue(c.column, v.value, { hidden: e.target.checked })} /></td>
-                  <td><input type="checkbox" aria-label={`保留${v.value}`} title="最近 7 天没有数据但仍要保留" checked={v.keep}
+                  <td><input type="checkbox" aria-label={`保留${v.value}`} title="采样中没有这个取值但仍要保留" checked={v.keep}
                     onChange={e => updateValue(c.column, v.value, { keep: e.target.checked })} /></td>
                 </tr>)}</tbody>
               </table>
@@ -172,7 +170,26 @@ export default function CaliberDimensions({ groupId, table, onBack, onCalibers, 
           </Fragment>;
         })}</tbody>
       </table></div>}
+    {columns && chains.length > 0 && <section className="cw-dim-chains" aria-label="层级">
+      <div className="cw-dim-chains-head"><h3>层级</h3>
+        <button type="button" className="da-btn da-btn-sm" disabled={busy || dirty} title={dirty ? '先保存再重新采样' : '按前天一天重新读取各层级的取值组合'}
+          onClick={() => void run(() => sampleDimensionChains(groupId, listPath), '层级组合已重新采样')}>重新采样层级</button></div>
+      {chains.map(chain => {
+        const totals = chain.columns.map(col => columns.find(c => c.column.toLowerCase() === col.toLowerCase())?.total ?? null);
+        return <details key={chain.columns.join('>')} className="cw-dim-chain">
+          <summary>{chain.labels.join(' → ')}<span className="da-small">{` · ${chain.rows.length} 个组合${chain.day ? ` · ${chain.day}` : ''}`}</span></summary>
+          <ChainTree nodes={chainTree(chain, totals)} />
+        </details>;
+      })}
+    </section>}
   </div>;
+}
+
+function ChainTree({ nodes }: { nodes: ChainNode[] }) {
+  if (!nodes.length) return null;
+  return <ul className="cw-dim-tree">{nodes.map(n => <li key={n.value}>{n.value}
+    {n.marks.map(m => <span key={m} className="cw-dim-mark">{m}</span>)}
+    <ChainTree nodes={n.children} /></li>)}</ul>;
 }
 
 /** A sampled value, or one typed when the column was not sampled. */
