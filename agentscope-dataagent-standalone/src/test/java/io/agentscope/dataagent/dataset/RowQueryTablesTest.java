@@ -327,4 +327,20 @@ class RowQueryTablesTest {
         assertThat(ask("active", "10月乙音乐大屏总播放时长", "value:eq:大屏", "none:eq:总播放时长").refusal())
                 .contains("kpi_metrics", "乙音乐大屏（电视）总播放时长");
     }
+
+    @Test
+    void aWordThisTableKnowsDoesNotSendTheQuestionElsewhere() throws Exception {
+        // Another table calls one of its indicators by the product's name alone.
+        String kpi = java.nio.file.Files.readString(published.resolve("calibers/kpi.yml"));
+        write(
+                "calibers/kpi.yml",
+                kpi.replace(
+                        "  - {name: 乙音乐大屏（电视）总播放时长, where: {item: a}}",
+                        "  - {name: 乙音乐大屏（电视）总播放时长, where: {item: a}}\n"
+                                + "  - {name: 甲视频全场景活跃, synonyms: [甲视频会员], where: {item: b}}"));
+        assertThat(CaliberCompiler.sync(published)).isEmpty();
+        String refusal = ask("member", "甲视频会员里的台球会员人数", "value:eq:台球会员=台球").refusal();
+        // The real reason reaches the model: the name is not in this table.
+        assertThat(refusal).contains(RowChoices.ABSENT, "台球").doesNotContain("kpi_metrics");
+    }
 }

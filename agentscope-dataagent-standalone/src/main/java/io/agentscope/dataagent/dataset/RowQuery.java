@@ -167,9 +167,10 @@ public final class RowQuery {
     private static final int SHORTEST_ABBREVIATED = 6;
 
     /**
-     * The indicator of a table without lookup that the question writes out, or null.
+     * The indicator of a table without lookup that the question writes out, or null. A wording
+     * this table reads as well (a product's name) says nothing about the other table.
      */
-    static String indicator(Path published, String question) {
+    static String indicator(Path published, String question, QuestionWords here) {
         String asked = QuestionWords.normalize(question);
         StringBuilder object = new StringBuilder();
         for (QuestionWords.Token t : new QuestionWords(Set.of(), Map.of()).read(question).tokens())
@@ -182,7 +183,8 @@ public final class RowQuery {
                 said.add(c.name());
                 for (String name : said) {
                     String w = QuestionWords.normalize(name);
-                    if (w.length() < SHORTEST_INDICATOR) continue;
+                    if (w.length() < SHORTEST_INDICATOR
+                            || here != null && here.read(name).complete()) continue;
                     if (asked.contains(w)
                             || object.length() >= SHORTEST_ABBREVIATED
                                     && QuestionWords.inOrder(object.toString(), w))
@@ -327,7 +329,9 @@ public final class RowQuery {
         String misread = choices.resolve(plainWords, catalog, asked);
         if (misread != null) {
             String indicator =
-                    asked.question() == null ? null : indicator(published, asked.question());
+                    asked.question() == null
+                            ? null
+                            : indicator(published, asked.question(), plainWords);
             return refuse(
                     args,
                     indicator == null
