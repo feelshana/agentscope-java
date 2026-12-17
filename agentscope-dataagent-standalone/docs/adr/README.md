@@ -8,6 +8,8 @@ ADR 记录"为什么这样做"。规则：
 
 ## 当前有效主线（按主题）
 
+[ADR0168](0168-question-words-located-in-existing-rows.md) 汇总表问数由模型提取用户原词、平台逐词核对并定位条件最少的现有一行；同名多处由人确认默认；考核与普通问数共用名称和取数，规则单独一层。按表切换，实施中，未切换的表仍按下列各条。
+
 [ADR0167](0167-dimension-sampling-by-column-and-hierarchy-combinations.md) 维度由人逐列采样（只读前天一天），上下级取值来自保存层级时采样的组合表；问数时平台按“上级取具体值、本级按问题、下级取汇总”补条件。
 
 [ADR0166](0166-caliber-assessment-cause-inference.md) 考核指标的原因与建议可依据同组指标和逐期走势推断，须注明是推断、需业务验证；平台算不出的数仍说明不支持。
@@ -239,4 +241,5 @@ ADR 记录"为什么这样做"。规则：
 | [0164](0164-caliber-value-dictionary.md) | 口径问数的维度取值字典与平台取值探查 | 已接受，2026-12-12，实施 spec163 A3；部分被 ADR0165、ADR0167 取代 | 部分取代 ADR0158、ADR0135 |
 | [0165](0165-caliber-and-dimensions-configured-on-page.md) | 口径与维度只在口径页由人配置，取值只来自采样 | 已接受，2026-12-12，实施 spec163 A4；部分被 ADR0167 取代 | 部分取代 ADR0164、ADR0158、ADR0156 |
 | [0166](0166-caliber-assessment-cause-inference.md) | 考核指标原因与建议允许推断并注明 | 已接受，2026-12-13 | 部分取代 ADR0159 |
-| [0167](0167-dimension-sampling-by-column-and-hierarchy-combinations.md) | 维度逐列单日采样，上下级取值来自层级组合表 | 已接受，2026-12-13，实施 spec164 | 部分取代 ADR0164、ADR0165 |
+| [0167](0167-dimension-sampling-by-column-and-hierarchy-combinations.md) | 维度逐列单日采样，上下级取值来自层级组合表 | 已接受，2026-12-13，实施 spec164；部分被 ADR0168 取代 | 部分取代 ADR0164、ADR0165 |
+| [0168](0168-question-words-located-in-existing-rows.md) | 汇总表问数按用户原话定位现有的一行 | 已接受，2026-12-15，实施 spec165 | 部分取代 ADR0163、ADR0165、ADR0167 |

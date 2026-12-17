@@ -98,12 +98,20 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
                     visible) {
         if (gateway == null || visible.isEmpty()) return "";
         try {
-            String text = gateway.mdlResource(visible.get(0).getId());
-            return text == null || text.isBlank()
-                    ? ""
-                    : "\n# 资源 wren://mdl（Wren MCP 服务提供的编译后 MDL，内容未改，仅把 \\uXXXX 转义还原为中文）\n"
+            String id = visible.get(0).getId();
+            String text = gateway.mdlResource(id);
+            if (text == null || text.isBlank()) return "";
+            var root = publishedRoot == null ? null : publishedRoot.apply(id);
+            String shorter =
+                    root == null
+                            ? null
+                            : io.agentscope.dataagent.dataset.CaliberCompiler.withoutGenerated(
+                                    text, root);
+            return shorter == null
+                    ? "\n# 资源 wren://mdl（Wren MCP 服务提供的编译后 MDL，内容未改，仅把 \\uXXXX 转义还原为中文）\n"
                             + text
-                            + "\n";
+                            + "\n"
+                    : "\n# 资源 wren://mdl（编译后 MDL；平台生成的口径视图不能直接查询，已略去）\n" + shorter + "\n";
         } catch (RuntimeException e) {
             org.slf4j.LoggerFactory.getLogger(WrenQueryContextMiddleware.class)
                     .warn("wren://mdl resource unavailable: {}", e.getMessage());
@@ -197,6 +205,15 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
                             text.append(dateRules(limitedTables));
                             text.append(officialWorkflow(visible));
                             text.append(officialMdl(visible));
+                            // spec165: after the MDL, which is long and the same every turn.
+                            if (publishedRoot != null)
+                                for (var group : visible) {
+                                    var root = publishedRoot.apply(group.getId());
+                                    if (root != null)
+                                        text.append(
+                                                io.agentscope.dataagent.dataset.CaliberRows.choices(
+                                                        root));
+                                }
                             text.append(
                                     "数据库策略是当前平台窗口唯一来源，历史MDL或描述中的固定天数不能覆盖它。策略列表为空表示没有登记的受限表，不能凭历史描述推断限制。修改窗口到知识库事实表时间配置，无需修改MDL或重新发布。\n");
                             text.append("字段、业务口径、视图、Cube 与示例按需从官方工具读取；DIRTY 表示草稿未发布，问数仍使用已发布版本。\n");

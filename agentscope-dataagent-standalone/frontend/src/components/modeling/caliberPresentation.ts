@@ -1,4 +1,4 @@
-import type { CaliberColumn, CaliberKey, CaliberMeasure, CaliberRoute, CaliberRow, CaliberRowChange, CaliberRowEdit, CaliberScope, CaliberTable, CaliberValueIssue, DimensionChain, DimensionColumn, DimensionColumnSetting } from '../../api/calibers';
+import type { CaliberColumn, CaliberKey, CaliberLookup, CaliberMeasure, CaliberRoute, CaliberRow, CaliberRowChange, CaliberRowEdit, CaliberScope, CaliberTable, CaliberValueIssue, DimensionChain, DimensionColumn, DimensionColumnSetting } from '../../api/calibers';
 
 const SOURCE: Record<string, string> = { document: '文档', chat: '对话', edit: '手工编辑' };
 const VALUE_SCOPES: Record<CaliberValueIssue['kind'], string> = {
@@ -353,6 +353,7 @@ export function rowEditOf(row: CaliberRow): CaliberRowEdit {
     group: row.group ?? '', synonyms: row.synonyms.filter(s => s !== row.name),
     where: Object.fromEntries(Object.entries(row.where).map(([k, v]) => [k, [...v]])),
     unit: row.unit ?? '', note: row.note ?? '', pending: row.pending ?? '', combine: row.combine === 'sum',
+    measure: row.measure ?? '',
   };
 }
 
@@ -569,6 +570,13 @@ export function conditionColumns(columns: DimensionColumn[]): CaliberColumn[] {
     .map(c => ({ name: c.column, label: c.label, values: c.profile === 'PROFILED' ? c.values.filter(v => !v.hidden).map(v => v.value) : null }));
 }
 
+/** spec165: the lookup settings to start from: the saved ones, or the summary values the scope already names. */
+export function lookupDraft(table: CaliberTable): CaliberLookup {
+  if (table.lookup) return { ...table.lookup, totals: table.lookup.totals ?? [], defaults: table.lookup.defaults ?? {}, words: table.lookup.words ?? [] };
+  const totals = (table.scenario?.scope ?? []).map(s => s.total).filter((t): t is string => !!t);
+  return { totals: [...new Set(['全部', ...totals])], defaults: {}, words: [], read: null };
+}
+
 /**
  * spec163 A4: one new caliber per chosen value of a column, named by a template where {取值} is the
  * value; other conditions are copied from {@code base}. Names already in the list are skipped.
@@ -587,5 +595,5 @@ export function batchRows(column: string, values: string[], template: string, ba
 
 /** An empty caliber form. */
 export function emptyRowEdit(): CaliberRowEdit {
-  return { group: '', synonyms: [], where: {}, unit: '', note: '', pending: '', combine: false };
+  return { group: '', synonyms: [], where: {}, unit: '', note: '', pending: '', combine: false, measure: '' };
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { reviewCalibers } from '../../api/calibers';
+import { resolveCaliberConflict, reviewCalibers } from '../../api/calibers';
 import type { CaliberRow, CaliberTable } from '../../api/calibers';
 import { getDocumentContent } from '../../api/draftReview';
 import { conditionLines, findDocumentExcerpt, isRedundantConditionText, keyText, nextTodo, reviewQueue, routeText, scopeText, SCENARIO_ITEM, stepProgress, valueIssueLabel, WHOLE_TABLE } from './caliberPresentation';
@@ -114,6 +114,12 @@ export default function CaliberReview({ groupId, table, item, assistantIdle, onI
       if (following) onItem(following);
     } catch (e) { setError(message(e)); } finally { setBusy(false); }
   };
+  const settle = async (keep: 'document' | 'current') => {
+    if (!conflict || !table.listPath || busy) return;
+    setBusy(true); setError('');
+    try { onReplace(await resolveCaliberConflict(groupId, table.listPath, conflict.caliber, keep)); }
+    catch (e) { setError(message(e)); } finally { setBusy(false); }
+  };
   const keys = useRef({ move, pass, toggleDoc: () => { if (table.documents.length) setDocOpen(v => !v); } });
   keys.current = {
     move: (delta: number) => { if (!isEditing) move(delta); },
@@ -198,6 +204,11 @@ export default function CaliberReview({ groupId, table, item, assistantIdle, onI
           <span className="da-small cw-keys"><kbd>K</kbd> 上一个　<kbd>J</kbd> 下一个　<kbd>A</kbd> 核对通过{table.documents.length > 0 && <>　<kbd>D</kbd> 原文</>}</span>
           <span className="mo-grow" />
           {current?.state === 'problem' && <button type="button" className="da-btn" onClick={onVerify}>重新验证</button>}
+          {conflict && <>
+            <button type="button" className="da-btn" disabled={busy || !assistantIdle} onClick={() => void settle('current')}>保留当前版本</button>
+            <button type="button" className="da-btn" disabled={busy || !assistantIdle} onClick={() => void settle('document')}>
+              {conflict.proposed ? '采用文档版本' : '按文档删除'}</button>
+          </>}
           <button type="button" className="da-btn" disabled={!current || !assistantIdle} title={!assistantIdle ? '助手正在工作' : undefined} onClick={ask}>让助手改这一条…</button>
           {row && table.kind !== 'DETAIL' && row.name !== WHOLE_TABLE && <button type="button" className="da-btn" disabled={!!conflict || !assistantIdle}
             title={conflict ? '先选择保留哪个版本' : !assistantIdle ? '助手正在工作，完成后再编辑' : undefined}
@@ -317,7 +328,7 @@ function RowDetail({ row, state, position, conflict, detail }: {
     <p className="da-small">{synonyms.length ? `也叫：${synonyms.join('、')} · ` : ''}所属：{row.group ?? '未分组'} · 来源：{source}
       {row.reviewedBy ? ` · ${row.reviewedBy} 核对` : ''}{row.verifiedBy ? ` · ${row.verifiedBy} 验证` : ''}</p>
     {conflict && <div className="da-alert" role="status">这个口径此前由人修改过，文档{conflict.document ? `《${conflict.document}》` : ''}中的版本不同，未覆盖。
-      选择保留哪个版本后才能核对：让助手按文档版本更新，或保留当前版本。
+      选择保留哪个版本后才能核对：点下方“采用文档版本”或“保留当前版本”。
       {conflict.proposed && <pre className="cw-sql">{JSON.stringify(conflict.proposed, null, 2)}</pre>}</div>}
     <section className="cw-block" aria-label={detail ? '固定条件' : '取数条件'}>
       <h3>{detail ? '固定条件（写进查询入口）' : '取数条件'}</h3>

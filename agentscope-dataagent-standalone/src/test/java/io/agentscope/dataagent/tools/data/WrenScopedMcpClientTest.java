@@ -175,6 +175,92 @@ class WrenScopedMcpClientTest {
         verify(gateway).call("a", "query_cube", expected);
     }
 
+    /** spec165: the newest day is read now, and each place of a name is its own checked query. */
+    @Test
+    void userWordsReadTheLatestDayAndEveryPlaceOfAName(@TempDir Path published) throws Exception {
+        var client = lookupClient(published, "足球会员有多少");
+        doAnswer(
+                        invocation -> {
+                            Map<String, Object> args = invocation.getArgument(2);
+                            boolean latest = args.get("limit") != null;
+                            boolean first = args.toString().contains("赛事");
+                            return new WrenQueryGateway.WrenCallResult(
+                                    true,
+                                    latest
+                                            ? "{\"columns\":[\"period\",\"members\"],\"rows\":[[\"20261209\",11]]}"
+                                            : "{\"columns\":[\"members\"],\"rows\":[["
+                                                    + (first ? 6 : 2)
+                                                    + "]]}");
+                        })
+                .when(gateway)
+                .call(eq("a"), eq("query_cube"), anyMap());
+        String text = text(client.callTool("query_cube", footballQuery()).block());
+        assertThat(text).contains("[[6]]", "[[2]]", "第 2 处", "不相加", "20261209");
+        verify(gateway, org.mockito.Mockito.times(3))
+                .callAuthorized(eq("a"), eq("query_cube"), anyMap(), any());
+    }
+
+    @Test
+    void accessRevokedBetweenPlacesStopsTheRest(@TempDir Path published) throws Exception {
+        var client = lookupClient(published, "足球会员有多少");
+        doAnswer(
+                        invocation -> {
+                            Map<String, Object> args = invocation.getArgument(2);
+                            if (args.get("limit") == null)
+                                org.mockito.Mockito.doThrow(new DatasetException("数据源已停用", 409))
+                                        .when(sources)
+                                        .requireBindingsActive("a");
+                            return new WrenQueryGateway.WrenCallResult(
+                                    true, "{\"columns\":[\"members\"],\"rows\":[[6]]}");
+                        })
+                .when(gateway)
+                .call(eq("a"), eq("query_cube"), anyMap());
+        assertThatThrownBy(() -> client.callTool("query_cube", footballQuery()).block())
+                .hasMessageContaining("停用");
+    }
+
+    private static Map<String, Object> footballQuery() {
+        return Map.of(
+                "cube", "vip_metrics",
+                "measures", List.of("members"),
+                "filters", List.of("said:in:足球"));
+    }
+
+    private static String text(McpSchema.CallToolResult result) {
+        return ((McpSchema.TextContent) result.content().get(0)).text();
+    }
+
+    private WrenScopedMcpClient lookupClient(Path published, String question) throws Exception {
+        grant("alice", "a");
+        io.agentscope.dataagent.dataset.LookupFixture.publish(published);
+        when(projects.publishedRoot("a")).thenReturn(published);
+        doReturn(
+                        List.of(
+                                new McpSchema.Tool(
+                                        "query_cube",
+                                        null,
+                                        "指标查询",
+                                        new McpSchema.JsonSchema(
+                                                "object", Map.of(), List.of(), false, null, null),
+                                        null,
+                                        null,
+                                        null)))
+                .when(gateway)
+                .listTools("a");
+        return new WrenScopedMcpClient(
+                RuntimeContext.builder()
+                        .userId("alice")
+                        .put(DatasetScope.class, new DatasetScope("alice", List.of("a")))
+                        .put(
+                                WrenScopedMcpClient.UserQuestion.class,
+                                new WrenScopedMcpClient.UserQuestion(question))
+                        .build(),
+                "a",
+                access,
+                gateway,
+                projects);
+    }
+
     @Test
     void disabledSourceIsCheckedBeforeCachedQueryCanBeReturned() {
         grant("alice", "a");

@@ -1,8 +1,10 @@
 package io.agentscope.dataagent.dataset;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -61,6 +63,21 @@ public final class CaliberDocumentCheck {
                             + " 和说法；业务、统计对象和说法只写文档原文；分段条件、value 和 assess 逐格照抄文档考核表，"
                             + "文档没写的不写，写进 pending。");
 
+        Map<String, String> registered = offlineTables(text);
+        List<String> elsewhere = new ArrayList<>();
+        for (CaliberList.Offline o : list.offline()) {
+            String table = registered.get(o.name());
+            if (table != null && !table.equalsIgnoreCase(list.model()))
+                elsewhere.add(o.name() + "（登记表 " + table + "）");
+        }
+        if (!elsewhere.isEmpty())
+            out.add(
+                    "offline 只写文档“不由平台统计的考核项”表中登记表为 "
+                            + list.model()
+                            + " 的行，以下各项登记在其他表，从本清单的 offline 删除："
+                            + String.join("、", elsewhere)
+                            + "。");
+
         List<String> unlisted = offlineRows(text, list.model());
         Set<String> listed = new LinkedHashSet<>();
         list.offline().forEach(o -> listed.add(o.name()));
@@ -118,6 +135,17 @@ public final class CaliberDocumentCheck {
      */
     static List<String> offlineRows(String text, String model) {
         List<String> out = new ArrayList<>();
+        offlineTables(text)
+                .forEach(
+                        (name, table) -> {
+                            if (table.equalsIgnoreCase(model)) out.add(name);
+                        });
+        return out;
+    }
+
+    /** Offline assessment item name to the 登记表 the document registers it in, in order. */
+    static Map<String, String> offlineTables(String text) {
+        Map<String, String> out = new LinkedHashMap<>();
         int nameAt = -1;
         int tableAt = -1;
         for (String raw : text.split("\\R")) {
@@ -139,7 +167,8 @@ public final class CaliberDocumentCheck {
             }
             if (nameAt < 0 || cells.size() <= Math.max(nameAt, tableAt)) continue;
             if (cells.get(nameAt).matches("[-: ]*")) continue;
-            if (cells.get(tableAt).equalsIgnoreCase(model)) out.add(cells.get(nameAt));
+            if (!cells.get(tableAt).isBlank())
+                out.putIfAbsent(cells.get(nameAt), cells.get(tableAt));
         }
         return out;
     }

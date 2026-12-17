@@ -37,6 +37,9 @@ export default function CaliberRowForm({ groupId, table, row, columns, onSaved, 
     ...table.columns.filter(c => !(columns ?? []).some(x => x.name.toLowerCase() === c.name.toLowerCase()))];
   const unused = known.filter(c => !Object.keys(edit.where).some(k => k.toLowerCase() === c.name.toLowerCase()));
   const multiple = Object.values(edit.where).some(v => v.length > 1);
+  // Calibers that share a condition differ by the measure column they report (e.g. a duration and a share).
+  const measures = table.scenario?.measures ?? [];
+  const defaultMeasure = measures.find(m => m.isDefault) ?? null;
 
   const setValues = (column: string, values: string[]) => setEdit(e => ({ ...e, where: { ...e.where, [column]: values } }));
   const addValue = (column: string, raw: string) => {
@@ -112,6 +115,13 @@ export default function CaliberRowForm({ groupId, table, row, columns, onSaved, 
     </section>
 
     <div className="cw-form-grid">
+      {measures.length > 1 && <>
+        <label htmlFor={`${id}-measure`}>指标列</label>
+        <select id={`${id}-measure`} className="da-input" value={edit.measure ?? ''} onChange={e => setEdit(x => ({ ...x, measure: e.target.value }))}>
+          <option value="">默认指标{defaultMeasure ? `（${defaultMeasure.label ?? defaultMeasure.column}）` : ''}</option>
+          {measures.map(m => <option key={m.column} value={m.column}>{m.label ? `${m.label}（${m.column}）` : m.column}</option>)}
+        </select>
+      </>}
       <label htmlFor={`${id}-unit`}>单位</label>
       <input id={`${id}-unit`} className="da-input" value={edit.unit} placeholder="不写则使用指标的单位" onChange={e => setEdit(x => ({ ...x, unit: e.target.value }))} />
       <label htmlFor={`${id}-note`}>说明</label>

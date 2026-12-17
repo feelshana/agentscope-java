@@ -27,9 +27,68 @@ public record CaliberList(
         List<Caliber> calibers,
         Map<String, String> documents,
         // 2026-12-06: assessment items the platform has no data for, bound to their mains.
-        List<Offline> offline) {
+        List<Offline> offline,
+        // spec165: set when questions on this table are located by the user's own words.
+        Lookup lookup) {
+
+    /** A wording people confirmed: each of {@code say} means the conditions of {@code where}. */
+    public record Wording(List<String> say, Map<String, String> where) {}
+
+    /**
+     * spec165: the table's switch to locating rows by the user's words. Written by a person only;
+     * removing it returns the table to its calibers.
+     *
+     * @param totals summary values of the condition columns
+     * @param defaults what the table means when the question does not say (column to value)
+     * @param read {@code full} reads the whole table for the name catalog; null leaves it to the
+     *     table's source
+     */
+    public record Lookup(
+            List<String> totals, Map<String, String> defaults, List<Wording> words, String read) {
+        public static final String FULL = "full";
+    }
 
     public static final String DIRECTORY = "calibers";
+
+    /**
+     * Calibers whose conditions are identical read the same rows, so they are only distinct when
+     * each reports its own measure column ({@code value.measure}), e.g. a duration and a share of
+     * one product. A caliber without a value reports the list's default measure.
+     */
+    public List<String> twinProblems() {
+        List<String> out = new ArrayList<>();
+        Map<Map<String, List<String>>, List<Caliber>> byWhere = new LinkedHashMap<>();
+        for (Caliber c : calibers)
+            byWhere.computeIfAbsent(new java.util.TreeMap<>(c.where()), k -> new ArrayList<>())
+                    .add(c);
+        boolean severalMeasures = scenario.measures().size() > 1;
+        Measure fallback = scenario.defaultMeasure();
+        for (List<Caliber> twins : byWhere.values())
+            for (int i = 1; i < twins.size(); i++)
+                for (int j = 0; j < i; j++) {
+                    Caliber a = twins.get(j);
+                    Caliber b = twins.get(i);
+                    String ma = measureOf(a, fallback);
+                    String mb = measureOf(b, fallback);
+                    if (ma != null && mb != null && !ma.equalsIgnoreCase(mb)) continue;
+                    out.add(
+                            "口径「"
+                                    + b.name()
+                                    + "」与「"
+                                    + a.name()
+                                    + "」的条件完全相同"
+                                    + (severalMeasures
+                                            ? "，且取同一指标列；条件相同的口径要取不同的指标列：编辑口径时选择“指标列”"
+                                            : ""));
+                    break;
+                }
+        return out;
+    }
+
+    private static String measureOf(Caliber c, Measure fallback) {
+        if (c.value() != null) return c.value().measure();
+        return fallback == null ? null : fallback.column();
+    }
 
     /** Whether the list writes no calibers, so the whole table is one statistic. */
     public boolean wholeTable() {
@@ -395,8 +454,55 @@ public record CaliberList(
                         unrestricted,
                         List.copyOf(calibers),
                         documents,
-                        offline);
+                        offline,
+                        lookup(root.get("lookup"), errors));
         return new Parsed(errors.isEmpty() ? list : null, List.copyOf(errors));
+    }
+
+    private static final List<String> LOOKUP_KEYS = List.of("totals", "defaults", "words", "read");
+    private static final List<String> WORDING_KEYS = List.of("say", "where");
+
+    private static Lookup lookup(Object raw, List<String> errors) {
+        if (raw == null) return null;
+        Map<String, Object> m = map(raw);
+        if (m == null) {
+            errors.add("lookup 应写成 {totals, defaults, words, read}");
+            return null;
+        }
+        unknown(m, LOOKUP_KEYS, "lookup", errors);
+        String read = text(m.get("read"));
+        if (read != null && !Lookup.FULL.equals(read)) errors.add("lookup.read 只能写 full");
+        List<Wording> words = new ArrayList<>();
+        Map<String, Map<String, String>> seen = new LinkedHashMap<>();
+        if (m.get("words") instanceof List<?> rows)
+            for (Object row : rows) {
+                Map<String, Object> w = map(row);
+                List<String> say = w == null ? List.of() : texts(w.get("say"));
+                if (say.isEmpty()) {
+                    errors.add("lookup.words 的每一项都要写 say（业务叫法）");
+                    continue;
+                }
+                unknown(w, WORDING_KEYS, "业务叫法「" + say.get(0) + "」", errors);
+                Map<String, String> where = pairs(w.get("where"));
+                for (String s : say) {
+                    Map<String, String> other = seen.putIfAbsent(QuestionWords.normalize(s), where);
+                    if (other != null && !other.equals(where))
+                        errors.add("业务叫法「" + s + "」写了两种不同的条件");
+                }
+                words.add(new Wording(say, where));
+            }
+        return new Lookup(texts(m.get("totals")), pairs(m.get("defaults")), words, read);
+    }
+
+    private static Map<String, String> pairs(Object raw) {
+        Map<String, String> out = new LinkedHashMap<>();
+        Map<String, Object> m = map(raw);
+        if (m != null)
+            m.forEach(
+                    (k, v) -> {
+                        if (text(v) != null) out.put(k, text(v));
+                    });
+        return out;
     }
 
     private static Scenario scenario(Map<String, Object> m, List<String> errors) {
@@ -741,6 +847,11 @@ public record CaliberList(
         Assess assess = assess(r.get("assess"), name, errors);
         if (assess != null && value == null)
             errors.add("口径「" + name + "」写了 assess，还要写 value（考核取哪个指标、单位与换算）");
+        if (assess != null && value != null && (value.stored() == null || value.unit() == null))
+            errors.add(
+                    "口径「"
+                            + name
+                            + "」写了 assess，value 还要写 stored（monthly 或 ytd_cumulative）和 unit（展示单位）");
         return new Caliber(
                 name,
                 text(r.get("group")),
@@ -813,13 +924,14 @@ public record CaliberList(
         String stored = text(m.get("stored"));
         String unit = text(m.get("unit"));
         if (measure == null) errors.add("口径「" + name + "」的 value 缺少 measure（所取指标列）");
-        if (!Value.MONTHLY.equals(stored) && !Value.YTD_CUMULATIVE.equals(stored))
+        // A caliber may name only its measure column (chosen on the page); the stored form and
+        // display unit come with assessment settings, which require them (see checkAssess).
+        if (stored != null && !Value.MONTHLY.equals(stored) && !Value.YTD_CUMULATIVE.equals(stored))
             errors.add(
                     "口径「"
                             + name
                             + "」的 value.stored 只能写 monthly（每期独立值）或"
                             + " ytd_cumulative（年内累计值），按业务文档照抄，文档没写时写 pending");
-        if (unit == null) errors.add("口径「" + name + "」的 value 缺少 unit（展示单位）");
         BigDecimal scale = BigDecimal.ONE;
         BigDecimal divisor = BigDecimal.ONE;
         if (m.get("scale") != null) {
@@ -1077,7 +1189,15 @@ public record CaliberList(
     // 2026-11-25: unknown fields used to be skipped silently, so a "format" on a scope or a
     // "pending" on a measure looked written but never reached the Cube or the query assistant.
     private static final List<String> ROOT_KEYS =
-            List.of("model", "name", "scenario", "conventions", "calibers", "documents", "offline");
+            List.of(
+                    "model",
+                    "name",
+                    "scenario",
+                    "conventions",
+                    "calibers",
+                    "documents",
+                    "offline",
+                    "lookup");
     private static final List<String> SCENARIO_KEYS =
             List.of(
                     "subject",

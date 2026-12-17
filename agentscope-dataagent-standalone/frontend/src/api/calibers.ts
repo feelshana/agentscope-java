@@ -21,6 +21,8 @@ export interface CaliberRow {
   reviewedBy: string | null;
   verifiedBy: string | null;
   unit: string | null;
+  /** The measure column this caliber reports; null: the list's default measure. */
+  measure: string | null;
 }
 
 /** spec153 P1.5: a column the list uses, with its display name and counted values (null: not counted). */
@@ -32,6 +34,8 @@ export interface CaliberRowEdit {
   unit: string; note: string; pending: string;
   /** Rows of several values add up (combine: sum), confirmed by the person. */
   combine: boolean;
+  /** The measure column this caliber reports; blank keeps the default measure. */
+  measure?: string;
 }
 
 /** A document's version of a caliber kept back because a person had changed it. */
@@ -103,6 +107,16 @@ export interface CaliberTable {
   ruleReferences?: string[];
   /** spec160: DETAIL tables carry a detail declaration (listPath details/…) reviewed as one item. */
   kind?: 'CALIBER' | 'DETAIL';
+  /** spec165: set when the table is answered by the user's own words; null: by its calibers. */
+  lookup?: CaliberLookup | null;
+}
+
+/** spec165: how the user's own words find a row. {@code read} full: the whole table gives the names, otherwise one period. */
+export interface CaliberLookup {
+  totals: string[];
+  defaults: Record<string, string>;
+  words: { say: string[]; where: Record<string, string> }[];
+  read: 'full' | null;
 }
 
 const inFlightCalibers = new Map<string, Promise<CaliberTable[]>>();
@@ -137,10 +151,10 @@ export type CaliberReviewState = 'REVIEW_PENDING' | 'VERIFY_PENDING' | 'PROBLEM'
 /** {@code segment}: this caliber's SELECT in the generated View (all conditions on the table); {@code expanded}: the Cube query over the View. */
 export interface CaliberCheck { caliber: string; question: string; query: string; segment: string; expanded: string | null; error: string | null }
 
-async function post<T>(groupId: string, suffix: string, body: unknown): Promise<T> {
+async function post<T>(groupId: string, suffix: string, body: unknown, method = 'POST'): Promise<T> {
   const token = getToken();
   const response = await apiFetch(`/api/dataset-groups/${encodeURIComponent(groupId)}/calibers${suffix}`, {
-    method: 'POST',
+    method,
     headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify(body),
   });
@@ -163,6 +177,12 @@ export interface CaliberRowChange { original: string | null; name: string | null
 /** Saves page changes; the rows saved count as reviewed by this person and still need verification. */
 export const saveCaliberRows = (groupId: string, listPath: string, changes: CaliberRowChange[]) =>
   post<CaliberTable>(groupId, '/rows', { listPath, changes });
+/** spec165: switches the table to the user's own words, or back to its calibers with null. */
+export const saveCaliberLookup = (groupId: string, listPath: string, lookup: CaliberLookup | null) =>
+  post<CaliberTable>(groupId, '/lookup', { listPath, lookup }, 'PUT');
+/** A person settles a caliber conflict: take the document's version or keep the current one. */
+export const resolveCaliberConflict = (groupId: string, listPath: string, caliber: string, keep: 'document' | 'current') =>
+  post<CaliberTable>(groupId, '/conflict', { listPath, caliber, keep });
 export const judgeCalibers =(groupId: string, listPath: string, verdicts: Record<string, 'EXPECTED' | 'PROBLEM'>) =>
   post<CaliberTable>(groupId, '/verdict', { listPath, verdicts });
 

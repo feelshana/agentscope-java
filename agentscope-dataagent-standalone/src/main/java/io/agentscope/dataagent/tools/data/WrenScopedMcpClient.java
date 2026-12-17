@@ -78,7 +78,12 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
     private int evidenceVersion;
     private boolean dimensionChecked;
 
-    public record UserQuestion(String text) {}
+    /** The turn's question and what the user wrote earlier in the conversation. */
+    public record UserQuestion(String text, List<String> earlier) {
+        public UserQuestion(String text) {
+            this(text, List.of());
+        }
+    }
 
     private record QueryCheck(
             int version,
@@ -269,7 +274,14 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                             }
                             CaliberQueryGate.DefaultPeriod defaultPeriod = null;
                             List<String> scopeNotes = List.of();
+                            List<CaliberQueryGate.Companion> companions = List.of();
                             if ("query_cube".equals(tool)) {
+                                var timed =
+                                        CaliberQueryGate.timeAsPeriod(
+                                                projects.publishedRoot(groupId), args);
+                                args =
+                                        CaliberQueryGate.valueWithUnit(
+                                                projects.publishedRoot(groupId), timed.args());
                                 // Wren's time range end is exclusive.
                                 String emptyRange = CubeTimeRangeCheck.check(args);
                                 if (emptyRange != null) throw new DatasetException(emptyRange, 400);
@@ -279,13 +291,16 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                                 projects.publishedRoot(groupId),
                                                 args,
                                                 LocalDate.now(clock),
+                                                asked(analysis != null, args),
                                                 (effective, gap) ->
                                                         recordGap(version, effective, gap));
                                 if (prepared.refusal() != null)
                                     throw new DatasetException(prepared.refusal(), 400);
                                 args = prepared.args();
                                 defaultPeriod = prepared.defaultPeriod();
-                                scopeNotes = prepared.notes();
+                                scopeNotes = new java.util.ArrayList<>(prepared.notes());
+                                if (timed.note() != null) scopeNotes.add(timed.note());
+                                companions = prepared.companions();
                             }
                             // Analysis scripts need the whole result, so the row limit is not
                             // left to the model's guess.
@@ -309,7 +324,10 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                                 + tool
                                                 + ":"
                                                 + JSON.writeValueAsString(
-                                                        new java.util.TreeMap<>(args));
+                                                        new java.util.TreeMap<>(args))
+                                                + (companions.isEmpty()
+                                                        ? ""
+                                                        : JSON.writeValueAsString(companions));
                                 if (query && successfulQueries.containsKey(cacheKey)) {
                                     var cached = successfulQueries.get(cacheKey);
                                     if (emptyQueries.contains(cacheKey))
@@ -359,6 +377,16 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                                             projects.publishedRoot(groupId), args)
                                                     : null;
                                     if (grouped != null) payload += grouped;
+                                    String latest =
+                                            "query_cube".equals(tool) && projects != null
+                                                    ? latest(args, false)
+                                                    : null;
+                                    if (latest != null)
+                                        payload +=
+                                                "\n\n**数据日期（平台）：** 本表最新一期是 "
+                                                        + latest
+                                                        + "。用户说的是“最近”“近几天”“昨天”这类相对时间时，以最新一期为准重查一次，"
+                                                        + "并说明数据截至哪一期；用户指定了具体日期时，如实说明这一期没有数据。";
                                 }
                                 boolean partial =
                                         analysis != null
@@ -410,6 +438,20 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                                                 args)
                                                 : null;
                                 if (groupedNote != null) payload += groupedNote;
+                                String covered =
+                                        "query_cube".equals(tool)
+                                                        && result.ok()
+                                                        && projects != null
+                                                        && !emptyRows(compactRows(result.payload()))
+                                                ? io.agentscope.dataagent.dataset.RowQuery
+                                                        .beyondLatest(args, latest(args, false))
+                                                : null;
+                                if (covered != null) payload += covered;
+                                if (finished && result.ok()) {
+                                    remember(compactRows(result.payload()));
+                                    for (var companion : companions)
+                                        payload += companion(companion);
+                                }
                                 if (result.ok() && query) {
                                     Map<String, Object> receipt = new LinkedHashMap<>();
                                     receipt.put("groupId", groupId);
@@ -474,6 +516,86 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
     }
 
     private final Set<String> emptyQueries = new java.util.HashSet<>();
+
+    /** Names earlier results of this turn showed; a drill-down picks one of them. */
+    private final Set<String> shownNames = new java.util.LinkedHashSet<>();
+
+    private static final int MAX_SHOWN_NAMES = 2000;
+
+    /**
+     * spec165: what the user's words are checked against. An analysis turn runs a confirmed
+     * template whose text is not the user's question, so only the passed words are checked.
+     */
+    private io.agentscope.dataagent.dataset.RowQuery.Asked asked(
+            boolean analysis, Map<String, Object> args) {
+        var question = context.get(UserQuestion.class);
+        String latest = latest(args, true);
+        if (question == null || analysis)
+            return new io.agentscope.dataagent.dataset.RowQuery.Asked(
+                    null, List.of(), Set.of(), latest);
+        synchronized (successfulQueries) {
+            return new io.agentscope.dataagent.dataset.RowQuery.Asked(
+                    question.text(), question.earlier(), Set.copyOf(shownNames), latest);
+        }
+    }
+
+    /**
+     * The newest period of a table with lookup right now; new days arrive after a release. Null
+     * when the query does not need it or it cannot be read.
+     */
+    private String latest(Map<String, Object> args, boolean unlessDated) {
+        var query =
+                io.agentscope.dataagent.dataset.RowQuery.latestQuery(
+                        projects.publishedRoot(groupId), args, unlessDated);
+        if (query == null) return null;
+        String cube = String.valueOf(args.get("cube"));
+        String known = latestPeriods.get(cube);
+        if (known != null) return known;
+        var result = gateway.callAuthorized(groupId, "query_cube", query, this::authorize);
+        if (!result.ok()) return null;
+        try {
+            var out = JSON.readTree(compactRows(result.payload()));
+            int at = -1;
+            for (int i = 0; i < out.path("columns").size(); i++)
+                if ("period".equals(out.path("columns").path(i).asText())) at = i;
+            String period = at < 0 ? "" : out.path("rows").path(0).path(at).asText("");
+            if (period.isBlank()) return null;
+            latestPeriods.put(cube, period);
+            return period;
+        } catch (JsonProcessingException e) {
+            return null;
+        }
+    }
+
+    private final Map<String, String> latestPeriods =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** Runs a query shown with the main one; access is checked again before it. */
+    private String companion(CaliberQueryGate.Companion companion) {
+        var result =
+                gateway.callAuthorized(groupId, "query_cube", companion.args(), this::authorize);
+        String body;
+        if (!result.ok()) body = "查询失败，本项没有结果，回答时如实说明。";
+        else {
+            String rows = compactRows(result.payload());
+            String refused =
+                    CaliberQueryGate.checkResult(
+                            projects.publishedRoot(groupId), companion.args(), rows);
+            body = refused != null ? refused : emptyRows(rows) ? "这一期没有这一行数据。" : rows;
+        }
+        return "\n\n**" + companion.label() + "（平台同时查询）：**\n" + body;
+    }
+
+    private void remember(String payload) {
+        try {
+            for (var row : JSON.readTree(payload).path("rows"))
+                for (var value : row)
+                    if (value.isTextual() && shownNames.size() < MAX_SHOWN_NAMES)
+                        shownNames.add(value.asText());
+        } catch (JsonProcessingException e) {
+            // A result that is not rows shows no names.
+        }
+    }
 
     private void clearEvidence() {
         synchronized (successfulQueries) {

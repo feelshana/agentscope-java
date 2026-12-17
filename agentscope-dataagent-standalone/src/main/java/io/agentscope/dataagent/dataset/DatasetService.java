@@ -1212,8 +1212,272 @@ public class DatasetService implements DatasetContextProvider {
         }
     }
 
+    /** Months tried for monthly tables, newest first: the last one, then older ones. */
+    private static final int RECENT_MONTHS = 3;
+
+    /**
+     * spec165: the rows of one period of a large external table: the day before yesterday of a
+     * daily table, last month of a monthly one, or the nearest earlier period that has rows. Null
+     * as in {@link #rows}, empty when none of the periods has rows.
+     */
+    List<List<String>> recentRows(
+            DatasetEntity entity,
+            List<String> columns,
+            Map<String, String> where,
+            CaliberList.Time time,
+            java.time.LocalDate today,
+            int limit) {
+        String type =
+                readColumns(entity).stream()
+                        .filter(c -> time.column().equalsIgnoreCase(c.name()))
+                        .map(ColumnSchema::sqlType)
+                        .findFirst()
+                        .orElse(null);
+        for (String period : recentPeriods(time, quoteOf(entity), today, type)) {
+            List<List<String>> rows = rows(entity, columns, where, period, limit);
+            if (rows == null || !rows.isEmpty()) return rows;
+        }
+        return List.of();
+    }
+
+    /** Conditions selecting one period each, newest first. */
+    static List<String> recentPeriods(
+            CaliberList.Time time, String quote, java.time.LocalDate today, String sqlType) {
+        String column = quote + time.column() + quote;
+        List<String> out = new ArrayList<>();
+        if (!"month".equals(time.grain())) {
+            TimeWindow window = new TimeWindow(time.column(), time.grain(), time.format());
+            for (java.time.LocalDate day : profileDays(today)) {
+                String p = dayPredicate(column, day, window, sqlType);
+                if (p != null) out.add(p);
+            }
+            return out;
+        }
+        for (int back = 1; back <= RECENT_MONTHS; back++) {
+            java.time.LocalDate first = today.withDayOfMonth(1).minusMonths(back);
+            if ("yyyymm".equals(time.format()))
+                out.add(column + " = '" + CaliberCompiler.periodValue(time, first) + "'");
+            else
+                out.add(
+                        column
+                                + " >= '"
+                                + CaliberCompiler.periodValue(time, first)
+                                + "' AND "
+                                + column
+                                + " <= '"
+                                + lastDay(time, first)
+                                + "'");
+        }
+        return out;
+    }
+
+    private static String lastDay(CaliberList.Time time, java.time.LocalDate first) {
+        java.time.LocalDate last = first.withDayOfMonth(first.lengthOfMonth());
+        return "yyyymmdd".equals(time.format()) ? last.format(FMT_YYYYMMDD) : last.toString();
+    }
+
+    private String quoteOf(DatasetEntity entity) {
+        return "datasource".equals(entity.getOrigin())
+                        && "postgresql".equalsIgnoreCase(resolveExternal(entity).getKind())
+                ? "\""
+                : "`";
+    }
+
+    List<List<String>> rows(
+            DatasetEntity entity, List<String> columns, Map<String, String> where, int limit) {
+        return rows(entity, columns, where, null, limit);
+    }
+
+    /**
+     * spec165: the given columns of every row under {@code where} and {@code period}, as text,
+     * for the name catalog of a summary table. Null when a column is unknown, the table cannot be read, or it has more
+     * than {@code limit} rows.
+     */
+    private List<List<String>> rows(
+            DatasetEntity entity,
+            List<String> columns,
+            Map<String, String> where,
+            String period,
+            int limit) {
+        Set<String> known = new java.util.HashSet<>();
+        for (ColumnSchema c : readColumns(entity))
+            if (c.name() != null) known.add(c.name().toLowerCase(java.util.Locale.ROOT));
+        List<String> used = new ArrayList<>(columns);
+        used.addAll(where.keySet());
+        for (String c : used)
+            if (!c.matches("[A-Za-z0-9_]{1,128}")
+                    || !known.contains(c.toLowerCase(java.util.Locale.ROOT))) return null;
+        String quote = quoteOf(entity);
+        List<String> filters = new ArrayList<>();
+        if (period != null) filters.add(period);
+        where.keySet().forEach(c -> filters.add(quote + c + quote + " = ?"));
+        String sql =
+                "SELECT "
+                        + String.join(", ", columns.stream().map(c -> quote + c + quote).toList())
+                        + " FROM "
+                        + qualifiedTable(entity)
+                        + (filters.isEmpty() ? "" : " WHERE " + String.join(" AND ", filters))
+                        + " LIMIT "
+                        + (limit + 1L);
+        try (java.sql.Connection c = openFor(entity);
+                java.sql.PreparedStatement st = c.prepareStatement(sql)) {
+            st.setQueryTimeout(ROWS_TIMEOUT_SECONDS);
+            int at = 1;
+            for (String v : where.values()) st.setString(at++, v);
+            List<List<String>> out = new ArrayList<>();
+            try (java.sql.ResultSet rs = st.executeQuery()) {
+                while (rs.next()) {
+                    if (out.size() >= limit) return null;
+                    String[] row = new String[columns.size()];
+                    for (int i = 0; i < row.length; i++) row[i] = rs.getString(i + 1);
+                    out.add(java.util.Arrays.asList(row));
+                }
+            }
+            return out;
+        } catch (java.sql.SQLException | RuntimeException e) {
+            log.warn("Rows of {} unavailable: {}", entity.getTableName(), e.getMessage());
+            return null;
+        }
+    }
+
+    private static final int ROWS_TIMEOUT_SECONDS = 120;
+
     /** Rows of a hierarchy's value combinations and the day they were read on. */
     public record Combos(List<List<String>> rows, String day) {}
+
+    /**
+     * Which of {@code candidates} the column holds in the {@code periods} periods ending at {@code
+     * day} (the sampled day or month, as {@link #dayOf} gives it). A single-day sample misses a
+     * value that only had data on other recent days (a product with no rows that day); this
+     * targeted read confirms the values a caliber uses without a multi-day DISTINCT over the
+     * whole column. Null when it cannot be read.
+     */
+    public java.util.Set<String> recentValues(
+            DatasetEntity entity,
+            String column,
+            java.util.Collection<String> candidates,
+            TimeWindow timeWindow,
+            String day,
+            int periods) {
+        if (entity == null
+                || column == null
+                || !column.matches("[A-Za-z0-9_]{1,128}")
+                || candidates == null
+                || candidates.isEmpty()
+                || periods < 1) return null;
+        java.util.Map<String, ColumnSchema> schemaByCol = new java.util.HashMap<>();
+        for (ColumnSchema c : readColumns(entity))
+            if (c.name() != null) schemaByCol.put(c.name().toLowerCase(java.util.Locale.ROOT), c);
+        if (!schemaByCol.containsKey(column.toLowerCase(java.util.Locale.ROOT))) return null;
+        ExternalDataSourceEntity ext =
+                "datasource".equals(entity.getOrigin()) ? resolveExternal(entity) : null;
+        String quote = ext != null && "postgresql".equalsIgnoreCase(ext.getKind()) ? "\"" : "`";
+        String range = null;
+        if (timeWindow != null
+                && timeWindow.column() != null
+                && timeWindow.column().matches("[A-Za-z0-9_]{1,128}")) {
+            ColumnSchema timeSchema =
+                    schemaByCol.get(timeWindow.column().toLowerCase(java.util.Locale.ROOT));
+            if (timeSchema == null) return null;
+            range =
+                    rangePredicate(
+                            quote + timeWindow.column() + quote,
+                            day,
+                            timeWindow,
+                            timeSchema.sqlType(),
+                            periods);
+            if (range == null) return null;
+        }
+        List<String> values = new ArrayList<>(new java.util.LinkedHashSet<>(candidates));
+        String col = quote + column + quote;
+        String sql =
+                "SELECT DISTINCT "
+                        + col
+                        + " FROM "
+                        + qualifiedTable(entity)
+                        + " WHERE "
+                        + (range != null ? range + " AND " : "")
+                        + col
+                        + " IN ("
+                        + String.join(", ", java.util.Collections.nCopies(values.size(), "?"))
+                        + ")";
+        try (java.sql.Connection c = openFor(entity);
+                java.sql.PreparedStatement st = c.prepareStatement(sql)) {
+            st.setQueryTimeout(SAMPLE_TIMEOUT_SECONDS);
+            for (int k = 0; k < values.size(); k++) st.setString(k + 1, values.get(k));
+            java.util.Set<String> out = new java.util.LinkedHashSet<>();
+            try (java.sql.ResultSet rs = st.executeQuery()) {
+                while (rs.next()) if (rs.getString(1) != null) out.add(rs.getString(1));
+            }
+            return out;
+        } catch (java.sql.SQLException | RuntimeException e) {
+            log.warn(
+                    "Recent values of {}.{} unavailable: {}",
+                    entity.getTableName(),
+                    column,
+                    e.getMessage());
+            return null;
+        }
+    }
+
+    /**
+     * {@code periods} periods ending at {@code day}: days for {@code yyyymmdd} and {@code date}
+     * columns, months for {@code yyyymm}. Null when the day does not match the format.
+     */
+    static String rangePredicate(
+            String quotedTimeCol, String day, TimeWindow timeWindow, String sqlType, int periods) {
+        if (day == null || timeWindow == null || timeWindow.format() == null) return null;
+        String from;
+        String to;
+        try {
+            switch (timeWindow.format().toLowerCase(java.util.Locale.ROOT)) {
+                case "yyyymm" -> {
+                    if (!day.matches("\\d{6}")) return null;
+                    java.time.YearMonth end = java.time.YearMonth.parse(day, FMT_YYYYMM);
+                    from = end.minusMonths(periods - 1L).format(FMT_YYYYMM);
+                    to = end.format(FMT_YYYYMM);
+                }
+                case "yyyymmdd" -> {
+                    if (!day.matches("\\d{8}")) return null;
+                    java.time.LocalDate end = java.time.LocalDate.parse(day, FMT_YYYYMMDD);
+                    from = end.minusDays(periods - 1L).format(FMT_YYYYMMDD);
+                    to = end.format(FMT_YYYYMMDD);
+                }
+                case "date" -> {
+                    java.time.LocalDate end = java.time.LocalDate.parse(day);
+                    return quotedTimeCol
+                            + " >= '"
+                            + end.minusDays(periods - 1L)
+                            + "' AND "
+                            + quotedTimeCol
+                            + " < '"
+                            + end.plusDays(1)
+                            + "'";
+                }
+                default -> {
+                    return null;
+                }
+            }
+        } catch (RuntimeException e) {
+            return null;
+        }
+        boolean numeric =
+                sqlType != null
+                        && sqlType.toUpperCase(java.util.Locale.ROOT)
+                                .matches(".*(INT|DECIMAL|NUMERIC|NUMBER).*");
+        String q = numeric ? "" : "'";
+        return quotedTimeCol
+                + " >= "
+                + q
+                + from
+                + q
+                + " AND "
+                + quotedTimeCol
+                + " <= "
+                + q
+                + to
+                + q;
+    }
 
     private String resolveTimeWindowPredicate(
             java.sql.Connection c,

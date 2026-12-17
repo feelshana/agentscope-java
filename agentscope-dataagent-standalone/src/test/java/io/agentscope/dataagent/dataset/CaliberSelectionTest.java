@@ -184,8 +184,11 @@ class CaliberSelectionTest {
                                 + " members（主动订购数）：会员数、用户数；new_members（新增数） |"
                                 + " members（主动订购数） | 篮球通、足球通 | 活跃用户 |")
                 .contains("| 咪咕视频 | 活跃用户（日活） | 咪咕视频活跃用户 | active_metrics | 日 |")
-                .contains("对应多张表时先问是哪一个", "说明当前没有这类数据", "分别列出各项数值并说明不能相加，不给出合计")
+                .contains("对应多张表时先问是哪一个", "不要各查一遍并列作答", "说明当前没有这类数据", "分别列出各项数值并说明不能相加，不给出合计")
                 .contains("任何问题都只用 query_cube，不用 run_sql")
+                // 2026-12-14: differences and growth were sometimes computed in the answer text;
+                // they come from run_python over the query_cube data files.
+                .contains("再调用 run_python 读取这些数据文件计算", "不心算、不手算，也不用 run_sql 代算")
                 .doesNotContain("province:eq:全国", "time_dimension", "## 问题路由");
         assertThat(CaliberCompiler.check(root)).isEmpty();
         assertThat(CaliberCompiler.indexWarnings(root)).isEmpty();

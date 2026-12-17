@@ -532,6 +532,42 @@ class CaliberServiceTest {
     }
 
     @Test
+    void recentPeriodsEndAtTheSampledDayOrMonth() {
+        assertThat(
+                        DatasetService.rangePredicate(
+                                "`d`",
+                                "20261205",
+                                new DatasetService.TimeWindow("d", "day", "yyyymmdd"),
+                                "VARCHAR",
+                                31))
+                .isEqualTo("`d` >= '20261105' AND `d` <= '20261205'");
+        assertThat(
+                        DatasetService.rangePredicate(
+                                "`m`",
+                                "202611",
+                                new DatasetService.TimeWindow("m", "month", "yyyymm"),
+                                "INT",
+                                3))
+                .isEqualTo("`m` >= 202609 AND `m` <= 202611");
+        assertThat(
+                        DatasetService.rangePredicate(
+                                "`dt`",
+                                "2026-12-05",
+                                new DatasetService.TimeWindow("dt", "day", "date"),
+                                "DATE",
+                                2))
+                .isEqualTo("`dt` >= '2026-12-04' AND `dt` < '2026-12-06'");
+        assertThat(
+                        DatasetService.rangePredicate(
+                                "`d`",
+                                "2026-12",
+                                new DatasetService.TimeWindow("d", "day", "yyyymmdd"),
+                                "VARCHAR",
+                                31))
+                .isNull();
+    }
+
+    @Test
     void timeWindowPruningBuildsSafePredicatesAndPassesTimeHintForExternalTables()
             throws Exception {
         assertThat(
@@ -710,6 +746,54 @@ class CaliberServiceTest {
                 .hasMessageContaining("验证结果已过期");
         assertThat(service.overview("alice", "g").get(0).rows().get(0).review())
                 .isEqualTo(CaliberReviews.VERIFY_PENDING);
+    }
+
+    /** spec165: only a person with MANAGE switches a table to the user's words, and back. */
+    @Test
+    void aManagerSwitchesATableToUserWordsAndBack() throws Exception {
+        draft();
+        String path = "calibers/vip_m.yml";
+        write(
+                "models/vip_m/metadata.yml",
+                Files.readString(root.resolve("models/vip_m/metadata.yml"))
+                        + "  - {name: day, type: VARCHAR}\n");
+        write(
+                path,
+                LIST.replace(
+                        "  measures:",
+                        "  time: {column: day, grain: day, format: yyyymmdd}\n  measures:"));
+        String before = Files.readString(root.resolve(path));
+        var lookup =
+                new CaliberList.Lookup(
+                        List.of("全部"),
+                        java.util.Map.of(),
+                        List.of(
+                                new CaliberList.Wording(
+                                        List.of("足球卡"), java.util.Map.of("vip_type_6", "足球通会员"))),
+                        null);
+        assertThatThrownBy(() -> service.saveLookup("bob", "g", path, lookup))
+                .isInstanceOf(DatasetException.class);
+        assertThat(Files.readString(root.resolve(path))).isEqualTo(before);
+
+        service.saveLookup("alice", "g", path, lookup);
+        assertThat(CaliberList.parse(path, Files.readString(root.resolve(path))).list().lookup())
+                .isNotNull();
+        String view = "views/vip_caliber/metadata.yml";
+        assertThat(Files.readString(root.resolve(view))).doesNotContain("UNION ALL");
+
+        service.saveLookup("alice", "g", path, null);
+        assertThat(CaliberList.parse(path, Files.readString(root.resolve(path))).list().lookup())
+                .isNull();
+        assertThat(Files.readString(root.resolve(view))).contains("caliber_name");
+
+        // Access revoked while waiting for the workspace lock.
+        when(groups.getGroup("alice", "g"))
+                .thenReturn(new DatasetGroupEntity("g", "alice", "会员", ""))
+                .thenThrow(new DatasetException("知识库不存在", 404));
+        String kept = Files.readString(root.resolve(path));
+        assertThatThrownBy(() -> service.saveLookup("alice", "g", path, lookup))
+                .isInstanceOf(DatasetException.class);
+        assertThat(Files.readString(root.resolve(path))).isEqualTo(kept);
     }
 
     private void draft() throws Exception {

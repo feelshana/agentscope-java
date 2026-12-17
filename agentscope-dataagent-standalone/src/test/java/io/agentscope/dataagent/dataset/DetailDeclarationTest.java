@@ -89,6 +89,15 @@ public class DetailDeclarationTest {
     }
 
     @Test
+    void theGeneratedEntryTakesTheDeclaredTimeColumnForTheTimeGate() throws Exception {
+        // 2026-12-14: without it the gate called the entry unconfigured and refused every query.
+        write(home, "models/rpt_play/metadata.yml", PLAY_MODEL);
+        write(home, "details/play.yml", PLAY);
+        assertThat(AssetReviewStore.detailTimeColumns(home))
+                .isEqualTo(java.util.Map.of("play_detail", java.util.List.of("dayid")));
+    }
+
+    @Test
     void rejectsDeclarationsThatDoNotHoldTogether() throws Exception {
         write(home, "models/rpt_play/metadata.yml", PLAY_MODEL);
         String broken =

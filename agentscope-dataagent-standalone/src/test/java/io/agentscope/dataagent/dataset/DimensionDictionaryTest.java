@@ -624,6 +624,28 @@ class DimensionDictionaryTest {
         assertThat(DatasetService.profileDays(java.time.LocalDate.of(2026, 12, 13)))
                 .first()
                 .isEqualTo(java.time.LocalDate.of(2026, 12, 11));
+        // The name catalog reads the day before yesterday, or last month of a monthly table.
+        var today = java.time.LocalDate.of(2026, 12, 16);
+        assertThat(
+                        DatasetService.recentPeriods(
+                                new CaliberList.Time("period_id", "day", "yyyymmdd"),
+                                "`",
+                                today,
+                                "VARCHAR"))
+                .hasSize(7)
+                .first()
+                .isEqualTo("`period_id` = '20261214'");
+        assertThat(
+                        DatasetService.recentPeriods(
+                                new CaliberList.Time("period_id", "month", "yyyymm"),
+                                "`",
+                                java.time.LocalDate.of(2026, 1, 16),
+                                "VARCHAR"))
+                .startsWith("`period_id` = '202512'");
+        assertThat(
+                        DatasetService.recentPeriods(
+                                new CaliberList.Time("d", "month", "date"), "`", today, "DATE"))
+                .startsWith("`d` >= '2026-11-01' AND `d` <= '2026-11-30'");
         DatasetService.TimeWindow daily =
                 new DatasetService.TimeWindow("period_id", "day", "yyyymmdd");
         assertThat(

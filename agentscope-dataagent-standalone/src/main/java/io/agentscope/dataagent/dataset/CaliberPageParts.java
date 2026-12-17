@@ -19,9 +19,9 @@ public final class CaliberPageParts {
 
     /** Shown to the model when a write touches page-owned parts. */
     public static final String REFUSAL =
-            "未写入：口径（名称、别名、分组、含义、单位、条件、可相加）与统计范围（scenario.scope、scenario.fixed_scope）"
-                    + "只在口径页由人配置，助手不能新增、修改或删除。请让 calibers、scenario.scope、scenario.fixed_scope"
-                    + " 与原清单完全一致后重写（新清单不写这三项）；用户需要调整时，告诉用户到口径页的“口径”或“维度”中操作，并给出具体填法。";
+            "未写入：口径（名称、别名、分组、含义、单位、条件、可相加）与统计范围（scenario.scope、scenario.fixed_scope）、按原词取数设置（lookup）只在口径页由人配置，助手不能新增、修改或删除。请让"
+                + " calibers、scenario.scope、scenario.fixed_scope"
+                + " 与原清单完全一致后重写（新清单不写这三项）；用户需要调整时，告诉用户到口径页的“口径”或“维度”中操作，并给出具体填法。";
 
     /** Null when the assistant's change leaves the page-owned parts as they were. */
     public static String agentViolation(CaliberList before, CaliberList after) {
@@ -57,6 +57,7 @@ public final class CaliberPageParts {
         }
         out.put("scope", scope);
         out.put("fixed", new TreeMap<>(list.scenario().fixedScope()));
+        if (list.lookup() != null) out.put("lookup", list.lookup());
         return out;
     }
 

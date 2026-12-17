@@ -85,9 +85,11 @@ test('finished document turns queue a caliber turn per table a document declares
 test('the row edit form starts from the row and refuses what cannot compile (spec153 P1.5)', async () => {
   const { rowEditOf, columnText, splitWords, editProblems, rowEditChanged } = await import('../src/components/modeling/caliberPresentation.ts');
   const r = { name: '咪咕视频APP', group: '咪咕视频', synonyms: ['咪咕视频APP', '视频APP'], where: { client_type: ['咪咕视频'], pid1: ['小屏'] },
-    note: null, pending: '待定', combine: null, unit: '人' };
+    note: null, pending: '待定', combine: null, unit: '人', measure: null };
   const edit = rowEditOf(r);
-  assert.deepEqual(edit, { group: '咪咕视频', synonyms: ['视频APP'], where: { client_type: ['咪咕视频'], pid1: ['小屏'] }, unit: '人', note: '', pending: '待定', combine: false });
+  assert.deepEqual(edit, { group: '咪咕视频', synonyms: ['视频APP'], where: { client_type: ['咪咕视频'], pid1: ['小屏'] }, unit: '人', note: '', pending: '待定', combine: false, measure: '' });
+  // A caliber that reports another measure column keeps it in the form.
+  assert.equal(rowEditOf({ ...r, measure: 'vert_dur_ratio' }).measure, 'vert_dur_ratio');
   assert.equal(rowEditChanged(r, edit), false);
   edit.where.client_type.push('咪咕视讯');
   assert.equal(rowEditChanged(r, edit), true);
@@ -362,4 +364,12 @@ test('spec163 A4: each table gets one status word and tables group by business i
     listed({ model: 'a', subject: '活跃', scenario: scenario() }),
   ]);
   assert.deepEqual(groups.map(g => [g.business, g.tables.map(t => t.model)]), [['考核指标', ['k']], ['咪咕视频', ['b', 'a']], ['未写业务', ['x']]]);
+});
+
+test('spec165: lookup settings start from the scope totals and keep what was saved', async () => {
+  const { lookupDraft } = await import('../src/components/modeling/caliberPresentation.ts');
+  const fresh = lookupDraft(table({ scenario: { scope: [{ total: '全国' }, { total: '全部' }, { total: null }] } }));
+  assert.deepEqual(fresh, { totals: ['全部', '全国'], defaults: {}, words: [], read: null });
+  const saved = { totals: ['全部'], defaults: { scene: 'APP' }, words: [{ say: ['电视端'], where: { screen: '大屏' } }], read: 'full' };
+  assert.deepEqual(lookupDraft(table({ lookup: saved })), saved);
 });

@@ -339,6 +339,187 @@ class CaliberPageConfigTest {
                 .isNull();
     }
 
+    private void twoMeasures() throws Exception {
+        write(
+                "models/vip_m/metadata.yml",
+                "name: vip_m\n"
+                        + "columns:\n"
+                        + "  - {name: cnt_zd, type: BIGINT}\n"
+                        + "  - {name: ratio, type: DOUBLE}\n"
+                        + "  - {name: vip_type_6, type: VARCHAR}\n");
+        write(
+                "calibers/vip.yml",
+                """
+                model: vip_m
+                name: vip
+                scenario:
+                  subject: 会员规模
+                  measures:
+                    - {column: cnt_zd, name: members, default: true}
+                    - {column: ratio, name: share}
+                """);
+    }
+
+    private static CaliberService.RowEdit measured(String value, String measure) {
+        return new CaliberService.RowEdit(
+                null,
+                List.of(),
+                Map.of("vip_type_6", List.of(value)),
+                null,
+                null,
+                null,
+                false,
+                measure);
+    }
+
+    @Test
+    void calibersWithTheSameConditionAreTwinsOnlyWhenTheyReportTheSameMeasure() throws Exception {
+        twoMeasures();
+        service.saveRows(
+                "alice",
+                "g",
+                "calibers/vip.yml",
+                List.of(
+                        new CaliberService.RowChange(null, "足球通", measured("足球通会员", null), false),
+                        new CaliberService.RowChange(
+                                null, "足球通占比", measured("足球通会员", "ratio"), false)));
+        String yaml = Files.readString(root.resolve("calibers/vip.yml"));
+        assertThat(yaml).contains("measure: ratio");
+        CaliberList list = CaliberList.parse("calibers/vip.yml", yaml).list();
+        assertThat(list.twinProblems()).isEmpty();
+        assertThat(
+                        service.overview("alice", "g").stream()
+                                .filter(x -> "calibers/vip.yml".equals(x.listPath()))
+                                .findFirst()
+                                .orElseThrow()
+                                .rows()
+                                .stream()
+                                .filter(r -> r.name().equals("足球通占比"))
+                                .findFirst()
+                                .orElseThrow()
+                                .measure())
+                .isEqualTo("ratio");
+        // The default measure written out explicitly is still the same measure.
+        assertThatThrownBy(
+                        () ->
+                                service.saveRows(
+                                        "alice",
+                                        "g",
+                                        "calibers/vip.yml",
+                                        List.of(
+                                                new CaliberService.RowChange(
+                                                        null,
+                                                        "足球通人数",
+                                                        measured("足球通会员", "cnt_zd"),
+                                                        false))))
+                .hasMessageContaining("条件完全相同")
+                .hasMessageContaining("指标列");
+    }
+
+    @Test
+    void aDocumentAddingOnlyAssessmentSettingsMergesIntoAPersonsCaliber() throws Exception {
+        twoMeasures();
+        service.saveRows(
+                "alice",
+                "g",
+                "calibers/vip.yml",
+                List.of(new CaliberService.RowChange(null, "足球通", measured("足球通会员", null), false)));
+        String before = Files.readString(root.resolve("calibers/vip.yml"));
+        String assessed =
+                before.replace(
+                        "    vip_type_6: 足球通会员\n",
+                        "    vip_type_6: 足球通会员\n  value:\n    measure: ratio\n");
+        assertThat(assessed).isNotEqualTo(before);
+        assertThat(
+                        CaliberSources.apply(
+                                root,
+                                "calibers/vip.yml",
+                                before,
+                                assessed,
+                                CaliberSources.DOCUMENT,
+                                "alice",
+                                Map.of("会员.md", "h1")))
+                .isNull();
+        CaliberSources.State state = CaliberSources.read(root);
+        assertThat(state.conflicts()).isEmpty();
+        // A question the document leaves in an empty pending merges as well.
+        String asked = assessed.replace("  value:\n", "  pending: 换算系数待确认\n  value:\n");
+        assertThat(
+                        CaliberSources.apply(
+                                root,
+                                "calibers/vip.yml",
+                                assessed,
+                                asked,
+                                CaliberSources.DOCUMENT,
+                                "alice",
+                                Map.of("会员.md", "h1")))
+                .isNull();
+        state = CaliberSources.read(root);
+        assertThat(state.conflicts()).isEmpty();
+        assertThat(state.rows().get("calibers/vip.yml").get("足球通").kind())
+                .isEqualTo(CaliberSources.EDIT);
+
+        // Changing the condition itself is the person's call: kept as a conflict to choose.
+        String moved = before.replace("足球通会员", "篮球通会员");
+        assertThat(
+                        CaliberSources.apply(
+                                root,
+                                "calibers/vip.yml",
+                                before,
+                                moved,
+                                CaliberSources.DOCUMENT,
+                                "alice",
+                                Map.of("会员.md", "h1")))
+                .isNotNull();
+        assertThat(CaliberSources.read(root).conflicts()).hasSize(1);
+    }
+
+    @Test
+    void aConflictIsSettledByKeepingTheCurrentRowOrTakingTheDocumentVersion() throws Exception {
+        twoMeasures();
+        service.saveRows(
+                "alice",
+                "g",
+                "calibers/vip.yml",
+                List.of(new CaliberService.RowChange(null, "足球通", measured("足球通会员", null), false)));
+        String before = Files.readString(root.resolve("calibers/vip.yml"));
+        String moved = before.replace("足球通会员", "篮球通会员");
+        CaliberSources.apply(
+                root,
+                "calibers/vip.yml",
+                before,
+                moved,
+                CaliberSources.DOCUMENT,
+                "alice",
+                Map.of("会员.md", "h1"));
+        assertThat(CaliberSources.read(root).conflicts()).hasSize(1);
+        assertThatThrownBy(
+                        () ->
+                                service.resolveConflict(
+                                        "bob", "g", "calibers/vip.yml", "足球通", "current"))
+                .isInstanceOf(DatasetException.class);
+
+        service.resolveConflict("alice", "g", "calibers/vip.yml", "足球通", "current");
+        assertThat(CaliberSources.read(root).conflicts()).isEmpty();
+        assertThat(Files.readString(root.resolve("calibers/vip.yml"))).isEqualTo(before);
+
+        CaliberSources.apply(
+                root,
+                "calibers/vip.yml",
+                before,
+                moved,
+                CaliberSources.DOCUMENT,
+                "alice",
+                Map.of("会员.md", "h1"));
+        service.resolveConflict("alice", "g", "calibers/vip.yml", "足球通", "document");
+        assertThat(CaliberSources.read(root).conflicts()).isEmpty();
+        assertThat(Files.readString(root.resolve("calibers/vip.yml")))
+                .contains("篮球通会员")
+                .doesNotContain("足球通会员");
+        assertThat(CaliberSources.read(root).rows().get("calibers/vip.yml").get("足球通").kind())
+                .isEqualTo(CaliberSources.DOCUMENT);
+    }
+
     private void write(String relative, String content) throws Exception {
         Path file = root.resolve(relative);
         Files.createDirectories(file.getParent());

@@ -147,7 +147,9 @@ public class CaliberService {
             String reviewedBy,
             String verifiedBy,
             // spec149 P7-4: a caliber's own unit; shown and edited on the review page.
-            String unit) {}
+            String unit,
+            // The measure column the caliber reports (value.measure); null: the default measure.
+            String measure) {}
 
     /**
      * {@code status}: DRAFTABLE (documents, no list), OUTDATED (a document changed or was added
@@ -190,7 +192,9 @@ public class CaliberService {
             // spec160: CALIBER (a caliber list, or none yet) or DETAIL (a detail declaration, or a
             // table its document declares as one). A DETAIL table's listPath is details/<name>.yml
             // and its one row is the declaration.
-            String kind) {}
+            String kind,
+            // spec165: set when the table is answered by the user's own words; null otherwise.
+            CaliberList.Lookup lookup) {}
 
     public static final String KIND_CALIBER = "CALIBER";
     public static final String KIND_DETAIL = "DETAIL";
@@ -213,7 +217,20 @@ public class CaliberService {
             String note,
             String pending,
             // Rows of several values add up (combine: sum); only a person confirms it (P7-1).
-            boolean combine) {}
+            boolean combine,
+            // The measure column this caliber reports (value.measure); blank keeps the default.
+            String measure) {
+        public RowEdit(
+                String group,
+                List<String> synonyms,
+                Map<String, List<String>> where,
+                String unit,
+                String note,
+                String pending,
+                boolean combine) {
+            this(group, synonyms, where, unit, note, pending, combine, null);
+        }
+    }
 
     public List<Table> overview(String userId, String groupId) {
         long start = System.nanoTime();
@@ -419,7 +436,8 @@ public class CaliberService {
                     s.ruleReferences(),
                     s.documentDetails().contains(model.toLowerCase(Locale.ROOT))
                             ? KIND_DETAIL
-                            : KIND_CALIBER);
+                            : KIND_CALIBER,
+                    null);
         Map<String, String> drafted = s.sources().documents().getOrDefault(listPath, Map.of());
         List<String> changed = new ArrayList<>();
         docs.forEach(
@@ -451,7 +469,8 @@ public class CaliberService {
                                 CaliberReviews.rowStatus(review, c),
                                 r == null ? null : r.reviewedBy(),
                                 r == null ? null : r.verifiedBy(),
-                                c.unit()));
+                                c.unit(),
+                                c.value() == null ? null : c.value().measure()));
             }
         List<CaliberSources.Conflict> conflicts =
                 s.sources().conflicts().stream().filter(c -> c.list().equals(listPath)).toList();
@@ -481,7 +500,8 @@ public class CaliberService {
                 s.routeIssues().getOrDefault(listPath, List.of()),
                 s.ruleConditions(),
                 s.ruleReferences(),
-                KIND_CALIBER);
+                KIND_CALIBER,
+                list == null ? null : list.lookup());
     }
 
     /**
@@ -524,6 +544,7 @@ public class CaliberService {
                             status,
                             r == null ? null : r.reviewedBy(),
                             r == null ? null : r.verifiedBy(),
+                            null,
                             null));
         }
         String published = s.publishedDetails().get(path);
@@ -551,7 +572,8 @@ public class CaliberService {
                 List.of(),
                 s.ruleConditions(),
                 s.ruleReferences(),
-                KIND_DETAIL);
+                KIND_DETAIL,
+                null);
     }
 
     /** Columns the list uses, in list order, with display names and counted values. */
@@ -922,6 +944,102 @@ public class CaliberService {
         return tableOf(userId, groupId, listPath);
     }
 
+    /**
+     * A person settles a conflict on the caliber page: {@code keep} is {@code document} (the
+     * document's version replaces the caliber, or removes it when the document dropped it) or
+     * {@code current} (the person's version stays). The document's version is compiled and
+     * checked like any other change; its review and verification lapse with its new content.
+     */
+    public Table resolveConflict(
+            String userId, String groupId, String listPath, String caliber, String keep) {
+        groups.getGroup(userId, groupId);
+        boolean document = "document".equals(keep);
+        if (!document && !"current".equals(keep))
+            throw new DatasetException("请选择保留文档版本（document）或当前版本（current）", 400);
+        workspace.withWorkspaceLock(
+                groupId,
+                () -> {
+                    // Re-check after waiting for the lock: access may have been revoked meanwhile.
+                    groups.getGroup(userId, groupId);
+                    Path root = workspace.workspaceRoot(groupId);
+                    CaliberList list = requireList(root, listPath);
+                    CaliberSources.Conflict conflict =
+                            CaliberSources.read(root).conflicts().stream()
+                                    .filter(
+                                            c ->
+                                                    c.list().equals(listPath)
+                                                            && c.caliber().equals(caliber))
+                                    .findFirst()
+                                    .orElseThrow(
+                                            () ->
+                                                    new DatasetException(
+                                                            "口径「" + caliber + "」没有待处理的冲突", 404));
+                    if (!document) {
+                        CaliberSources.settle(root, listPath, caliber, false, null, null, userId);
+                        DraftChangeLog.record(root, listPath, ModelingTurnPurpose.EDIT, userId);
+                        return null;
+                    }
+                    String before = CaliberCompiler.lists(root).get(listPath);
+                    String after = withDocumentVersion(before, caliber, conflict.proposed());
+                    CaliberCompiler.Compiled compiled =
+                            CaliberCompiler.compile(root, listPath, after);
+                    if (!compiled.ok())
+                        throw new DatasetException(
+                                "文档版本不能直接采用：" + String.join("；", compiled.errors()), 400);
+                    List<String> problems =
+                            rowProblems(compiled.list(), DimensionDictionary.read(root, listPath));
+                    if (!problems.isEmpty())
+                        throw new DatasetException("文档版本不能直接采用：" + String.join("；", problems), 400);
+                    String orphaned = orphanedMains(root, listPath, compiled.list());
+                    if (orphaned != null) throw new DatasetException("文档版本不能直接采用：" + orphaned, 400);
+                    try {
+                        Files.writeString(root.resolve(listPath), after, StandardCharsets.UTF_8);
+                    } catch (IOException e) {
+                        throw new DatasetException("保存口径清单失败：" + e.getMessage(), e);
+                    }
+                    String hash =
+                            compiled.list().calibers().stream()
+                                    .filter(c -> c.name().equals(caliber))
+                                    .findFirst()
+                                    .map(CaliberSources::hash)
+                                    .orElse(null);
+                    CaliberSources.settle(
+                            root, listPath, caliber, true, hash, conflict.document(), userId);
+                    CaliberCompiler.sync(root);
+                    DraftChangeLog.record(root, listPath, ModelingTurnPurpose.EDIT, userId);
+                    return null;
+                });
+        if (document) groups.markMdlDirty(userId, groupId);
+        return tableOf(userId, groupId, listPath);
+    }
+
+    /** The list YAML with one caliber replaced by a document's version, or removed (null). */
+    static String withDocumentVersion(String yaml, String name, Map<String, Object> proposed) {
+        com.fasterxml.jackson.databind.node.ObjectNode root;
+        try {
+            root = (com.fasterxml.jackson.databind.node.ObjectNode) EDIT_YAML.readTree(yaml);
+        } catch (IOException | ClassCastException e) {
+            throw new DatasetException("读取口径清单失败：" + e.getMessage(), 409);
+        }
+        com.fasterxml.jackson.databind.node.ArrayNode rows = root.withArray("calibers");
+        int at = -1;
+        for (int i = 0; i < rows.size(); i++)
+            if (name.equals(rows.get(i).path("name").asText(null))) at = i;
+        if (proposed == null) {
+            if (at >= 0) rows.remove(at);
+        } else {
+            com.fasterxml.jackson.databind.JsonNode row =
+                    EDIT_YAML.valueToTree(CaliberSources.yamlRow(proposed));
+            if (at >= 0) rows.set(at, row);
+            else rows.add(row);
+        }
+        try {
+            return EDIT_YAML.writeValueAsString(root);
+        } catch (IOException e) {
+            throw new DatasetException("生成口径清单失败：" + e.getMessage(), e);
+        }
+    }
+
     /** The list YAML with one caliber's editable fields replaced; other content is kept. */
     static String edited(String yaml, String name, RowEdit edit) {
         com.fasterxml.jackson.databind.node.ObjectNode root;
@@ -985,6 +1103,18 @@ public class CaliberService {
         text(row, "pending", edit.pending());
         if (edit.combine()) row.put("combine", "sum");
         else row.remove("combine");
+        String measure = edit.measure() == null ? "" : edit.measure().strip();
+        com.fasterxml.jackson.databind.JsonNode value = row.get("value");
+        if (!measure.isEmpty()) {
+            com.fasterxml.jackson.databind.node.ObjectNode v =
+                    value instanceof com.fasterxml.jackson.databind.node.ObjectNode o
+                            ? o
+                            : row.putObject("value");
+            v.put("measure", measure);
+        } else if (value != null && value.size() == 1 && value.has("measure")) {
+            // Only the page set this value; clearing the column returns to the default measure.
+            row.remove("value");
+        }
     }
 
     /** The model's column names in file order; empty when the model is unknown. */
@@ -1001,6 +1131,62 @@ public class CaliberService {
 
     static final int MAX_ROW_CHANGES = 200;
     static final int MAX_NAME_LENGTH = 60;
+
+    /** The list YAML with its lookup replaced, or removed when {@code lookup} is null. */
+    static String withLookup(String yaml, CaliberList.Lookup lookup) {
+        try {
+            var root = (com.fasterxml.jackson.databind.node.ObjectNode) EDIT_YAML.readTree(yaml);
+            root.remove("lookup");
+            if (lookup != null) {
+                Map<String, Object> out = new LinkedHashMap<>();
+                if (lookup.totals() != null) out.put("totals", lookup.totals());
+                if (lookup.defaults() != null && !lookup.defaults().isEmpty())
+                    out.put("defaults", lookup.defaults());
+                if (lookup.words() != null && !lookup.words().isEmpty())
+                    out.put("words", lookup.words());
+                if (lookup.read() != null) out.put("read", lookup.read());
+                root.set("lookup", EDIT_YAML.valueToTree(out));
+            }
+            return EDIT_YAML.writeValueAsString(root);
+        } catch (IOException | ClassCastException e) {
+            throw new DatasetException("读取口径清单失败：" + e.getMessage(), 409);
+        }
+    }
+
+    /**
+     * spec165: a person switches a table to answering by the user's own words, changes its
+     * confirmed wordings, or (with a null lookup) switches it back to its calibers. A draft until
+     * the knowledge base is published.
+     */
+    public Table saveLookup(
+            String userId, String groupId, String listPath, CaliberList.Lookup lookup) {
+        groups.getGroup(userId, groupId);
+        workspace.withWorkspaceLock(
+                groupId,
+                () -> {
+                    // Re-check after waiting for the lock: access may have been revoked meanwhile.
+                    groups.getGroup(userId, groupId);
+                    Path root = workspace.workspaceRoot(groupId);
+                    requireList(root, listPath);
+                    String after = withLookup(CaliberCompiler.lists(root).get(listPath), lookup);
+                    CaliberCompiler.Compiled compiled =
+                            CaliberCompiler.compile(root, listPath, after);
+                    if (!compiled.ok())
+                        throw new DatasetException(
+                                "未保存：" + String.join("；", compiled.errors()), 400);
+                    try {
+                        Files.writeString(root.resolve(listPath), after, StandardCharsets.UTF_8);
+                    } catch (IOException e) {
+                        throw new DatasetException("保存口径清单失败：" + e.getMessage(), e);
+                    }
+                    stampReviewed(root, listPath, compiled.list(), Set.of(), true, userId);
+                    CaliberCompiler.sync(root);
+                    DraftChangeLog.record(root, listPath, ModelingTurnPurpose.EDIT, userId);
+                    return null;
+                });
+        groups.markMdlDirty(userId, groupId);
+        return tableOf(userId, groupId, listPath);
+    }
 
     /** The list YAML with the page's changes applied; other content is kept. */
     static String changed(String yaml, List<RowChange> changes, String unrestricted) {
@@ -1074,7 +1260,6 @@ public class CaliberService {
         List<String> problems = new ArrayList<>();
         if (list.wholeTable()) return problems;
         Map<String, String> words = new LinkedHashMap<>();
-        Map<Map<String, List<String>>, String> conditions = new LinkedHashMap<>();
         for (CaliberList.Caliber c : list.calibers()) {
             List<String> own = new ArrayList<>();
             own.add(c.name());
@@ -1085,10 +1270,8 @@ public class CaliberService {
                 if (other != null && !other.equals(c.name()))
                     problems.add("说法「" + w + "」同时指口径「" + other + "」和「" + c.name() + "」");
             }
-            Map<String, List<String>> where = new java.util.TreeMap<>(c.where());
-            String twin = conditions.putIfAbsent(where, c.name());
-            if (twin != null) problems.add("口径「" + c.name() + "」与「" + twin + "」的条件完全相同");
         }
+        problems.addAll(list.twinProblems());
         problems.addAll(DimensionProbe.crossCheck(list, dict));
         return problems;
     }
@@ -1472,6 +1655,14 @@ public class CaliberService {
             args.add(filter);
         }
         args.add("--dimensions");
+        if (list.lookup() != null) {
+            args.add(CaliberCompiler.PERIOD);
+            for (String filter : CaliberRows.checkFilters(list, c)) {
+                args.add("--filter");
+                args.add(filter);
+            }
+            return args;
+        }
         args.add(list.scenario().time() == null ? "caliber" : "caliber," + CaliberCompiler.PERIOD);
         args.add("--filter");
         args.add("caliber:in:" + c.name());
@@ -1827,7 +2018,12 @@ public class CaliberService {
                         ? null
                         : datasetService.readDistinctValues(
                                 dataset, List.of(column), VALUE_LIMIT, window(list));
-        List<String> values = read == null ? null : read.columns().get(key);
+        List<String> sampled = read == null ? null : read.columns().get(key);
+        List<String> values =
+                sampled != null && read.day() != null
+                        ? withRecentValues(
+                                root, listPath, list, dataset, column, sampled, read.day())
+                        : sampled;
         String failure =
                 read == null
                         ? "连接数据源失败，详见服务日志"
@@ -1866,6 +2062,41 @@ public class CaliberService {
                     return null;
                 });
     }
+
+    /**
+     * Daily and monthly lists are sampled on one day (month); a value the list or the dimension
+     * settings already use but that had no rows that day (a product reporting only on some days)
+     * is confirmed over the recent periods instead, so publishing does not flag a real value.
+     * Only values already written are looked up; the sample itself stays one day.
+     */
+    private List<String> withRecentValues(
+            Path root,
+            String listPath,
+            CaliberList list,
+            DatasetEntity dataset,
+            String column,
+            List<String> values,
+            String day) {
+        Map<String, List<String>> profile = Map.of(column.toLowerCase(Locale.ROOT), values);
+        Set<String> written = new LinkedHashSet<>();
+        for (DimensionProbe.Missing m :
+                DimensionProbe.missing(list, DimensionDictionary.read(root, listPath), profile))
+            if (m.column().equalsIgnoreCase(column)) written.add(m.value());
+        if (written.isEmpty()) return values;
+        CaliberList.Time time = list.scenario().time();
+        int periods = time != null && "month".equals(time.grain()) ? RECENT_MONTHS : RECENT_DAYS;
+        Set<String> found =
+                datasetService.recentValues(dataset, column, written, window(list), day, periods);
+        if (found == null || found.isEmpty()) return values;
+        List<String> out = new ArrayList<>(values);
+        for (String v : found) if (!out.contains(v)) out.add(v);
+        return out;
+    }
+
+    /** Periods a value the list already uses is confirmed over when the sampled day lacks it. */
+    static final int RECENT_DAYS = 31;
+
+    static final int RECENT_MONTHS = 3;
 
     /**
      * spec164: the value combinations of a hierarchy (upper column first) on the same single day

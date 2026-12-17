@@ -1,0 +1,330 @@
+package io.agentscope.dataagent.dataset;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+/** spec165 P2: several tables answered by the user's words do not read each other's questions. */
+class RowQueryTablesTest {
+    @TempDir Path published;
+
+    @BeforeEach
+    void publish() throws Exception {
+        table(
+                "active",
+                """
+                model: active
+                scenario:
+                  subject: 各产品活跃用户数
+                  business: {name: 各产品, synonyms: [甲视频, 乙音乐, 丙悦看]}
+                  audience: {name: 活跃用户, synonyms: [日活]}
+                  time: {column: day, grain: day, format: yyyymmdd}
+                  measures:
+                    - {column: cnt, name: users, label: 活跃用户数, default: true}
+                  scope:
+                    - {column: channel, name: channel_dim, label: 渠道一级, total: 全部, default: 全部}
+                calibers:
+                  - {name: 甲视频大屏, where: {product: 甲视频, pid1: 大屏}}
+                lookup: {totals: [全部], defaults: {product: 甲视频}}
+                """,
+                List.of("product", "pid1", "channel"),
+                List.of(
+                        r("20261205", "100", "甲视频", "全部", "全部"),
+                        r("20261205", "40", "甲视频", "大屏", "全部"),
+                        r("20261205", "30", "甲视频", "全部", "运营类"),
+                        r("20261205", "7", "乙音乐", "全部", "全部"),
+                        r("20261205", "1", "乙音乐", "12530音乐台", "全部")));
+        table("play_d", play("day", "yyyymmdd", "播放用户", "体育用户"), PLAY, play("20261206"));
+        table("play_m", play("month", "yyyymm", "播放用户", "体育用户"), PLAY, play("202611"));
+        table("best_m", play("month", "yyyymm", "高质量播放用户", "指数用户"), PLAY, play("202611"));
+        table(
+                "member",
+                """
+                model: member
+                scenario:
+                  subject: 会员人数
+                  audience: {name: 会员}
+                  time: {column: day, grain: day, format: yyyymmdd}
+                  routes:
+                    - {ask: [会员活跃], measures: [cnt]}
+                  measures:
+                    - {column: cnt, name: users, label: 在订会员数, default: true}
+                  scope:
+                    - {column: screen, name: screen_dim, label: 平台, total: 全部, default: 全部}
+                lookup: {totals: [全部]}
+                """,
+                List.of("screen"),
+                List.of(r("20261205", "80", "全部"), r("20261205", "9", "大屏")));
+        write(
+                "models/kpi/metadata.yml",
+                """
+                name: kpi
+                columns:
+                  - {name: day, type: VARCHAR}
+                  - {name: item, type: VARCHAR}
+                  - {name: cnt, type: BIGINT}
+                """);
+        write(
+                "calibers/kpi.yml",
+                """
+                model: kpi
+                scenario:
+                  subject: 考核指标
+                  time: {column: day, grain: month, format: yyyymm}
+                  measures:
+                    - {column: cnt, name: val, label: 指标值, default: true}
+                calibers:
+                  - {name: 乙音乐大屏（电视）总播放时长, where: {item: a}}
+                """);
+        assertThat(CaliberCompiler.sync(published)).isEmpty();
+    }
+
+    private static final List<String> PLAY = List.of("kind", "topic");
+
+    private static String play(String grain, String format, String audience, String also) {
+        return """
+        model: %%s
+        scenario:
+          subject: %s数
+          business: {name: 甲视频}
+          audience: {name: %s, synonyms: [%s]}
+          time: {column: day, grain: %s, format: %s}
+          measures:
+            - {column: cnt, name: users, label: %s数, default: true}
+          scope:
+            - {column: kind, name: kind_dim, label: 播放类型, total: 全部, default: 全部}
+            - {column: topic, name: topic_dim, label: 内容分类, total: 全部, default: 全部}
+        lookup: {totals: [全部]}
+        """
+                .formatted(audience, audience, also, grain, format, audience);
+    }
+
+    private static List<NameCatalog.Row> play(String day) {
+        return List.of(
+                r(day, "90", "全部", "全部"),
+                r(day, "20", "直播", "全部"),
+                r(day, "50", "全部", "体育"),
+                r(day, "4", "全部", "直播"),
+                r(day, "15", "直播", "体育"));
+    }
+
+    private static NameCatalog.Row r(String day, String cnt, String... dims) {
+        return new NameCatalog.Row(day, Arrays.asList(dims), List.of(cnt));
+    }
+
+    private void write(String path, String text) throws Exception {
+        Path p = published.resolve(path);
+        Files.createDirectories(p.getParent());
+        Files.writeString(p, text);
+    }
+
+    private void table(String model, String yaml, List<String> columns, List<NameCatalog.Row> rows)
+            throws Exception {
+        StringBuilder m = new StringBuilder("name: " + model + "\ncolumns:\n");
+        m.append("  - {name: day, type: VARCHAR}\n  - {name: cnt, type: BIGINT}\n");
+        columns.forEach(c -> m.append("  - {name: ").append(c).append(", type: VARCHAR}\n"));
+        write("models/" + model + "/metadata.yml", m.toString());
+        String text = yaml.replace("%s", model);
+        String path = "calibers/" + model + ".yml";
+        write(path, text);
+        CaliberList list = CaliberList.parse(path, text).list();
+        assertThat(list).isNotNull();
+        assertThat(CaliberRows.dimensions(list, DimensionDictionary.EMPTY))
+                .extracting(CaliberRows.Dimension::column)
+                .containsExactlyElementsOf(columns);
+        RowCatalogs.store(
+                published, path, RowCatalogs.catalog(list, DimensionDictionary.EMPTY, rows), rows);
+    }
+
+    private CaliberQueryGate.PreparedQuery ask(String table, String question, String... filters) {
+        return CaliberQueryGate.prepare(
+                published,
+                Map.of(
+                        "cube",
+                        table + "_metrics",
+                        "measures",
+                        List.of("users"),
+                        "filters",
+                        new ArrayList<>(List.of(filters))),
+                LocalDate.of(2026, 12, 7),
+                new RowQuery.Asked(question, List.of(), Set.of()),
+                (a, b) -> {});
+    }
+
+    private static List<String> filters(CaliberQueryGate.PreparedQuery q) {
+        assertThat(q.refusal()).isNull();
+        return CaliberList.texts(q.args().get("filters"));
+    }
+
+    @Test
+    void everyTableIsDescribedForTheModelToChooseFrom() throws Exception {
+        assertThat(CaliberRows.choices(published))
+                .contains("## active_metrics", "## play_m_metrics", "## member_metrics")
+                .contains("按月，period:eq:", "常见问法：会员活跃")
+                // A table without lookup is there too, with its own way to be read.
+                .contains("## kpi_metrics（考核指标）\n- 查法：query_cube，按口径名查", "乙音乐大屏（电视）总播放时长");
+        // A knowledge base that has not switched lookup on keeps its prompt.
+        for (String t : List.of("active", "play_d", "play_m", "best_m", "member"))
+            Files.delete(published.resolve("calibers/" + t + ".yml"));
+        assertThat(CaliberRows.choices(published)).isEmpty();
+    }
+
+    @Test
+    void wrensOwnTimeRangeIsReadAsPeriods() {
+        assertThat(timed("active", "period:day:20261205,20261205").args())
+                .doesNotContainKeys("time_dimension", "dimensions")
+                .containsEntry("filters", List.of("period:eq:20261205"));
+        assertThat(timed("active", "period:day:2026-12-05,2026-12-06").args())
+                .containsEntry("filters", List.of("period:eq:20261205"));
+        var several = timed("active", "period:day:2026-12-01,2026-12-05");
+        assertThat(several.args())
+                .containsEntry("filters", List.of("period:gte:20261201", "period:lte:20261204"))
+                .containsEntry("dimensions", List.of("period"));
+        assertThat(several.note()).contains("20261201 至 20261204");
+        for (String month :
+                List.of("202611,202611", "202611,202612", "2026-11-01,2026-12-01", "202611"))
+            assertThat(timed("play_m", "period:month:" + month).args())
+                    .as(month)
+                    .containsEntry("filters", List.of("period:eq:202611"));
+        // Unreadable, or a table without lookup: untouched.
+        assertThat(timed("active", "period:day:上周,今天").args()).containsKey("time_dimension");
+        assertThat(timed("kpi", "period:month:202611,202611").args()).containsKey("time_dimension");
+    }
+
+    private CaliberQueryGate.Timed timed(String table, String time) {
+        return CaliberQueryGate.timeAsPeriod(
+                published, Map.of("cube", table + "_metrics", "time_dimension", time));
+    }
+
+    @Test
+    void namesThatNeverMeetAreTwoObjects() {
+        String q = "甲视频和乙音乐活跃用户各有多少";
+        for (String name : List.of("甲视频", "乙音乐")) {
+            var one = ask("active", q, "value:eq:" + name);
+            assertThat(filters(one)).contains("product_dim:eq:" + name);
+            assertThat(one.notes()).anyMatch(n -> n.contains("另外的对象"));
+        }
+        // 直播 and 体育 have a row together, so leaving one out still has to be said.
+        assertThat(ask("play_d", "直播和体育播放用户有多少", "value:eq:体育").refusal()).contains("「直播」");
+    }
+
+    @Test
+    void aQuestionAboutTwoTablesIsAskedOfEach() {
+        String q = "大屏活跃用户有多少，大屏会员有多少";
+        assertThat(filters(ask("active", q, "value:eq:大屏"))).contains("pid1_dim:eq:大屏");
+        assertThat(filters(ask("member", q, "value:eq:大屏"))).contains("screen_dim:eq:大屏");
+        // The other table's stretch may name what this one also has.
+        assertThat(filters(ask("active", "活跃用户有多少，大屏会员有多少"))).contains("product_dim:eq:甲视频");
+        // In one stretch the other table's word still limits this one's object.
+        assertThat(ask("active", "大屏会员活跃用户有多少", "value:eq:大屏").refusal()).isNotNull();
+    }
+
+    @Test
+    void anotherTablesIndicatorMayBeLeftToItsOwnQuery() {
+        String q = "大屏会员在订数和活跃用户数分别是多少";
+        var left = ask("active", q, "value:eq:大屏", "rest:in:会员在订数");
+        assertThat(filters(left)).contains("pid1_dim:eq:大屏");
+    }
+
+    @Test
+    void wordsOfSpeechAreTheModelsToJudge() {
+        assertThat(ask("active", "咱家大屏活跃用户有多少", "value:eq:大屏").refusal())
+                .contains("「咱家」", "ignore:in:");
+        var q = ask("active", "咱家大屏活跃用户有多少", "value:eq:大屏", "ignore:in:咱家");
+        assertThat(filters(q)).contains("pid1_dim:eq:大屏");
+        assertThat(String.join("", q.notes())).contains("「咱家」没有参与取数");
+    }
+
+    @Test
+    void aWordingThatChangesNothingMayBeAdded() {
+        assertThat(ask("active", "活跃用户有多少", "term:eq:甲视频大屏").refusal()).contains("不在用户的原话里");
+        assertThat(filters(ask("active", "大屏活跃用户有多少", "term:eq:甲视频大屏"))).contains("pid1_dim:eq:大屏");
+    }
+
+    @Test
+    void aProductNamedByTheUserIsNeverReadAsTheDefaultOne() {
+        assertThat(filters(ask("active", "活跃用户有多少"))).contains("product_dim:eq:甲视频");
+        assertThat(filters(ask("active", "乙音乐活跃用户有多少", "value:eq:乙音乐")))
+                .contains("product_dim:eq:乙音乐");
+        // Left out by the model, or not in the data at all: no number of the default product.
+        assertThat(ask("active", "乙音乐活跃用户有多少").refusal()).contains("「乙音乐」");
+        assertThat(ask("active", "丙悦看活跃用户有多少").refusal()).contains("「丙悦");
+    }
+
+    @Test
+    void aDateIsNotShortForANameAndHasToBeInThePeriod() {
+        assertThat(filters(ask("active", "12月5日大屏活跃用户", "value:eq:大屏", "period:eq:20261205")))
+                .contains("pid1_dim:eq:大屏", "period:eq:20261205");
+        assertThat(
+                        filters(
+                                ask(
+                                        "active",
+                                        "12月5日大屏活跃用户",
+                                        "value:eq:12月5日=20261205",
+                                        "value:eq:大屏",
+                                        "period:eq:20261205")))
+                .contains("pid1_dim:eq:大屏");
+        assertThat(ask("active", "12月4日大屏活跃用户", "value:eq:大屏").refusal())
+                .contains("「12月4日」", "period");
+        assertThat(filters(ask("active", "最近大屏活跃用户", "value:eq:大屏")))
+                .contains("period:eq:20261205");
+    }
+
+    @Test
+    void theDailyAndMonthlyTwinsBothAnswer() {
+        // Twins do not send the question to each other.
+        assertThat(filters(ask("play_m", "直播播放用户", "value:eq:直播"))).contains("kind_dim:eq:直播");
+        assertThat(filters(ask("play_d", "直播播放用户", "value:eq:直播"))).contains("kind_dim:eq:直播");
+    }
+
+    @Test
+    void aNameInsideASubjectWordLimitsTheData() {
+        assertThat(ask("play_m", "体育用户有多少").refusal()).contains("「体育」");
+        assertThat(filters(ask("best_m", "高质量直播播放用户", "value:eq:直播"))).contains("kind_dim:eq:直播");
+    }
+
+    @Test
+    void theColumnTheUserNamesTellsTwoPlacesApart() {
+        assertThat(ask("play_m", "直播播放用户有多少", "value:eq:直播").companions()).hasSize(1);
+        assertThat(filters(ask("play_m", "播放类型是直播的播放用户", "value:eq:直播")))
+                .contains("kind_dim:eq:直播", "topic_dim:eq:全部");
+        for (String f : List.of("value:eq:直播", "value:eq:播放类型=直播")) {
+            var after =
+                    CaliberQueryGate.prepare(
+                            published,
+                            Map.of(
+                                    "cube", "play_m_metrics",
+                                    "measures", List.of("users"),
+                                    "filters", List.of(f)),
+                            LocalDate.of(2026, 12, 7),
+                            new RowQuery.Asked("播放类型的那个", List.of("直播播放用户有多少"), Set.of()),
+                            (a, b) -> {});
+            assertThat(filters(after)).as(f).contains("kind_dim:eq:直播", "topic_dim:eq:全部");
+            assertThat(after.companions()).isEmpty();
+        }
+        // A name the user never wrote is not slipped in behind a label.
+        assertThat(ask("play_m", "播放类型有哪些播放用户", "value:eq:播放类型=直播").refusal()).contains("先问用户");
+    }
+
+    @Test
+    void aLevelIsCalledEitherWayRound() {
+        for (String q : List.of("活跃用户按渠道看", "各一级渠道活跃用户", "活跃用户按渠道一级看"))
+            assertThat(ask("active", q).refusal()).as(q).isNull();
+    }
+
+    @Test
+    void anIndicatorOfAnotherTableIsNotAnsweredHere() {
+        assertThat(ask("active", "10月乙音乐大屏总播放时长", "value:eq:大屏", "none:eq:总播放时长").refusal())
+                .contains("kpi_metrics", "乙音乐大屏（电视）总播放时长");
+    }
+}

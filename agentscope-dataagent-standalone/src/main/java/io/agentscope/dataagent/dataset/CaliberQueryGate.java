@@ -34,11 +34,15 @@ public final class CaliberQueryGate {
 
     public record DefaultPeriod(String grain, String from, String to) {
         public String notice() {
+            if (from.equals(to) && !"month".equals(grain)) return "未指定时间，平台已按表中最新一天（" + to + "）查询。";
             return "未指定时间，平台已默认按"
                     + ("month".equals(grain) ? "上月（" + from : "最近 30 天（" + from + " 至 " + to)
                     + "）查询。";
         }
     }
+
+    /** spec165: a query shown together with the main one: a total, or another place of a name. */
+    public record Companion(String label, Map<String, Object> args) {}
 
     /**
      * A checked query. {@code notes} tell the model what the platform changed in this query (such
@@ -48,9 +52,19 @@ public final class CaliberQueryGate {
             Map<String, Object> args,
             DefaultPeriod defaultPeriod,
             String refusal,
-            List<String> notes) {
+            List<String> notes,
+            List<Companion> companions) {
         public PreparedQuery {
             notes = notes == null ? List.of() : List.copyOf(notes);
+            companions = companions == null ? List.of() : List.copyOf(companions);
+        }
+
+        public PreparedQuery(
+                Map<String, Object> args,
+                DefaultPeriod defaultPeriod,
+                String refusal,
+                List<String> notes) {
+            this(args, defaultPeriod, refusal, notes, List.of());
         }
 
         public PreparedQuery(
@@ -76,6 +90,16 @@ public final class CaliberQueryGate {
             Map<String, Object> args,
             LocalDate today,
             BiConsumer<Map<String, Object>, RegistrationGap> onRegistrationGap) {
+        return prepare(published, args, today, RowQuery.Asked.NOTHING, onRegistrationGap);
+    }
+
+    /** spec165: {@code asked} lets a table answered by the user's words check them. */
+    public static PreparedQuery prepare(
+            Path published,
+            Map<String, Object> args,
+            LocalDate today,
+            RowQuery.Asked asked,
+            BiConsumer<Map<String, Object>, RegistrationGap> onRegistrationGap) {
         String cube = CaliberList.text(args == null ? null : args.get("cube"));
         if (published == null || cube == null || !cube.matches("[A-Za-z0-9_]{1,128}"))
             return new PreparedQuery(args, null, null);
@@ -85,6 +109,8 @@ public final class CaliberQueryGate {
         String listPath =
                 props == null ? null : CaliberList.text(props.get(CaliberCompiler.GENERATED_BY));
         if (listPath == null) return new PreparedQuery(args, null, null);
+        String elsewhere = RowQuery.belongsElsewhere(published, listPath, asked.question());
+        if (elsewhere != null) return new PreparedQuery(args, null, elsewhere);
         if (CaliberAssessment.OWNER.equals(listPath))
             return new PreparedQuery(args, null, assessment(cube, args));
         String dimension = CaliberList.text(props.get("non_additive_dimension"));
@@ -92,6 +118,19 @@ public final class CaliberQueryGate {
         CaliberList list = list(published, listPath);
         if (list == null) return new PreparedQuery(args, null, null);
         DimensionDictionary dict = DimensionDictionary.read(published, listPath);
+        args = mergePeriods(args);
+        if (list.lookup() != null) {
+            String time = hasPeriodFilter(args) ? time(cube, list, args) : null;
+            return time != null
+                    ? new PreparedQuery(args, null, time)
+                    : RowQuery.prepare(published, listPath, list, dict, args, asked);
+        }
+        if (CaliberList.texts(args.get("filters")).stream()
+                .anyMatch(f -> f.matches("(?s)(term|value|none|said):.*")))
+            return new PreparedQuery(
+                    args,
+                    null,
+                    "本指标不用 term、value、none 的写法：口径写 caliber:eq:口径名，统计范围写 维度名:eq:取值，见本指标说明。");
         CaliberList.Time time = list.scenario().time();
         DefaultPeriod period =
                 today != null && time != null && !hasPeriodFilter(args)
@@ -473,7 +512,7 @@ public final class CaliberQueryGate {
                 props == null ? null : CaliberList.text(props.get(CaliberCompiler.GENERATED_BY));
         if (listPath == null || CaliberAssessment.OWNER.equals(listPath)) return null;
         CaliberList list = list(published, listPath);
-        if (list == null) return null;
+        if (list == null || list.lookup() != null) return null;
         DimensionDictionary dict = DimensionDictionary.read(published, listPath);
         List<String> dimensions = CaliberList.texts(args.get("dimensions"));
         List<String> filters = CaliberList.texts(args.get("filters"));
@@ -512,6 +551,12 @@ public final class CaliberQueryGate {
         if (list == null) return null;
         DimensionDictionary dict = DimensionDictionary.read(published, listPath);
         List<String> dimensions = CaliberList.texts(args.get("dimensions"));
+        if (list.lookup() != null)
+            return CaliberRows.dimensions(list, dict).stream()
+                            .noneMatch(d -> dimensions.contains(d.name()))
+                    ? null
+                    : "\n\n**分组结果说明（平台）：** 各组人数可能重叠，不能相加；总数以同时返回的“不拆分的总数”为准。"
+                            + "要继续找原因，选变化大的取值，把它写成 value:eq:名称，和原来的限定词一起写进 filters，再按下一级维度分组。";
         List<CaliberList.Scope> grouped = new ArrayList<>();
         for (CaliberList.Scope d : list.scenario().scope())
             if (dimensions.contains(d.name())) grouped.add(d);
@@ -883,7 +928,7 @@ public final class CaliberQueryGate {
         String path =
                 props == null ? null : CaliberList.text(props.get(CaliberCompiler.GENERATED_BY));
         var list = path == null ? null : list(published, path);
-        return list == null
+        return list == null || list.lookup() != null
                 ? null
                 : list.scenario().scope().stream()
                         .filter(scope -> scope.name().equals(dimension))
@@ -987,6 +1032,33 @@ public final class CaliberQueryGate {
         Map<String, CaliberList.Caliber> byName = new java.util.LinkedHashMap<>();
         for (CaliberList.Caliber c : list.calibers()) byName.put(c.name(), c);
         List<Map<String, Object>> calibers = new ArrayList<>();
+        List<CaliberRows.Dimension> rowDimensions =
+                list.lookup() == null
+                        ? List.of()
+                        : CaliberRows.dimensions(
+                                list, DimensionDictionary.read(published, listPath));
+        if (list.lookup() != null) {
+            List<String> picked = new ArrayList<>();
+            List<String> condition = new ArrayList<>();
+            for (CaliberRows.Dimension d : rowDimensions) {
+                if (dimensions.contains(d.name())) continue;
+                List<String> values = new ArrayList<>(values(filters, d.name()));
+                values.removeAll(d.totals());
+                if (values.isEmpty()) continue;
+                picked.addAll(values);
+                condition.add(d.label() + "=" + String.join("、", values));
+            }
+            calibers.add(
+                    Map.of(
+                            "name",
+                            picked.isEmpty()
+                                    ? "整体"
+                                    : String.join(" · ", new LinkedHashSet<>(picked)),
+                            "condition",
+                            condition.isEmpty()
+                                    ? "各维度取汇总"
+                                    : String.join("；", condition) + "；其余取汇总"));
+        }
         for (String name : names) {
             CaliberList.Caliber c = byName.get(name);
             if (c == null) continue;
@@ -1021,7 +1093,11 @@ public final class CaliberQueryGate {
             if (period != null) out.put("period", period);
         }
         List<Map<String, String>> scopes = new ArrayList<>();
+        for (CaliberRows.Dimension d : rowDimensions)
+            if (dimensions.contains(d.name()))
+                scopes.add(Map.of("label", d.label(), "value", "分组列出"));
         for (CaliberList.Scope d : list.scenario().scope()) {
+            if (list.lookup() != null) break;
             String value = selection(filters, dimensions, d.name());
             if (value != null)
                 scopes.add(Map.of("label", CaliberCompiler.label(d), "value", value));
@@ -1234,7 +1310,119 @@ public final class CaliberQueryGate {
         return best;
     }
 
-    private static CaliberList list(Path published, String listPath) {
+    /** Several {@code period:eq} filters can never hold at once; they mean each of the periods. */
+    static Map<String, Object> mergePeriods(Map<String, Object> args) {
+        String eq = CaliberCompiler.PERIOD + ":eq:";
+        List<String> filters = CaliberList.texts(args.get("filters"));
+        Set<String> periods = new LinkedHashSet<>();
+        for (String f : filters) if (f.startsWith(eq)) periods.add(f.substring(eq.length()));
+        if (periods.size() < 2) return args;
+        List<String> kept = new ArrayList<>(filters);
+        kept.removeIf(f -> f.startsWith(eq));
+        kept.add(CaliberCompiler.PERIOD + ":in:" + String.join(",", periods));
+        Map<String, Object> out = new LinkedHashMap<>(args);
+        out.put("filters", kept);
+        List<String> dimensions = new ArrayList<>(CaliberList.texts(args.get("dimensions")));
+        if (!dimensions.contains(CaliberCompiler.PERIOD)) dimensions.add(CaliberCompiler.PERIOD);
+        out.put("dimensions", dimensions);
+        return out;
+    }
+
+    /** A query with its time written as {@code period}; {@code note} says which periods it reads. */
+    public record Timed(Map<String, Object> args, String note) {}
+
+    /**
+     * spec166: Wren's own way to write time, {@code time_dimension: name:granularity:start,end},
+     * on a table with lookup, whose time is the plain dimension {@code period}. The end is
+     * exclusive as in Wren; one value, or twice the same, is that period. Anything it cannot read
+     * is left for the checks that follow.
+     */
+    public static Timed timeAsPeriod(Path published, Map<String, Object> args) {
+        String spec = args == null ? null : CaliberList.text(args.get("time_dimension"));
+        if (spec == null || spec.isBlank()) return new Timed(args, null);
+        String path = listPath(published, CaliberList.text(args.get("cube")));
+        CaliberList list = path == null ? null : list(published, path);
+        if (list == null || list.lookup() == null) return new Timed(args, null);
+        CaliberList.Time t = list.scenario().time();
+        String[] parts = spec.strip().split(":", 3);
+        Map<String, Object> out = new LinkedHashMap<>(args);
+        out.remove("time_dimension");
+        boolean several = parts.length < 3;
+        String note = null;
+        if (parts.length == 3 && !hasPeriodFilter(args)) {
+            String[] range = parts[2].split(",", -1);
+            LocalDate from = day(range[0]);
+            LocalDate to = range.length == 1 ? from : range.length == 2 ? day(range[1]) : null;
+            if (from == null || to == null || to.isBefore(from)) return new Timed(args, null);
+            LocalDate last = to.equals(from) ? to : to.minusDays(1);
+            String first = CaliberCompiler.periodValue(t, from);
+            String end = CaliberCompiler.periodValue(t, last);
+            List<String> filters = new ArrayList<>(CaliberList.texts(args.get("filters")));
+            several = !first.equals(end);
+            if (several) {
+                filters.add(CaliberCompiler.PERIOD + ":gte:" + first);
+                filters.add(CaliberCompiler.PERIOD + ":lte:" + end);
+                note = "time_dimension 的结束时间不包含在内，本次取的是 " + first + " 至 " + end + "（两端都含）。";
+            } else filters.add(CaliberCompiler.PERIOD + ":eq:" + first);
+            out.put("filters", filters);
+        }
+        if (several) {
+            List<String> dimensions = new ArrayList<>(CaliberList.texts(args.get("dimensions")));
+            if (!dimensions.contains(CaliberCompiler.PERIOD))
+                dimensions.add(CaliberCompiler.PERIOD);
+            out.put("dimensions", dimensions);
+        }
+        return new Timed(out, note);
+    }
+
+    /**
+     * A caliber's display unit belongs to its converted value: next to the stored one, minutes
+     * were reported as 万小时. A query asking for the unit therefore reads the
+     * converted value, when every caliber has one.
+     */
+    public static Map<String, Object> valueWithUnit(Path published, Map<String, Object> args) {
+        if (args == null
+                || !CaliberList.texts(args.get("dimensions")).contains(CaliberCompiler.VALUE_UNIT))
+            return args;
+        String path = listPath(published, CaliberList.text(args.get("cube")));
+        CaliberList list = path == null ? null : list(published, path);
+        if (list == null
+                || list.calibers().isEmpty()
+                || list.calibers().stream().anyMatch(c -> c.value() == null)) return args;
+        List<String> raw =
+                list.scenario().measures().stream().map(CaliberList.Measure::name).toList();
+        List<String> measures = new ArrayList<>(CaliberList.texts(args.get("measures")));
+        if (!measures.removeIf(raw::contains)) return args;
+        if (!measures.contains(CaliberCompiler.VALUE_MEASURE))
+            measures.add(0, CaliberCompiler.VALUE_MEASURE);
+        Map<String, Object> out = new LinkedHashMap<>(args);
+        out.put("measures", measures);
+        return out;
+    }
+
+    /** A day written as 2026-12-05, 20261205, 2026-12 or 202612, or null. */
+    private static LocalDate day(String text) {
+        String digits = text.strip().replaceAll("[T ].*$", "").replace("-", "");
+        try {
+            if (digits.matches("\\d{6}")) digits += "01";
+            return digits.matches("\\d{8}")
+                    ? LocalDate.parse(digits, java.time.format.DateTimeFormatter.BASIC_ISO_DATE)
+                    : null;
+        } catch (java.time.DateTimeException e) {
+            return null;
+        }
+    }
+
+    /** The list a Cube was generated from, or null. */
+    static String listPath(Path published, String cube) {
+        if (published == null || cube == null || !cube.matches("[A-Za-z0-9_]{1,128}")) return null;
+        Map<String, Object> meta =
+                read(published.resolve("cubes").resolve(cube).resolve("metadata.yml"));
+        Map<String, Object> props = meta == null ? null : CaliberList.map(meta.get("properties"));
+        return props == null ? null : CaliberList.text(props.get(CaliberCompiler.GENERATED_BY));
+    }
+
+    static CaliberList list(Path published, String listPath) {
         if (!listPath.matches("calibers/[a-z0-9_-]{1,64}\\.yml")) return null;
         Path file = published.resolve(listPath);
         try {

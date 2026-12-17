@@ -85,6 +85,8 @@ public final class ModelingTurnRules {
                 - {column: 度量列, name: 指标英文名（不能与列名相同）, label: 中文名, description: 含义, synonyms: [用户常见说法], default: true, unit: 单位, period: month_to_date}   # 只写文档或用户说明的名称、含义和说法；文档没有定义时 label 写列名，description 写"含义文档未定义，待业务确认"，不要沿用模型列描述中的推断；文档写明的默认指标才写 default: true，最多一个；unit 写文档给出的单位，文档没写时不猜，写进 scenario.description 末尾的"待业务确认："；period 只在文档说明该列是"月累计"时写 month_to_date
               use_for: [文档写明“适合问”的内容，逐条照抄]
               not_for: [文档写明“不适合问”的内容，逐条照抄]
+              routes:   # 文档写明“问某种说法时查本表的哪些指标”的句子（如“问‘会员活跃’时同时展示 A 和 B 两个指标”），每句一项；没有这类句子就不写
+                - {ask: [用户问法，照抄文档], measures: [指标英文名（上面 measures 的 name）], note: 说明（照抄文档，可省略）}
             照抄规则：
             - 起草或按文档更新前，先用 read_file 重新读取本轮涉及的业务文档原文（raw/docs/ 下）：文档可能已更新，不凭本会话此前读过的内容或已有清单照写。
             - 文档没有写的不补：度量含义、单位缺失时写进 scenario.description 末尾，以"待业务确认："开头，不自行推断；文档中用【】标出的待填写内容不是事实，不照抄。

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getDimensions, saveCaliberRows } from '../../api/calibers';
 import type { CaliberColumn, CaliberTable } from '../../api/calibers';
+import CaliberLookupCard from './CaliberLookupCard';
 import CaliberRowForm from './CaliberRowForm';
 import CaliberStepper from './CaliberStepper';
 import { batchRows, columnText, conditionColumns, emptyRowEdit } from './caliberPresentation';
@@ -54,6 +55,7 @@ export default function CaliberRows({ groupId, table, onBack, onDimensions, onRe
         <button type="button" className="da-btn da-btn-sm da-btn-primary" disabled={!columns || !listPath} onClick={() => setEditing(null)}>新建口径</button>
       </>} />
     {error && <div role="alert" className="da-alert da-alert-error">{error}</div>}
+    {columns && table.rows.length > 0 && <CaliberLookupCard groupId={groupId} table={table} columns={columns} onSaved={onReplace} />}
     {columns && !columns.length && <div className="da-alert" role="status">还没有可用作口径条件的列：先到“维度”把相应列的用途设为“口径条件”。</div>}
     {batch && columns && <BatchForm columns={columns} existing={rows.map(r => r.name)} busy={busy}
       onCancel={() => setBatch(false)}

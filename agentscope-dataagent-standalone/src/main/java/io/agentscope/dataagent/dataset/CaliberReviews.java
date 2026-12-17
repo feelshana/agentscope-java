@@ -108,6 +108,8 @@ public final class CaliberReviews {
         m.put("name", list.name());
         m.put("scenario", scenarioShape(list.scenario()));
         m.put("unrestricted", list.unrestricted());
+        // spec165: left out while unset, keeping signed hashes.
+        if (list.lookup() != null) m.put("lookup", list.lookup());
         try {
             return CaliberSources.sha(JSON.writeValueAsString(m));
         } catch (IOException e) {
@@ -230,6 +232,7 @@ public final class CaliberReviews {
             ListReview review, CaliberList list, List<CaliberSources.Conflict> conflicts) {
         if (!scenarioReviewed(review, list)) return false;
         if (!conflicts.isEmpty()) return false;
+        if (!list.twinProblems().isEmpty()) return false;
         for (CaliberList.Caliber c : list.calibers())
             if (!PASSED.equals(rowStatus(review, c))) return false;
         return true;
@@ -392,6 +395,7 @@ public final class CaliberReviews {
         CaliberList list = parsed.list();
         List<String> out = new ArrayList<>();
         if (!scenarioReviewed(review, list)) out.add("表说明待核查");
+        out.addAll(list.twinProblems());
         Set<String> conflicted = new LinkedHashSet<>();
         for (CaliberSources.Conflict c : conflicts) conflicted.add(c.caliber());
         for (CaliberList.Caliber c : list.calibers()) {

@@ -67,6 +67,18 @@ public class CaliberController {
         return blocking(() -> dictionaries.save(userId, groupId, req.listPath(), req.columns()));
     }
 
+    /** {@code lookup} null switches the table back to its calibers. */
+    public record LookupRequest(
+            String listPath, io.agentscope.dataagent.dataset.CaliberList.Lookup lookup) {}
+
+    /** spec165: a person's switch to locating rows by the user's own words. */
+    @PutMapping("/lookup")
+    public Mono<CaliberService.Table> saveLookup(
+            @PathVariable String groupId, @RequestBody LookupRequest req, Authentication auth) {
+        String userId = (String) auth.getPrincipal();
+        return blocking(() -> calibers.saveLookup(userId, groupId, req.listPath(), req.lookup()));
+    }
+
     public record SampleRequest(String listPath, String column) {}
 
     /** spec164: samples one column on a single day (the day before yesterday or latest month). */
@@ -94,6 +106,19 @@ public class CaliberController {
     public record VerdictRequest(String listPath, Map<String, String> verdicts) {}
 
     public record EditRequest(String listPath, String name, CaliberService.RowEdit row) {}
+
+    /** {@code keep}: {@code document} or {@code current}. */
+    public record ConflictRequest(String listPath, String caliber, String keep) {}
+
+    @PostMapping("/conflict")
+    public Mono<CaliberService.Table> resolveConflict(
+            @PathVariable String groupId, @RequestBody ConflictRequest req, Authentication auth) {
+        String userId = (String) auth.getPrincipal();
+        return blocking(
+                () ->
+                        calibers.resolveConflict(
+                                userId, groupId, req.listPath(), req.caliber(), req.keep()));
+    }
 
     @GetMapping
     public Mono<List<CaliberService.Table>> overview(

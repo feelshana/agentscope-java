@@ -106,6 +106,12 @@ public class MdlPublishService {
     private final MdlQuestionStore questionStore;
     private final org.springframework.context.ApplicationEventPublisher events;
     private AssetReviewStore assetReviews;
+    private RowCatalogs rowCatalogs;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    void setRowCatalogs(RowCatalogs rowCatalogs) {
+        this.rowCatalogs = rowCatalogs;
+    }
 
     private static final int PLAN_PARALLELISM = 4;
     private final java.util.concurrent.ExecutorService planExecutor =
@@ -848,6 +854,11 @@ public class MdlPublishService {
                             "「" + held.question().question() + "」口径变更待复核，暂不作为问数示例",
                             "questions-review"));
 
+        // spec165: the catalog is read from the same data the release will query.
+        if (rowCatalogs != null) {
+            issues.addAll(rowCatalogs.write(groupId, projectDir, preparedDir));
+            if (hasErrors(issues)) return failure(group, issues, build.output());
+        }
         writeWrenSourceProperties(preparedDir, selection.profile());
         if (assetReviews != null) assetReviews.writeWindows(groupId, preparedDir);
         Instant publicationTime = Instant.now();

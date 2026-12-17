@@ -105,6 +105,7 @@ public final class CaliberSources {
         String at = Instant.now().toString();
         String single = documents.size() == 1 ? documents.keySet().iterator().next() : null;
         List<Conflict> conflicts = new ArrayList<>();
+        Set<String> merged = new java.util.HashSet<>();
         Map<String, RowSource> next = new LinkedHashMap<>();
         for (Map.Entry<String, CaliberList.Caliber> e : now.entrySet()) {
             CaliberList.Caliber row = e.getValue();
@@ -115,6 +116,21 @@ public final class CaliberSources {
                 continue;
             }
             String document = document(row, single);
+            if (DOCUMENT.equals(kind)
+                    && previous != null
+                    && old.containsKey(e.getKey())
+                    && HUMAN.contains(previous.kind())
+                    && onlyAddsAssessment(old.get(e.getKey()), row)) {
+                // ADR0165: the person owns the caliber itself; a document only adds its
+                // assessment settings (value, assess, where_by_period) and, where the person left
+                // none, a question in pending, so that change merges.
+                next.put(
+                        e.getKey(),
+                        new RowSource(
+                                previous.kind(), previous.document(), previous.user(), at, hash));
+                merged.add(e.getKey());
+                continue;
+            }
             if (DOCUMENT.equals(kind)
                     && previous != null
                     && old.containsKey(e.getKey())
@@ -158,10 +174,77 @@ public final class CaliberSources {
                 c ->
                         c.list().equals(listPath)
                                 && next.containsKey(c.caliber())
-                                && !DOCUMENT.equals(kind));
+                                && (!DOCUMENT.equals(kind) || merged.contains(c.caliber())));
         if (after == null) kept.removeIf(c -> c.list().equals(listPath));
         write(root, new State(rows, kept, docs));
         return null;
+    }
+
+    /**
+     * A person settles a conflict on the caliber page: the document's version was written
+     * ({@code writtenHash} the new row's hash, null when the document removed the row) or the
+     * current version is kept ({@code writtenHash} null and {@code tookDocument} false).
+     */
+    static void settle(
+            Path root,
+            String listPath,
+            String caliber,
+            boolean tookDocument,
+            String writtenHash,
+            String document,
+            String user) {
+        State state = read(root);
+        Map<String, Map<String, RowSource>> rows = new TreeMap<>(state.rows());
+        if (tookDocument) {
+            Map<String, RowSource> list =
+                    new LinkedHashMap<>(rows.getOrDefault(listPath, Map.of()));
+            if (writtenHash == null) list.remove(caliber);
+            else
+                list.put(
+                        caliber,
+                        new RowSource(
+                                DOCUMENT, document, user, Instant.now().toString(), writtenHash));
+            rows.put(listPath, list);
+        }
+        List<Conflict> kept = new ArrayList<>(state.conflicts());
+        kept.removeIf(c -> c.list().equals(listPath) && c.caliber().equals(caliber));
+        write(root, new State(rows, kept, state.documents()));
+    }
+
+    /**
+     * The YAML form of a conflict's proposed caliber ({@link #plain}): blank fields are left out
+     * and the assessment window is nested again.
+     */
+    static Map<String, Object> yamlRow(Map<String, Object> proposed) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        for (Map.Entry<String, Object> e : proposed.entrySet()) {
+            Object v = e.getValue();
+            if (v == null || (v instanceof java.util.Collection<?> c && c.isEmpty())) continue;
+            if ("assess".equals(e.getKey()) && v instanceof Map<?, ?> m) {
+                Map<String, Object> a = new LinkedHashMap<>();
+                Map<String, Object> window = new LinkedHashMap<>();
+                for (Map.Entry<?, ?> f : m.entrySet()) {
+                    if (f.getValue() == null) continue;
+                    String key = String.valueOf(f.getKey());
+                    if ("from".equals(key) || "to".equals(key)) window.put(key, f.getValue());
+                    else a.put(key, f.getValue());
+                }
+                if (!window.isEmpty()) a.put("window", window);
+                out.put("assess", a);
+                continue;
+            }
+            if (v instanceof Map<?, ?> m) {
+                Map<String, Object> clean = new LinkedHashMap<>();
+                m.forEach(
+                        (k, x) -> {
+                            if (x != null) clean.put(String.valueOf(k), x);
+                        });
+                out.put(e.getKey(), clean);
+                continue;
+            }
+            out.put(e.getKey(), v);
+        }
+        return out;
     }
 
     private static boolean same(Conflict a, Conflict b) {
@@ -181,6 +264,33 @@ public final class CaliberSources {
         if (parsed.list() != null)
             for (CaliberList.Caliber c : parsed.list().calibers()) out.put(c.name(), c);
         return out;
+    }
+
+    /**
+     * Whether a document draft leaves the person's fields as they were, apart from a question it
+     * writes into an empty pending (the drafting rules put unclear assessment cells there).
+     */
+    static boolean onlyAddsAssessment(CaliberList.Caliber before, CaliberList.Caliber after) {
+        Map<String, Object> was = personFields(before);
+        Map<String, Object> now = personFields(after);
+        if (before.pending() == null || before.pending().isBlank()) {
+            was.remove("pending");
+            now.remove("pending");
+        }
+        return was.equals(now);
+    }
+
+    /** The fields a person sets on the caliber page; documents own the assessment settings. */
+    static Map<String, Object> personFields(CaliberList.Caliber c) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("group", c.group());
+        m.put("where", new TreeMap<>(c.where()));
+        m.put("synonyms", c.synonyms());
+        m.put("note", c.note());
+        m.put("pending", c.pending());
+        m.put("combine", c.combine());
+        m.put("unit", c.unit());
+        return m;
     }
 
     /** What a caliber means, without its bookkeeping, for comparing versions. */

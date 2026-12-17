@@ -119,6 +119,7 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
                     next) {
         Scoped existing = context.get(Scoped.class);
         if (existing != null) return next.apply(withTools(input, existing, context));
+        rememberEarlier(context, input);
         long start = System.nanoTime();
         return Mono.fromCallable(
                         () -> java.util.Optional.ofNullable(createScopedToolkit(agent, context)))
@@ -134,6 +135,25 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
                                     context, "wren.registration", "", start, "SUCCESS");
                             return next.apply(withTools(input, scoped, context));
                         });
+    }
+
+    /**
+     * spec165: a follow-up such as "那小屏呢" keeps the words of earlier questions, so the query
+     * check also sees what the user wrote before this turn.
+     */
+    private static void rememberEarlier(
+            RuntimeContext context, io.agentscope.core.middleware.ModelCallInput input) {
+        var question = context.get(WrenScopedMcpClient.UserQuestion.class);
+        if (question == null || input.messages() == null) return;
+        java.util.List<String> earlier =
+                input.messages().stream()
+                        .filter(m -> m.getRole() == MsgRole.USER && m.getTextContent() != null)
+                        .map(Msg::getTextContent)
+                        .filter(text -> !text.equals(question.text()))
+                        .toList();
+        context.put(
+                WrenScopedMcpClient.UserQuestion.class,
+                new WrenScopedMcpClient.UserQuestion(question.text(), earlier));
     }
 
     /**

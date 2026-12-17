@@ -131,6 +131,40 @@ class CaliberAssessmentTest {
     }
 
     @Test
+    void theDisplayUnitComesWithTheConvertedValue() throws Exception {
+        String yaml =
+                """
+                model: kpi_m
+                name: kpi
+                scenario:
+                  subject: 考核月表
+                  time: {column: monthid, grain: month, format: yyyymm}
+                  measures:
+                    - {column: val, name: kpi_value}
+                calibers:
+                  - name: 播放时长
+                    where: {index_name: A}
+                    value: {measure: val, stored: monthly, unit: 万小时, scale: 1/600000}
+                """;
+        write("calibers/kpi.yml", yaml);
+        assertThat(CaliberCompiler.sync(root)).isEmpty();
+        java.util.Map<String, Object> args =
+                java.util.Map.of(
+                        "cube",
+                        "kpi_metrics",
+                        "measures",
+                        List.of("kpi_value"),
+                        "dimensions",
+                        List.of("caliber", "value_unit"));
+        assertThat(CaliberQueryGate.valueWithUnit(root, args).get("measures"))
+                .isEqualTo(List.of("unit_value"));
+        // Without the unit the stored value is what was asked for.
+        var stored = new java.util.HashMap<>(args);
+        stored.put("dimensions", List.of("caliber"));
+        assertThat(CaliberQueryGate.valueWithUnit(root, stored)).isEqualTo(stored);
+    }
+
+    @Test
     void listsWithoutValuesCompileAsBefore() {
         String plain =
                 """
@@ -250,6 +284,13 @@ class CaliberAssessmentTest {
         assertThat(CaliberDocumentCheck.offlineRows(table, "kpi_m")).containsExactly("爆款数量", "新功能");
         assertThat(CaliberDocumentCheck.problems(list, LIST + OFFLINE + table, java.util.Set.of()))
                 .anyMatch(p -> p.contains("没有写进 offline：新功能") && !p.contains("爆款数量"));
+        // 2026-12-14: a draft copied every offline row into one table; rows registered in
+        // another table do not belong in this list.
+        String elsewhere = table + "| 彩铃功能 | 视频 | 科创 | 扣分项 | 创新功能 | 3个 | other_m |\n";
+        assertThat(
+                        CaliberDocumentCheck.problems(
+                                list, LIST + OFFLINE + elsewhere, java.util.Set.of()))
+                .anyMatch(p -> p.contains("登记在其他表") && p.contains("彩铃功能（登记表 other_m）"));
     }
 
     @Test
@@ -269,6 +310,8 @@ class CaliberAssessmentTest {
                 .contains("## 考核结果", "assessment_results")
                 // Causes and advice may be inferred, but must be marked as inference.
                 .contains("还差多少才能达标）如实说明目前不支持", "基于数据的推断、需业务验证")
+                // 2026-12-14: "11月付费活跃用户规模" asks for that month, not the interval result.
+                .contains("不用考核结果的区间完成值代替")
                 .doesNotContain("原因分析）如实说明目前不支持");
         assertThat(cube).contains("写明是推断、需业务验证");
 

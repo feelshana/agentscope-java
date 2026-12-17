@@ -130,14 +130,26 @@ public final class CaliberCompiler {
         if (!errors.isEmpty())
             return new Compiled(list, null, null, null, null, List.copyOf(errors));
 
+        boolean rows = list.lookup() != null;
+        if (rows) {
+            errors.addAll(CaliberRows.problems(list, columns, dict));
+            if (!errors.isEmpty())
+                return new Compiled(list, null, null, null, null, List.copyOf(errors));
+        }
         String viewPath = "views/" + list.viewName() + "/metadata.yml";
         String cubePath = "cubes/" + list.cubeName() + "/metadata.yml";
         return new Compiled(
                 list,
                 viewPath,
-                write(view(list, listPath, columns)),
+                write(
+                        rows
+                                ? CaliberRows.view(list, listPath, dict)
+                                : view(list, listPath, columns)),
                 cubePath,
-                write(cube(list, listPath, columns, dict)),
+                write(
+                        rows
+                                ? CaliberRows.cube(list, listPath, columns, dict)
+                                : cube(list, listPath, columns, dict)),
                 List.of());
     }
 
@@ -202,7 +214,7 @@ public final class CaliberCompiler {
                 sql.append(", CAST(")
                         .append(combined ? "SUM(" + value + ")" : value)
                         .append(" AS DECIMAL(38, 6)) AS caliber_value, ")
-                        .append(literal(c.value().unit()))
+                        .append(literal(c.value().unit() == null ? "" : c.value().unit()))
                         .append(" AS caliber_unit");
             }
         }
@@ -374,7 +386,7 @@ public final class CaliberCompiler {
         };
     }
 
-    private static String periodType(CaliberList.Time t, ModelColumns columns) {
+    static String periodType(CaliberList.Time t, ModelColumns columns) {
         if ("date".equals(t.format())) return "DATE";
         String type =
                 columns.types()
@@ -390,7 +402,7 @@ public final class CaliberCompiler {
         return PERIOD + ":eq:" + periodValue(t, SAMPLE);
     }
 
-    private static String monthToDateFilters(CaliberList.Time t) {
+    static String monthToDateFilters(CaliberList.Time t) {
         return PERIOD
                 + ":gte:"
                 + periodValue(t, SAMPLE)
@@ -400,7 +412,7 @@ public final class CaliberCompiler {
                 + periodValue(t, SAMPLE.withDayOfMonth(SAMPLE.lengthOfMonth()));
     }
 
-    private static String periodDescription(CaliberList.Time t) {
+    static String periodDescription(CaliberList.Time t) {
         boolean month = "month".equals(t.grain());
         String one = periodValue(t, SAMPLE);
         String unit = month ? "月" : "日";
@@ -812,7 +824,7 @@ public final class CaliberCompiler {
         return parts.isEmpty() ? "" : "常见说法：" + String.join("；", parts) + "。";
     }
 
-    private static Map<String, Object> member(
+    static Map<String, Object> member(
             String name, String expression, String type, String description) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("name", name);
@@ -823,6 +835,30 @@ public final class CaliberCompiler {
     }
 
     // ------------------------------------------------------------------ workspace sync
+
+    /**
+     * The compiled MDL without the views generated from caliber lists: their SQL repeats every
+     * caliber, cannot be queried by the assistant, and is what makes the document long. Null when
+     * there is nothing to leave out.
+     */
+    public static String withoutGenerated(String mdl, Path published) {
+        Set<String> generated = new java.util.HashSet<>(Set.of(CaliberAssessment.VIEW));
+        compiledLists(published).forEach(l -> generated.add(l.viewName()));
+        if (generated.size() == 1) return null;
+        try {
+            var json = new com.fasterxml.jackson.databind.ObjectMapper();
+            var root = json.readTree(mdl);
+            if (!(root.path("views") instanceof com.fasterxml.jackson.databind.node.ArrayNode all))
+                return null;
+            int before = all.size();
+            for (int i = all.size() - 1; i >= 0; i--) {
+                if (generated.contains(all.get(i).path("name").asText())) all.remove(i);
+            }
+            return all.size() == before ? null : json.writeValueAsString(root);
+        } catch (IOException e) {
+            return null;
+        }
+    }
 
     /** Lists under {@code calibers/}, keyed by workspace-relative path, sorted for stable output. */
     public static Map<String, String> lists(Path root) {
@@ -1104,7 +1140,7 @@ public final class CaliberCompiler {
         StringBuilder valueLines = new StringBuilder();
         for (Map.Entry<String, String> entry : lists(root).entrySet()) {
             Compiled compiled = compile(root, entry.getKey(), entry.getValue());
-            if (compiled.ok())
+            if (compiled.ok() && compiled.list().lookup() == null)
                 valueLines.append(
                         scopeValueLines(
                                 compiled.list(), DimensionDictionary.read(root, entry.getKey())));
@@ -1131,6 +1167,8 @@ public final class CaliberCompiler {
                     .append("：完成值、目标、单位、达标状态和已到账期数都已由平台按口径清单声明的考核方式算好，一次查询即可，写法见该指标说明。\n")
                     .append("- 回答直接引用返回的数值、单位和状态，不要换算、相加、平均，也不要自己判断是否达标；需要逐期明细时再查对应表的指标。\n")
                     .append(
+                            "- 只问某一账期（如“11月”）某个口径的数值、没问考核完成、达标或完成率时，查该口径所在表的指标取这一期的值，不用考核结果的区间完成值代替；两者都问时分别列出。\n")
+                    .append(
                             "- 主指标与扣分项绑定：按 main_group"
                                     + " 归组，每个主指标后紧跟它的全部扣分项；只问某一项或只列未达标项时，也列出同组的主指标和扣分项及其状态。\n")
                     .append(
@@ -1144,13 +1182,32 @@ public final class CaliberCompiler {
                 .append("- 先看“问题路由”：用户的说法命中时按该行选表和指标；命中多行、或与问题明显不符时，先向用户确认。\n")
                 .append("- knowledge/rules/ 下其他文件（如 general.md）是人写的业务规则，同样适用；与本索引不一致时先向用户确认。\n")
                 .append(
-                        "- 没有命中时按总表选表：业务、统计对象、指标说法、口径说法共同确定一张表；对应多张表时先问是哪一个；总表里没有这类业务、统计对象或指标时，说明当前没有这类数据，不用其他表凑数，也不用“不适用”所列的表回答。\n")
+                        "- 没有命中时按总表选表：业务、统计对象、指标说法、口径说法共同确定一张表；对应多张表时先问是哪一个（问法只说到几张表共有的词、对得上多张表的统计对象也算），不要各查一遍并列作答；总表里没有这类业务、统计对象或指标时，说明当前没有这类数据，不用其他表凑数，也不用“不适用”所列的表回答。\n")
                 .append("- 指标：用户只说统计对象、没说具体指标时用默认指标；默认指标为“无，先问”时先问；指标标注“待业务确认”时，回答中如实说明含义未确认。\n")
                 .append("- 选中表后按该指标（Cube）的说明取数：口径、范围、时间的写法以 Cube 说明为准，平台会检查并在写错时给出正确写法。\n")
                 .append(
                         "- 时间：用户明确指定时间时，按表里 period 的原值格式写筛选。用户未指定时间时省略 period 筛选，平台在本次 query_cube"
                                 + " 中直接补条件：日表取含当天的最近 30 天并逐日列出，月表取上个月。回答开头按查询回执说明实际使用的默认时间。\n")
+                .append(
+                        lists.stream().anyMatch(l -> l.lookup() != null)
+                                ? "- 按清单选名称取数的指标（"
+                                        + String.join(
+                                                "、",
+                                                lists.stream()
+                                                        .filter(l -> l.lookup() != null)
+                                                        .map(CaliberList::cubeName)
+                                                        .toList())
+                                        + "）：业务叫法和维度值的清单、写法见系统提示“用户的话对应到哪些数据”；"
+                                        + "限定词对不上本索引里的口径时也要按那里的写法查询，由平台给出结论。"
+                                        + "没说时间时平台取最新一期，问走势时取最近 30 天（月表最近 12 个月）。\n"
+                                : "")
                 .append("- 不同口径之间可能互相包含，多天、多月的结果也不能相加或平均；用户要合计、一共时，分别列出各项数值并说明不能相加，不给出合计。\n")
+                .append(
+                        "- 计算：差值、增幅、环比、同比、占比、倍数等要在查询结果上再算的数，先用 query_cube"
+                                + " 取齐所需各期、各项的原值（可以分几次查，每次结果都存为数据文件），再调用 run_python"
+                                + " 读取这些数据文件计算；回答中的计算结果只来自 run_python"
+                                + " 的输出，并写明算法（如“(本期−上期)÷上期”）。不心算、不手算，也不用 run_sql 代算；run_python"
+                                + " 不可用或计算失败时，只列出各项原值并说明暂时无法计算。合计仍按上一条处理。\n")
                 .append(
                         !details.isEmpty() && allModelsCovered(root, lists)
                                 ? "- 汇总指标表只用 query_cube；对象统计表只对它的查询入口（"
@@ -1173,7 +1230,7 @@ public final class CaliberCompiler {
      * declaration's hard constraints, which the run_sql gate enforces; wordings and answer
      * requirements stay in the hand-written rules.
      */
-    private static String detailRules(Path root, java.util.Collection<DetailDeclaration> details) {
+    static String detailRules(Path root, java.util.Collection<DetailDeclaration> details) {
         StringBuilder out =
                 new StringBuilder("\n## 对象统计表\n\n")
                         .append("下列表按明细查询：只对“查询入口”用 run_sql，固定条件已写在入口里，不用再加，也不要对原表写 SQL。\n\n")
@@ -1254,7 +1311,7 @@ public final class CaliberCompiler {
     }
 
     /** Every measure with its wordings, marking ones whose meaning awaits the business. */
-    private static String measureWords(CaliberList.Scenario s) {
+    static String measureWords(CaliberList.Scenario s) {
         List<String> out = new ArrayList<>();
         for (CaliberList.Measure m : s.measures()) {
             StringBuilder t = new StringBuilder(measureText(m));
@@ -1266,7 +1323,7 @@ public final class CaliberCompiler {
     }
 
     /** Caliber names with their wordings, grouped by system when a list has several. */
-    private static String caliberWords(CaliberList list) {
+    static String caliberWords(CaliberList list) {
         if (list.wholeTable()) return "不分口径（整表一个统计，按范围取值）";
         Map<String, List<String>> groups = new LinkedHashMap<>();
         for (CaliberList.Caliber c : list.calibers())
@@ -1275,6 +1332,12 @@ public final class CaliberCompiler {
                             c.synonyms().isEmpty()
                                     ? c.name()
                                     : c.name() + "（也叫" + String.join("、", c.synonyms()) + "）");
+        if (list.lookup() != null) {
+            List<String> all = new ArrayList<>();
+            groups.values().forEach(all::addAll);
+            list.lookup().words().forEach(w -> all.add(String.join("、", w.say())));
+            return String.join("、", all) + "；以及表里的其他分类、渠道等名称（不逐一列出，直接用原词查）";
+        }
         if (groups.size() == 1) return String.join("、", groups.values().iterator().next());
         List<String> out = new ArrayList<>();
         groups.forEach(

@@ -2,7 +2,7 @@
 
 ## 状态
 
-已接受，2026-12-13（用户确认“开始实施” spec164）。实施 [spec164](../specs/164-dimension-sampling-and-hierarchy-snapshot.md)。部分取代 ADR-0164、ADR-0165 中“取值来自最近 7 天采样、平台自动采样”和“按取值登记上级取值”的部分。
+已接受，2026-12-13（用户确认“开始实施” spec164）。实施 [spec164](../specs/164-dimension-sampling-and-hierarchy-snapshot.md)。部分取代 ADR-0164、ADR-0165 中“取值来自最近 7 天采样、平台自动采样”和“按取值登记上级取值”的部分。“只由人逐列采样、不读指标值”部分已被 ADR-0168 取代（按表切换）。
 
 ## 背景
 
