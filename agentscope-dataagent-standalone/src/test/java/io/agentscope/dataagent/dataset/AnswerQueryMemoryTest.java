@@ -218,6 +218,12 @@ class AnswerQueryMemoryTest {
         assertEquals(1, service.feedback("alice", "s", "a", "UP", all).savedPairs());
         assertEquals(1, service.feedback("alice", "s", "a", "UP", all).savedPairs());
         assertEquals(1, cliCalls.stream().filter(args -> args.contains("store")).count());
+        var statuses = service.statuses("alice", "s", List.of("a", "unknown"));
+        assertEquals(service.status("alice", "s", "a"), statuses.get("a"));
+        assertEquals("UP", statuses.get("a").vote());
+        assertEquals("NONE", statuses.get("unknown").memoryStatus());
+        assertEquals(
+                "NONE", service.statuses("alice", "other", List.of("a")).get("a").memoryStatus());
         service.feedback("alice", "s", "a", "DOWN", all);
         assertEquals(1, cliCalls.stream().filter(args -> args.contains("store")).count());
     }

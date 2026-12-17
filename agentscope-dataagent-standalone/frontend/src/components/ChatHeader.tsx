@@ -1,4 +1,7 @@
 import React from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useHistoryState } from './SessionState';
+import { SessionActions } from './SessionActions';
 import { ShellNavigationToggle } from './ShellNavigation';
 
 export interface ChatHeaderProps {
@@ -11,13 +14,15 @@ export interface ChatHeaderProps {
  * question). Session IDs stay in the URL for routing and are not shown as page content.
  */
 export default function ChatHeader({ title }: ChatHeaderProps) {
+  const [params] = useSearchParams();
+  const id = params.get('session');
+  const state = useHistoryState();
+  const entry = id ? state.meta[id] : null;
   return (
     <div className="da-chat-header" style={S.root}>
       <ShellNavigationToggle />
-      <div style={{ ...S.titleBlock, paddingLeft: 10 }} className="da-keyline">
-        <span className="da-eyebrow">对话</span>
-        <span style={S.title}>{title || '新对话'}</span>
-      </div>
+      {id ? <SessionActions key={id} header id={id} title={entry?.title || title || '新对话'} pinned={!!entry?.pinned} />
+        : <span style={S.title}>新对话</span>}
     </div>
   );
 }

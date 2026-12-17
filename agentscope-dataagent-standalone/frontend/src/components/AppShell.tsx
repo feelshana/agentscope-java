@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { ACTIVE_AGENT_ID } from '../api/activeAgent';
 import { AgentDefinition, getAgent } from '../api/agents';
+import { SessionContext, useSessionState } from './SessionState';
+import './SessionHistory.css';
 import SessionsSidebar from './SessionsSidebar';
 import { ToastHost } from './Toast';
 import { HelpPanel } from './Onboarding';
@@ -21,7 +23,7 @@ export default function AppShell() {
   const collapsed = sidebarPreference ?? defaultCollapsed;
   const sidebarAction = collapsed ? '展开侧边栏' : '收起侧边栏';
   const [navigationOpen, setNavigationOpen] = useState(false);
-  const railCollapsed = !navigationOpen && collapsed;
+
   const navigation = useRef<HTMLElement>(null);
   const content = useRef<HTMLElement>(null);
   const navigationTrigger = useRef<HTMLElement | null>(null);
@@ -33,13 +35,41 @@ export default function AppShell() {
     navigationTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setNavigationOpen(value => !value);
   }, []);
+  const bumpSidebar = useCallback(() => setRefreshTick(t => t + 1), []);
+  const history = useSessionState();
+  const managing = !!history.batch;
+  const railCollapsed = managing || (!navigationOpen && collapsed);
+  useEffect(() => {
+    if (knowledgeWorkspace) return;
+    const shortcut = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k' || document.querySelector('dialog[open]')) return;
+      e.preventDefault();
+      if (!managing) {
+        if (window.innerWidth <= 760) setNavigationOpen(true);
+        else setSidebarPreference(false);
+      }
+      requestAnimationFrame(() => {
+        const input = document.querySelector<HTMLInputElement>('.rail-history-search input');
+        input?.focus();
+        input?.select();
+      });
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [managing, knowledgeWorkspace]);
   useEffect(() => { setNavigationOpen(false); }, [location.pathname, location.search]);
   useEffect(() => {
-    if (content.current) content.current.inert = navigationOpen;
-    return () => { if (content.current) content.current.inert = false; };
-  }, [navigationOpen]);
+    const main = content.current;
+    const nav = navigation.current;
+    if (main) main.inert = navigationOpen || managing;
+    if (nav) nav.inert = managing;
+    return () => {
+      if (main) main.inert = false;
+      if (nav) nav.inert = false;
+    };
+  }, [navigationOpen, managing]);
   useEffect(() => {
-    if (!navigationOpen) return;
+    if (!navigationOpen || managing) return;
     navigation.current?.querySelector<HTMLButtonElement>('button')?.focus();
     const keys = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); setNavigationOpen(false); }
@@ -58,7 +88,7 @@ export default function AppShell() {
       window.removeEventListener('resize', resize);
       if (navigationTrigger.current?.isConnected) navigationTrigger.current.focus();
     };
-  }, [navigationOpen]);
+  }, [navigationOpen, managing]);
   const [agent, setAgent] = useState<AgentDefinition | null>(null);
   const [agentLoading, setAgentLoading] = useState(true);
   const [agentError, setAgentError] = useState<string | null>(null);
@@ -75,11 +105,10 @@ export default function AppShell() {
     return () => { cancelled = true; };
   }, []);
 
-  const bumpSidebar = useCallback(() => setRefreshTick(t => t + 1), []);
-
   const ctx: ShellOutletContext = { agent, agentLoading, agentError, bumpSidebar };
 
   return (
+    <SessionContext.Provider value={history}>
     <ShellNavigationContext.Provider value={{ enabled: !knowledgeWorkspace, open: navigationOpen, toggle: toggleNavigation }}>
     <div className="app-shell">
       <a
@@ -95,11 +124,11 @@ export default function AppShell() {
         role={navigationOpen ? 'dialog' : undefined} aria-modal={navigationOpen || undefined} aria-label={navigationOpen ? '主导航' : undefined}>
         <button type="button" className="shell-nav-close" aria-label="关闭导航" onClick={() => setNavigationOpen(false)}><Icon name="close" size="sm" /></button>
         <SessionsSidebar refreshKey={refreshTick} collapsed={railCollapsed} onNewChat={resetSidebarForNewChat} />
-        <button type="button" className="rail-collapse-toggle" aria-label={sidebarAction} title={sidebarAction}
+        {!history.batch && <button type="button" className="rail-collapse-toggle" aria-label={sidebarAction} title={sidebarAction}
           aria-expanded={!collapsed} aria-controls="app-sidebar-content"
           onClick={() => setSidebarPreference(previous => !(previous ?? defaultCollapsed))}>
           <Icon name="chevron" size="sm" />
-        </button>
+        </button>}
       </aside>}
       <main ref={content} id="main-content" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
         <Outlet context={ctx} />
@@ -110,5 +139,6 @@ export default function AppShell() {
       <NewVersionBanner />
     </div>
     </ShellNavigationContext.Provider>
+    </SessionContext.Provider>
   );
 }

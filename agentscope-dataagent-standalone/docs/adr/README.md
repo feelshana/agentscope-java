@@ -243,3 +243,4 @@ ADR 记录"为什么这样做"。规则：
 | [0166](0166-caliber-assessment-cause-inference.md) | 考核指标原因与建议允许推断并注明 | 已接受，2026-12-13 | 部分取代 ADR0159 |
 | [0167](0167-dimension-sampling-by-column-and-hierarchy-combinations.md) | 维度逐列单日采样，上下级取值来自层级组合表 | 已接受，2026-12-13，实施 spec164；部分被 ADR0168 取代 | 部分取代 ADR0164、ADR0165 |
 | [0168](0168-question-words-located-in-existing-rows.md) | 汇总表问数按用户原话定位现有的一行 | 已接受，2026-12-15，实施 spec165 | 部分取代 ADR0163、ADR0165、ADR0167 |
+| [0169](0169-session-saved-queries.md) | 个人常用查询独立保存 | 已接受，2026-12-15 | spec167 |

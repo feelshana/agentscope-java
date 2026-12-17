@@ -2,6 +2,7 @@ import React from 'react';
 import { PRODUCT_ICONS } from './ProductIconPaths';
 
 export type IconName =
+  | 'star' | 'pin' | 'checkSquare'
   | 'chat'
   | 'book'
   | 'settings'
@@ -54,6 +55,9 @@ export type IconName =
 
 /** Shared 24px glyphs; product icons add matching outline and solid variants. */
 const PATHS: Record<IconName, React.ReactNode> = {
+  star: <path d="m12 2 3 6.25 6.9 1-5 4.85 1.2 6.9L12 17.75 5.9 21l1.2-6.9-5-4.85 6.9-1Z" />,
+  pin: <path d="m15 3 6 6-2.5.5-4 4L14 18l-8-8 4.5-.5 4-4L15 3ZM10 14l-7 7" />,
+  checkSquare: <><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m7 12 3 3 7-7"/></>,
   filter: <path d="M4 6h16l-6 7v5l-4 2v-7z" />,
   globe: <><circle cx="12" cy="12" r="9" /><ellipse cx="12" cy="12" rx="4" ry="9" /><path d="M3 12h18" /></>,
   circleAlert: <><circle cx="12" cy="12" r="9" /><path d="M12 6v7M12 17h.01" /></>,

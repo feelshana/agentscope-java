@@ -3,7 +3,12 @@ import Brand, { BrandMark } from './Brand';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ACTIVE_AGENT_ID } from '../api/activeAgent';
 import { apiFetch, getToken, isAdmin } from '../api/auth';
-import { InboxEntry, deleteSession, inboxPage } from '../api/sessions';
+import { InboxEntry, batchDeleteSessions, inboxPage } from '../api/sessions';
+import { navKey, reportError, useHistoryState } from './SessionState';
+import { Confirm, SessionActions } from './SessionActions';
+import { toast } from './Toast';
+import { maxBatchSize, selectLoaded, updateHistory, mergeHistory } from '../utils/sessionHistory';
+import { createPortal } from 'react-dom';
 import { setHelpOpen } from '../api/onboarding';
 import Icon, { IconName } from './Icon';
 import { OnboardingSidebarEntry } from './Onboarding';
@@ -41,38 +46,21 @@ function startOfDay(d: Date): number {
   return x.getTime();
 }
 
-type Bucket = 'today' | 'yesterday' | 'earlier';
+type Bucket = 'pinned' | 'today' | 'yesterday' | 'week' | 'earlier';
 
 function bucketOf(ms: number): Bucket {
   const today = startOfDay(new Date());
   const yesterday = today - 86_400_000;
   if (ms >= today) return 'today';
   if (ms >= yesterday) return 'yesterday';
-  return 'earlier';
+  return ms >= today - 6 * 86_400_000 ? 'week' : 'earlier';
 }
 
 const BUCKET_LABEL: Record<Bucket, string> = {
-  today: '今天',
+  pinned: '置顶', week: '近 7 天', today: '今天',
   yesterday: '昨天',
   earlier: '更早',
 };
-
-function relTime(ms: number): string {
-  const diff = Date.now() - ms;
-  if (diff < 60_000) return '刚刚';
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)} 小时前`;
-  return `${Math.floor(diff / 86_400_000)} 天前`;
-}
-
-function compactTime(ms: number): string {
-  const diff = Date.now() - ms;
-  if (diff < 60_000) return '刚刚';
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}分前`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}时前`;
-  const d = new Date(ms);
-  return `${d.getMonth() + 1}/${d.getDate()}`;
-}
 
 export interface SessionsSidebarProps {
   refreshKey: number;
@@ -97,27 +85,57 @@ export default function SessionsSidebar({ refreshKey, collapsed = false, onNewCh
   const [err, setErr] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [retryNonce, setRetryNonce] = useState(0);
-  const [batchMode, setBatchMode] = useState(false);
-  const [historySearchOpen, setHistorySearchOpen] = useState(false);
+  const { batch, setBatch, register, meta, changes } = useHistoryState();
+  const [confirm, setConfirm] = useState(false);
+  const [batchQuery, setBatchQuery] = useState('');
+  const search = useRef<HTMLInputElement>(null);
   const [historyQuery, setHistoryQuery] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [batchDeleting, setBatchDeleting] = useState(false);
   const attempts = useRef(0);
+  const query = batch ? batchQuery : historyQuery;
+  useEffect(() => {
+    setSelected(new Set(batch?.selected ? [batch.key] : []));
+    setBatchQuery('');
+    if (batch) search.current?.focus();
+  }, [batch]);
+  useEffect(() => {
+    const shortcut = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || document.querySelector('dialog[open]')) return;
+      if (e.key === 'Escape' && batch && !batchDeleting) setBatch(null);
+    };
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [batch, batchDeleting, setBatch]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const generation = useRef(0);
   const moreRequest = useRef<AbortController | null>(null);
   const [pageError, setPageError] = useState<string | null>(null);
 
+  const loadedQuery = useRef<string | null>(null);
+  const expanded = useRef(false);
+  const mutation = useRef(0);
+  useEffect(() => {
+    changes.current = (key, row) => {
+      mutation.current++;
+      setEntries(old => updateHistory(old, key, row, query));
+    };
+    return () => { changes.current = null; };
+  }, [changes, query]);
+
   async function loadMore() {
     if (!nextCursor || loading || moreRequest.current) return;
     const version = generation.current;
+    const revision = mutation.current;
     const controller = new AbortController();
     moreRequest.current = controller;
     setLoadingMore(true); setPageError(null);
     try {
-      const page = await inboxPage(ACTIVE_AGENT_ID, { limit: 20, cursor: nextCursor, signal: controller.signal });
-      if (generation.current !== version) return;
+      const page = await inboxPage(ACTIVE_AGENT_ID, { limit: 20, cursor: nextCursor, q: query, signal: controller.signal });
+      if (generation.current !== version || revision !== mutation.current) return;
+      expanded.current = true;
+      register(page.items.map(e => [navKey(e), e]), false);
       setEntries(old => {
         const seen = new Set(old.map(e => e.sessionKey));
         return [...old, ...page.items.filter(e => !seen.has(e.sessionKey))];
@@ -134,107 +152,120 @@ export default function SessionsSidebar({ refreshKey, collapsed = false, onNewCh
     let cancelled = false;
     generation.current += 1;
     moreRequest.current?.abort(); moreRequest.current = null;
-    setLoadingMore(false); setNextCursor(null); setPageError(null);
+    const background = loadedQuery.current === query;
+    if (!background) {
+      loadedQuery.current = null;
+      expanded.current = false;
+      setNextCursor(null);
+    }
+    setLoadingMore(false); setPageError(null);
     const controller = new AbortController();
     setErr(null);
-    setLoading(true);
-    inboxPage(ACTIVE_AGENT_ID, { limit: 20, signal: controller.signal })
-      .then(page => { if (!cancelled) { setEntries(page.items); setNextCursor(page.nextCursor); } })
-      .catch(e => {
-        if (cancelled) return;
-        setErr(e instanceof Error ? e.message : '加载失败');
-        // The backend may still be booting right after a restart: retry once.
-        if (attempts.current < 1) {
-          attempts.current += 1;
-          window.setTimeout(() => { if (!cancelled) setRetryNonce(n => n + 1); }, 1500);
-        }
-      })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; controller.abort(); moreRequest.current?.abort(); };
-  }, [refreshKey, retryNonce]);
+    setLoading(!background);
+    const timer = window.setTimeout(() => {
+      const revision = mutation.current;
+      inboxPage(ACTIVE_AGENT_ID, { limit: 20, q: query, signal: controller.signal })
+        .then(page => {
+          if (cancelled) return;
+          if (revision !== mutation.current) {
+            setRetryNonce(n => n + 1);
+            return;
+          }
+          const rows = [...(page.pinnedItems ?? []), ...page.items];
+          const preserve = background && expanded.current;
+          loadedQuery.current = query;
+          setEntries(old => preserve ? mergeHistory(old, rows) : rows);
+          register(rows.map(e => [navKey(e), e]));
+          if (!preserve) setNextCursor(page.nextCursor);
+        })
+        .catch(e => {
+          if (cancelled || background) return;
+          setErr(e instanceof Error ? e.message : '加载失败');
+          // The backend may still be booting right after a restart: retry once.
+          if (attempts.current < 1) {
+            attempts.current += 1;
+            window.setTimeout(() => { if (!cancelled) setRetryNonce(n => n + 1); }, 1500);
+          }
+        })
+        .finally(() => { if (!cancelled) setLoading(false); });
+    }, query ? 300 : 0);
+    return () => { clearTimeout(timer); cancelled = true; controller.abort(); moreRequest.current?.abort(); };
+  }, [refreshKey, retryNonce, query, register]);
 
-  const filteredEntries = useMemo(() => {
-    const q = historyQuery.trim().toLowerCase();
-    if (!q) return entries;
-    return entries.filter(e => `${e.title ?? ''} ${e.label ?? ''}`.toLowerCase().includes(q));
-  }, [entries, historyQuery]);
-
-  // Missing entries may be on a later page; do not fabricate a draft for an old URL.
+  const nonPinned = entries.filter(e => !e.pinned);
   const grouped = useMemo(() => {
-    const map: Record<Bucket, InboxEntry[]> = { today: [], yesterday: [], earlier: [] };
-
-    for (const e of filteredEntries) map[bucketOf(e.lastActivityMs)].push(e);
+    const map: Record<Bucket, InboxEntry[]> = { pinned: [], today: [], yesterday: [], week: [], earlier: [] };
+    for (const e of entries) map[e.pinned ? 'pinned' : bucketOf(e.lastActivityMs)].push(e);
     return map;
-  }, [filteredEntries]);
+  }, [entries]);
 
   function handleNewChat() {
+    setBatch(null);
     onNewChat();
     navigate('/chat');
   }
-
-  function entryNavKey(entry: InboxEntry): string {
-    // Prefer the conversationId so the URL stays stable across turns; fall back to the storage
-    // key for legacy entries that pre-date multi-session routing.
-    return entry.conversationId ?? entry.sessionKey;
-  }
-
-  function openSession(entry: InboxEntry) {
-    navigate(`/chat?session=${encodeURIComponent(entryNavKey(entry))}`);
-  }
-
-  async function handleDelete(entry: InboxEntry, ev: React.MouseEvent) {
-    ev.stopPropagation();
-    if (!confirm(`确定删除该对话？「${entry.title ?? entry.label ?? '新对话'}」`)) return;
-    try {
-      await deleteSession(ACTIVE_AGENT_ID, entryNavKey(entry));
-      setEntries(prev => prev.filter(e => e.sessionKey !== entry.sessionKey));
-      if (activeKey === entryNavKey(entry)) navigate('/chat');
-    } catch (e: unknown) {
-      alert(e instanceof Error ? e.message : '删除失败');
+  function toggle(key: string) {
+    const next = new Set(selected);
+    if (!next.delete(key)) {
+      if (next.size >= maxBatchSize) return toast('每次最多选择 100 个会话');
+      next.add(key);
     }
+    setSelected(next);
   }
-
-  function toggleBatchMode() {
-    setBatchMode(m => {
-      if (m) setSelected(new Set());
-      return !m;
-    });
-  }
-
-  function toggleSelect(key: string) {
-    setSelected(prev => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key); else next.add(key);
-      return next;
-    });
-  }
-
-  function toggleSelectAll() {
-    const allKeys = filteredEntries.map(e => entryNavKey(e));
-    const allSelected = allKeys.length > 0 && allKeys.every(k => selected.has(k));
-    setSelected(allSelected ? new Set() : new Set(allKeys));
-  }
-
-  async function handleBatchDelete() {
-    if (selected.size === 0) return;
-    if (!confirm(`确定删除选中的 ${selected.size} 个对话？`)) return;
+  async function removeBatch() {
+    const keys = new Map(entries.map(e => [navKey(e), e.sessionKey]));
+    const chosen = [...selected].map(k => keys.get(k) ?? k);
     setBatchDeleting(true);
     try {
-      const keys = Array.from(selected);
-      const results = await Promise.allSettled(keys.map(k => deleteSession(ACTIVE_AGENT_ID, k)));
-      const deleted = new Set(keys.filter((_, i) => results[i].status === 'fulfilled'));
-      const failed = new Set(keys.filter(k => !deleted.has(k)));
-      setEntries(prev => prev.filter(e => !deleted.has(entryNavKey(e))));
-      if (activeKey && deleted.has(activeKey)) navigate('/chat');
-      setSelected(failed);
-      setBatchMode(failed.size > 0);
-      if (failed.size) alert(`${failed.size} 个会话未删除，请先停止正在进行的回答后重试。`);
-    } catch (e: unknown) {
-      alert(e instanceof Error ? e.message : '批量删除失败');
-    } finally {
-      setBatchDeleting(false);
-    }
+      const res = await batchDeleteSessions(ACTIVE_AGENT_ID, chosen);
+      mutation.current++;
+      const deleted = new Set(res.deleted);
+      if (activeKey && deleted.has(keys.get(activeKey) ?? activeKey)) navigate('/chat', {replace:true});
+      setEntries(old => old.filter(e => !deleted.has(e.sessionKey) && !deleted.has(navKey(e))));
+      setSelected(new Set([...selected].filter(k => !deleted.has(keys.get(k) ?? k))));
+      if (res.failed.length) toast(`已删除 ${deleted.size} 项，${res.failed.length} 项失败。${[...new Set(res.failed.map(x => x.reason))].join('、')}`, 'error');
+      else { toast(`已删除 ${deleted.size} 个会话`, 'success'); setBatch(null); }
+    } catch (e) { reportError(e); }
+    finally { setBatchDeleting(false); }
   }
+  const pinnedCount = [...selected].filter(k => meta[k]?.pinned).length;
+  const historyList = <section className="rail-history" aria-label="历史会话">
+    <div className="rail-history-search"><Icon name="search" size="sm" />
+      <input ref={search} type="search" disabled={batchDeleting} placeholder="搜索会话…" aria-label="搜索会话" value={query}
+        onChange={e => { if (batch) { setSelected(new Set()); setBatchQuery(e.target.value); } else setHistoryQuery(e.target.value); }} />
+    </div>
+    {batch && <label className="rail-select-all" title="防误删保护：置顶会话需逐条勾选，新加载的会话不会自动勾选"><input type="checkbox" disabled={loading || batchDeleting || !nonPinned.length}
+      checked={!!nonPinned.length && nonPinned.every(e => selected.has(navKey(e)))}
+      ref={el => { if (el) el.indeterminate = !el.checked && nonPinned.some(e => selected.has(navKey(e))); }}
+      onChange={e => {
+        const { next, limited } = selectLoaded(selected, nonPinned.map(navKey), e.target.checked);
+        if (limited) toast('每次最多选择 100 条，已保留先前选中的会话');
+        setSelected(next);
+      }} />全选已加载的未置顶会话</label>}
+    <div className="rail-history-scroll" key={query} onScroll={e => {
+      const el = e.currentTarget;
+      if (!pageError && el.scrollHeight - el.scrollTop - el.clientHeight < 120) void loadMore();
+    }}>
+      {err ? <button className="da-btn" onClick={() => setRetryNonce(n => n + 1)}>加载失败，重试</button>
+        : loading ? <div style={S.muted}>加载中…</div> : !entries.length ? <div style={S.muted}>{query ? '没有匹配的会话' : '暂无历史会话'}</div>
+        : (Object.keys(grouped) as Bucket[]).map(b => !!grouped[b].length && <div key={b} className="rail-history-group">
+          <div className="rail-history-day">{BUCKET_LABEL[b]}</div>
+          {grouped[b].map(e => {
+            const id = navKey(e);
+            const title = meta[id]?.title || e.title || e.label || '新对话';
+            if (batch) return <label key={id} className="history-check" title={title}>
+              <input type="checkbox" checked={selected.has(id)} disabled={batchDeleting} onChange={() => toggle(id)} />
+              <span className="rail-session-title">{title}</span>{e.pinned && <small>置顶</small>}</label>;
+            return <div className={`rail-session${id === activeKey ? ' is-active' : ''}`} key={id} title={`${title} · ${new Date(e.lastActivityMs).toLocaleString()}`}>
+              <SessionActions id={id} title={title} pinned={e.pinned} active={id === activeKey}
+                open={() => navigate('/chat?session=' + encodeURIComponent(id))} />
+            </div>;
+          })}
+        </div>)}
+      {nextCursor && <button className="da-btn da-btn-ghost da-btn-sm" disabled={loadingMore} onClick={() => void loadMore()}>
+        {loadingMore ? '加载中…' : pageError ?? '加载更多'}</button>}
+    </div>
+  </section>;
 
   if (collapsed) {
     const rail = (label: string, icon: IconName, active: boolean, onClick: () => void) =>
@@ -245,6 +276,19 @@ export default function SessionsSidebar({ refreshKey, collapsed = false, onNewCh
       </button>;
     return (
       <div id="app-sidebar-content" className="rail-collapsed-wrap">
+        {batch && createPortal(<>
+          <div className="history-overlay" onClick={() => !batchDeleting && setBatch(null)} />
+          <aside className="history-drawer" role="dialog" aria-modal="true" aria-label="批量管理">
+            <header><span>批量管理会话 <small>{loading ? "…" : entries.length}</small></span><button disabled={batchDeleting} aria-label="关闭批量管理" className="history-action" onClick={() => setBatch(null)}><Icon name="close"/></button></header>
+            {historyList}
+            <footer><span aria-live="polite">已选 {selected.size} 项</span>
+              <button className="da-btn" disabled={batchDeleting} onClick={() => setBatch(null)}>取消</button>
+              <button className="rail-batch-delete" disabled={!selected.size || batchDeleting || loading || !!err} onClick={() => setConfirm(true)}>{batchDeleting ? '删除中…' : '删除'}</button>
+            </footer>
+            {confirm && <Confirm title={`批量删除 ${selected.size} 个会话？`} danger action={`删除 ${selected.size} 项`}
+              text={`删除后不可恢复。${pinnedCount ? '其中包含 ' + pinnedCount + ' 个置顶会话。' : ''}已收藏的常用查询会保留。`}
+              close={() => setConfirm(false)} confirm={() => void removeBatch()} />}
+          </aside></>, document.body)}
         <div className="rail-brand-mark"><BrandMark label="智能分析" /></div>
         <nav className="rail-icon-nav" aria-label="主导航">
           {rail('新建对话', 'compose', newChatActive, handleNewChat)}
@@ -273,153 +317,13 @@ export default function SessionsSidebar({ refreshKey, collapsed = false, onNewCh
           aria-current={moreActive ? 'page' : undefined} onClick={() => navigate('/more')}><Icon name="moreHorizontal" variant={moreActive ? 'solid' : 'outline'} />更多</button>
       </nav>
 
-      <section className="rail-history" aria-label="历史会话">
-          <div className="rail-history-head">
-            <span className="rail-history-label">{batchMode ? '选择会话' : '历史会话'}</span>
-            {batchMode ? (
-              <button type="button" className="rail-history-cancel" disabled={batchDeleting} onClick={toggleBatchMode}>取消</button>
-            ) : entries.length > 0 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setHistorySearchOpen(open => { if (open) setHistoryQuery(''); return !open; })}
-                  className={`rail-history-more${historySearchOpen ? ' is-active' : ''}`}
-                  title="筛选历史会话"
-                  aria-label="筛选历史会话"
-                  aria-expanded={historySearchOpen}
-                >
-                  <Icon name="search" size="sm" />
-                </button>
-                <button
-                  type="button"
-                  onClick={toggleBatchMode}
-                  className="rail-history-more"
-                  title="批量管理"
-                  aria-label="批量管理历史会话"
-                >
-                  <Icon name="moreHorizontal" size="sm" />
-                </button>
-              </>
-            )}
-          </div>
-        {historySearchOpen && !batchMode && (
-          <div className="rail-history-search">
-            <Icon name="search" size="sm" />
-            <input
-              type="text"
-              autoFocus
-              value={historyQuery}
-              onChange={e => setHistoryQuery(e.target.value)}
-              placeholder="筛选对话标题…"
-              aria-label="筛选历史会话"
-              onKeyDown={e => { if (e.key === 'Escape') { setHistoryQuery(''); setHistorySearchOpen(false); } }}
-            />
-            {historyQuery && (
-              <button type="button" aria-label="清空筛选" onClick={() => setHistoryQuery('')}>
-                <Icon name="close" size="sm" />
-              </button>
-            )}
-          </div>
-        )}
-        {batchMode && <label className="rail-select-all">
-          <input type="checkbox" disabled={batchDeleting || filteredEntries.length === 0}
-            checked={filteredEntries.length > 0 && filteredEntries.every(e => selected.has(entryNavKey(e)))}
-            ref={el => { if (el) el.indeterminate = filteredEntries.some(e => selected.has(entryNavKey(e))) && !filteredEntries.every(e => selected.has(entryNavKey(e))); }}
-            onChange={toggleSelectAll} />
-          <span>全选</span>
-        </label>}
-        <div className="rail-history-scroll" onScroll={e => {
-          const el = e.currentTarget;
-          if (!pageError && el.scrollHeight - el.scrollTop - el.clientHeight < 120) void loadMore();
-        }}>
-        {loading && <div style={S.muted}>加载中…</div>}
-        {err && (
-          <div style={S.error}>
-            加载历史会话失败
-            <button
-              type="button"
-              className="da-btn da-btn-ghost da-btn-sm"
-              style={{ marginLeft: 8 }}
-              onClick={() => setRetryNonce(n => n + 1)}
-            >
-              重试
-            </button>
-          </div>
-        )}
-        {!loading && !err && entries.length === 0 && (
-          <div style={S.muted}>暂无会话。发送消息即可开始第一段对话。</div>
-        )}
-        {!loading && !err && entries.length > 0 && filteredEntries.length === 0 && (
-          <div style={S.muted}>没有匹配的对话。</div>
-        )}
-
-        {(['today', 'yesterday', 'earlier'] as Bucket[]).map(b => {
-          const list = grouped[b];
-          if (list.length === 0) return null;
-          return (
-            <div key={b} className="rail-history-group">
-              <div className="rail-history-day">{BUCKET_LABEL[b]}</div>
-              {list.map(e => {
-                const isActive = entryNavKey(e) === activeKey && location.pathname === '/chat';
-                const isSelected = selected.has(entryNavKey(e));
-                return (
-                  <SessionRow
-                    key={e.sessionKey}
-                    entry={e}
-                    active={isActive}
-                    batchMode={batchMode}
-                    selected={isSelected}
-                    disabled={batchDeleting}
-                    onOpen={() => openSession(e)}
-                    onDelete={ev => handleDelete(e, ev)}
-                    onToggleSelect={() => toggleSelect(entryNavKey(e))}
-                  />
-                );
-              })}
-            </div>
-          );
-        })}
-        {nextCursor && <button className="da-btn da-btn-ghost da-btn-sm" disabled={loadingMore}
-          onClick={() => void loadMore()}>{loadingMore ? '加载中…' : pageError ?? '加载更多'}</button>}
-        </div>
-        {batchMode && <div className="rail-batch-actions">
-          <span aria-live="polite">已选 {selected.size} 项</span>
-          <button type="button" className="rail-batch-delete" onClick={handleBatchDelete} disabled={selected.size === 0 || batchDeleting}>
-            <Icon name="trash" size="sm" />{batchDeleting ? '删除中…' : '删除'}
-          </button>
-        </div>}
-      </section>
-
+      {historyList}
       <OnboardingSidebarEntry />
       <div className="rail-footer">
         <UserMenu username={getUsername()} />
       </div>
     </div>
   );
-}
-
-interface RowProps {
-  entry: InboxEntry;
-  active: boolean;
-  batchMode: boolean;
-  selected: boolean;
-  disabled: boolean;
-  onOpen: () => void;
-  onDelete: (e: React.MouseEvent) => void;
-  onToggleSelect: () => void;
-}
-
-function SessionRow({ entry, active, batchMode, selected, disabled, onOpen, onDelete, onToggleSelect }: RowProps) {
-  const title = entry.title ?? entry.label ?? '新对话';
-  return <div className={`rail-session${active ? ' is-active' : ''}${selected && batchMode ? ' is-selected' : ''}${batchMode ? ' is-batch' : ''}`}>
-    {batchMode && <input type="checkbox" aria-label={`选择对话：${title}`} checked={selected} disabled={disabled} onChange={onToggleSelect} />}
-    <button className="rail-session-open" title={`${title} · ${relTime(entry.lastActivityMs)}`} aria-current={active ? 'page' : undefined}
-      disabled={disabled} onClick={batchMode ? onToggleSelect : onOpen}>
-      <span className="rail-session-title">{title}</span>
-      <span className="rail-session-time" aria-hidden="true">{compactTime(entry.lastActivityMs)}</span>
-    </button>
-    {!batchMode && <button className="rail-session-delete" onClick={onDelete} aria-label={`删除对话：${title}`}><Icon name="trash" size="sm" /></button>}
-  </div>;
 }
 
 function UserMenu({ username, compact = false }: { username: string; compact?: boolean }) {

@@ -59,6 +59,15 @@ public class SessionDeletionService {
 
     /** Additional domain records are removed while the native idle-session gate is held. */
     public void delete(SessionEntry entry, Runnable relatedCleanup) throws IOException {
+        delete(entry, relatedCleanup, null);
+    }
+
+    public void deleteExpired(SessionEntry entry, long cutoff) throws IOException {
+        delete(entry, () -> {}, cutoff);
+    }
+
+    private void delete(SessionEntry entry, Runnable relatedCleanup, Long cutoff)
+            throws IOException {
         if (bootstrap.gateway().isSessionActive(entry.sessionKey())) {
             throw new SessionBusyException(entry.sessionKey());
         }
@@ -68,8 +77,9 @@ public class SessionDeletionService {
                     .mutateIdleSession(
                             entry.sessionKey(),
                             () ->
-                                    history.clear(
+                                    clear(
                                             entry.sessionKey(),
+                                            cutoff,
                                             () -> {
                                                 try {
                                                     artifacts.deleteSession(
@@ -92,6 +102,11 @@ public class SessionDeletionService {
             }
             throw e;
         }
+    }
+
+    private void clear(String key, Long cutoff, Runnable cleanup) {
+        if (cutoff == null) history.clear(key, cleanup);
+        else history.clearExpired(key, cutoff, cleanup);
     }
 
     private void deleteTranscriptFiles(SessionEntry entry) {
