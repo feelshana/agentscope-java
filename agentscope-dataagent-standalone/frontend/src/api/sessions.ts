@@ -23,12 +23,16 @@ export interface InboxEntry {
   lastActivityMs: number;
   lastMessage: string | null;
   unread: boolean;
+  pinned: boolean;
+  pinnedAtMs?: number;
+  customTitled: boolean;
 }
 
 export interface InboxOptions {
   limit?: number;
   unreadOnly?: boolean;
   cursor?: string;
+  q?: string;
   signal?: AbortSignal;
 }
 
@@ -56,17 +60,19 @@ export interface ReadStateResult {
   unread: boolean;
 }
 
-export interface InboxPage { items: InboxEntry[]; nextCursor: string | null; hasMore: boolean }
-export interface MessagePage { items: TurnEntry[]; nextBefore: number | null; hasMore: boolean }
+export interface InboxPage { pinnedItems?: InboxEntry[]; items: InboxEntry[]; nextCursor: string | null; hasMore: boolean }
+export interface MessagePage { meta?: SessionMeta; items: TurnEntry[]; nextBefore: number | null; hasMore: boolean }
 
 export async function inbox(agentId: string, opts: InboxOptions = {}): Promise<InboxEntry[]> {
-  return (await inboxPage(agentId, opts)).items;
+  const page = await inboxPage(agentId, opts);
+  return [...(page.pinnedItems ?? []), ...page.items];
 }
 
 export async function inboxPage(agentId: string, opts: InboxOptions = {}): Promise<InboxPage> {
   const params = new URLSearchParams();
   if (opts.limit != null) params.set('limit', String(opts.limit));
   if (opts.unreadOnly) params.set('unreadOnly', 'true');
+  if (opts.q) params.set('q', opts.q);
   if (opts.cursor) params.set('cursor', opts.cursor);
   const qs = params.toString();
   const url = `/api/agents/${encodeURIComponent(agentId)}/sessions/inbox-page${qs ? `?${qs}` : ''}`;
@@ -137,3 +143,21 @@ export async function listSessions(limit = 50): Promise<SessionView[]> {
   if (!res.ok) throw new Error('Failed to list sessions');
   return res.json();
 }
+
+export type SessionMeta = Pick<InboxEntry, 'title' | 'pinned' | 'customTitled'>;
+export type BatchResult = { deleted: string[]; failed: { key: string; reason: string }[] };
+
+export async function sessionRequest<T>(url: string, method: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await apiFetch(url, { method, signal, keepalive: method === 'DELETE', headers: { ...authHeaders(), 'Content-Type': 'application/json' },
+    body: body == null ? undefined : JSON.stringify(body) });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new Error(data?.detail || data?.message || data?.error || '操作失败，请重试');
+  }
+  return res.status === 204 ? undefined as T : res.json();
+}
+
+export const updateSession = (agent: string, key: string, patch: { title?: string; pinned?: boolean }) =>
+  sessionRequest<InboxEntry>(`/api/agents/${encodeURIComponent(agent)}/sessions/${encodeURIComponent(key)}`, 'PATCH', patch);
+export const batchDeleteSessions = (agent: string, keys: string[]) =>
+  sessionRequest<BatchResult>(`/api/agents/${encodeURIComponent(agent)}/sessions/batch-delete`, 'POST', { keys });

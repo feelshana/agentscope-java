@@ -189,9 +189,19 @@ public class AnswerQueryMemory {
     }
 
     public Result status(String owner, String session, String answerId) {
+        return statuses(owner, session, List.of(answerId)).get(answerId);
+    }
+
+    public Map<String, Result> statuses(String owner, String session, List<String> answerIds) {
         synchronized (lock(owner)) {
-            Feedback value = read(owner).answers().get(queryId(session, answerId, "answer"));
-            return value == null ? new Result(null, 0, "尚未反馈", "NONE") : result(value);
+            var answers = read(owner).answers();
+            Map<String, Result> results = new LinkedHashMap<>();
+            for (String id : answerIds) {
+                Feedback value = answers.get(queryId(session, id, "answer"));
+                results.put(
+                        id, value == null ? new Result(null, 0, "尚未反馈", "NONE") : result(value));
+            }
+            return results;
         }
     }
 

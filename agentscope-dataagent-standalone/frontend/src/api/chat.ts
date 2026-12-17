@@ -128,6 +128,15 @@ function authHeaders(): Record<string, string> {
 
 export interface AnswerFeedbackResult { vote: 'UP' | 'DOWN' | null; savedPairs: number; message: string; memoryStatus: 'NONE' | 'SAVED' | 'FAILED' }
 
+export async function feedbackBatch(agentId: string, session: string, ids: string[], signal: AbortSignal):
+    Promise<Record<string, AnswerFeedbackResult>> {
+  const url = `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(session)}/answers/feedback/batch`;
+  const res = await apiFetch(url, { method: 'POST', signal,
+    headers: { 'Content-Type': 'application/json', ...authHeaders() }, body: JSON.stringify(ids) });
+  if (!res.ok) throw new Error('无法读取反馈，请重试');
+  return res.json();
+}
+
 export async function answerFeedback(agentId: string, session: string, answerId: string,
   vote?: 'UP' | 'DOWN'): Promise<AnswerFeedbackResult> {
   const url = `/api/agents/${encodeURIComponent(agentId)}/sessions/${encodeURIComponent(session)}/answers/${encodeURIComponent(answerId)}/feedback`;

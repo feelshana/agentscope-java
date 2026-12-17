@@ -666,6 +666,7 @@ system prompt（空记忆时为空标签）。排查助手"重复犯错"先看�
 
 ### 7.5 会话历史、附件与沙箱生命周期（ADR 0060、spec 052）
 
+- 个人会话管理（ADR0169）由 SessionHistoryService#updateMetadata 维护手工标题与置顶，SessionController#batchDelete 逐条清理。SavedQueryController 独立保存每轮问题与主题，按最近使用排序，删除历史不删除收藏。AnswerFeedbackController#statuses 校验会话归属后，按批读取当前用户的 AnswerQueryMemory 文件快照，不加载消息正文。
 - 展示：数据库 `session_history/session_message` 提供列表与消息分页；索引器从本地引擎日志补齐，列表不访问 Docker。
 - 共享数据源授权的用户存在/管理员判断依赖 `runtime.auth.UserIdentity` 只读契约，由 `UserStore#exists/isAdministrator` 映射现有用户存储；每次读取当前角色，不新增身份缓存、账号副本或权限来源。
 - 管理查阅（spec121、ADR0141）：`AdminConversationController` 默认分页展示全体用户的主会话，可按用户、标题和活动日期筛选。详情按轮返回已保存的提问、最终正文和当时知识库快照；spec136/ADR0148增加已有反馈及视觉回看。AdminHistoryPresentation仅投影图表/持久图片引用，图表接口校验同会话工具位置和图表owner，图片校验owner/session且仅允许图片类型；普通资源接口所有者边界不变。反馈一页批量只读，失败不阻断正文；不返回原始工具记录、不重新执行、不改变已读状态。管理员维护（spec122）经 `GlobalAdministratorController` 单独增减角色，`JpaUserStore` 在事务中保护最后一位管理员。带管理员声明的 API 凭证需通过当前数据库角色校验，撤权后旧凭证不再有管理员权限。

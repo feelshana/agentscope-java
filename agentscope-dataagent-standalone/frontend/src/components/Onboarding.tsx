@@ -159,7 +159,7 @@ export function StarterQuestions({ starters, onPick }: {
   onPick: (starter: OnboardingStatus['starters'][number]) => void;
 }) {
   const navigate = useNavigate();
-  if (starters.length === 0) return null;
+
   const fillers = STARTER_FILLERS.slice(0, Math.max(0, 3 - starters.length));
   return <section aria-label="从这些问题开始" className="da-ob-section">
     <div className="da-ob-section-head">
@@ -167,10 +167,10 @@ export function StarterQuestions({ starters, onPick }: {
       <span>来自你能使用的分析主题，点一下即选中分析主题并填入问题</span>
     </div>
     <div className="da-ob-grid">
-      {starters.map((s, idx) => <button key={`${s.groupId}-${idx}`} type="button" className="da-ob-starter" onClick={() => onPick(s)}>
+      {starters.map((s, idx) => <button key={`${s.groupId}-${idx}`} type="button" title={s.question} className="da-ob-starter" onClick={() => onPick(s)}>
         <span className="da-ob-starter-q">{s.question}</span>
         <span className="da-ob-starter-kb"><Icon name="book" size="sm" /><b>{s.groupName}</b>{s.shared && <em>同事共享</em>}</span>
-        <span className="da-ob-starter-go">填入问题<Icon name="chevron" size="sm" /></span>
+        <span className="da-ob-starter-go">填入<Icon name="chevron" size="sm" /></span>
       </button>)}
       {fillers.map(f => <button key={f.title} type="button" className="da-ob-starter is-filler" onClick={() => navigate(f.path)}>
         <span className="da-ob-starter-kb"><Icon name={f.icon} size="sm" />{f.title}</span>

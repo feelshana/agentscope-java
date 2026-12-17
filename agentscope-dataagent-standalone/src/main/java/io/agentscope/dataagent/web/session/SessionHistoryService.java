@@ -47,9 +47,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
 
 /**
  * Durable display history projected from the engine's append-only local transcript.
@@ -164,6 +166,7 @@ public class SessionHistoryService {
                         var saved = histories.findById(key).orElse(null);
                         if (saved != null && !Objects.equals(saved.title, businessTitle)) {
                             saved.title = businessTitle;
+                            if (saved.customTitle == null) saved.titleSource = "BUSINESS";
                             histories.save(saved);
                         }
                     });
@@ -246,17 +249,7 @@ public class SessionHistoryService {
                                     turn.id() != null
                                             ? turn.id()
                                             : "legacy:" + i + ":" + turn.timestampMs();
-                            String id =
-                                    UUID.nameUUIDFromBytes(
-                                                    (key
-                                                                    + "\n"
-                                                                    + entry.sessionId()
-                                                                    + "\n"
-                                                                    + kind
-                                                                    + "\n"
-                                                                    + identity)
-                                                            .getBytes(StandardCharsets.UTF_8))
-                                            .toString();
+                            String id = messageKey(entry, kind, identity);
                             var m = byId.get(id);
                             if (m != null && payload.equals(m.payload)) continue;
                             if (m == null) {
@@ -294,6 +287,8 @@ public class SessionHistoryService {
                             }
                         }
                         if (businessTitle != null) h.title = businessTitle;
+                        if (h.customTitle == null)
+                            h.titleSource = businessTitle == null ? "FIRST_TURN" : "BUSINESS";
                         h.sessionKey = key;
                         h.sessionId = entry.sessionId();
                         h.activityMs = Math.max(h.activityMs, activity);
@@ -346,8 +341,87 @@ public class SessionHistoryService {
         }
     }
 
+    private static String messageKey(SessionEntry entry, String kind, String identity) {
+        return UUID.nameUUIDFromBytes(
+                        (entry.sessionKey()
+                                        + "\n"
+                                        + entry.sessionId()
+                                        + "\n"
+                                        + kind
+                                        + "\n"
+                                        + identity)
+                                .getBytes(StandardCharsets.UTF_8))
+                .toString();
+    }
+
+    public void requireAnswer(SessionEntry entry, String answer) {
+        String id = messageKey(entry, "ASSISTANT", answer);
+        if (messages.existsById(id)) return;
+        refresh(entry.sessionKey());
+        if (!messages.existsById(id)
+                && !messages.existsById(messageKey(entry, "assistant", answer)))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "回答尚未保存或已删除，请刷新后重试");
+    }
+
+    public SessionHistoryEntity updateMetadata(
+            SessionEntry entry, String agent, String title, Boolean pinned) {
+        String key = entry.sessionKey();
+        if (title == null && pinned == null
+                || title != null && (title.isBlank() || title.strip().length() > 160))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "标题须为 1 到 160 个字符");
+        synchronized (lock(key)) {
+            return tx.execute(
+                    status -> {
+                        if (Boolean.TRUE.equals(pinned))
+                            histories
+                                    .lockOwner(entry.userId())
+                                    .orElseThrow(
+                                            () ->
+                                                    new ResponseStatusException(
+                                                            HttpStatus.NOT_FOUND));
+                        var source =
+                                registry.findById(key)
+                                        .orElseThrow(
+                                                () ->
+                                                        new ResponseStatusException(
+                                                                HttpStatus.NOT_FOUND));
+                        if (!Objects.equals(source.getSessionId(), entry.sessionId())
+                                || !Objects.equals(source.getUserId(), entry.userId()))
+                            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+                        var h =
+                                histories
+                                        .findById(key)
+                                        .orElseGet(
+                                                () -> {
+                                                    var fresh = new SessionHistoryEntity();
+                                                    fresh.sessionKey = key;
+                                                    fresh.sessionId = entry.sessionId();
+                                                    fresh.activityMs = entry.lastActivityMs();
+                                                    return fresh;
+                                                });
+                        if (title != null) {
+                            h.customTitle = title.strip();
+                            h.titleSource = "MANUAL";
+                        }
+                        if (pinned != null && pinned != h.isPinned()) {
+                            if (pinned && histories.countPinned(entry.userId(), agent) >= 10)
+                                throw new ResponseStatusException(
+                                        HttpStatus.BAD_REQUEST, "最多置顶 10 个会话，请先取消其他置顶");
+                            h.pinned = pinned;
+                            h.pinnedAtMs = pinned ? System.currentTimeMillis() : null;
+                        }
+                        return histories.save(h);
+                    });
+        }
+    }
+
     public record MessagePage(
-            List<SessionTurnParser.TurnEntry> items, Integer nextBefore, boolean hasMore) {}
+            List<SessionTurnParser.TurnEntry> items,
+            Integer nextBefore,
+            boolean hasMore,
+            SessionMeta meta) {}
+
+    public record SessionMeta(String title, boolean pinned, boolean customTitled) {}
 
     public MessagePage page(String key, Integer before, int limit) {
         int take = Math.max(1, Math.min(limit, 100));
@@ -369,7 +443,19 @@ public class SessionHistoryService {
             }
         }
         Collections.reverse(result);
-        return new MessagePage(result, more ? next : null, more);
+        var meta =
+                before != null
+                        ? null
+                        : histories
+                                .findById(key)
+                                .map(
+                                        h ->
+                                                new SessionMeta(
+                                                        h.effectiveTitle(),
+                                                        h.isPinned(),
+                                                        h.customTitle != null))
+                                .orElse(null);
+        return new MessagePage(result, more ? next : null, more, meta);
     }
 
     public List<SessionTurnParser.TurnEntry> all(String key) {
@@ -383,6 +469,17 @@ public class SessionHistoryService {
             }
         }
         return result;
+    }
+
+    public void clearExpired(String key, long cutoff, Runnable removeRuntime) {
+        synchronized (lock(key)) {
+            var current = registry.findById(key);
+            if (current.isEmpty()
+                    || current.get().getLastActivityMs() >= cutoff
+                    || histories.findById(key).map(SessionHistoryEntity::isPinned).orElse(false))
+                throw new SessionDeletionService.SessionBusyException(key);
+            clearLocked(key, removeRuntime);
+        }
     }
 
     public void clear(String key, Runnable removeRuntime) {

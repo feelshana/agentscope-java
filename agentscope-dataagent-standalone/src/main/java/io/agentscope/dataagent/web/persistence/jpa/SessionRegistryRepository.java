@@ -28,7 +28,10 @@ public interface SessionRegistryRepository extends JpaRepository<SessionRegistry
     @Query(
             """
             select s from SessionRegistryEntity s
-            where s.kind = 'main' and s.lastActivityMs < :cutoff
+            left join SessionHistoryEntity h on h.sessionKey = s.sessionKey
+            where s.kind = 'main'
+              and s.lastActivityMs < :cutoff
+              and (h is null or h.pinned is null or h.pinned = false)
             order by s.lastActivityMs asc, s.sessionKey asc
             """)
     List<SessionRegistryEntity> findRetentionCandidates(

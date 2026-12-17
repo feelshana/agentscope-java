@@ -240,3 +240,4 @@ ADR 记录"为什么这样做"。规则：
 | [0165](0165-caliber-and-dimensions-configured-on-page.md) | 口径与维度只在口径页由人配置，取值只来自采样 | 已接受，2026-12-12，实施 spec163 A4；部分被 ADR0167 取代 | 部分取代 ADR0164、ADR0158、ADR0156 |
 | [0166](0166-caliber-assessment-cause-inference.md) | 考核指标原因与建议允许推断并注明 | 已接受，2026-12-13 | 部分取代 ADR0159 |
 | [0167](0167-dimension-sampling-by-column-and-hierarchy-combinations.md) | 维度逐列单日采样，上下级取值来自层级组合表 | 已接受，2026-12-13，实施 spec164 | 部分取代 ADR0164、ADR0165 |
+| [0169](0169-session-saved-queries.md) | 个人常用查询独立保存 | 已接受，2026-12-15 | spec167 |

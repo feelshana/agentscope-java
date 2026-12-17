@@ -1,3 +1,6 @@
+import { useHistoryState } from './SessionState';
+import { LandingSavedTabs, SaveButton } from './LandingSavedTabs';
+import { toast } from './Toast';
 import { normalizeChartReferences } from './answerRefs';
 import AnswerContent from './AnswerContent';
 import KnowledgeScopeLabel from './KnowledgeScopeLabel';
@@ -36,6 +39,8 @@ import { citedChartIds, queryDataFiles } from './answerRefs';
 import PythonArtifactsPanel from './PythonArtifactsPanel';
 import { pythonImageResolver } from './PythonCodeBlock';
 import AnswerFeedback from './AnswerFeedback';
+import { feedbackBatch } from '../api/chat';
+import { createFeedbackReader } from '../utils/feedbackReader';
 import CopyAnswerButton from './CopyAnswerButton';
 import ErrorNotice from './ErrorNotice';
 import QueryGuidanceCard from './QueryGuidanceCard';
@@ -460,7 +465,12 @@ export default function ChatPanel({
   const composing = useRef(false);
   const threadContentRef = useRef<HTMLDivElement | null>(null);
   const [showLatest, setShowLatest] = useState(false);
+  const sessionState = useHistoryState();
   const curKey = searchParams.get('session');
+  const feedbackReader = useMemo(() => createFeedbackReader(
+    (ids, signal) => feedbackBatch(agentId, curKey!, ids, signal)
+  ), [agentId, curKey]);
+  useEffect(() => () => feedbackReader.cancel(), [feedbackReader]);
   const messages = curKey ? (sessionMsgs.get(curKey)?.messages ?? []) : [];
   const activeHistoryKey = useRef(curKey);
   activeHistoryKey.current = curKey;
@@ -654,8 +664,12 @@ export default function ChatPanel({
     setGroupPickerOpen(true);
   }
 
+  // A saved card is revalidated on click, including its current name and mode.
+  const checkedTopic = useRef<string | null>(null);
   const selectedGroupKey = selectedGroups.join(',');
   useEffect(() => {
+    if (checkedTopic.current === selectedGroupKey) return;
+    checkedTopic.current = null;
     const ids = selectedGroupKey.split(',').filter(Boolean);
     if (ids.length !== 1) return;
     const cached = new Map([...groupPages.current.values()].flatMap(page => page.items.map(g => [g.id, g] as const)));
@@ -699,6 +713,7 @@ export default function ChatPanel({
   const automaticGroupId = automaticSelection?.key === newChatKey ? automaticSelection.groupId : null;
 
   function chooseGroup(groupIds: string[]) {
+    checkedTopic.current = null;
     setHighlightedGroupId(null);
     manualChoiceKey.current = newChatKey;
     setSettledNewChatKey(newChatKey);
@@ -785,6 +800,7 @@ export default function ChatPanel({
       try {
         const page = await messagePage(effectiveAgentId, key);
         if (cancelled) return;
+        if (key && page.meta) sessionState.register([[key, page.meta]], false);
         const list = page.items;
         historyTurns.current.set(key, list);
         setHistoryCursors(prev => ({ ...prev, [key!]: page.nextBefore }));
@@ -917,7 +933,7 @@ export default function ChatPanel({
   const prefilled = useRef<{ groupId: string; question: string } | null>(null);
   const freshConversation = messages.length === 0;
   useEffect(() => {
-    if (!analysisGroup || !freshConversation || restoring || defaultGroupPending || automaticGroupId === analysisGroup) return;
+    if (!analysisGroup || checkedTopic.current === analysisGroup || !freshConversation || restoring || defaultGroupPending || automaticGroupId === analysisGroup) return;
     const ac = new AbortController();
     recommendedQuestion(analysisGroup, ac.signal).then(question => {
       if (!question || ac.signal.aborted) return;
@@ -1421,12 +1437,29 @@ export default function ChatPanel({
               {composerContent}
             </div>
           </div>
-          {agentId === 'data-agent' ? onboarding && <>
-            {onboarding.stage === 'full' && <OnboardingChecklist status={onboarding}
+          {agentId === 'data-agent' ? <>
+            {onboarding?.stage === 'full' && <OnboardingChecklist status={onboarding}
               onAsk={starters.length ? () => pickStarter(starters[0]) : () => inputRef.current?.focus()} />}
-            {onboarding.queryable || starters.length > 0
-              ? <StarterQuestions starters={starters} onPick={pickStarter} />
-              : onboarding.stage !== 'full' && <NoKnowledgeBaseNotice unpublished={onboarding.unpublished} />}
+            <LandingSavedTabs draft={showingRecommendation ? '' : input} hasStarters={!!onboarding?.queryable || !!starters.length}
+              fill={(item, topic) => {
+                setChatMode('kb');
+                chooseGroup(topic ? [topic.id] : []);
+                checkedTopic.current = topic?.id ?? null;
+                if (topic) setGroupNames(prev => ({ ...prev, [topic.id]: topic.name }));
+                if (topic?.mode) setGroupModes(prev => ({ ...prev, [topic.id]: topic.mode }));
+                if (item.needsSelection || (item.groupId && !topic)) {
+                  const note = item.needsSelection ? SINGLE_KNOWLEDGE_NOTICE : '原分析主题已不可用，请重新选择分析主题后发送';
+                  setScopeNotice(note);
+                  toast(note);
+                }
+                prefilled.current = null;
+                setInput(item.question);
+                inputRef.current?.focus();
+              }}>
+              {onboarding && (onboarding.queryable || starters.length > 0
+                ? <StarterQuestions starters={starters} onPick={pickStarter} />
+                : onboarding.stage !== 'full' && <NoKnowledgeBaseNotice unpublished={onboarding.unpublished} />)}
+            </LandingSavedTabs>
           </> : <LandingExamples />}
         </div>
       </div>
@@ -1465,9 +1498,15 @@ export default function ChatPanel({
           />
         )}
         {messages.map((m, idx) => {
-          const prevUserQuestion = m.role === 'assistant'
-            ? [...messages.slice(0, idx)].reverse().find(prev => prev.role === 'user')?.text
-            : undefined;
+          const prevUser = m.role === 'assistant' ? messages.slice(0, idx).reverse().find(prev => prev.role === 'user') : undefined;
+          const prevUserQuestion = prevUser?.text;
+          const scope = prevUser?.knowledgeScope;
+          const topic = scope?.groupIds.length === 1 && !scope.allGroups ? scope.groupIds[0] : undefined;
+          const star = (answerId: string) => agentId === 'data-agent' && curKey && prevUserQuestion && <SaveButton item={{
+            sourceSessionKey: curKey, sourceAnswerId: answerId, question: prevUserQuestion,
+            needsSelection: !!scope && (scope.allGroups || scope.groupIds.length > 1),
+            groupId: topic, groupName: topic ? scope?.groupNames?.[topic] : undefined,
+          }} />;
           const { trace, answer: visuals, charts, summary } = splitToolRender(m, onInspect, prevUserQuestion);
           const failure = m.failed ? splitFailedAnswer(m.text) : null;
           const answerText = failure ? failure.answer : m.text;
@@ -1567,10 +1606,10 @@ export default function ChatPanel({
                     {!m.pending && !m.failed && answerText.trim() && (
                       agentId === 'data-agent' && curKey && m.text.trim()
                         && !m.tools.some(t => (t.name === 'propose_analysis' || t.name === 'suggest_dashboard' || t.name === 'suggest_modeling_update') && t.result && !t.result.startsWith('error:'))
-                        ? <AnswerFeedback agentId={agentId} session={curKey} answerId={m.answerId} text={m.text}
+                        ? <AnswerFeedback readFeedback={feedbackReader.read} agentId={agentId} session={curKey} answerId={m.answerId} text={m.text}
                             analysis={m.tools.some(t => t.result?.includes('"queryType":"ANALYSIS"') === true)}
-                            copyAction={<CopyAnswerButton text={answerText} />} />
-                        : <div className="da-answer-tools"><CopyAnswerButton text={answerText} /></div>
+                            starAction={star} copyAction={<CopyAnswerButton text={answerText} />} />
+                        : <div className="da-answer-tools"><CopyAnswerButton text={answerText} />{m.answerId && star(m.answerId)}</div>
                     )}
                   </div>
                 </div>

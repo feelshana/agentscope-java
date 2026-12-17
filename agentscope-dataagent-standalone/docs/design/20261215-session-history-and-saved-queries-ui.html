@@ -1,0 +1,2727 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>智能分析 · 历史会话与常用查询收藏 交互设计稿</title>
+<style>
+  :root {
+    --da-shell-header-height: 58px;
+    --da-app-bg: #ffffff;
+    --da-surface: #ffffff;
+    --da-sidebar-bg: #f6f7fa;
+    --da-surface-sunken: #f2f3f6;
+    --da-border: #e5e7ef;
+    --da-border-strong: #dddfe7;
+    --da-text: #252936;
+    --da-text-2: #4f5563;
+    --da-text-3: #667085;
+    --da-text-muted: #7b8294;
+    --da-primary: #6654ce;
+    --da-primary-hover: #5542b7;
+    --da-primary-subtle: #f3f0fc;
+    --da-primary-soft: #eeebfa;
+    --da-primary-line: #d5cdee;
+    --da-star: #e59a16;
+    --da-star-soft: #fef7e6;
+    --da-danger: #dc2626;
+    --da-danger-soft: #fff1f2;
+    --da-success: #15803d;
+    --da-success-soft: #eefbf3;
+    --da-shadow-pop: 0 10px 32px rgba(24, 28, 48, 0.12), 0 2px 6px rgba(24, 28, 48, 0.05);
+    --da-shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 6px 20px rgba(36, 37, 66, 0.045);
+    --da-shadow-card-hover: 0 2px 6px rgba(16, 24, 40, 0.06), 0 12px 28px rgba(91, 75, 214, 0.09);
+    --da-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
+    --overview-background: #f2f2f7;
+    --overview-glow: radial-gradient(1100px 520px at 8% -12%, rgba(120, 104, 240, 0.13), transparent 62%),
+      radial-gradient(900px 480px at 96% -6%, rgba(92, 168, 255, 0.12), transparent 58%);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; font-family: var(--da-font); font-size: 14px; color: var(--da-text); -webkit-font-smoothing: antialiased; }
+
+  /* Custom thin scrollbars */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-thumb { background: rgba(37, 41, 54, 0.14); border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(37, 41, 54, 0.25); }
+  ::-webkit-scrollbar-track { background: transparent; }
+
+  .app-shell {
+    display: flex;
+    height: 100vh;
+    overflow: hidden;
+    background: #fff;
+    transition: background 0.25s ease;
+  }
+  .app-shell.is-landing {
+    background-color: var(--overview-background);
+    background-image: var(--overview-glow);
+  }
+
+  /* ==================== LEFT SIDEBAR ==================== */
+  .shell-navigation {
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    flex: 0 0 auto;
+    width: 252px;
+    background: var(--da-sidebar-bg);
+    border-right: 1px solid var(--da-border);
+    transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), background 0.2s ease;
+    z-index: 20;
+    user-select: none;
+  }
+  .app-shell.is-landing .shell-navigation {
+    background: rgba(247, 247, 250, 0.80);
+    backdrop-filter: blur(24px) saturate(180%);
+  }
+  .shell-navigation.is-collapsed {
+    width: 60px;
+  }
+
+  .app-rail {
+    flex: 1;
+    min-height: 0;
+    padding: 18px 12px 12px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .shell-navigation.is-collapsed .app-rail {
+    padding: 14px 10px 12px;
+    align-items: center;
+  }
+
+  /* Brand */
+  .rail-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 6px;
+    margin-bottom: 18px;
+    flex-shrink: 0;
+    cursor: pointer;
+  }
+  .shell-navigation.is-collapsed .rail-brand {
+    padding: 4px 0;
+    margin-bottom: 14px;
+    justify-content: center;
+  }
+  .brand-wordmark {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--da-text);
+    white-space: nowrap;
+  }
+  .shell-navigation.is-collapsed .brand-wordmark { display: none; }
+
+  /* Primary Nav */
+  .rail-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+  .shell-navigation.is-collapsed .rail-nav {
+    align-items: center;
+    width: 100%;
+    gap: 6px;
+  }
+  .rail-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 36px;
+    padding: 0 10px;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--da-text);
+    font: inherit;
+    font-size: 13.5px;
+    text-align: left;
+    cursor: pointer;
+    position: relative;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+    white-space: nowrap;
+  }
+  .rail-nav-item:hover { background: #eceef4; }
+  .rail-nav-item.is-active {
+    color: var(--da-primary);
+    background: var(--da-primary-soft);
+    font-weight: 600;
+  }
+  .rail-nav-item.rail-new-chat {
+    height: 38px;
+    margin-bottom: 8px;
+    border-radius: 10px;
+    background: #fff;
+    border-color: var(--da-border-strong);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(24, 28, 48, 0.03);
+  }
+  .rail-nav-item.rail-new-chat:hover {
+    border-color: var(--da-primary-line);
+    color: var(--da-primary);
+    background: #fff;
+  }
+  .rail-nav-item.rail-new-chat.is-active {
+    background: var(--da-primary-soft);
+    border-color: var(--da-primary-line);
+    color: var(--da-primary-hover);
+  }
+  .rail-nav-item svg { width: 17px; height: 17px; flex-shrink: 0; stroke-width: 1.75; }
+
+  .shell-navigation.is-collapsed .rail-nav-item {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
+    margin-bottom: 0;
+  }
+  .shell-navigation.is-collapsed .rail-nav-item span { display: none; }
+  .shell-navigation.is-collapsed .rail-nav-item.rail-new-chat {
+    background: var(--da-primary-soft);
+    border-color: var(--da-primary-line);
+    color: var(--da-primary);
+  }
+
+  /* ==================== HISTORY SECTION (Search Box as Divider) ==================== */
+  .rail-history {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid #e7e9f0;
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .shell-navigation.is-collapsed .rail-history { display: none; }
+
+  .rail-search-box {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 33px;
+    padding: 0 9px;
+    margin-bottom: 10px;
+    border: 1px solid #e4e6ef;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.85);
+    color: var(--da-text-muted);
+    transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
+    flex-shrink: 0;
+  }
+  .rail-search-box:hover {
+    border-color: #d4d7e5;
+    background: #fff;
+  }
+  .rail-search-box:focus-within {
+    background: #fff;
+    border-color: var(--da-primary-line);
+    box-shadow: 0 0 0 3px rgba(102, 84, 206, 0.1);
+    color: var(--da-primary);
+  }
+  .rail-search-box svg { width: 14px; height: 14px; flex-shrink: 0; }
+  .rail-search-box input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    font: inherit;
+    font-size: 12.5px;
+    color: var(--da-text);
+  }
+  .rail-search-box input::placeholder { color: #969cae; }
+  .rail-search-clear {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    height: 18px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    color: #969cae;
+    cursor: pointer;
+    padding: 0;
+  }
+  .rail-search-clear.is-visible { display: inline-flex; }
+  .rail-search-clear:hover { background: #eff1f5; color: var(--da-text); }
+
+  .rail-history-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+  .rail-history-group { margin-bottom: 12px; }
+  .rail-history-day {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11px;
+    font-weight: 500;
+    color: #8b92a3;
+    padding: 6px 8px 4px;
+    letter-spacing: 0.01em;
+  }
+  .rail-history-day.is-pinned {
+    color: var(--da-primary);
+  }
+
+  /* Session Row */
+  .rail-session {
+    position: relative;
+    display: flex;
+    align-items: center;
+    height: 34px;
+    border-radius: 8px;
+    margin-bottom: 1px;
+    transition: background 0.12s ease;
+  }
+  .rail-session:hover,
+  .rail-session.is-menu-open {
+    background: rgba(255, 255, 255, 0.92);
+  }
+  .rail-session.is-active {
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(24, 28, 48, 0.05);
+  }
+  .rail-session.is-active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 8px;
+    bottom: 8px;
+    width: 3px;
+    border-radius: 0 3px 3px 0;
+    background: var(--da-primary);
+  }
+
+  .rail-session-open {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 10px;
+    border: 0;
+    background: transparent;
+    color: #353945;
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .rail-session.is-active .rail-session-open {
+    color: var(--da-primary-hover);
+    font-weight: 500;
+  }
+  .rail-pin-icon {
+    width: 12px;
+    height: 12px;
+    flex-shrink: 0;
+    color: var(--da-primary);
+    opacity: 0.85;
+  }
+  .rail-session-title {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(to right, #000 84%, transparent 100%);
+    mask-image: linear-gradient(to right, #000 84%, transparent 100%);
+  }
+  .rail-session:hover .rail-session-title,
+  .rail-session.is-menu-open .rail-session-title {
+    -webkit-mask-image: linear-gradient(to right, #000 66%, transparent 90%);
+    mask-image: linear-gradient(to right, #000 66%, transparent 90%);
+  }
+
+  /* Inline rename input */
+  .rail-rename-input {
+    flex: 1;
+    min-width: 0;
+    height: 26px;
+    margin: 0 6px;
+    padding: 0 7px;
+    border: 1.5px solid var(--da-primary);
+    border-radius: 6px;
+    background: #fff;
+    color: var(--da-text);
+    font: inherit;
+    font-size: 12.5px;
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(102, 84, 206, 0.12);
+  }
+
+  /* Row ... Menu Trigger */
+  .rail-session-more {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--da-text-3);
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.12s, background 0.12s, color 0.12s;
+  }
+  .rail-session:hover .rail-session-more,
+  .rail-session.is-menu-open .rail-session-more,
+  .rail-session:focus-within .rail-session-more {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .rail-session-more:hover,
+  .rail-session.is-menu-open .rail-session-more {
+    background: #eeebfa;
+    color: var(--da-primary);
+  }
+
+  .rail-empty-tip {
+    padding: 18px 8px;
+    text-align: center;
+    font-size: 12px;
+    color: var(--da-text-muted);
+  }
+
+  /* Footer & Collapse Button */
+  .rail-footer {
+    border-top: 1px solid #e7e9f0;
+    padding: 12px 2px 0;
+    margin-top: auto;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .shell-navigation.is-collapsed .rail-footer {
+    flex-direction: column;
+    border-top: 0;
+    padding-top: 8px;
+    gap: 10px;
+  }
+  .rail-account {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+    flex: 1;
+  }
+  .rail-avatar {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: #e7e3f9;
+    color: var(--da-primary);
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    font-weight: 600;
+    flex-shrink: 0;
+  }
+  .rail-account-copy {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.3;
+  }
+  .rail-account-copy span { font-size: 12.5px; font-weight: 500; color: var(--da-text); }
+  .rail-account-copy small { font-size: 11px; color: var(--da-text-muted); }
+  .shell-navigation.is-collapsed .rail-account-copy { display: none; }
+
+  .rail-collapse-btn {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    border: 1px solid var(--da-border);
+    background: #fff;
+    color: #697185;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background 0.15s, border-color 0.15s, color 0.15s;
+  }
+  .rail-collapse-btn:hover {
+    background: var(--da-primary-soft);
+    border-color: var(--da-primary-line);
+    color: var(--da-primary);
+  }
+  .shell-navigation.is-collapsed .rail-collapse-btn svg { transform: rotate(180deg); }
+
+  /* ==================== BATCH MANAGEMENT DRAWER (Dual-Pane) ==================== */
+  .batch-drawer {
+    width: 0;
+    opacity: 0;
+    overflow: hidden;
+    flex-shrink: 0;
+    display: flex;
+    flex-direction: column;
+    background: #fbfbfd;
+    border-right: 0 solid var(--da-border);
+    transition: width 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease, border-right-width 0.2s ease;
+    z-index: 19;
+  }
+  .batch-drawer.is-open {
+    width: 312px;
+    opacity: 1;
+    border-right-width: 1px;
+    box-shadow: 6px 0 24px rgba(24, 28, 48, 0.06);
+  }
+  .batch-drawer-inner {
+    width: 312px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .batch-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px 16px 12px;
+    border-bottom: 1px solid #eceef4;
+    flex-shrink: 0;
+  }
+  .batch-header-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14.5px;
+    font-weight: 650;
+    color: var(--da-text);
+  }
+  .batch-count-badge {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--da-primary-soft);
+    color: var(--da-primary);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .batch-close {
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    border: 0;
+    background: transparent;
+    color: var(--da-text-3);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+  }
+  .batch-close:hover { background: #eceef4; color: var(--da-text); }
+
+  .batch-toolbar {
+    padding: 12px 16px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    border-bottom: 1px solid #eff0f6;
+    flex-shrink: 0;
+  }
+  .batch-select-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: var(--da-text-2);
+  }
+  .batch-checkbox-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .batch-checkbox-label input,
+  .batch-row input[type="checkbox"] {
+    accent-color: var(--da-primary);
+    width: 15px;
+    height: 15px;
+    cursor: pointer;
+    margin: 0;
+    flex-shrink: 0;
+  }
+  .batch-pin-hint {
+    font-size: 11px;
+    color: var(--da-text-muted);
+  }
+
+  .batch-list {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px 12px 16px;
+  }
+  .batch-group-label {
+    font-size: 11px;
+    font-weight: 500;
+    color: #8b92a3;
+    padding: 10px 6px 5px;
+  }
+  .batch-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 9px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.12s;
+    margin-bottom: 2px;
+  }
+  .batch-row:hover { background: #f0f1f7; }
+  .batch-row.is-checked { background: var(--da-primary-subtle); }
+  .batch-row-title {
+    flex: 1;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--da-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .batch-row-pin {
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--da-primary-soft);
+    color: var(--da-primary);
+    flex-shrink: 0;
+  }
+
+  .batch-footer {
+    padding: 12px 16px;
+    border-top: 1px solid #e7e9f0;
+    background: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-shrink: 0;
+  }
+  .batch-selected-info {
+    font-size: 12.5px;
+    color: var(--da-text-2);
+  }
+  .batch-selected-info strong { color: var(--da-primary); }
+  .batch-footer-actions { display: flex; gap: 8px; }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: 32px;
+    padding: 0 12px;
+    border-radius: 8px;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    border: 1px solid var(--da-border-strong);
+    background: #fff;
+    color: var(--da-text-2);
+    transition: all 0.14s ease;
+  }
+  .btn:hover:not(:disabled) { background: #f4f5f9; color: var(--da-text); }
+  .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .btn-primary {
+    background: var(--da-primary);
+    border-color: var(--da-primary);
+    color: #fff;
+  }
+  .btn-primary:hover:not(:disabled) { background: var(--da-primary-hover); color: #fff; }
+  .btn-danger-solid {
+    background: var(--da-danger);
+    border-color: var(--da-danger);
+    color: #fff;
+  }
+  .btn-danger-solid:hover:not(:disabled) { background: #b91c1c; color: #fff; }
+
+  /* ==================== MAIN CONTENT AREA ==================== */
+  .main-content {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    position: relative;
+  }
+
+  /* Chat Header */
+  .chat-header {
+    height: var(--da-shell-header-height);
+    padding: 0 24px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    border-bottom: 1px solid var(--da-border);
+    background: rgba(255, 255, 255, 0.72);
+    backdrop-filter: blur(10px);
+    flex-shrink: 0;
+  }
+  .app-shell.is-landing .chat-header {
+    background: rgba(255, 255, 255, 0.22);
+    border-bottom-color: rgba(60, 60, 67, 0.08);
+  }
+  .header-title-block {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    padding-left: 10px;
+    border-left: 2.5px solid var(--da-primary);
+  }
+  .header-eyebrow {
+    font-size: 11px;
+    color: var(--da-text-muted);
+    line-height: 1.2;
+  }
+  .header-title-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .header-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--da-text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 480px;
+  }
+  .header-title.is-editable {
+    cursor: pointer;
+    padding: 1px 5px;
+    margin-left: -5px;
+    border-radius: 5px;
+    transition: background 0.14s;
+  }
+  .header-title.is-editable:hover { background: rgba(102, 84, 206, 0.08); }
+  .header-rename-input {
+    width: 320px;
+    max-width: 48vw;
+    height: 26px;
+    padding: 0 8px;
+    border: 1.5px solid var(--da-primary);
+    border-radius: 6px;
+    font: inherit;
+    font-size: 14.5px;
+    font-weight: 600;
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(102, 84, 206, 0.12);
+  }
+  .header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .header-icon-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 9px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--da-text-3);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: all 0.14s;
+  }
+  .header-icon-btn:hover { background: rgba(37, 41, 54, 0.06); color: var(--da-text); }
+  .header-icon-btn.is-active {
+    background: var(--da-primary-soft);
+    color: var(--da-primary);
+    border-color: var(--da-primary-line);
+    font-weight: 500;
+  }
+
+  /* ==================== LANDING VIEW ==================== */
+  .landing-scroll {
+    flex: 1;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 46px 28px 60px;
+  }
+  .landing-wrap {
+    width: 100%;
+    max-width: 820px;
+    display: flex;
+    flex-direction: column;
+  }
+  .landing-brand-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+    font-size: 13px;
+    color: var(--da-text-2);
+  }
+  .landing-brand-row strong { color: var(--da-text); font-weight: 650; }
+  .landing-brand-sep { color: #c7cad6; }
+  .landing-greeting h1 {
+    margin: 0 0 6px;
+    font-size: 30px;
+    font-weight: 750;
+    letter-spacing: -0.025em;
+    color: #1f2230;
+  }
+  .landing-greeting p {
+    margin: 0 0 22px;
+    font-size: 14px;
+    color: var(--da-text-3);
+  }
+
+  /* Composer Box */
+  .composer-box {
+    background: #fff;
+    border: 1.5px solid #c5b8f0;
+    border-radius: 16px;
+    padding: 14px 16px 12px;
+    box-shadow: 0 4px 20px rgba(91, 75, 214, 0.07), 0 1px 2px rgba(16, 24, 40, 0.04);
+    transition: border-color 0.16s, box-shadow 0.16s;
+  }
+  .composer-box:focus-within {
+    border-color: var(--da-primary);
+    box-shadow: 0 0 0 4px rgba(102, 84, 206, 0.10), 0 8px 26px rgba(91, 75, 214, 0.10);
+  }
+  .composer-box textarea {
+    width: 100%;
+    min-height: 62px;
+    max-height: 180px;
+    border: 0;
+    outline: none;
+    resize: none;
+    font: inherit;
+    font-size: 14.5px;
+    line-height: 1.6;
+    color: var(--da-text);
+    background: transparent;
+  }
+  .composer-box textarea::placeholder { color: #969cae; }
+  .composer-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 8px;
+    gap: 10px;
+  }
+  .composer-pills {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .composer-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 10px;
+    border-radius: 8px;
+    border: 1px solid #e4e5ef;
+    background: #f8f8fc;
+    color: var(--da-text-2);
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+    transition: all 0.14s;
+  }
+  .composer-pill:hover { border-color: var(--da-primary-line); background: var(--da-primary-subtle); }
+  .composer-pill.is-topic {
+    background: #f3f0fc;
+    border-color: #dcd4f5;
+    color: var(--da-primary-hover);
+    font-weight: 500;
+  }
+  .composer-pill-tag {
+    font-size: 10.5px;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: #e6f6ec;
+    color: #15803d;
+    font-weight: 600;
+  }
+  .composer-send {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 0;
+    background: #e4e6ef;
+    color: #fff;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    transition: background 0.16s, transform 0.12s;
+  }
+  .composer-send.is-ready {
+    background: var(--da-primary);
+    box-shadow: 0 3px 10px rgba(102, 84, 206, 0.32);
+  }
+  .composer-send.is-ready:hover { background: var(--da-primary-hover); }
+
+  /* ==================== LANDING DUAL-TAB: ★ 我的收藏 | 推荐问题 ==================== */
+  .landing-tabs-section {
+    margin-top: 26px;
+  }
+  .landing-tabs-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 14px;
+    flex-wrap: wrap;
+  }
+  .landing-tabs-left {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .segmented-tabs {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.72);
+    border: 1px solid rgba(60, 60, 67, 0.08);
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.03);
+  }
+  .seg-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 30px;
+    padding: 0 13px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--da-text-3);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .seg-tab:hover:not(.is-active) { color: var(--da-text); }
+  .seg-tab.is-active {
+    background: #fff;
+    color: var(--da-text);
+    font-weight: 650;
+    box-shadow: 0 1px 4px rgba(24, 28, 48, 0.09);
+  }
+  .seg-tab .tab-star { color: var(--da-star); }
+  .seg-tab .tab-count {
+    font-size: 11px;
+    padding: 0 6px;
+    border-radius: 999px;
+    background: var(--da-primary-soft);
+    color: var(--da-primary);
+    font-weight: 600;
+  }
+  .landing-tabs-sub {
+    font-size: 12px;
+    color: var(--da-text-muted);
+  }
+  .landing-expand-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 28px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--da-text-3);
+    font: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .landing-expand-btn:hover { background: rgba(255, 255, 255, 0.75); color: var(--da-primary); }
+
+  /* Query Cards Grid (Compact 2-row layout) */
+  .query-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .query-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 9px;
+    min-height: 76px;
+    padding: 11px 13px 10px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(60, 60, 67, 0.08);
+    border-radius: 12px;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.035), 0 4px 14px rgba(36, 37, 66, 0.04);
+    cursor: pointer;
+    transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+    text-align: left;
+  }
+  .query-card:hover {
+    transform: translateY(-1.5px);
+    background: #fff;
+    border-color: var(--da-primary-line);
+    box-shadow: var(--da-shadow-card-hover);
+  }
+  .query-card-title {
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.42;
+    color: var(--da-text);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .query-card-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 22px;
+  }
+  .query-card-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    color: var(--da-text-muted);
+    overflow: hidden;
+  }
+  .topic-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    color: var(--da-text-3);
+  }
+  .topic-chip svg { flex-shrink: 0; opacity: 0.78; }
+  .topic-chip-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .shared-badge {
+    flex-shrink: 0;
+    font-size: 10px;
+    line-height: 16px;
+    padding: 0 5px;
+    border-radius: 4px;
+    background: #eef3ff;
+    color: #3b63d6;
+  }
+  .query-card-right {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    position: relative;
+    height: 22px;
+  }
+  .query-card-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    font-size: 11.5px;
+    color: #9aa0b0;
+    white-space: nowrap;
+    transition: color 0.14s ease, transform 0.14s ease, opacity 0.14s ease;
+  }
+  .query-card:hover .query-card-cta {
+    color: var(--da-primary);
+    font-weight: 500;
+  }
+  .query-card:hover .query-card-cta svg {
+    transform: translateX(2px);
+  }
+  .query-card-cta svg { transition: transform 0.14s ease; }
+
+  /* Favorite card management buttons float cleanly at top-right on hover, never replacing bottom-right CTA */
+  .query-card-actions {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px 3px;
+    border-radius: 7px;
+    background: rgba(255, 255, 255, 0.96);
+    border: 1px solid #eceef4;
+    box-shadow: 0 2px 8px rgba(16, 24, 40, 0.08);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.14s ease;
+    z-index: 2;
+  }
+  .query-card.is-fav:hover .query-card-actions,
+  .query-card.is-fav:focus-within .query-card-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .card-mini-btn {
+    width: 22px;
+    height: 22px;
+    border: 0;
+    border-radius: 5px;
+    background: transparent;
+    color: var(--da-text-3);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    padding: 0;
+  }
+  .card-mini-btn:hover { background: var(--da-primary-subtle); color: var(--da-primary); }
+  .card-mini-btn.is-star { color: var(--da-star); }
+  .card-mini-btn.is-star:hover { background: var(--da-star-soft); color: #c9820a; }
+
+  .fav-empty-box {
+    padding: 28px 20px;
+    border-radius: 14px;
+    border: 1px dashed #d6d9e6;
+    background: rgba(255, 255, 255, 0.55);
+    text-align: center;
+    color: var(--da-text-3);
+    font-size: 13px;
+  }
+  .fav-empty-box p { margin: 6px 0 12px; color: var(--da-text-muted); font-size: 12.5px; }
+
+  /* ==================== CHAT THREAD VIEW ==================== */
+  .chat-view {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+  }
+  .chat-messages {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 24px 28px 32px;
+  }
+  .chat-messages-inner {
+    max-width: 820px;
+    margin: 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 26px;
+  }
+
+  .user-turn {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+  }
+  .user-bubble {
+    max-width: 78%;
+    padding: 11px 16px;
+    border-radius: 16px 16px 4px 16px;
+    background: var(--da-primary-subtle);
+    border: 1px solid #e4def7;
+    color: var(--da-text);
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  .user-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--da-text-muted);
+  }
+  .scope-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #f4f5f9;
+    border: 1px solid #e6e8f0;
+    color: var(--da-text-2);
+    font-size: 11px;
+  }
+
+  .agent-turn {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .agent-card {
+    background: #fff;
+    border: 1px solid #eceef4;
+    border-radius: 14px;
+    padding: 16px 18px;
+    line-height: 1.7;
+    color: var(--da-text);
+  }
+  .agent-card h4 { margin: 0 0 8px; font-size: 14.5px; font-weight: 650; }
+  .agent-card p { margin: 0 0 10px; font-size: 13.5px; color: var(--da-text-2); }
+  .mini-data-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    margin: 8px 0 4px;
+  }
+  .mini-data-table th, .mini-data-table td {
+    padding: 7px 10px;
+    border-bottom: 1px solid #eff0f6;
+    text-align: left;
+  }
+  .mini-data-table th {
+    background: #f8f9fc;
+    color: var(--da-text-3);
+    font-weight: 600;
+  }
+  .mini-data-table td.num { text-align: right; font-variant-numeric: tabular-nums; font-weight: 500; }
+
+  /* Answer Feedback + Star Action Toolbar */
+  .answer-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding-left: 2px;
+  }
+  .answer-btn {
+    width: 30px;
+    height: 30px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--da-text-3);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    position: relative;
+    transition: background 0.14s, color 0.14s, transform 0.14s;
+  }
+  .answer-btn:hover { background: var(--da-surface-sunken); color: var(--da-text); }
+  .answer-btn.is-voted { background: var(--da-primary-subtle); color: var(--da-primary); }
+  .answer-btn.is-starred {
+    background: var(--da-star-soft);
+    color: var(--da-star);
+  }
+  .answer-btn.is-starred:hover { background: #fceecc; color: #c9820a; }
+  .answer-btn.star-pop { animation: starPop 0.3s cubic-bezier(0.2, 1.4, 0.4, 1); }
+  @keyframes starPop {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.26); }
+    100% { transform: scale(1); }
+  }
+  .toolbar-divider {
+    width: 1px;
+    height: 15px;
+    background: var(--da-border);
+    margin: 0 5px;
+  }
+  .answer-help-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 6px;
+    font-size: 12px;
+    color: var(--da-text-muted);
+  }
+  .answer-star-hint {
+    margin-left: auto;
+    font-size: 11.5px;
+    color: var(--da-star);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    opacity: 0;
+    transition: opacity 0.2s;
+  }
+  .answer-star-hint.is-visible { opacity: 1; }
+
+  .chat-bottom-composer {
+    padding: 12px 28px 18px;
+    border-top: 1px solid #f0f1f6;
+    background: #fff;
+  }
+  .chat-bottom-composer .composer-box {
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 10px 14px;
+    border-color: var(--da-border-strong);
+    box-shadow: none;
+  }
+  .chat-bottom-composer .composer-box textarea { min-height: 36px; }
+
+  /* ==================== FLOATING POPOVER MENU (···) ==================== */
+  .context-popover {
+    position: fixed;
+    z-index: 200;
+    min-width: 164px;
+    padding: 5px;
+    border-radius: 11px;
+    background: #fff;
+    border: 1px solid var(--da-border);
+    box-shadow: var(--da-shadow-pop);
+    display: none;
+    flex-direction: column;
+    gap: 2px;
+    animation: popIn 0.12s ease-out;
+  }
+  .context-popover.is-open { display: flex; }
+  @keyframes popIn {
+    from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  .popover-item {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    height: 33px;
+    padding: 0 10px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--da-text);
+    font: inherit;
+    font-size: 13px;
+    text-align: left;
+    cursor: pointer;
+    transition: background 0.12s, color 0.12s;
+  }
+  .popover-item:hover { background: #f3f4f8; }
+  .popover-item svg { width: 15px; height: 15px; color: var(--da-text-3); flex-shrink: 0; }
+  .popover-item.is-danger { color: var(--da-danger); }
+  .popover-item.is-danger svg { color: var(--da-danger); }
+  .popover-item.is-danger:hover { background: var(--da-danger-soft); }
+  .popover-sep { height: 1px; background: #eff0f6; margin: 3px 6px; }
+
+  /* ==================== MODAL ==================== */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 300;
+    background: rgba(24, 28, 48, 0.34);
+    backdrop-filter: blur(2px);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .modal-backdrop.is-open { display: flex; }
+  .modal-card {
+    width: 100%;
+    max-width: 410px;
+    background: #fff;
+    border-radius: 15px;
+    padding: 20px 22px 18px;
+    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.2);
+    animation: popIn 0.14s ease-out;
+  }
+  .modal-title { margin: 0 0 8px; font-size: 15.5px; font-weight: 650; color: var(--da-text); }
+  .modal-desc { margin: 0 0 16px; font-size: 13px; color: var(--da-text-3); line-height: 1.6; }
+  .modal-input {
+    width: 100%;
+    height: 38px;
+    padding: 0 11px;
+    margin-bottom: 16px;
+    border: 1.5px solid var(--da-border-strong);
+    border-radius: 9px;
+    font: inherit;
+    font-size: 13.5px;
+    outline: none;
+  }
+  .modal-input:focus { border-color: var(--da-primary); box-shadow: 0 0 0 3px rgba(102, 84, 206, 0.12); }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+  /* ==================== TOAST ==================== */
+  .toast-host {
+    position: fixed;
+    top: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 400;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    pointer-events: none;
+  }
+  .toast-item {
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 15px;
+    border-radius: 10px;
+    background: #232635;
+    color: #fff;
+    font-size: 13px;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.22);
+    animation: toastIn 0.18s ease-out;
+  }
+  .toast-undo {
+    border: 0;
+    background: rgba(255, 255, 255, 0.15);
+    color: #fff;
+    padding: 2px 8px;
+    border-radius: 5px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .toast-undo:hover { background: rgba(255, 255, 255, 0.25); }
+  @keyframes toastIn {
+    from { opacity: 0; transform: translateY(-8px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Tooltip on hover for truncated session title */
+  .session-hover-tip {
+    position: fixed;
+    z-index: 180;
+    max-width: 280px;
+    padding: 8px 11px;
+    border-radius: 9px;
+    background: #232635;
+    color: #fff;
+    font-size: 12px;
+    line-height: 1.45;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.2);
+    pointer-events: none;
+    display: none;
+  }
+  .session-hover-tip.is-open { display: block; }
+  .session-hover-tip small { display: block; margin-top: 3px; color: #b4b9cc; font-size: 11px; }
+
+  @media (max-width: 960px) {
+    .query-cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+</style>
+</head>
+<body>
+
+<div id="appShell" class="app-shell is-landing">
+  <!-- ==================== LEFT PRIMARY SIDEBAR ==================== -->
+  <aside id="sidebar" class="shell-navigation">
+    <div class="app-rail">
+      <div class="rail-brand" onclick="openNewChat()" title="智能分析">
+        <svg width="24" height="28" viewBox="0 0 40 48" fill="none" aria-hidden="true">
+          <defs>
+            <linearGradient id="upper" x1="8" y1="4" x2="35" y2="25" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#8868FF"/><stop offset=".5" stop-color="#6447E8"/><stop offset="1" stop-color="#4534B8"/>
+            </linearGradient>
+            <linearGradient id="lower" x1="34" y1="24" x2="9" y2="44" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#4A3DC4"/><stop offset=".48" stop-color="#647DE8"/><stop offset="1" stop-color="#69C9EA"/>
+            </linearGradient>
+            <linearGradient id="fold" x1="3" y1="20" x2="16" y2="29" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#8868FF"/><stop offset="1" stop-color="#5841CE"/>
+            </linearGradient>
+          </defs>
+          <path d="M10 2.8a1.4 1.4 0 0 0-2 1.3v10.1c0 1 .6 1.9 1.5 2.3L29 25.2l7-4.3v-5.3a6 6 0 0 0-3.6-5.5L10 2.8Z" fill="url(#upper)"/>
+          <path d="m36 20.9-26.5 12A2.5 2.5 0 0 0 8 35.2v9a1.4 1.4 0 0 0 2 1.3l22.4-10A6 6 0 0 0 36 30V20.9Z" fill="url(#lower)"/>
+          <path d="m4.5 21.2 7.8-3.5 3.7 1.7v8.3c0 1-.6 1.9-1.5 2.3l-9.6 4.3A1.4 1.4 0 0 1 3 33v-9.5c0-1 .6-1.9 1.5-2.3Z" fill="url(#fold)"/>
+        </svg>
+        <span class="brand-wordmark">智能分析</span>
+      </div>
+
+      <nav class="rail-nav" aria-label="主导航">
+        <button id="btnNewChat" type="button" class="rail-nav-item rail-new-chat is-active" onclick="openNewChat()" title="新建对话">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+          <span>新建对话</span>
+        </button>
+        <button type="button" class="rail-nav-item" onclick="showToast('已进入「分析主题」（设计稿聚焦历史会话与收藏演示）')" title="分析主题">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+          <span>分析主题</span>
+        </button>
+        <button type="button" class="rail-nav-item" onclick="showToast('已进入「仪表盘」')" title="仪表盘">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></svg>
+          <span>仪表盘</span>
+        </button>
+        <button type="button" class="rail-nav-item" onclick="showToast('已进入「例行任务」')" title="例行任务">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></svg>
+          <span>例行任务</span>
+        </button>
+        <button type="button" class="rail-nav-item" onclick="showToast('已进入「更多」')" title="更多">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/><circle cx="5" cy="12" r="1.3" fill="currentColor"/></svg>
+          <span>更多</span>
+        </button>
+      </nav>
+
+      <!-- 去掉「历史会话」字样，直接用搜索框作为视觉分割 -->
+      <section class="rail-history" aria-label="历史会话列表">
+        <div class="rail-search-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="sidebarSearchInput" type="text" placeholder="搜索会话…" oninput="onSidebarSearch(this.value)" />
+          <button id="sidebarSearchClear" type="button" class="rail-search-clear" onclick="clearSidebarSearch()" title="清空">
+            <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+
+        <div id="sessionListScroll" class="rail-history-scroll"></div>
+      </section>
+
+      <div class="rail-footer">
+        <div class="rail-account" title="admin · 全局管理员">
+          <span class="rail-avatar">A</span>
+          <div class="rail-account-copy">
+            <span>admin</span>
+            <small>全局管理员</small>
+          </div>
+        </div>
+        <button id="btnCollapseRail" type="button" class="rail-collapse-btn" onclick="toggleManualCollapse()" title="收起/展开侧边栏">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ==================== DUAL-PANE BATCH MANAGEMENT DRAWER ==================== -->
+  <aside id="batchDrawer" class="batch-drawer" aria-label="批量管理会话">
+    <div class="batch-drawer-inner">
+      <div class="batch-header">
+        <div class="batch-header-title">
+          <span>批量管理会话</span>
+          <span id="batchTotalCount" class="batch-count-badge">0</span>
+        </div>
+        <button type="button" class="batch-close" onclick="closeBatchDrawer()" title="退出批量管理">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="batch-toolbar">
+        <div class="rail-search-box" style="margin-bottom:0">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+          <input id="batchSearchInput" type="text" placeholder="按会话标题筛选…" oninput="onBatchSearch(this.value)" />
+        </div>
+        <div class="batch-select-row">
+          <label class="batch-checkbox-label">
+            <input id="batchSelectAll" type="checkbox" onchange="toggleBatchSelectAll(this.checked)" />
+            <span>全选未置顶会话</span>
+          </label>
+          <span class="batch-pin-hint">防误删保护</span>
+        </div>
+      </div>
+
+      <div id="batchList" class="batch-list"></div>
+
+      <div class="batch-footer">
+        <span class="batch-selected-info">已选 <strong id="batchSelectedCount">0</strong> 项</span>
+        <div class="batch-footer-actions">
+          <button type="button" class="btn" onclick="closeBatchDrawer()">取消</button>
+          <button id="btnBatchDelete" type="button" class="btn btn-danger-solid" disabled onclick="confirmBatchDelete()">删除</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ==================== MAIN CONTENT ==================== -->
+  <main class="main-content">
+    <!-- Top Header -->
+    <header class="chat-header">
+      <div class="header-title-block">
+        <span class="header-eyebrow">对话</span>
+        <div id="headerTitleWrap" class="header-title-row">
+          <span id="headerTitle" class="header-title">新对话</span>
+        </div>
+      </div>
+      <div id="headerActions" class="header-actions"></div>
+    </header>
+
+    <!-- View 1: New Chat Landing -->
+    <div id="landingView" class="landing-scroll">
+      <div class="landing-wrap">
+        <div class="landing-greeting">
+          <div class="landing-brand-row">
+            <svg width="16" height="19" viewBox="0 0 40 48" fill="none" aria-hidden="true">
+              <path d="M10 2.8a1.4 1.4 0 0 0-2 1.3v10.1c0 1 .6 1.9 1.5 2.3L29 25.2l7-4.3v-5.3a6 6 0 0 0-3.6-5.5L10 2.8Z" fill="url(#upper)"/>
+              <path d="m36 20.9-26.5 12A2.5 2.5 0 0 0 8 35.2v9a1.4 1.4 0 0 0 2 1.3l22.4-10A6 6 0 0 0 36 30V20.9Z" fill="url(#lower)"/>
+              <path d="m4.5 21.2 7.8-3.5 3.7 1.7v8.3c0 1-.6 1.9-1.5 2.3l-9.6 4.3A1.4 1.4 0 0 1 3 33v-9.5c0-1 .6-1.9 1.5-2.3Z" fill="url(#fold)"/>
+            </svg>
+            <strong>智能分析</strong>
+            <span class="landing-brand-sep">|</span>
+            <span>你的大数据智囊团</span>
+          </div>
+          <h1>下午好, admin</h1>
+          <p id="landingTopicPrompt">今天想了解「总部常规分析」里的什么数据？</p>
+        </div>
+
+        <div class="composer-box">
+          <textarea id="landingInput" placeholder="输入查询、分析、预测数据问题…" oninput="syncComposerReady()"></textarea>
+          <div class="composer-footer">
+            <div class="composer-pills">
+              <button id="landingTopicPill" type="button" class="composer-pill is-topic" onclick="cycleLandingTopic()" title="点击切换演示分析主题">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+                <span id="landingTopicName">总部常规分析</span>
+                <span id="landingTopicTag" class="composer-pill-tag">口径</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <button type="button" class="composer-pill" onclick="this.classList.toggle('is-topic')">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                联网搜索
+              </button>
+              <button type="button" class="composer-pill">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18M18 17V9M13 17V5M8 17v-3"/></svg>
+                分析
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+            </div>
+            <button id="landingSendBtn" type="button" class="composer-send" onclick="submitLandingQuestion()" title="发送问题">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Dual-Tab: ★ 我的收藏 | 推荐问题 -->
+        <section class="landing-tabs-section" aria-label="快捷提问">
+          <div class="landing-tabs-head">
+            <div class="landing-tabs-left">
+              <div class="segmented-tabs" role="tablist">
+                <button id="tabFavorites" type="button" role="tab" class="seg-tab is-active" onclick="switchLandingTab('favorites')">
+                  <svg class="tab-star" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+                  <span>我的收藏</span>
+                  <span id="favCountBadge" class="tab-count">0</span>
+                </button>
+                <button id="tabRecommended" type="button" role="tab" class="seg-tab" onclick="switchLandingTab('recommended')">
+                  <span>推荐问题</span>
+                </button>
+              </div>
+              <span id="landingTabsHint" class="landing-tabs-sub">点击卡片自动选中对应分析主题并填入问题</span>
+            </div>
+            <button id="btnToggleFavExpand" type="button" class="landing-expand-btn" onclick="toggleFavExpand()" style="display:none"></button>
+          </div>
+
+          <div id="landingCardsContainer"></div>
+        </section>
+      </div>
+    </div>
+
+    <!-- View 2: Active Session Thread -->
+    <div id="chatView" class="chat-view" style="display:none">
+      <div id="chatMessages" class="chat-messages">
+        <div id="chatMessagesInner" class="chat-messages-inner"></div>
+      </div>
+      <div class="chat-bottom-composer">
+        <div class="composer-box">
+          <textarea id="chatInput" placeholder="继续追问，或切换下方分析主题提问…" rows="1" onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault(); sendFollowUp();}"></textarea>
+          <div class="composer-footer">
+            <div class="composer-pills">
+              <button type="button" class="composer-pill is-topic" onclick="cycleChatTopic()">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+                <span id="chatTopicName">总部常规分析</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
+              <button type="button" class="composer-pill">联网搜索</button>
+              <button type="button" class="composer-pill">分析</button>
+            </div>
+            <button type="button" class="composer-send is-ready" onclick="sendFollowUp()" title="发送">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Floating Session Context Menu (···) -->
+<div id="contextPopover" class="context-popover" role="menu"></div>
+
+<!-- Hover Tooltip for truncated sidebar titles -->
+<div id="hoverTip" class="session-hover-tip"></div>
+
+<!-- Reusable Modal (Delete / Edit Favorite Title / Scheduled Task preview) -->
+<div id="modalBackdrop" class="modal-backdrop" onclick="if(event.target===this) closeModal()">
+  <div class="modal-card">
+    <h3 id="modalTitle" class="modal-title"></h3>
+    <p id="modalDesc" class="modal-desc"></p>
+    <input id="modalInput" class="modal-input" type="text" style="display:none" />
+    <div id="modalActions" class="modal-actions"></div>
+  </div>
+</div>
+
+<!-- Toast Host -->
+<div id="toastHost" class="toast-host"></div>
+
+<script>
+  // ==================== MOCK STATE ====================
+  const TOPICS = [
+    { id: 'zb-routine', name: '总部常规分析', tag: '口径' },
+    { id: 'ecommerce', name: '电商场景', tag: '' },
+    { id: 'qa-caliber', name: 'QA-1202-口径问数', tag: '同事共享' },
+    { id: 'migu-video', name: '咪咕视频业务指标', tag: '口径' },
+  ];
+
+  const now = Date.now();
+  const DAY = 86400000;
+
+  let state = {
+    activeSessionId: null, // null = New Chat Landing
+    landingTab: 'favorites', // 'favorites' | 'recommended'
+    favExpanded: false,
+    sidebarCollapsedManual: false,
+    batchOpen: false,
+    batchSelected: new Set(),
+    sidebarQuery: '',
+    batchQuery: '',
+    renamingSessionId: null,
+    headerRenaming: false,
+    openMenuSessionId: null,
+    landingTopicIdx: 0,
+    chatTopicIdx: 0,
+
+    // Sessions (container level: pin / rename / delete / batch delete)
+    sessions: [
+      {
+        id: 's1',
+        title: '咪咕视频月度核心考核指标梳理',
+        pinned: true,
+        pinnedAt: now - 3600 * 1000,
+        updatedAt: now - 1800 * 1000,
+        turns: [
+          {
+            id: 't101',
+            question: '咪咕视频有哪些考核指标，各核心指标当前达成率是多少？',
+            topicId: 'migu-video',
+            topicName: '咪咕视频业务指标',
+            summary: '共检索到 4 项核心考核指标，其中「付费会员净增」达成率 104.2%（超额完成），「月活留存率」96.8% 接近达标。',
+            rows: [
+              ['付费会员净增', '128.4 万', '123.2 万', '104.2%'],
+              ['月活次月留存率', '42.6%', '44.0%', '96.8%'],
+              ['单用户月均收入 (ARPU)', '18.7 元', '18.0 元', '103.9%'],
+              ['权益包续费率', '61.3%', '60.0%', '102.2%'],
+            ],
+            vote: 'UP',
+          },
+          {
+            id: 't102',
+            question: '2025-01-01 至 2025-09-28 每天的订单数量及月度峰值对比',
+            topicId: 'ecommerce',
+            topicName: '电商场景',
+            summary: '已切换至「电商场景」分析主题完成统计：2025 年 1–9 月日均订单量 14,820 单，6 月 18 日达到年内峰值 41,260 单。',
+            rows: [
+              ['2025-06 (大促月)', '512,400', '17,080 / 天', '峰值 41,260'],
+              ['2025-08 (暑期档)', '468,910', '15,126 / 天', '峰值 24,810'],
+              ['2025-09 (常规月)', '431,200', '14,373 / 天', '峰值 19,540'],
+            ],
+            vote: null,
+          }
+        ]
+      },
+      {
+        id: 's2',
+        title: '标准会员的数据情况与渠道转化拆解',
+        pinned: false,
+        updatedAt: now - 2 * 3600 * 1000,
+        turns: [
+          {
+            id: 't201',
+            question: '标准会员的数据情况，按直充渠道与联名渠道分别统计近30天新增与续费率',
+            topicId: 'zb-routine',
+            topicName: '总部常规分析',
+            summary: '近 30 天标准会员累计新增 34.6 万，其中直充渠道占比 62.4%，续费率高于联名渠道 8.7 个百分点。',
+            rows: [
+              ['三方直充渠道', '21.6 万', '62.4%', '64.2%'],
+              ['运营商联名渠道', '13.0 万', '37.6%', '55.5%'],
+            ],
+            vote: null,
+          }
+        ]
+      },
+      {
+        id: 's3',
+        title: '2026年1月全国阅读订购人数同比趋势',
+        pinned: false,
+        updatedAt: now - 5 * 3600 * 1000,
+        turns: [
+          {
+            id: 't301',
+            question: '2026年1月全国阅读订购人数是多少？对比去年同期增长如何？',
+            topicId: 'qa-caliber',
+            topicName: 'QA-1202-口径问数',
+            summary: '2026 年 1 月全国阅读订购人数为 892,410 人，同比增长 +12.6%，华东大区贡献增量最大。',
+            rows: [
+              ['华东大区', '312,180', '+15.4%', '35.0%'],
+              ['华南大区', '218,900', '+11.2%', '24.5%'],
+              ['华北大区', '179,320', '+9.8%', '20.1%'],
+            ],
+            vote: null,
+          }
+        ]
+      },
+      {
+        id: 's4',
+        title: '2026年11月27日，杭州地区咪咕会员订购波动原因排查',
+        pinned: false,
+        updatedAt: now - 1 * DAY - 3600 * 1000,
+        turns: [
+          {
+            id: 't401',
+            question: '2026年11月27日，杭州地区咪咕视频会员日订购量环比变化及主要拉动活动',
+            topicId: 'zb-routine',
+            topicName: '总部常规分析',
+            summary: '11月27日杭州地区日订购量环比上涨 18.4%，主要由“感恩节限时权益包”拉动。',
+            rows: [
+              ['杭州主城区', '8,420', '+21.2%', '感恩节权益包'],
+              ['余杭/萧山片区', '4,190', '+13.1%', '常规自然流量'],
+            ],
+            vote: null,
+          }
+        ]
+      },
+      {
+        id: 's5',
+        title: '2026年11月27日，浙江全省分地市会员收入对比',
+        pinned: false,
+        updatedAt: now - 3 * DAY,
+        turns: [
+          {
+            id: 't501',
+            question: '2026年11月27日，浙江各地市标准会员收入排名 Top5',
+            topicId: 'zb-routine',
+            topicName: '总部常规分析',
+            summary: '浙江省内杭州、宁波、温州稳居前三，合计占全省会员收入的 58.1%。',
+            rows: [
+              ['杭州市', '142.8 万', '26.4%', '+14.2%'],
+              ['宁波市', '98.5 万', '18.2%', '+9.7%'],
+              ['温州市', '73.1 万', '13.5%', '+6.3%'],
+            ],
+            vote: null,
+          }
+        ]
+      },
+      {
+        id: 's6',
+        title: '咪咕音乐考核指标完成情况月度复盘',
+        pinned: false,
+        updatedAt: now - 4 * DAY,
+        turns: []
+      },
+      {
+        id: 's7',
+        title: '咪咕视频市场化付费用户留存漏斗分析',
+        pinned: false,
+        updatedAt: now - 6 * DAY,
+        turns: []
+      },
+      {
+        id: 's8',
+        title: '2026年第四季度截至已有渠道订单金额汇总',
+        pinned: false,
+        updatedAt: now - 11 * DAY,
+        turns: []
+      },
+      {
+        id: 's9',
+        title: '11月27日三方直充会员异常订单核查',
+        pinned: false,
+        updatedAt: now - 14 * DAY,
+        turns: []
+      },
+      {
+        id: 's10',
+        title: '11月27日咪咕视频会员里程碑达成统计',
+        pinned: false,
+        updatedAt: now - 18 * DAY,
+        turns: []
+      }
+    ],
+
+    // Saved Queries (turn level: independent of session lifecycle!)
+    favorites: [
+      {
+        id: 'fav-1',
+        turnId: 't101',
+        title: '咪咕视频核心考核指标达成率',
+        question: '咪咕视频有哪些考核指标，各核心指标当前达成率是多少？',
+        topicId: 'migu-video',
+        topicName: '咪咕视频业务指标',
+      },
+      {
+        id: 'fav-2',
+        turnId: null,
+        title: '标准会员直充 vs 联名渠道周报',
+        question: '标准会员的数据情况，按直充渠道与联名渠道分别统计近7天新增与续费率',
+        topicId: 'zb-routine',
+        topicName: '总部常规分析',
+      },
+      {
+        id: 'fav-3',
+        turnId: null,
+        title: '华东大区阅读订购月度监控',
+        question: '本月全国及华东大区阅读订购人数是多少？环比变化如何？',
+        topicId: 'qa-caliber',
+        topicName: 'QA-1202-口径问数',
+      },
+      {
+        id: 'fav-4',
+        turnId: null,
+        title: '电商场景近30天每日订单金额走势',
+        question: '统计近 30 天每天的订单数量与订单金额，并标出峰值日期',
+        topicId: 'ecommerce',
+        topicName: '电商场景',
+      },
+      {
+        id: 'fav-5',
+        turnId: null,
+        title: '浙江各地市会员收入 Top5 排名',
+        question: '查询昨日浙江各地市标准会员收入排名 Top5 及环比变化',
+        topicId: 'zb-routine',
+        topicName: '总部常规分析',
+      },
+    ],
+
+    recommended: [
+      {
+        question: '2025-01-01 至 2025-09-28 每天的订单数量',
+        topicId: 'ecommerce',
+        topicName: '电商场景',
+        shared: false,
+      },
+      {
+        question: '2026年1月全国阅读订购人数是多少？',
+        topicId: 'qa-caliber',
+        topicName: 'QA-1202-口径问数',
+        shared: true,
+      },
+      {
+        question: '2026-10-01 至 2026-10-02 每天的订单金额',
+        topicId: 'qa-caliber',
+        topicName: 'QA-1202-普通问数',
+        shared: true,
+      },
+    ],
+  };
+
+  // ==================== HELPERS ====================
+  function esc(str) {
+    return String(str ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+  }
+
+  function bucketOf(ms) {
+    const startToday = new Date(); startToday.setHours(0,0,0,0);
+    const t0 = startToday.getTime();
+    if (ms >= t0) return 'today';
+    if (ms >= t0 - DAY) return 'yesterday';
+    if (ms >= t0 - 7 * DAY) return 'week';
+    return 'earlier';
+  }
+  const BUCKET_LABEL = { today: '今天', yesterday: '昨天', week: '近 7 天', earlier: '更早' };
+
+  function formatExactTime(ms) {
+    const d = new Date(ms);
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getMonth()+1}月${d.getDate()}日 ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function getSession(id) { return state.sessions.find(s => s.id === id); }
+  function isTurnStarred(turnId) { return state.favorites.some(f => f.turnId === turnId); }
+
+  // ==================== RENDER SIDEBAR ====================
+  function renderSidebar() {
+    const sidebar = document.getElementById('sidebar');
+    const shouldCollapse = state.batchOpen || state.sidebarCollapsedManual;
+    sidebar.classList.toggle('is-collapsed', shouldCollapse);
+
+    document.getElementById('btnNewChat').classList.toggle('is-active', !state.activeSessionId);
+
+    const q = state.sidebarQuery.trim().toLowerCase();
+    document.getElementById('sidebarSearchClear').classList.toggle('is-visible', q.length > 0);
+
+    const filtered = state.sessions.filter(s => !q || s.title.toLowerCase().includes(q));
+    const pinned = filtered.filter(s => s.pinned).sort((a,b) => (b.pinnedAt || 0) - (a.pinnedAt || 0));
+    const normal = filtered.filter(s => !s.pinned).sort((a,b) => b.updatedAt - a.updatedAt);
+
+    const groups = { today: [], yesterday: [], week: [], earlier: [] };
+    normal.forEach(s => groups[bucketOf(s.updatedAt)].push(s));
+
+    let html = '';
+    if (filtered.length === 0) {
+      html = `<div class="rail-empty-tip">${q ? '没有找到匹配的会话' : '暂无历史会话'}</div>`;
+    } else {
+      if (pinned.length > 0) {
+        html += `<div class="rail-history-group">
+          <div class="rail-history-day is-pinned">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M16 3l5 5-2 2-2-1-4 4v5l-2 2-3.5-3.5L3 21l4.5-4.5L4 13l2-2h5l4-4-1-2 2-2z"/></svg>
+            置顶
+          </div>
+          ${pinned.map(renderSessionRow).join('')}
+        </div>`;
+      }
+      ['today', 'yesterday', 'week', 'earlier'].forEach(k => {
+        if (!groups[k].length) return;
+        html += `<div class="rail-history-group">
+          <div class="rail-history-day">${BUCKET_LABEL[k]}</div>
+          ${groups[k].map(renderSessionRow).join('')}
+        </div>`;
+      });
+    }
+
+    document.getElementById('sessionListScroll').innerHTML = html;
+
+    if (state.renamingSessionId) {
+      const inp = document.getElementById('inlineRenameInput');
+      if (inp) { inp.focus(); inp.select(); }
+    }
+  }
+
+  function renderSessionRow(s) {
+    const isActive = state.activeSessionId === s.id;
+    const isMenu = state.openMenuSessionId === s.id;
+    const isRenaming = state.renamingSessionId === s.id;
+
+    if (isRenaming) {
+      return `<div class="rail-session is-active">
+        <input id="inlineRenameInput" class="rail-rename-input" value="${esc(s.title)}"
+          onkeydown="onInlineRenameKey(event, '${s.id}')"
+          onblur="commitInlineRename('${s.id}', this.value)" />
+      </div>`;
+    }
+
+    return `<div class="rail-session${isActive ? ' is-active' : ''}${isMenu ? ' is-menu-open' : ''}"
+      onmouseenter="scheduleHoverTip(event, '${s.id}')" onmouseleave="hideHoverTip()">
+      <button type="button" class="rail-session-open" onclick="openSession('${s.id}')" ondblclick="startInlineRename('${s.id}')">
+        ${s.pinned ? `<svg class="rail-pin-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M16 3l5 5-2 2-2-1-4 4v5l-2 2-3.5-3.5L3 21l4.5-4.5L4 13l2-2h5l4-4-1-2 2-2z"/></svg>` : ''}
+        <span class="rail-session-title">${esc(s.title)}</span>
+      </button>
+      <button type="button" class="rail-session-more" title="更多操作" onclick="openSessionMenu(event, '${s.id}')">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+      </button>
+    </div>`;
+  }
+
+  // ==================== HOVER TOOLTIP ====================
+  let tipTimer = null;
+  function scheduleHoverTip(ev, id) {
+    clearTimeout(tipTimer);
+    if (state.openMenuSessionId) return;
+    const target = ev.currentTarget;
+    tipTimer = setTimeout(() => {
+      const s = getSession(id);
+      if (!s) return;
+      const rect = target.getBoundingClientRect();
+      const tip = document.getElementById('hoverTip');
+      tip.innerHTML = `${esc(s.title)}<small>更新于 ${formatExactTime(s.updatedAt)}${s.pinned ? ' · 已置顶（免过期清理）' : ''}</small>`;
+      tip.style.left = `${rect.right + 10}px`;
+      tip.style.top = `${Math.max(12, rect.top - 4)}px`;
+      tip.classList.add('is-open');
+    }, 420);
+  }
+  function hideHoverTip() {
+    clearTimeout(tipTimer);
+    document.getElementById('hoverTip').classList.remove('is-open');
+  }
+
+  // ==================== SESSION ··· CONTEXT MENU ====================
+  function openSessionMenu(ev, id) {
+    ev.stopPropagation();
+    hideHoverTip();
+    const pop = document.getElementById('contextPopover');
+    if (state.openMenuSessionId === id && pop.classList.contains('is-open')) {
+      closeSessionMenu();
+      return;
+    }
+    const s = getSession(id);
+    if (!s) return;
+    state.openMenuSessionId = id;
+    renderSidebar();
+
+    pop.innerHTML = `
+      <button type="button" class="popover-item" onclick="togglePinSession('${id}')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+        <span>${s.pinned ? '取消置顶' : '置顶会话'}</span>
+      </button>
+      <button type="button" class="popover-item" onclick="startInlineRename('${id}')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        <span>重命名</span>
+      </button>
+      <button type="button" class="popover-item" onclick="openBatchDrawer('${id}')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="6" height="6" rx="1"/><path d="m4.5 8 1.2 1.2L8 6.8"/><path d="M13 6h8M13 12h8M13 18h8"/><rect x="3" y="13" width="6" height="6" rx="1"/></svg>
+        <span>批量管理</span>
+      </button>
+      <div class="popover-sep"></div>
+      <button type="button" class="popover-item is-danger" onclick="confirmDeleteSession('${id}')">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+        <span>删除</span>
+      </button>
+    `;
+
+    const rect = ev.currentTarget.getBoundingClientRect();
+    pop.classList.add('is-open');
+    const popH = pop.offsetHeight || 195;
+    const top = (rect.bottom + popH + 10 > window.innerHeight) ? (rect.top - popH - 4) : (rect.bottom + 4);
+    pop.style.left = `${Math.min(rect.right - 20, window.innerWidth - 180)}px`;
+    pop.style.top = `${Math.max(8, top)}px`;
+  }
+
+  function closeSessionMenu() {
+    if (!state.openMenuSessionId) return;
+    state.openMenuSessionId = null;
+    document.getElementById('contextPopover').classList.remove('is-open');
+    renderSidebar();
+  }
+
+  document.addEventListener('click', (e) => {
+    const pop = document.getElementById('contextPopover');
+    if (pop.classList.contains('is-open') && !pop.contains(e.target)) closeSessionMenu();
+  });
+
+  // ==================== PIN / RENAME / DELETE / EXPORT ====================
+  function togglePinSession(id) {
+    closeSessionMenu();
+    const s = getSession(id);
+    if (!s) return;
+    s.pinned = !s.pinned;
+    s.pinnedAt = s.pinned ? Date.now() : null;
+    renderAll();
+    showToast(s.pinned ? '已置顶至顶部，且不受 90 天自动清理影响' : '已取消置顶');
+  }
+
+  function startInlineRename(id) {
+    closeSessionMenu();
+    state.renamingSessionId = id;
+    renderSidebar();
+  }
+
+  function onInlineRenameKey(ev, id) {
+    if (ev.key === 'Enter') { ev.preventDefault(); commitInlineRename(id, ev.target.value); }
+    if (ev.key === 'Escape') { state.renamingSessionId = null; renderSidebar(); }
+  }
+
+  function commitInlineRename(id, val) {
+    if (state.renamingSessionId !== id) return;
+    const next = val.trim();
+    const s = getSession(id);
+    state.renamingSessionId = null;
+    if (s && next && next !== s.title) {
+      s.title = next;
+      showToast('会话已重命名');
+    }
+    renderAll();
+  }
+
+  function confirmDeleteSession(id) {
+    closeSessionMenu();
+    const s = getSession(id);
+    if (!s) return;
+    openModal({
+      title: '删除该会话？',
+      desc: `将永久删除会话「${s.title}」及其历史记录。你已收藏在「我的收藏」中的常用查询不受影响。`,
+      actions: [
+        { label: '取消', cls: 'btn', onClick: closeModal },
+        {
+          label: '确认删除',
+          cls: 'btn btn-danger-solid',
+          onClick: () => {
+            state.sessions = state.sessions.filter(x => x.id !== id);
+            if (state.activeSessionId === id) state.activeSessionId = null;
+            closeModal();
+            renderAll();
+            showToast('会话已删除');
+          }
+        }
+      ]
+    });
+  }
+
+  // ==================== DUAL-PANE BATCH MANAGEMENT DRAWER ====================
+  function openBatchDrawer(triggerSessionId) {
+    closeSessionMenu();
+    state.batchOpen = true;
+    state.batchQuery = '';
+    state.batchSelected = new Set();
+    // Pre-select triggering session if it's not pinned (optional ergonomic touch)
+    const trigger = triggerSessionId ? getSession(triggerSessionId) : null;
+    if (trigger && !trigger.pinned) state.batchSelected.add(trigger.id);
+    document.getElementById('batchSearchInput').value = '';
+    renderAll();
+  }
+
+  function closeBatchDrawer() {
+    state.batchOpen = false;
+    state.batchSelected.clear();
+    renderAll();
+  }
+
+  function onBatchSearch(val) {
+    state.batchQuery = val;
+    renderBatchDrawer();
+  }
+
+  function renderBatchDrawer() {
+    const drawer = document.getElementById('batchDrawer');
+    drawer.classList.toggle('is-open', state.batchOpen);
+    if (!state.batchOpen) return;
+
+    const q = state.batchQuery.trim().toLowerCase();
+    const filtered = state.sessions.filter(s => !q || s.title.toLowerCase().includes(q));
+    document.getElementById('batchTotalCount').textContent = filtered.length;
+
+    const nonPinned = filtered.filter(s => !s.pinned);
+    const allChecked = nonPinned.length > 0 && nonPinned.every(s => state.batchSelected.has(s.id));
+    const someChecked = nonPinned.some(s => state.batchSelected.has(s.id));
+    const selectAllEl = document.getElementById('batchSelectAll');
+    selectAllEl.checked = allChecked;
+    selectAllEl.indeterminate = someChecked && !allChecked;
+
+    const pinned = filtered.filter(s => s.pinned);
+    const normal = filtered.filter(s => !s.pinned).sort((a,b) => b.updatedAt - a.updatedAt);
+    const groups = { today: [], yesterday: [], week: [], earlier: [] };
+    normal.forEach(s => groups[bucketOf(s.updatedAt)].push(s));
+
+    let html = '';
+    if (pinned.length) {
+      html += `<div class="batch-group-label">置顶</div>` + pinned.map(renderBatchRow).join('');
+    }
+    ['today', 'yesterday', 'week', 'earlier'].forEach(k => {
+      if (!groups[k].length) return;
+      html += `<div class="batch-group-label">${BUCKET_LABEL[k]}</div>` + groups[k].map(renderBatchRow).join('');
+    });
+    if (!filtered.length) {
+      html = `<div class="rail-empty-tip">没有匹配的会话标题</div>`;
+    }
+    document.getElementById('batchList').innerHTML = html;
+
+    const count = state.batchSelected.size;
+    document.getElementById('batchSelectedCount').textContent = count;
+    document.getElementById('btnBatchDelete').disabled = count === 0;
+  }
+
+  function renderBatchRow(s) {
+    const checked = state.batchSelected.has(s.id);
+    return `<label class="batch-row${checked ? ' is-checked' : ''}">
+      <input type="checkbox" ${checked ? 'checked' : ''} onchange="toggleBatchItem('${s.id}', this.checked)" />
+      <span class="batch-row-title" title="${esc(s.title)}">${esc(s.title)}</span>
+      ${s.pinned ? '<span class="batch-row-pin">置顶</span>' : ''}
+    </label>`;
+  }
+
+  function toggleBatchItem(id, checked) {
+    if (checked) state.batchSelected.add(id); else state.batchSelected.delete(id);
+    renderBatchDrawer();
+  }
+
+  function toggleBatchSelectAll(checked) {
+    const q = state.batchQuery.trim().toLowerCase();
+    const targets = state.sessions.filter(s => !s.pinned && (!q || s.title.toLowerCase().includes(q)));
+    if (checked) targets.forEach(s => state.batchSelected.add(s.id));
+    else targets.forEach(s => state.batchSelected.delete(s.id));
+    renderBatchDrawer();
+  }
+
+  function confirmBatchDelete() {
+    const count = state.batchSelected.size;
+    if (!count) return;
+    const pinnedCount = state.sessions.filter(s => s.pinned && state.batchSelected.has(s.id)).length;
+    openModal({
+      title: `批量删除 ${count} 个会话？`,
+      desc: `删除后不可恢复${pinnedCount ? `（其中包含 ${pinnedCount} 个置顶会话）` : ''}。你已收藏的常用查询卡片会继续保留。`,
+      actions: [
+        { label: '取消', cls: 'btn', onClick: closeModal },
+        {
+          label: `删除 ${count} 项`,
+          cls: 'btn btn-danger-solid',
+          onClick: () => {
+            state.sessions = state.sessions.filter(s => !state.batchSelected.has(s.id));
+            if (state.activeSessionId && state.batchSelected.has(state.activeSessionId)) {
+              state.activeSessionId = null;
+            }
+            state.batchSelected.clear();
+            closeModal();
+            if (state.sessions.length === 0) state.batchOpen = false;
+            renderAll();
+            showToast(`已删除 ${count} 个会话`);
+          }
+        }
+      ]
+    });
+  }
+
+  // ==================== NAVIGATION & HEADER ====================
+  function openNewChat() {
+    state.activeSessionId = null;
+    state.headerRenaming = false;
+    if (state.favorites.length === 0) state.landingTab = 'recommended';
+    renderAll();
+  }
+
+  function openSession(id) {
+    state.activeSessionId = id;
+    state.headerRenaming = false;
+    const s = getSession(id);
+    if (s && s.turns.length) {
+      const lastTopicId = s.turns[s.turns.length - 1].topicId;
+      const idx = TOPICS.findIndex(t => t.id === lastTopicId);
+      if (idx >= 0) state.chatTopicIdx = idx;
+    }
+    renderAll();
+  }
+
+  function toggleManualCollapse() {
+    if (state.batchOpen) { closeBatchDrawer(); return; }
+    state.sidebarCollapsedManual = !state.sidebarCollapsedManual;
+    renderSidebar();
+  }
+
+  function renderHeader() {
+    const wrap = document.getElementById('headerTitleWrap');
+    const actions = document.getElementById('headerActions');
+    const s = state.activeSessionId ? getSession(state.activeSessionId) : null;
+
+    if (!s) {
+      wrap.innerHTML = `<span class="header-title">新对话</span>`;
+      actions.innerHTML = '';
+      return;
+    }
+
+    if (state.headerRenaming) {
+      wrap.innerHTML = `<input id="headerRenameInput" class="header-rename-input" value="${esc(s.title)}"
+        onkeydown="if(event.key==='Enter'){commitHeaderRename(this.value);} if(event.key==='Escape'){state.headerRenaming=false; renderHeader();}"
+        onblur="commitHeaderRename(this.value)" />`;
+      setTimeout(() => { const el = document.getElementById('headerRenameInput'); if (el) { el.focus(); el.select(); } }, 0);
+    } else {
+      wrap.innerHTML = `<span class="header-title is-editable" title="点击重命名会话" onclick="state.headerRenaming=true; renderHeader();">${esc(s.title)}</span>`;
+    }
+
+    actions.innerHTML = `
+      <button type="button" class="header-icon-btn${s.pinned ? ' is-active' : ''}" onclick="togglePinSession('${s.id}')" title="${s.pinned ? '取消置顶' : '置顶此会话'}">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="${s.pinned ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.9"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+        <span>${s.pinned ? '已置顶' : '置顶'}</span>
+      </button>
+      <button type="button" class="header-icon-btn" onclick="openSessionMenu(event, '${s.id}')" title="更多操作">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/></svg>
+      </button>
+    `;
+  }
+
+  function commitHeaderRename(val) {
+    const s = getSession(state.activeSessionId);
+    state.headerRenaming = false;
+    const next = val.trim();
+    if (s && next && next !== s.title) {
+      s.title = next;
+      showToast('会话标题已更新');
+    }
+    renderAll();
+  }
+
+  // ==================== LANDING VIEW (★ 我的收藏 | 推荐问题) ====================
+  function renderLanding() {
+    const isLanding = !state.activeSessionId;
+    document.getElementById('appShell').classList.toggle('is-landing', isLanding);
+    document.getElementById('landingView').style.display = isLanding ? 'flex' : 'none';
+    document.getElementById('chatView').style.display = isLanding ? 'none' : 'flex';
+    if (!isLanding) return;
+
+    const topic = TOPICS[state.landingTopicIdx];
+    document.getElementById('landingTopicName').textContent = topic.name;
+    document.getElementById('landingTopicTag').textContent = topic.tag || '主题';
+    document.getElementById('landingTopicTag').style.display = topic.tag ? 'inline' : 'none';
+    document.getElementById('landingTopicPrompt').textContent = `今天想了解「${topic.name}」里的什么数据？`;
+
+    document.getElementById('favCountBadge').textContent = state.favorites.length;
+    document.getElementById('tabFavorites').classList.toggle('is-active', state.landingTab === 'favorites');
+    document.getElementById('tabRecommended').classList.toggle('is-active', state.landingTab === 'recommended');
+
+    const expandBtn = document.getElementById('btnToggleFavExpand');
+    const container = document.getElementById('landingCardsContainer');
+
+    if (state.landingTab === 'favorites') {
+      document.getElementById('landingTabsHint').textContent = '你在历史对话中点亮 ★ 收藏的常用查询，点击即选中主题并填入';
+      if (state.favorites.length === 0) {
+        expandBtn.style.display = 'none';
+        container.innerHTML = `<div class="fav-empty-box">
+          <strong>还没有收藏的常用查询</strong>
+          <p>在任意对话回答下方点击 <strong>☆ 收藏</strong>，即可将满意的问数沉淀到这里，下次一键复用</p>
+          <button type="button" class="btn" onclick="switchLandingTab('recommended')">去看看推荐问题</button>
+        </div>`;
+        return;
+      }
+
+      const showExpand = state.favorites.length > 3;
+      expandBtn.style.display = showExpand ? 'inline-flex' : 'none';
+      if (showExpand) {
+        expandBtn.innerHTML = state.favExpanded
+          ? `收起 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m18 15-6-6-6 6"/></svg>`
+          : `展开全部 (${state.favorites.length}) <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m6 9 6 6 6-6"/></svg>`;
+      }
+
+      const list = state.favExpanded ? state.favorites : state.favorites.slice(0, 3);
+      container.innerHTML = `<div class="query-cards-grid">${list.map(f => `
+        <div class="query-card is-fav" onclick="fillFromFavorite('${f.id}')">
+          <div class="query-card-actions" onclick="event.stopPropagation()">
+            <button type="button" class="card-mini-btn" title="编辑名称" onclick="editFavoriteTitle('${f.id}')">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </button>
+            <button type="button" class="card-mini-btn is-star" title="取消收藏" onclick="removeFavorite('${f.id}')">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+            </button>
+          </div>
+          <div class="query-card-title" title="${esc(f.question)}">${esc(f.title)}</div>
+          <div class="query-card-bottom">
+            <div class="query-card-meta">
+              <span class="topic-chip" title="${esc(f.topicName)}">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+                <span class="topic-chip-text">${esc(f.topicName)}</span>
+              </span>
+            </div>
+            <div class="query-card-right">
+              <span class="query-card-cta">填入<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 18 6-6-6-6"/></svg></span>
+            </div>
+          </div>
+        </div>
+      `).join('')}</div>`;
+    } else {
+      expandBtn.style.display = 'none';
+      document.getElementById('landingTabsHint').textContent = '来自你能使用的分析主题，点一下即选中分析主题并填入问题';
+      container.innerHTML = `<div class="query-cards-grid">${state.recommended.map((r, idx) => `
+        <div class="query-card" onclick="fillFromRecommended(${idx})">
+          <div class="query-card-title" title="${esc(r.question)}">${esc(r.question)}</div>
+          <div class="query-card-bottom">
+            <div class="query-card-meta">
+              <span class="topic-chip" title="${esc(r.topicName)}">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+                <span class="topic-chip-text">${esc(r.topicName)}</span>
+              </span>
+              ${r.shared ? '<span class="shared-badge">同事共享</span>' : ''}
+            </div>
+            <div class="query-card-right">
+              <span class="query-card-cta">填入<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m9 18 6-6-6-6"/></svg></span>
+            </div>
+          </div>
+        </div>
+      `).join('')}</div>`;
+    }
+  }
+
+  function switchLandingTab(tab) {
+    state.landingTab = tab;
+    renderLanding();
+  }
+
+  function toggleFavExpand() {
+    state.favExpanded = !state.favExpanded;
+    renderLanding();
+  }
+
+  function cycleLandingTopic() {
+    state.landingTopicIdx = (state.landingTopicIdx + 1) % TOPICS.length;
+    renderLanding();
+  }
+
+  function fillFromFavorite(favId) {
+    const f = state.favorites.find(x => x.id === favId);
+    if (f) fillFromCard(f.topicId, f.topicName, f.question);
+  }
+
+  function fillFromRecommended(idx) {
+    const r = state.recommended[idx];
+    if (r) fillFromCard(r.topicId, r.topicName, r.question);
+  }
+
+  function fillFromCard(topicId, topicName, question) {
+    const idx = TOPICS.findIndex(t => t.id === topicId);
+    if (idx >= 0) state.landingTopicIdx = idx;
+    const ta = document.getElementById('landingInput');
+    ta.value = question;
+    renderLanding();
+    syncComposerReady();
+    ta.focus();
+    showToast(`已选中「${topicName}」并填入问题，可直接微调日期后发送`);
+  }
+
+  function syncComposerReady() {
+    const hasText = document.getElementById('landingInput').value.trim().length > 0;
+    document.getElementById('landingSendBtn').classList.toggle('is-ready', hasText);
+  }
+
+  function submitLandingQuestion() {
+    const ta = document.getElementById('landingInput');
+    const text = ta.value.trim();
+    if (!text) return;
+    const topic = TOPICS[state.landingTopicIdx];
+    const newId = 's-' + Date.now();
+    const newTurnId = 't-' + Date.now();
+    state.sessions.unshift({
+      id: newId,
+      title: text.length > 26 ? text.slice(0, 26) + '…' : text,
+      pinned: false,
+      updatedAt: Date.now(),
+      turns: [{
+        id: newTurnId,
+        question: text,
+        topicId: topic.id,
+        topicName: topic.name,
+        summary: `已基于「${topic.name}」口径完成数据查询。你可以点击下方 ☆ 将此问题一键收藏至「我的收藏」。`,
+        rows: [
+          ['核心指标 A', '128,450', '+11.4%', '达成率 103%'],
+          ['核心指标 B', '64,210', '+7.8%', '达成率 98.5%'],
+        ],
+        vote: null,
+      }]
+    });
+    ta.value = '';
+    syncComposerReady();
+    openSession(newId);
+  }
+
+  function editFavoriteTitle(favId) {
+    const f = state.favorites.find(x => x.id === favId);
+    if (!f) return;
+    openModal({
+      title: '编辑收藏名称',
+      desc: `原问题：${f.question}`,
+      inputValue: f.title,
+      actions: [
+        { label: '取消', cls: 'btn', onClick: closeModal },
+        {
+          label: '保存',
+          cls: 'btn btn-primary',
+          onClick: () => {
+            const val = document.getElementById('modalInput').value.trim();
+            if (val) { f.title = val; renderLanding(); showToast('收藏名称已更新'); }
+            closeModal();
+          }
+        }
+      ]
+    });
+  }
+
+  function removeFavorite(favId) {
+    const idx = state.favorites.findIndex(x => x.id === favId);
+    if (idx < 0) return;
+    const [removed] = state.favorites.splice(idx, 1);
+    renderLanding();
+    showToast('已取消收藏', () => {
+      state.favorites.splice(idx, 0, removed);
+      renderLanding();
+    });
+  }
+
+  // ==================== CHAT THREAD VIEW (Multi-turn + Silent ☆->★ Star) ====================
+  function renderChat() {
+    if (!state.activeSessionId) return;
+    const s = getSession(state.activeSessionId);
+    if (!s) return;
+
+    document.getElementById('chatTopicName').textContent = TOPICS[state.chatTopicIdx].name;
+
+    const turns = s.turns.length ? s.turns : [{
+      id: 't-gen-' + s.id,
+      question: s.title,
+      topicId: 'zb-routine',
+      topicName: '总部常规分析',
+      summary: '已完成对应口径的数据汇总与趋势分析。如需长期复用此查询，可点击下方 ☆ 一键静默收藏。',
+      rows: [
+        ['指标项 1', '89,240', '+9.2%', '正常'],
+        ['指标项 2', '41,805', '+14.6%', '超预期'],
+      ],
+      vote: null,
+    }];
+    if (!s.turns.length) s.turns = turns;
+
+    document.getElementById('chatMessagesInner').innerHTML = turns.map((t, i) => {
+      const starred = isTurnStarred(t.id);
+      return `
+        <div class="user-turn">
+          <div class="user-bubble">${esc(t.question)}</div>
+          <div class="user-meta">
+            <span class="scope-pill">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+              ${esc(t.topicName)}
+            </span>
+            ${i > 0 && t.topicId !== turns[i-1].topicId ? '<span style="color:var(--da-primary);font-size:11px">• 本轮已切换分析主题</span>' : ''}
+          </div>
+        </div>
+        <div class="agent-turn">
+          <div class="agent-card">
+            <h4>分析结论</h4>
+            <p>${esc(t.summary)}</p>
+            <table class="mini-data-table">
+              <thead><tr><th>维度 / 指标</th><th class="num">数值</th><th class="num">参考 / 同比</th><th class="num">状态 / 占比</th></tr></thead>
+              <tbody>
+                ${t.rows.map(r => `<tr><td>${esc(r[0])}</td><td class="num">${esc(r[1])}</td><td class="num">${esc(r[2])}</td><td class="num">${esc(r[3])}</td></tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+          <div class="answer-toolbar" role="group" aria-label="回答操作">
+            <button type="button" class="answer-btn" title="复制回答" onclick="showToast('已复制回答内容')">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            </button>
+            <span class="toolbar-divider"></span>
+            <button type="button" class="answer-btn${t.vote === 'UP' ? ' is-voted' : ''}" title="回答正确" onclick="voteTurn('${s.id}', '${t.id}', 'UP')">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg>
+            </button>
+            <button type="button" class="answer-btn${t.vote === 'DOWN' ? ' is-voted' : ''}" title="回答不正确" onclick="voteTurn('${s.id}', '${t.id}', 'DOWN')">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M17 14V2"/><path d="M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z"/></svg>
+            </button>
+            <button id="starBtn-${t.id}" type="button" class="answer-btn${starred ? ' is-starred' : ''}" title="${starred ? '取消收藏' : '收藏为常用查询'}" onclick="toggleStarTurn('${s.id}', '${t.id}')">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="${starred ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.85"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+            </button>
+            <span class="answer-help-link">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
+              评价说明
+            </span>
+            <span class="answer-star-hint${starred ? ' is-visible' : ''}">★ 已收藏至「新建对话 → 我的收藏」</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  function voteTurn(sessionId, turnId, vote) {
+    const s = getSession(sessionId);
+    const t = s?.turns.find(x => x.id === turnId);
+    if (!t) return;
+    t.vote = t.vote === vote ? null : vote;
+    renderChat();
+    if (t.vote === 'UP') showToast('已确认回答正确，将保留为模型问数参考样例');
+  }
+
+  function toggleStarTurn(sessionId, turnId) {
+    const s = getSession(sessionId);
+    const t = s?.turns.find(x => x.id === turnId);
+    if (!t) return;
+    const existingIdx = state.favorites.findIndex(f => f.turnId === turnId);
+    if (existingIdx >= 0) {
+      state.favorites.splice(existingIdx, 1);
+      renderChat();
+      showToast('已取消收藏');
+    } else {
+      state.favorites.unshift({
+        id: 'fav-' + Date.now(),
+        turnId: t.id,
+        title: t.question, // 默认用原问题作标题，支持之后在卡片上改名
+        question: t.question,
+        topicId: t.topicId,
+        topicName: t.topicName,
+      });
+      state.landingTab = 'favorites';
+      renderChat();
+      const btn = document.getElementById('starBtn-' + turnId);
+      if (btn) { btn.classList.add('star-pop'); setTimeout(() => btn.classList.remove('star-pop'), 320); }
+      showToast('已收藏为常用查询，可在「新建对话 → 我的收藏」一键复用');
+    }
+  }
+
+  function cycleChatTopic() {
+    state.chatTopicIdx = (state.chatTopicIdx + 1) % TOPICS.length;
+    document.getElementById('chatTopicName').textContent = TOPICS[state.chatTopicIdx].name;
+  }
+
+  function sendFollowUp() {
+    const ta = document.getElementById('chatInput');
+    const text = ta.value.trim();
+    if (!text || !state.activeSessionId) return;
+    const s = getSession(state.activeSessionId);
+    const topic = TOPICS[state.chatTopicIdx];
+    s.turns.push({
+      id: 't-' + Date.now(),
+      question: text,
+      topicId: topic.id,
+      topicName: topic.name,
+      summary: `已基于「${topic.name}」分析主题完成本轮追问查询。点击下方 ☆ 可单独收藏这一轮问答。`,
+      rows: [
+        ['本期数值', '52,840', '+8.9%', '达标'],
+        ['上期对比', '48,520', '+4.1%', '基线'],
+      ],
+      vote: null,
+    });
+    s.updatedAt = Date.now();
+    ta.value = '';
+    renderAll();
+    const sc = document.getElementById('chatMessages');
+    sc.scrollTop = sc.scrollHeight;
+  }
+
+  // ==================== SEARCH / MODAL / TOAST ====================
+  function onSidebarSearch(val) {
+    state.sidebarQuery = val;
+    renderSidebar();
+  }
+  function clearSidebarSearch() {
+    state.sidebarQuery = '';
+    document.getElementById('sidebarSearchInput').value = '';
+    renderSidebar();
+  }
+
+  function openModal({ title, desc, inputValue, actions }) {
+    document.getElementById('modalTitle').textContent = title;
+    document.getElementById('modalDesc').textContent = desc || '';
+    const inp = document.getElementById('modalInput');
+    if (inputValue !== undefined) {
+      inp.style.display = 'block';
+      inp.value = inputValue;
+      setTimeout(() => { inp.focus(); inp.select(); }, 20);
+    } else {
+      inp.style.display = 'none';
+    }
+    const actEl = document.getElementById('modalActions');
+    actEl.innerHTML = '';
+    actions.forEach(a => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = a.cls;
+      b.textContent = a.label;
+      b.onclick = a.onClick;
+      actEl.appendChild(b);
+    });
+    document.getElementById('modalBackdrop').classList.add('is-open');
+  }
+  function closeModal() {
+    document.getElementById('modalBackdrop').classList.remove('is-open');
+  }
+
+  function showToast(msg, onUndo) {
+    const host = document.getElementById('toastHost');
+    const el = document.createElement('div');
+    el.className = 'toast-item';
+    el.innerHTML = `<span>${esc(msg)}</span>`;
+    if (onUndo) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-undo';
+      btn.textContent = '撤销';
+      btn.onclick = () => { onUndo(); el.remove(); };
+      el.appendChild(btn);
+    }
+    host.appendChild(el);
+    setTimeout(() => { if (el.isConnected) el.remove(); }, 3200);
+  }
+
+  function renderAll() {
+    renderSidebar();
+    renderBatchDrawer();
+    renderHeader();
+    renderLanding();
+    renderChat();
+  }
+
+  renderAll();
+</script>
+</body>
+</html>

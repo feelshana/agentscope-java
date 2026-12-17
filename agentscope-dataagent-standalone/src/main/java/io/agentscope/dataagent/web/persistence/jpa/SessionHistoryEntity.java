@@ -18,10 +18,13 @@ package io.agentscope.dataagent.web.persistence.jpa;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
+import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 
 @Entity
-@Table(name = "session_history")
+@Table(
+        name = "session_history",
+        indexes = @Index(name = "ix_session_history_pinned", columnList = "pinned,pinned_at_ms"))
 public class SessionHistoryEntity {
     @Id
     @Column(name = "session_key", length = 255)
@@ -32,6 +35,26 @@ public class SessionHistoryEntity {
 
     @Column(length = 160)
     public String title;
+
+    @Column(name = "custom_title", length = 160)
+    public String customTitle;
+
+    @Column(name = "title_source", length = 16)
+    public String titleSource;
+
+    @Column(name = "pinned")
+    public Boolean pinned;
+
+    @Column(name = "pinned_at_ms")
+    public Long pinnedAtMs;
+
+    public boolean isPinned() {
+        return Boolean.TRUE.equals(pinned);
+    }
+
+    public String effectiveTitle() {
+        return customTitle == null || customTitle.isBlank() ? title : customTitle;
+    }
 
     @Column(length = 500)
     public String preview;

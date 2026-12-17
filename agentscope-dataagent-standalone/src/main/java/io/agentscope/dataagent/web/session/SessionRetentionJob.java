@@ -106,7 +106,7 @@ public class SessionRetentionJob {
                 }
                 try {
                     long sessionBytes = usageBytes(candidate);
-                    deletion.delete(entry.get());
+                    deletion.deleteExpired(entry.get(), cutoff);
                     bytes += sessionBytes;
                     deleted++;
                 } catch (SessionDeletionService.SessionBusyException e) {

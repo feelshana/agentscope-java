@@ -30,6 +30,8 @@ import io.agentscope.dataagent.web.persistence.jpa.SessionRegistryEntity;
 import io.agentscope.dataagent.web.session.SessionDeletionService;
 import io.agentscope.dataagent.web.session.SessionHistoryService;
 import io.agentscope.dataagent.web.session.SessionReadStateStore;
+import io.agentscope.dataagent.web.share.AgentAccessGuard;
+import io.agentscope.dataagent.web.share.AgentAclService.Tier;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -46,6 +48,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -84,6 +87,8 @@ public class SessionController {
     private final ArtifactStore artifacts;
     private final SessionDeletionService deletion;
 
+    private final AgentAccessGuard guard;
+
     public SessionController(
             DataAgentBootstrap builderBootstrap,
             SessionReadStateStore readStateStore,
@@ -91,7 +96,9 @@ public class SessionController {
             SessionHistoryService history,
             SessionHistoryRepository historyRepository,
             ArtifactStore artifacts,
-            SessionDeletionService deletion) {
+            SessionDeletionService deletion,
+            AgentAccessGuard guard) {
+        this.guard = guard;
         this.bootstrap = builderBootstrap;
         this.sessionAgentManager = builderBootstrap.gateway().sessionAgentManager();
         this.readStateStore = readStateStore;
@@ -102,7 +109,11 @@ public class SessionController {
         this.deletion = deletion;
     }
 
-    public record InboxPage(List<InboxEntry> items, String nextCursor, boolean hasMore) {}
+    public record InboxPage(
+            List<InboxEntry> items,
+            List<InboxEntry> pinnedItems,
+            String nextCursor,
+            boolean hasMore) {}
 
     @GetMapping("/inbox-page")
     public Mono<InboxPage> inbox(
@@ -110,6 +121,7 @@ public class SessionController {
             @RequestParam(defaultValue = "20") int limit,
             @RequestParam(defaultValue = "false") boolean unreadOnly,
             @RequestParam(required = false) String cursor,
+            @RequestParam(defaultValue = "") String q,
             Authentication auth) {
         String userId = (String) auth.getPrincipal();
         return Mono.fromCallable(
@@ -132,36 +144,33 @@ public class SessionController {
                                 }
                             }
                             String gatewayId = catalogService.peekGatewayAgentId(userId, agentId);
+                            String search = q.strip().toLowerCase(java.util.Locale.ROOT);
+                            List<InboxEntry> pinned =
+                                    cursor == null || cursor.isBlank()
+                                            ? historyRepository
+                                                    .pinnedInbox(
+                                                            userId,
+                                                            gatewayId,
+                                                            unreadOnly,
+                                                            search,
+                                                            PageRequest.of(0, 10))
+                                                    .stream()
+                                                    .map(SessionController::toInbox)
+                                                    .toList()
+                                            : null;
                             var rows =
                                     historyRepository.inbox(
                                             userId,
                                             gatewayId,
                                             unreadOnly,
+                                            search,
                                             before,
                                             beforeKey,
                                             PageRequest.of(0, take + 1));
                             boolean more = rows.size() > take;
                             List<InboxEntry> items = new ArrayList<>();
                             for (var row : rows.subList(0, Math.min(take, rows.size()))) {
-                                var entry = (SessionRegistryEntity) row[0];
-                                var h = (SessionHistoryEntity) row[1];
-                                var read = (SessionReadStateEntity) row[2];
-                                long activity =
-                                        h != null ? h.activityMs : entry.getLastActivityMs();
-                                items.add(
-                                        new InboxEntry(
-                                                entry.getSessionKey(),
-                                                entry.getSessionId(),
-                                                entry.getAgentId(),
-                                                extractConversationId(entry.getGateKey()),
-                                                h != null ? h.title : null,
-                                                entry.getLabel(),
-                                                activity,
-                                                h != null ? h.preview : null,
-                                                activity
-                                                        > (read != null
-                                                                ? read.getLastReadAtMs()
-                                                                : 0)));
+                                items.add(toInbox(row));
                             }
                             String next = null;
                             if (more && !items.isEmpty()) {
@@ -175,7 +184,7 @@ public class SessionController {
                                                                         + last.sessionKey())
                                                                 .getBytes(StandardCharsets.UTF_8));
                             }
-                            return new InboxPage(items, next, more);
+                            return new InboxPage(items, pinned, next, more);
                         })
                 .subscribeOn(Schedulers.boundedElastic());
     }
@@ -187,7 +196,143 @@ public class SessionController {
             @RequestParam(defaultValue = "20") int limit,
             @RequestParam(defaultValue = "false") boolean unreadOnly,
             Authentication auth) {
-        return inbox(agentId, limit, unreadOnly, null, auth).map(InboxPage::items);
+        return inbox(agentId, limit, unreadOnly, null, "", auth)
+                .map(
+                        page ->
+                                java.util.stream.Stream.concat(
+                                                page.pinnedItems().stream(), page.items().stream())
+                                        .limit(Math.max(1, Math.min(limit, 100)))
+                                        .toList());
+    }
+
+    private static InboxEntry toInbox(Object[] row) {
+        var entry = (SessionRegistryEntity) row[0];
+        var h = (SessionHistoryEntity) row[1];
+        var r = (SessionReadStateEntity) row[2];
+        long activity = h == null ? entry.getLastActivityMs() : h.activityMs;
+        return new InboxEntry(
+                entry.getSessionKey(),
+                entry.getSessionId(),
+                entry.getAgentId(),
+                extractConversationId(entry.getGateKey()),
+                h == null ? null : h.effectiveTitle(),
+                entry.getLabel(),
+                activity,
+                h == null ? null : h.preview,
+                activity > (r == null ? 0 : r.getLastReadAtMs()),
+                h != null && h.isPinned(),
+                h == null ? null : h.pinnedAtMs,
+                h != null && h.customTitle != null);
+    }
+
+    public record UpdateSessionRequest(String title, Boolean pinned) {}
+
+    public record BatchDeleteRequest(List<String> keys) {}
+
+    public record BatchDeleteFailure(String key, String reason) {}
+
+    public record BatchDeleteResult(List<String> deleted, List<BatchDeleteFailure> failed) {}
+
+    @PatchMapping("/{key}")
+    public Mono<InboxEntry> update(
+            @PathVariable String agentId,
+            @PathVariable String key,
+            @RequestBody UpdateSessionRequest req,
+            Authentication auth) {
+        String owner = (String) auth.getPrincipal();
+        return Mono.fromCallable(
+                        () -> {
+                            guard.require(owner, agentId, Tier.RUN);
+                            var entry = requireMain(agentId, key, owner);
+                            var h =
+                                    history.updateMetadata(
+                                            entry,
+                                            catalogService.peekGatewayAgentId(owner, agentId),
+                                            req.title(),
+                                            req.pinned());
+                            return new InboxEntry(
+                                    entry.sessionKey(),
+                                    entry.sessionId(),
+                                    entry.agentId(),
+                                    extractConversationId(entry.gateKey()),
+                                    h.effectiveTitle(),
+                                    entry.label(),
+                                    h.activityMs,
+                                    h.preview,
+                                    false,
+                                    h.isPinned(),
+                                    h.pinnedAtMs,
+                                    h.customTitle != null);
+                        })
+                .subscribeOn(Schedulers.boundedElastic());
+    }
+
+    SessionEntry requireMain(String agent, String key, String owner) {
+        if (key == null || key.isBlank())
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "缺少来源会话");
+        var entry = requireOwnedSession(agent, key, owner);
+        if (entry.kind() != SessionKind.MAIN)
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return entry;
+    }
+
+    @PostMapping("/batch-delete")
+    public Mono<BatchDeleteResult> batchDelete(
+            @PathVariable String agentId,
+            @RequestBody BatchDeleteRequest req,
+            Authentication auth) {
+        String owner = (String) auth.getPrincipal();
+        return Mono.fromCallable(
+                        () -> {
+                            var keys =
+                                    req.keys() == null
+                                            ? List.<String>of()
+                                            : req.keys().stream().distinct().toList();
+                            if (keys.isEmpty()
+                                    || keys.size() > 100
+                                    || keys.stream().anyMatch(k -> k == null || k.isBlank()))
+                                throw new ResponseStatusException(
+                                        HttpStatus.BAD_REQUEST, "每次请选择 1 至 100 个会话");
+                            guard.require(owner, agentId, Tier.RUN);
+                            String gatewayId = catalogService.peekGatewayAgentId(owner, agentId);
+                            var deleted = new ArrayList<String>();
+                            var failed = new ArrayList<BatchDeleteFailure>();
+                            java.util.Map<String, SessionEntry> byConversation = null;
+                            for (String key : keys) {
+                                try {
+                                    var entry = sessionAgentManager.getSession(key).orElse(null);
+                                    if (entry == null) {
+                                        if (byConversation == null) {
+                                            byConversation = new java.util.HashMap<>();
+                                            for (var e : sessionAgentManager.allSessions()) {
+                                                if (e.kind() == SessionKind.MAIN
+                                                        && owner.equals(e.userId())
+                                                        && sessionMatchesAgent(e, gatewayId))
+                                                    byConversation.put(
+                                                            extractConversationId(e.gateKey()), e);
+                                            }
+                                        }
+                                        entry = byConversation.get(key);
+                                    }
+                                    if (entry == null
+                                            || entry.kind() != SessionKind.MAIN
+                                            || !owner.equals(entry.userId())
+                                            || !sessionMatchesAgent(entry, gatewayId)) {
+                                        failed.add(new BatchDeleteFailure(key, "会话不存在或无权删除"));
+                                        continue;
+                                    }
+                                    deletion.delete(entry);
+                                    deleted.add(key);
+                                } catch (SessionDeletionService.SessionBusyException busy) {
+                                    failed.add(new BatchDeleteFailure(key, "会话正在回答中，请先停止后再删除"));
+                                } catch (Exception error) {
+                                    log.warn("Batch session deletion failed for {}", key, error);
+                                    failed.add(new BatchDeleteFailure(key, "删除失败，请重试"));
+                                }
+                            }
+                            return new BatchDeleteResult(deleted, failed);
+                        })
+                .subscribeOn(Schedulers.boundedElastic());
     }
 
     @GetMapping("/{key}/messages")
@@ -418,7 +563,10 @@ public class SessionController {
             String label,
             long lastActivityMs,
             String lastMessage,
-            boolean unread) {}
+            boolean unread,
+            boolean pinned,
+            Long pinnedAtMs,
+            boolean customTitled) {}
 
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ResetResult(String sessionKey, boolean reset) {}

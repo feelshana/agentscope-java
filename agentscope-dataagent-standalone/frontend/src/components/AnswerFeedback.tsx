@@ -36,11 +36,13 @@ function FeedbackHelp({ analysis }: { analysis: boolean }) {
   </div>;
 }
 
-export default function AnswerFeedback({ agentId, session, answerId, text, analysis = false, copyAction }: {
+export default function AnswerFeedback({ readFeedback, agentId, session, answerId, text, analysis = false, starAction, copyAction }: {
+  readFeedback: (id: string) => Promise<AnswerFeedbackResult>;
   agentId: string; session: string; answerId?: string; text: string;
   /** spec102: analysis answers record feedback only; their queries never become examples. */
   analysis?: boolean;
   copyAction?: ReactNode;
+  starAction?: (id: string) => ReactNode;
 }) {
   const [resolved, setResolved] = useState<string | null>(answerId ?? null);
   const [feedback, setFeedback] = useState<AnswerFeedbackResult | null>(null);
@@ -50,19 +52,24 @@ export default function AnswerFeedback({ agentId, session, answerId, text, analy
   const [failedVote, setFailedVote] = useState<'UP' | 'DOWN' | null>(null);
   useEffect(() => {
     let active = true;
-    setBusy(true); setError(null); setFailedVote(null);
+    setResolved(answerId ?? null); setFeedback(null); setBusy(true); setError(null); setFailedVote(null);
     void (async () => {
       try {
-        const id = answerId ?? [...(await messagePage(agentId, session)).items].reverse()
-          .find(t => t.role.toUpperCase() === 'ASSISTANT' && t.content === text)?.id;
+        let id = answerId;
+        if (!id) {
+          const matches = (await messagePage(agentId, session)).items
+            .filter(t => t.role.toUpperCase() === 'ASSISTANT' && t.content === text);
+          if (matches.length === 1) id = matches[0].id;
+        }
         if (!id) throw new Error('答案历史尚未就绪，请重试');
-        const value = await answerFeedback(agentId, session, id);
+        if (!active) return;
+        const value = await readFeedback(id);
         if (active) { setResolved(id); setFeedback(value); }
       } catch (e) { if (active) setError(e instanceof Error ? e.message : '无法读取反馈'); }
       finally { if (active) setBusy(false); }
     })();
     return () => { active = false; };
-  }, [agentId, session, answerId, text, retry]);
+  }, [agentId, session, answerId, text, retry, readFeedback]);
   async function submit(vote: 'UP' | 'DOWN') {
     if (!resolved || busy) return;
     setBusy(true); setError(null); setFailedVote(null);
@@ -83,6 +90,7 @@ export default function AnswerFeedback({ agentId, session, answerId, text, analy
           data-tooltip={feedback?.vote === 'DOWN' ? '已反馈不正确' : '回答不正确'}
           onClick={() => void submit('DOWN')}><Icon name="thumbsDown" /></button>
       </div>
+      {resolved && starAction?.(resolved)}
       <FeedbackHelp analysis={analysis} />
     </div>
     <p className={`answer-feedback-note${feedback?.memoryStatus === 'FAILED' ? ' is-warning' : ''}`} role="status" aria-live="polite">
