@@ -410,12 +410,17 @@ class RowQueryTest {
     }
 
     @Test
-    void aChoiceByMeaningIsPutToTheUserFirst() {
+    void aNameChosenByMeaningIsUsedAndSaid() {
         for (String q : List.of("省专会员有多少", "省测会员有多少")) {
             String word = q.substring(0, 2);
-            assertThat(choose(q, "value:eq:" + word + "=省侧渠道").refusal())
-                    .contains("没有查数", "先问用户", "「" + word + "」", "省侧渠道");
+            var chosen = choose(q, "value:eq:" + word + "=省侧渠道");
+            assertThat(chosen.refusal()).isNull();
+            assertThat(String.join("", chosen.notes()))
+                    .contains("「" + word + "」按清单名称「省侧渠道」取数", word + "按省侧渠道统计");
         }
+        // A name the list does not have is still refused, whatever the model meant.
+        assertThat(choose("海外会员有多少", "value:eq:海外=海外会员").refusal()).contains(RowChoices.ABSENT);
+        // Several names for one word: the model is not sure, so the user chooses.
         assertThat(choose("手机会员有多少", "value:eq:手机=小屏|大屏").refusal()).contains("中的哪一个");
         // The user has answered since, so the word is now in an earlier message.
         var confirmed =

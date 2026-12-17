@@ -364,6 +364,19 @@ public final class RowQuery {
             }
         }
         List<String> notes = new ArrayList<>();
+        choices.mapped()
+                .forEach(
+                        (word, name) ->
+                                notes.add(
+                                        "「"
+                                                + word
+                                                + "」按清单名称「"
+                                                + name
+                                                + "」取数，这是你按意思做的对应，字面上并不相同：回答开头写明“"
+                                                + word
+                                                + "按"
+                                                + name
+                                                + "统计”，让用户能马上看出是否对上。"));
         if (asked.question() != null) {
             String refusal =
                     uncovered(

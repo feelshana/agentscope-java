@@ -10,8 +10,9 @@ import java.util.Set;
  * spec165: what the model chose from the listed wordings and names, one filter per word of the
  * user. What the text itself settles is settled by the platform whichever way the model wrote it:
  * a configured wording, a name, a table's own subject word. Only a word the text does not settle
- * takes the model's choice, and one made by meaning alone is put to the user before any number is
- * read.
+ * takes the model's choice: a listed name it chose by meaning (意甲 for 意大利甲级联赛) is used, and
+ * the answer has to say which name stood for the user's word. Only a choice the model left open,
+ * several names for one word, is put to the user.
  */
 final class RowChoices {
     static final String TERM = "term";
@@ -24,6 +25,7 @@ final class RowChoices {
     private final List<Choice> choices = new ArrayList<>();
     private final List<String> words = new ArrayList<>();
     private final Map<String, List<NameCatalog.Pin>> meanings = new LinkedHashMap<>();
+    private final Map<String, String> mapped = new LinkedHashMap<>();
 
     /** Takes a choice filter; false when the filter is something else. */
     boolean accept(String filter) {
@@ -52,6 +54,11 @@ final class RowChoices {
 
     Map<String, List<NameCatalog.Pin>> meanings() {
         return meanings;
+    }
+
+    /** The user's words the model read as a listed name the text does not settle, to that name. */
+    Map<String, String> mapped() {
+        return mapped;
     }
 
     static final String ABSENT = "本表的业务叫法和维度值里都没有";
@@ -123,16 +130,22 @@ final class RowChoices {
                 pins = List.of(new NameCatalog.Pin(null, name));
             }
             boolean confirmed = asked.question() != null && !asked.now(c.word());
-            if (!confirmed && !writes(c.word(), chosen, vocabulary, names))
-                return ask(c.word(), List.of(chosen));
+            if (!confirmed && !writes(c.word(), chosen, vocabulary, names)) {
+                // Another table's own wording means that table's thing: not read as a name here.
+                if (vocabulary.read(c.word()).tokens().stream()
+                        .anyMatch(t -> t.role() == QuestionWords.Role.ELSEWHERE))
+                    return ask(c.word(), List.of(chosen));
+                mapped.put(c.word(), chosen);
+            }
             add(c.word(), pins);
         }
         if (missing.isEmpty()) return null;
         return ABSENT
                 + "「"
                 + String.join("」「", missing)
-                + "」，平台不给数。如果它指的是清单里的某个名称，写成 value:eq:原词=清单名称"
-                + " 再查；确实没有对应的，如实告诉用户没有按这个说法统计的数据，列出清单里意思可能接近的名称让他选，不要换成相近的词查，也不要改查别的表凑数。";
+                + "」，平台不给数。清单里有和它意思相同的名称（全称与简称、错字、别的说法）时，直接写成"
+                + " value:eq:原词=清单名称 再查，不必先问用户，回答写明对应关系。只是相关、同类或它所属的大类不算意思相同："
+                + "这时如实告诉用户没有按这个说法统计的数据，可以列出相关名称供他选，不要用它们查数，也不要改查别的表凑数。";
     }
 
     private void add(String word, List<NameCatalog.Pin> pins) {
@@ -184,7 +197,7 @@ final class RowChoices {
                 + word
                 + "」和「"
                 + String.join("」「", names)
-                + "」只是意思接近，可能不是一回事。请先问用户“您说的“"
+                + "」不能确定是同一个。请先问用户“您说的“"
                 + word
                 + "”是指"
                 + String.join("、", names)
