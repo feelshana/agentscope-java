@@ -210,6 +210,12 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
                     (searchHint == null ? "" : searchHint + "\n\n")
                             + "# 相似的已确认问答（平台按本轮问题召回，只作选表和写法参考，数字以本轮查询为准）\n"
                             + recalled.text();
+        // spec171 P3: steps of an opened playbook not yet recorded stay in front of the model.
+        String steps =
+                scoped == null || scoped.client() == null
+                        ? null
+                        : scoped.client().playbookReminder();
+        if (steps != null) searchHint = (searchHint == null ? "" : searchHint + "\n\n") + steps;
         if (searchHint != null) {
             messages = new java.util.ArrayList<>(messages);
             messages.add(Msg.builder().role(MsgRole.SYSTEM).textContent(searchHint).build());

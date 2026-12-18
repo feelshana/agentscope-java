@@ -1347,3 +1347,10 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 - 新增 `ResultTables`（每轮 q/c 结果表）、`ComputeEngine`（内嵌 DuckDB 1.1.3，MIT；关外部访问与扩展、单线程、256MB、10 秒、1 万行）、`ComputeTool`（schema、回执 `[COMPUTE_RECEIPT]`、提醒）；`WrenScopedMcpClient` 分层模式登记查询结果并提供 `compute`。
 - 模型文本由 `run_python` 改指 `compute`：`CaliberContext` 规则 5、`CaliberQueryGate` 口径结果说明、`CaliberCompiler` 生成规则、`DataAgentConfig` 归因下钻。
 - 验证：ComputeToolTest 等相关类通过；单元通道 1420 项，失败均为本机回环连接或偶发（单独重跑通过）；真实模型 6 题 6/6，每题都用 compute（环比、占比、峰值、排名、跨表、贡献）。
+- P2 后 79 题全量对比（`logs/eval/p2-full.json`）：72→75，被拒查询 19→6，无出处数字 1（8.5143 万户写成约 85,143，换算非编造），中位 13.7 秒；4 题用到 compute。
+
+## 2026-12-18 spec171 P3：分析思路
+- 后端：`Playbooks`（解析）、`PlaybookCheck`（事实核对）、`PlaybookRun`（open_playbook/playbook_step 与末尾提醒）、`PlaybookController`、写入门禁、建模提示；`RowQuery` 拆不开时列出可拆维度。
+- 前端：聊天页 `PlaybookChecklist`（回答前列步骤并打勾）、业务规则页“分析思路”核对、工具中文名。
+- 真实流程：建模对话按用户原话写入思路 → 发布 v20 → 问数。验收题 4 步全记录，E2 由错变对；第 4 步首次因对象统计表日期列写错被拒，核对里补写日期列后通过。
+- 验证：相关后端 191 项（2 个回环环境错误）、前端 playbook-steps 与 tsc、浏览器两处页面。

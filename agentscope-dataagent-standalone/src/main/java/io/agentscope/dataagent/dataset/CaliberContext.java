@@ -104,6 +104,7 @@ public final class CaliberContext {
         if (assessed) out.append(CaliberCompiler.assessmentRules().replaceFirst("\n## ", "\n# "));
         String human = humanRules(published);
         if (!human.isEmpty()) out.append("\n# 人写的业务规则\n\n").append(human);
+        out.append(Playbooks.catalog(Playbooks.read(published)));
         return out.toString();
     }
 
@@ -115,7 +116,10 @@ public final class CaliberContext {
         try (Stream<Path> files = Files.list(dir)) {
             for (Path f : files.sorted().toList()) {
                 String name = f.getFileName().toString();
-                if (!name.endsWith(".md") || name.equals("calibers.md")) continue;
+                // spec171 P3: playbooks are listed by title and opened on demand.
+                if (!name.endsWith(".md")
+                        || name.equals("calibers.md")
+                        || Playbooks.FILE.endsWith("/" + name)) continue;
                 String text = Files.readString(f).strip();
                 if (meaningful(text)) out.append(text).append("\n\n");
             }

@@ -66,7 +66,9 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                     "list_knowledge",
                     io.agentscope.dataagent.dataset.CaliberContext.OPEN_TABLE,
                     io.agentscope.dataagent.dataset.CaliberContext.FIND_NAMES,
-                    ComputeTool.NAME);
+                    ComputeTool.NAME,
+                    PlaybookRun.OPEN,
+                    PlaybookRun.STEP);
 
     /**
      * spec168 (ADR0171): the official tools a caliber knowledge base offers the model. Table
@@ -80,7 +82,9 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
             Set.of(
                     io.agentscope.dataagent.dataset.CaliberContext.OPEN_TABLE,
                     io.agentscope.dataagent.dataset.CaliberContext.FIND_NAMES,
-                    ComputeTool.NAME);
+                    ComputeTool.NAME,
+                    PlaybookRun.OPEN,
+                    PlaybookRun.STEP);
 
     private final RuntimeContext context;
     private final String groupId;
@@ -376,6 +380,27 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
         return new ResultTables.Parsed(columns, rows);
     }
 
+    /** spec171 P3: the checklist of the playbooks opened this turn. */
+    private final PlaybookRun playbooks = new PlaybookRun();
+
+    /** Steps of opened playbooks still unrecorded, for the tail of the next model call. */
+    public String playbookReminder() {
+        return playbooks.reminder();
+    }
+
+    private McpSchema.CallToolResult playbook(String tool, Map<String, Object> arguments) {
+        if (!layered()) throw new DatasetException("当前知识库不提供 " + tool, 400);
+        Map<String, Object> args = arguments == null ? Map.of() : arguments;
+        String text =
+                PlaybookRun.OPEN.equals(tool)
+                        ? playbooks.open(projects.publishedRoot(groupId), args)
+                        : playbooks.step(args, results);
+        return McpSchema.CallToolResult.builder()
+                .content(List.of(new McpSchema.TextContent(text)))
+                .isError(false)
+                .build();
+    }
+
     private McpSchema.CallToolResult local(String tool, Map<String, Object> arguments) {
         if (!layered()) throw new DatasetException("当前知识库不提供 " + tool, 400);
         java.nio.file.Path root = projects.publishedRoot(groupId);
@@ -439,6 +464,13 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                             if (layered) {
                                 tools.replaceAll(WrenScopedMcpClient::withPlan);
                                 tools.addAll(localTools());
+                                // spec171 P3: playbook tools only where playbooks exist.
+                                if (!io.agentscope.dataagent.dataset.Playbooks.read(
+                                                projects.publishedRoot(groupId))
+                                        .isEmpty()) {
+                                    tools.add(PlaybookRun.openSchema());
+                                    tools.add(PlaybookRun.stepSchema());
+                                }
                             }
                             // Discovery is re-authorized; cached definitions are not an
                             // authorization decision.
@@ -468,6 +500,8 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                             if (!READ_TOOLS.contains(tool))
                                 throw new DatasetException("问数仅开放只读官方工具；样例写入需要最终答案点赞", 403);
                             if (ComputeTool.NAME.equals(tool)) return compute(arguments);
+                            if (PlaybookRun.OPEN.equals(tool) || PlaybookRun.STEP.equals(tool))
+                                return playbook(tool, arguments);
                             if (LOCAL_TOOLS.contains(tool)) return local(tool, arguments);
                             // spec102: an analysis turn queries only after the user confirmed
                             // the parameter card.

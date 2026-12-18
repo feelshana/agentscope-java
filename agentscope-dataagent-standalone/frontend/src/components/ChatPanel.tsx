@@ -51,6 +51,8 @@ import { listGroupPage, listGroupCards, DatasetGroup, GroupPage, type KnowledgeM
 import { listOntologies, OntologyEntry } from '../api/ontologies';
 import { getQueryPreparation, preparationPhase } from '../api/modelingWorkflow';
 import { citedWebSources, explicitlyRequestsWebSearch } from '../utils/webSearch';
+import PlaybookChecklist from './PlaybookChecklist';
+import { playbookChecklists } from '../utils/playbookSteps';
 
 type Role = 'user' | 'assistant' | 'system';
 
@@ -1547,6 +1549,10 @@ export default function ChatPanel({
                     {trace}
                   </TaskTrace>
                   <div className="da-answer">
+                    {/* spec171 P3: an analysis playbook's steps lead the answer, ticked as they are recorded. */}
+                    {playbookChecklists(m.tools).map(checklist => (
+                      <PlaybookChecklist key={`playbook-${checklist.title}`} checklist={checklist} finished={!m.pending} />
+                    ))}
                     {answerText
                       ? <CitedAnswer
                           tools={m.tools}

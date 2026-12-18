@@ -475,6 +475,20 @@ public final class RowQuery {
                                                         !catalog.split(pins, defaults, List.of(c))
                                                                 .isEmpty())
                                         .toList();
+                // spec171 P3: the facts of what this object can be split by, so a step of an
+                // analysis tries another dimension instead of giving up.
+                List<String> others =
+                        able.isEmpty()
+                                ? dimensions.stream()
+                                        .map(CaliberRows.Dimension::column)
+                                        .filter(c -> !grouped.contains(c))
+                                        .filter(
+                                                c ->
+                                                        catalog.split(pins, defaults, List.of(c))
+                                                                        .size()
+                                                                > 1)
+                                        .toList()
+                                : List.of();
                 return refuse(
                         args,
                         "表里没有把「"
@@ -484,9 +498,13 @@ public final class RowQuery {
                                 + "按"
                                 + labels(dimensions, grouped)
                                 + "拆开的数据。"
-                                + (able.isEmpty()
-                                        ? "去掉分组可以查总数。"
-                                        : "每次只按一个维度时，可以按" + labels(dimensions, able) + "拆开。")
+                                + (!able.isEmpty()
+                                        ? "每次只按一个维度时，可以按" + labels(dimensions, able) + "拆开。"
+                                        : others.isEmpty()
+                                                ? "这个对象在本表里不能按任何维度拆开，去掉分组可以查总数。"
+                                                : "它在本表里能按"
+                                                        + labels(dimensions, others)
+                                                        + "拆开；去掉分组可以查总数。")
                                 + "用户没要求拆开时不要分组。");
             }
             main = query(args, plain, periods, catalog, dimensions, split);

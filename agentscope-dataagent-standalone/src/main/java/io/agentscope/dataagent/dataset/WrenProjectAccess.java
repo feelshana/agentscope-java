@@ -342,6 +342,11 @@ public final class WrenProjectAccess {
             boolean knowledge =
                     lowerPath.startsWith("knowledge/")
                             && !lowerPath.startsWith("knowledge/questions/");
+            // spec171 P3: playbooks are the user's own analysis flows, written only from their
+            // words in a chat or answer turn.
+            if (lowerPath.equals(Playbooks.FILE) && !project.chatTurn())
+                throw new DatasetException(
+                        "分析思路只按用户在建模对话或答复中的原话写入 knowledge/rules/playbooks.md，本轮不能写。", 403);
             if (project.caliberKb() && lowerPath.equals("relationships.yml"))
                 throw new DatasetException("口径问数知识库各表按口径指标独立问数，不写表间关系。", 403);
             if (project.caliberKb()

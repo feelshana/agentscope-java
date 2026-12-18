@@ -2187,3 +2187,16 @@ button:focus-visible {
   font-style: italic;
 }
 
+/* spec171 P3: analysis playbook checklist */
+.da-playbook { border: 1px solid var(--da-border); border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; }
+.da-playbook-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; }
+.da-playbook-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.da-playbook-step { display: grid; grid-template-columns: 18px 1fr; gap: 6px; align-items: start; }
+.da-playbook-mark { font-weight: 600; text-align: center; }
+.da-playbook-step.is-done .da-playbook-mark { color: var(--da-success, #2e7d32); }
+.da-playbook-step.is-skipped .da-playbook-mark { color: var(--da-text-muted, #888); }
+.da-playbook-step.is-missed .da-playbook-mark, .da-playbook-missed { color: var(--da-danger, #c62828); }
+.da-playbook-refs { margin-left: 4px; }
+.pb-check-table { width: 100%; border-collapse: collapse; }
+.pb-check-table th, .pb-check-table td { border-bottom: 1px solid var(--da-border); padding: 6px 8px; text-align: left; vertical-align: top; }
+.pb-warn { color: var(--da-danger, #c62828); }

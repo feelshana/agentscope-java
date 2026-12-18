@@ -212,7 +212,9 @@ class RowQueryTest {
         assertThat(ask("大屏会员按渠道类型看", args(List.of("said:in:大屏"), List.of("channel_dim"))).refusal())
                 .isNull();
         assertThat(ask("黄金会员按渠道看", args(List.of("said:in:黄金会员"), List.of("channel_dim"))).refusal())
-                .contains("没有把「黄金会员」按渠道拆开的数据");
+                .contains("没有把「黄金会员」按渠道拆开的数据", "去掉分组可以查总数")
+                // spec171 P3: the refusal says what the object can be split by instead.
+                .containsAnyOf("它在本表里能按", "不能按任何维度拆开");
         assertThat(
                         ask(
                                         "大屏会员有多少",

@@ -79,6 +79,11 @@ const TC_TOOL_LABELS: Record<string, string> = {
   suggest_dashboard: '生成仪表盘创建卡片',
   suggest_modeling_update: '生成口径维护引导',
   check_query_dimension: '核查范围取值',
+  open_table: '读取表说明',
+  find_names: '查找名称',
+  compute: '计算',
+  open_playbook: '打开分析思路',
+  playbook_step: '记录分析步骤',
 };
 
 const TC_TOOL_ICONS: Record<string, IconName> = {
@@ -104,6 +109,11 @@ const TC_TOOL_ICONS: Record<string, IconName> = {
   propose_analysis: 'chart',
   suggest_dashboard: 'chart',
   suggest_modeling_update: 'model',
+  open_table: 'file',
+  find_names: 'search',
+  compute: 'code',
+  open_playbook: 'list',
+  playbook_step: 'list',
 };
 
 function toolLabel(name: string): string {
