@@ -112,7 +112,7 @@ class RowQueryTest {
     @Test
     void theIndexSendsUnlistedWordsToTheQuery() throws Exception {
         assertThat(Files.readString(published.resolve("knowledge/rules/calibers.md")))
-                .contains("自主付费、端内", "用户的话对应到哪些数据", "由平台给出结论");
+                .contains("自主付费、端内", "见该表说明", "由平台给出结论");
     }
 
     @Test
@@ -449,10 +449,13 @@ class RowQueryTest {
 
     @Test
     void theListNamesEachWordingOnceWithoutItsPath() {
-        assertThat(CaliberRows.choices(published))
+        assertThat(CaliberContext.catalog(published))
                 .contains("## vip_metrics", "统计对象：会员、付费用户、会员数")
-                .contains("业务叫法（人配置的，优先）：黄金会员｜自主付费（也叫 端内）")
-                .contains("省侧渠道｜公域渠道", "足球")
+                .contains("业务叫法：黄金会员｜自主付费（也叫端内）")
+                .doesNotContain("省侧渠道");
+        assertThat(CaliberContext.table(published, "vip_metrics"))
+                .contains("## 业务叫法（人配置的，优先）\n黄金会员｜自主付费（也叫端内）")
+                .contains("省侧渠道｜公域渠道", "足球", "value:eq:原词=名称")
                 .doesNotContain("全部｜", "全部会员", " > ");
     }
 

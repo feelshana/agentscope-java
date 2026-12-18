@@ -226,10 +226,6 @@ class WrenScopedMcpClientTest {
                 "filters", List.of("said:in:足球"));
     }
 
-    private static String text(McpSchema.CallToolResult result) {
-        return ((McpSchema.TextContent) result.content().get(0)).text();
-    }
-
     private WrenScopedMcpClient lookupClient(Path published, String question) throws Exception {
         grant("alice", "a");
         io.agentscope.dataagent.dataset.LookupFixture.publish(published);
@@ -430,6 +426,98 @@ class WrenScopedMcpClientTest {
                                         .block())
                 .isInstanceOf(DatasetException.class);
         verify(gateway, org.mockito.Mockito.times(1)).call(anyString(), anyString(), anyMap());
+    }
+
+    /**
+     * spec168 (ADR0171): a caliber knowledge base offers table cards and name search in place of
+     * the official reading tools; both answer from the published snapshot only for a user who
+     * may query it now, and never reach Wren.
+     */
+    @Test
+    void caliberKnowledgeBasesOfferTableCardsInsteadOfOfficialReadingTools(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path published) throws Exception {
+        io.agentscope.dataagent.dataset.DetailDeclarationTest.write(
+                published,
+                "models/active/metadata.yml",
+                io.agentscope.dataagent.dataset.DetailDeclarationTest.ACTIVE_MODEL);
+        io.agentscope.dataagent.dataset.DetailDeclarationTest.write(
+                published,
+                "calibers/active.yml",
+                io.agentscope.dataagent.dataset.DetailDeclarationTest.ACTIVE);
+        io.agentscope.dataagent.dataset.CaliberCompiler.sync(published);
+        when(projects.publishedRoot("a")).thenReturn(published);
+        var entity = new DatasetGroupEntity("a", "alice", "a", "");
+        entity.setMdlVersion(1);
+        entity.setKnowledgeMode(DatasetGroupEntity.MODE_CALIBER);
+        when(groups.queryGroups("alice", List.of("a"))).thenReturn(List.of(entity));
+        McpSchema.Tool cube = named("query_cube");
+        doReturn(List.of(sqlTool, cube, named("get_instructions"), named("recall_queries")))
+                .when(gateway)
+                .listTools("a");
+        var client = client("alice", "a").withLayeredContext(true);
+
+        assertThat(client.listTools().block().stream().map(McpSchema.Tool::name))
+                .containsExactlyInAnyOrder("run_sql", "query_cube", "open_table", "find_names");
+        String card =
+                text(client.callTool("open_table", Map.of("table", "active_metrics")).block());
+        assertThat(card).contains("# active_metrics", "咪咕视频APP");
+        assertThat(
+                        text(
+                                client.callTool(
+                                                "find_names",
+                                                Map.of(
+                                                        "table",
+                                                        "active_metrics",
+                                                        "words",
+                                                        List.of("视频APP")))
+                                        .block()))
+                .contains("「视频APP」：咪咕视频APP（口径）");
+        assertThatThrownBy(() -> client.callTool("open_table", Map.of("table", "orders")).block())
+                .hasMessageContaining("表目录里没有「orders」");
+        // Another user without QUERY sees nothing, not even the table card.
+        when(groups.queryGroups("bob", List.of("a"))).thenReturn(List.of());
+        assertThatThrownBy(
+                        () ->
+                                client("bob", "a")
+                                        .withLayeredContext(true)
+                                        .callTool("open_table", Map.of("table", "active_metrics"))
+                                        .block())
+                .isInstanceOf(DatasetException.class);
+        // Revoked while queued: refused on the next call.
+        when(groups.queryGroups("alice", List.of("a"))).thenReturn(List.of());
+        assertThatThrownBy(
+                        () ->
+                                client.callTool("open_table", Map.of("table", "active_metrics"))
+                                        .block())
+                .isInstanceOf(DatasetException.class);
+        verify(gateway, never()).call(anyString(), anyString(), anyMap());
+    }
+
+    /** spec168: an ordinary knowledge base keeps the official tools and has no table cards. */
+    @Test
+    void ordinaryKnowledgeBasesHaveNoTableCards() {
+        grant("alice", "a");
+        doReturn(List.of(sqlTool, named("get_instructions"))).when(gateway).listTools("a");
+        var client = client("alice", "a").withLayeredContext(true);
+        assertThat(client.listTools().block().stream().map(McpSchema.Tool::name))
+                .containsExactlyInAnyOrder("run_sql", "get_instructions");
+        assertThatThrownBy(() -> client.callTool("open_table", Map.of("table", "orders")).block())
+                .hasMessageContaining("当前知识库不提供 open_table");
+    }
+
+    private static McpSchema.Tool named(String name) {
+        return new McpSchema.Tool(
+                name,
+                null,
+                name,
+                new McpSchema.JsonSchema("object", Map.of(), List.of(), false, null, null),
+                null,
+                null,
+                null);
+    }
+
+    private static String text(McpSchema.CallToolResult result) {
+        return ((McpSchema.TextContent) result.content().get(0)).text();
     }
 
     @Test

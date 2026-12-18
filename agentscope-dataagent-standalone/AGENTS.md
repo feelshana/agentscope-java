@@ -7,7 +7,7 @@
 
 基于 AgentScope（HarnessAgent + ReActAgent）的多租户数据分析 Agent 平台，核心流程是**通过 Wren 语义建模 + 问数**（数据集组即 Wren project）：
 
-- 问数助手 `data-agent`：在授权的已发布工程上使用官方 Wren usage 技能；`WrenScopedToolkitMiddleware` 为每次调用注册受权限约束的官方 MCP 工具（`run_sql`、`recall_queries`、`get_instructions` 等，只读），配合 `render_chart` / `run_python`。
+- 问数助手 `data-agent`：在授权的已发布工程上使用官方 Wren usage 技能；`WrenScopedToolkitMiddleware` 为每次调用注册受权限约束的官方 MCP 工具（`run_sql`、`recall_queries`、`get_instructions` 等，只读），配合 `render_chart` / `run_python`；口径问数知识库改为分层上下文：系统提示只放规则与表目录，表说明与名称经平台工具 `open_table`、`find_names` 按需读取，召回由平台做（ADR0171）。
 - 建模助手 `modeling-agent`：通用 AgentScope Agent，使用同版本官方 Wren skills、原生文件工具和受权限约束的 `wren_cli`；工程 YAML 是唯一事实源，页面显式发布后才用于问数。
 - Wren-only：没有物理 SQL 直查回退；知识图谱链路已停用，不要向 KG 方向新增功能。
 

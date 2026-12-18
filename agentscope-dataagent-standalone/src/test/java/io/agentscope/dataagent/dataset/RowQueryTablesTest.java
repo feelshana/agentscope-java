@@ -168,16 +168,61 @@ class RowQueryTablesTest {
 
     @Test
     void everyTableIsDescribedForTheModelToChooseFrom() throws Exception {
-        assertThat(CaliberRows.choices(published))
+        assertThat(CaliberContext.catalog(published))
                 .contains("## active_metrics", "## play_m_metrics", "## member_metrics")
-                .contains("按月，period:eq:", "常见问法：会员活跃")
+                .contains("按月，period:eq:", "常见问法：会员活跃", "open_table")
                 // A table without lookup is there too, with its own way to be read.
                 .contains("## kpi_metrics（考核指标）\n- 查法：query_cube，按口径名查", "乙音乐大屏（电视）总播放时长");
-        // A knowledge base that has not switched lookup on keeps its prompt.
         for (String t : List.of("active", "play_d", "play_m", "best_m", "member"))
             Files.delete(published.resolve("calibers/" + t + ".yml"));
-        assertThat(CaliberRows.choices(published)).isEmpty();
+        assertThat(CaliberContext.catalog(published))
+                .contains("## kpi_metrics")
+                .doesNotContain("member_metrics", "业务叫法");
     }
+
+    /**
+     * spec168: the stable prompt stays small and the same for one published version, carries no
+     * SQL-era instructions, and a table card holds what the query needs without SQL expressions.
+     */
+    @Test
+    void theCatalogIsSmallStableAndCardsHoldTheDetails() {
+        String catalog = CaliberContext.catalog(published);
+        assertThat(catalog).isEqualTo(CaliberContext.catalog(published));
+        assertThat(catalog)
+                .doesNotContain(
+                        "dry_run",
+                        "describe_model",
+                        "check_query_dimension",
+                        "get_instructions",
+                        "wren://mdl",
+                        "当前时间",
+                        "用户的话对应到哪些数据");
+        int tables = CaliberCompiler.compiledLists(published).size();
+        assertThat(catalog.length()).isLessThan(CATALOG_FIXED + CATALOG_PER_TABLE * tables);
+
+        String card = CaliberContext.table(published, "member_metrics");
+        assertThat(card)
+                .contains("# member_metrics", "value:eq:原词=名称", "## 名称清单", "大屏")
+                .doesNotContain("CASE WHEN", "用户的话对应到哪些数据");
+        assertThat(card.length()).isLessThan(CARD_BUDGET);
+        // Any of the table's names reaches the same card; an unknown name reaches none.
+        assertThat(CaliberContext.table(published, "kpi")).contains("乙音乐大屏（电视）总播放时长");
+        assertThat(CaliberContext.table(published, "orders")).isNull();
+    }
+
+    /** spec168: name search gives literal neighbours only, and says so when there are none. */
+    @Test
+    void namesAreFoundByTheirWordingNotByMeaning() {
+        assertThat(CaliberContext.find(published, "active_metrics", List.of("12530", "乙音")))
+                .contains("「12530」：12530音乐台", "「乙音」：乙音乐");
+        assertThat(CaliberContext.find(published, "active_metrics", List.of("台球")))
+                .contains("「台球」：这张表里没有相近的名称");
+        assertThat(CaliberContext.find(published, "orders", List.of("x"))).isNull();
+    }
+
+    private static final int CATALOG_FIXED = 5_000;
+    private static final int CATALOG_PER_TABLE = 1_500;
+    private static final int CARD_BUDGET = 8_000;
 
     @Test
     void wrensOwnTimeRangeIsReadAsPeriods() {

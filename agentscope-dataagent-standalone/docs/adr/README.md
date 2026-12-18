@@ -8,6 +8,8 @@ ADR 记录"为什么这样做"。规则：
 
 ## 当前有效主线（按主题）
 
+[ADR0171](0171-layered-query-context-for-caliber-kb.md) 口径问数知识库的问数上下文：系统提示只放规则与表目录（同一发布版本逐字节不变），表说明用 open_table、名称用 find_names 按需读取，日期等易变内容放在每次调用末尾，召回由平台做；不再注入 wren://mdl 与 get_instructions。
+
 [ADR0170](0170-trust-model-choice-of-listed-name.md) 用户的词与清单名称字面不同时，按模型选的名称取数，回答写明对应关系；模型给多个候选、词属于另一张表时仍先问用户。
 
 [ADR0168](0168-question-words-located-in-existing-rows.md) 汇总表问数由模型提取用户原词、平台逐词核对并定位条件最少的现有一行；同名多处由人确认默认；考核与普通问数共用名称和取数，规则单独一层。按表切换，实施中，未切换的表仍按下列各条。
@@ -234,7 +236,7 @@ ADR 记录"为什么这样做"。规则：
 | [0155](0155-caliber-assets-view-plus-cube.md) | 文档口径以 View + Cube 作为可核查口径资产，问数优先 query_cube；多表时以每表口径清单为唯一事实源 | 已接受，2026-11-24；实施 spec149（P0 实施中），P1 实施后取代 ADR0107 资产轮次 cubes/ 部分并收窄实施 ADR0138 第 2 条；扩展 ADR0072 补丁至 0.18.0 | |
 | [0156](0156-caliber-knowledge-base-mode.md) | 知识库分普通与口径两种模式；口径知识库只经 Cube 问数，一个结果只来自一行 | 已接受，2026-11-25；实施 spec149 P7（P7-1 本地完成），实施后部分取代 ADR0155 第 15、18–21 条 | |
 | [0157](0157-knowledge-base-presentation.md) | 示例分类和问数置顶属于知识库展示元数据 | 已接受，2026-11-30；实施 spec154 | |
-| [0158](0158-caliber-hard-constraints-and-wren-rules.md) | 口径知识库按“硬约束进清单、软知识进 Wren 规则”分工；放开规则写入并加护栏 | 已接受，2026-12-03 | 部分取代 ADR0156 |
+| [0158](0158-caliber-hard-constraints-and-wren-rules.md) | 口径知识库按“硬约束进清单、软知识进 Wren 规则”分工；放开规则写入并加护栏 | 已接受，2026-12-03；部分被 ADR0164、ADR0165、ADR0171 取代 | 部分取代 ADR0156 |
 | [0159](0159-caliber-deterministic-computation-in-generated-views.md) | 口径知识库确定性计算下沉到生成的视图；口径验证经 EXPLAIN 评估后试算 | 已接受，2026-12-06；实施 spec159；部分取代 ADR0156、ADR0132、ADR0135 | |
 | [0160](0160-table-sync-target-naming.md) | 同步目标表默认沿用源表名 | 已接受，2026-12-06；对应 spec148 | 部分取代 ADR0152 |
 | [0161](0161-caliber-kb-detail-tables-and-single-federated-source.md) | 口径知识库按表区分口径表与明细表；多库经数据库联邦归为一个连接 | 已接受，2026-12-08；实施 spec160 | 部分取代 ADR0156 |
@@ -247,3 +249,4 @@ ADR 记录"为什么这样做"。规则：
 | [0168](0168-question-words-located-in-existing-rows.md) | 汇总表问数按用户原话定位现有的一行 | 已接受，2026-12-15，实施 spec165；部分被 ADR0170 取代 | 部分取代 ADR0163、ADR0165、ADR0167 |
 | [0169](0169-session-saved-queries.md) | 个人常用查询独立保存 | 已接受，2026-12-15 | spec167 |
 | [0170](0170-trust-model-choice-of-listed-name.md) | 用户的词与清单名称字面不同时采用模型的对应并写明 | 已接受，2026-12-17 | 部分取代 ADR0168 |
+| [0171](0171-layered-query-context-for-caliber-kb.md) | 口径问数知识库的问数上下文改为稳定前缀、目录常驻、细节按需 | 已接受，2026-12-17；实施 spec168 | 部分取代 ADR0158 |

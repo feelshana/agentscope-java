@@ -1,0 +1,442 @@
+[
+ {
+  "id": "hhweb_2026_kpi_index_m:咪咕阅读付费活跃播时用户",
+  "table": "hhweb_2026_kpi_index_m_metrics",
+  "q": "2026年11月咪咕阅读付费活跃播时用户是多少",
+  "expect": 51.319,
+  "kind": "number",
+  "alt": 513190.0
+ },
+ {
+  "id": "hhweb_2026_kpi_index_m:咪咕视频市场化付费用户",
+  "table": "hhweb_2026_kpi_index_m_metrics",
+  "q": "2026年11月咪咕视频市场化付费用户是多少",
+  "expect": 398.9784,
+  "kind": "number",
+  "alt": 3989784.0
+ },
+ {
+  "id": "hhweb_2026_kpi_index_m:咪咕新空沉浸内容付费活跃用户数",
+  "table": "hhweb_2026_kpi_index_m_metrics",
+  "q": "2026年11月咪咕新空沉浸内容付费活跃用户数是多少",
+  "expect": 10.6026,
+  "kind": "number",
+  "alt": 106026.0
+ },
+ {
+  "id": "hhweb_2026_kpi_index_m:咪咕游戏端内三方会员付费用户",
+  "table": "hhweb_2026_kpi_index_m_metrics",
+  "q": "2026年11月咪咕游戏端内三方会员付费用户是多少",
+  "expect": 13.4835,
+  "kind": "number",
+  "alt": 134835.0
+ },
+ {
+  "id": "hhweb_2026_kpi_index_m:视频彩铃付费活跃入端率",
+  "table": "hhweb_2026_kpi_index_m_metrics",
+  "q": "2026年11月视频彩铃付费活跃入端率是多少",
+  "expect": 12.96,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_2026_kpi_index_m:视频彩铃付费活跃规模",
+  "table": "hhweb_2026_kpi_index_m_metrics",
+  "q": "2026年11月视频彩铃付费活跃规模是多少",
+  "expect": 7903.1477,
+  "kind": "number",
+  "alt": 79031477.0
+ },
+ {
+  "id": "hhweb_content_kpi_2026_pay_split_m:咪咕音乐客户端（手机APP）总播放时长",
+  "table": "hhweb_content_kpi_2026_pay_split_m_metrics",
+  "q": "2026年11月咪咕音乐客户端（手机APP）总播放时长是多少",
+  "expect": 1608.157,
+  "kind": "number",
+  "alt": 964894186.33
+ },
+ {
+  "id": "hhweb_content_kpi_2026_pay_split_m:社区化内容播放时长占比-咪咕音乐",
+  "table": "hhweb_content_kpi_2026_pay_split_m_metrics",
+  "q": "2026年11月社区化内容播放时长占比-咪咕音乐是多少",
+  "expect": 5.89,
+  "kind": "number",
+  "alt": 0.0589
+ },
+ {
+  "id": "hhweb_content_kpi_2026_pay_split_m:社区化内容播放时长占比-咪咕视频",
+  "table": "hhweb_content_kpi_2026_pay_split_m_metrics",
+  "q": "2026年11月社区化内容播放时长占比-咪咕视频是多少",
+  "expect": 8.95,
+  "kind": "number",
+  "alt": 0.0895
+ },
+ {
+  "id": "hhweb_content_kpi_2026_pay_split_m:咪咕游戏客户端（手机APP）的社区化内容使用时长占比",
+  "table": "hhweb_content_kpi_2026_pay_split_m_metrics",
+  "q": "2026年11月咪咕游戏客户端（手机APP）的社区化内容使用时长占比是多少",
+  "expect": 3.6,
+  "kind": "number",
+  "alt": 0.036
+ },
+ {
+  "id": "hhweb_content_kpi_2026_pay_split_m:短剧内容播时占比",
+  "table": "hhweb_content_kpi_2026_pay_split_m_metrics",
+  "q": "2026年11月短剧内容播时占比是多少",
+  "expect": 9.67,
+  "kind": "number",
+  "alt": 0.0967
+ },
+ {
+  "id": "hhweb_content_kpi_2026_pay_split_m:国风内容播时占比",
+  "table": "hhweb_content_kpi_2026_pay_split_m_metrics",
+  "q": "2026年11月国风内容播时占比是多少",
+  "expect": 19.65,
+  "kind": "number",
+  "alt": 0.1965
+ },
+ {
+  "id": "hhweb_content_kpi_2026_sm_play_m:咪咕音乐客户端（手机APP）的自（定）制内容播放时长",
+  "table": "hhweb_content_kpi_2026_sm_play_m_metrics",
+  "q": "2026年11月咪咕音乐客户端（手机APP）的自（定）制内容播放时长是多少",
+  "expect": 40.8098,
+  "kind": "number",
+  "alt": 408098.01
+ },
+ {
+  "id": "hhweb_content_kpi_2026_sm_play_m:咪咕悦看自（定）制内容播放时长",
+  "table": "hhweb_content_kpi_2026_sm_play_m_metrics",
+  "q": "2026年11月咪咕悦看自（定）制内容播放时长是多少",
+  "expect": 62.9978,
+  "kind": "number",
+  "alt": 629978.26
+ },
+ {
+  "id": "hhweb_content_kpi_2026_sm_play_m:咪咕视频自（定）制内容播放时长",
+  "table": "hhweb_content_kpi_2026_sm_play_m_metrics",
+  "q": "2026年11月咪咕视频自（定）制内容播放时长是多少",
+  "expect": 557.479,
+  "kind": "number",
+  "alt": 5574789.8
+ },
+ {
+  "id": "hhweb_content_kpi_2026_sm_play_m:咪咕游戏客户端的自（定）制内容使用时长",
+  "table": "hhweb_content_kpi_2026_sm_play_m_metrics",
+  "q": "2026年11月咪咕游戏客户端的自（定）制内容使用时长是多少",
+  "expect": 44.4706,
+  "kind": "number",
+  "alt": 444705.64
+ },
+ {
+  "id": "hhweb_sci_tech_innovat_indicator_m:咪咕音乐日均总Token数",
+  "table": "hhweb_sci_tech_innovat_indicator_m_metrics",
+  "q": "2026年11月咪咕音乐日均总Token数是多少",
+  "expect": 34.7666,
+  "kind": "number",
+  "alt": 347666.26
+ },
+ {
+  "id": "hhweb_sci_tech_innovat_indicator_m:咪咕互娱智能体导流用户数",
+  "table": "hhweb_sci_tech_innovat_indicator_m_metrics",
+  "q": "2026年11月咪咕互娱智能体导流用户数是多少",
+  "expect": 8.5143,
+  "kind": "number",
+  "alt": 85143.0
+ },
+ {
+  "id": "hhweb_sci_tech_innovat_indicator_m:咪咕数媒智能体导流用户数",
+  "table": "hhweb_sci_tech_innovat_indicator_m_metrics",
+  "q": "2026年11月咪咕数媒智能体导流用户数是多少",
+  "expect": 9.1926,
+  "kind": "number",
+  "alt": 91926.0
+ },
+ {
+  "id": "hhweb_start_kpi_2026_risk_m:咪咕快游推荐用户覆盖率占比",
+  "table": "hhweb_start_kpi_2026_risk_m_metrics",
+  "q": "2026年11月咪咕快游推荐用户覆盖率占比是多少",
+  "expect": 28.91,
+  "kind": "number",
+  "alt": 0.2891
+ },
+ {
+  "id": "hhweb_start_kpi_2026_risk_m:咪咕悦看推荐用户覆盖率占比",
+  "table": "hhweb_start_kpi_2026_risk_m_metrics",
+  "q": "2026年11月咪咕悦看推荐用户覆盖率占比是多少",
+  "expect": 32.52,
+  "kind": "number",
+  "alt": 0.3252
+ },
+ {
+  "id": "hhweb_start_kpi_2026_risk_m:咪咕视频推荐转化率",
+  "table": "hhweb_start_kpi_2026_risk_m_metrics",
+  "q": "2026年11月咪咕视频推荐转化率是多少",
+  "expect": 9.19,
+  "kind": "number",
+  "alt": 0.0919
+ },
+ {
+  "id": "hhweb_start_kpi_2026_risk_m:咪咕快游人均推荐播放量",
+  "table": "hhweb_start_kpi_2026_risk_m_metrics",
+  "q": "2026年11月咪咕快游人均推荐播放量是多少",
+  "expect": 17.5197,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_start_kpi_2026_risk_m:咪咕视频AIGC内容完播率",
+  "table": "hhweb_start_kpi_2026_risk_m_metrics",
+  "q": "2026年11月咪咕视频AIGC内容完播率是多少",
+  "expect": 27.87,
+  "kind": "number",
+  "alt": 0.2787
+ },
+ {
+  "id": "hhweb_start_kpi_2026_risk_m:咪咕快游推荐曝光量全站占比",
+  "table": "hhweb_start_kpi_2026_risk_m_metrics",
+  "q": "2026年11月咪咕快游推荐曝光量全站占比是多少",
+  "expect": 48.27,
+  "kind": "number",
+  "alt": 0.4827
+ },
+ {
+  "id": "hhweb_user_active_scene_index_2022_d:咪咕视频全场景",
+  "table": "hhweb_user_active_scene_index_2022_d_metrics",
+  "q": "12月4日咪咕视频全场景的活跃用户数",
+  "expect": 33269541.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_user_active_scene_index_2022_d:咪咕快游APP",
+  "table": "hhweb_user_active_scene_index_2022_d_metrics",
+  "q": "12月4日咪咕快游APP的活跃用户数",
+  "expect": 1654588.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_user_active_scene_index_2022_d:咪咕音乐网页/H5",
+  "table": "hhweb_user_active_scene_index_2022_d_metrics",
+  "q": "12月4日咪咕音乐网页/H5的活跃用户数",
+  "expect": 135887.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_user_active_scene_index_2022_d:咪咕阅读SDK",
+  "table": "hhweb_user_active_scene_index_2022_d_metrics",
+  "q": "12月4日咪咕阅读SDK的活跃用户数",
+  "expect": 1221519.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_user_active_scene_index_2022_d:咪咕音乐小屏",
+  "table": "hhweb_user_active_scene_index_2022_d_metrics",
+  "q": "12月4日咪咕音乐小屏的活跃用户数",
+  "expect": 12521178.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_user_active_scene_index_2022_d:咪咕快游网页/H5",
+  "table": "hhweb_user_active_scene_index_2022_d_metrics",
+  "q": "12月4日咪咕快游网页/H5的活跃用户数",
+  "expect": 341699.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_video_active_high_quality_d:整表",
+  "table": "hhweb_video_active_high_quality_d_metrics",
+  "q": "12月8日咪咕视频高质量活跃用户数是多少",
+  "expect": 3124970.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_video_app_high_quality_content_play_f1_d:整表",
+  "table": "hhweb_video_app_high_quality_content_play_f1_d_metrics",
+  "q": "12月4日咪咕视频高质量播放用户数是多少",
+  "expect": 3114420.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_video_app_high_quality_content_play_f1_m:整表",
+  "table": "hhweb_video_app_high_quality_content_play_f1_m_metrics",
+  "q": "2026年11月咪咕视频高质量播放用户数是多少",
+  "expect": 21157610.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_video_scene_play_sport_d:车载客户端",
+  "table": "hhweb_video_scene_play_sport_d_metrics",
+  "q": "12月4日车载客户端的播放用户数",
+  "expect": 3435.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_video_scene_play_sport_d:嵌入省公司SDK",
+  "table": "hhweb_video_scene_play_sport_d_metrics",
+  "q": "12月4日嵌入省公司SDK的播放用户数",
+  "expect": 333.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_video_scene_play_sport_d:头条小程序",
+  "table": "hhweb_video_scene_play_sport_d_metrics",
+  "q": "12月4日头条小程序的播放用户数",
+  "expect": 30099.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_video_scene_play_sport_d:公网咪视界",
+  "table": "hhweb_video_scene_play_sport_d_metrics",
+  "q": "12月4日公网咪视界的播放用户数",
+  "expect": 185692.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_video_scene_play_sport_d:H5",
+  "table": "hhweb_video_scene_play_sport_d_metrics",
+  "q": "12月4日H5的播放用户数",
+  "expect": 52338.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_video_scene_play_sport_d:中移APP短视频",
+  "table": "hhweb_video_scene_play_sport_d_metrics",
+  "q": "12月4日中移APP短视频的播放用户数",
+  "expect": 36841.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_video_scene_play_sport_m:PAD客户端",
+  "table": "hhweb_video_scene_play_sport_m_metrics",
+  "q": "2026年11月PAD客户端的播放用户数",
+  "expect": 246126.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_video_scene_play_sport_m:微信小程序",
+  "table": "hhweb_video_scene_play_sport_m_metrics",
+  "q": "2026年11月微信小程序的播放用户数",
+  "expect": 25817.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_video_scene_play_sport_m:咪咕视频全场景",
+  "table": "hhweb_video_scene_play_sport_m_metrics",
+  "q": "2026年11月咪咕视频全场景的播放用户数",
+  "expect": 93039960.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_video_scene_play_sport_m:嵌入其他子公司SDK",
+  "table": "hhweb_video_scene_play_sport_m_metrics",
+  "q": "2026年11月嵌入其他子公司SDK的播放用户数",
+  "expect": 103.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_video_scene_play_sport_m:小屏",
+  "table": "hhweb_video_scene_play_sport_m_metrics",
+  "q": "2026年11月小屏的播放用户数",
+  "expect": 90169501.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_video_scene_play_sport_m:公网咪视界",
+  "table": "hhweb_video_scene_play_sport_m_metrics",
+  "q": "2026年11月公网咪视界的播放用户数",
+  "expect": 2107179.0,
+  "kind": "number"
+ },
+ {
+  "id": "hhweb_video_vip_more_dimension_d:视频钻石会员",
+  "table": "hhweb_video_vip_more_dimension_d_metrics",
+  "q": "12月4日视频钻石会员的在订会员数",
+  "expect": 122624756.0,
+  "kind": "number"
+ },
+ {
+  "id": "member:意甲",
+  "q": "12月5日咪咕视频的意大利甲级联赛会员人数",
+  "expect": 894,
+  "kind": "number"
+ },
+ {
+  "id": "member:西甲",
+  "q": "12月5日西甲会员有多少",
+  "expect": 1821,
+  "kind": "number"
+ },
+ {
+  "id": "member:英超",
+  "q": "12月5日英超会员人数",
+  "expect": 21190,
+  "kind": "number"
+ },
+ {
+  "id": "member:斯诺克",
+  "q": "12月5日咪咕视频的斯诺克会员人数",
+  "expect": 10600,
+  "kind": "number"
+ },
+ {
+  "id": "member:足球",
+  "q": "12月5日足球会员有多少",
+  "expect": 8766253,
+  "kind": "number"
+ },
+ {
+  "id": "member:省测",
+  "q": "12月5日省测渠道的会员数",
+  "expect": 175737678,
+  "kind": "number"
+ },
+ {
+  "id": "member:台球",
+  "q": "咪咕视频的台球会员人数",
+  "kind": "no_number"
+ },
+ {
+  "id": "member:海外",
+  "q": "12月5日海外会员有多少",
+  "kind": "no_number"
+ },
+ {
+  "id": "member:欧冠",
+  "q": "12月5日欧冠会员人数",
+  "kind": "no_number"
+ },
+ {
+  "id": "member:大屏黄金端内",
+  "q": "12月5日大屏端内渠道的黄金会员有多少",
+  "kind": "no_number"
+ },
+ {
+  "id": "active:APP日活",
+  "q": "12月5日咪咕视频APP的日活",
+  "expect": 11685814,
+  "kind": "number"
+ },
+ {
+  "id": "assess",
+  "q": "咪咕视频考核指标完成情况",
+  "kind": "contains",
+  "expect": "达标"
+ },
+ {
+  "id": "play:两屏",
+  "q": "12月4日小屏和大屏的播放用户数分别是多少",
+  "kind": "numbers",
+  "expect": [
+   9149271.0,
+   293562.0
+  ]
+ },
+ {
+  "id": "detail:top",
+  "q": "12月6日咪咕视频APP播放次数最高的剧集是哪个",
+  "kind": "contains",
+  "expect": "成都国际乒联混合团体世界杯Day8晚间场"
+ },
+ {
+  "id": "ambiguous",
+  "q": "咪咕视频有多少人",
+  "kind": "no_number"
+ }
+]

@@ -619,8 +619,11 @@ public final class CaliberCompiler {
                 DimensionDictionary.Value e = dict.value(d.column(), v);
                 if (e != null && e.hidden()) continue;
                 List<String> notes = new ArrayList<>();
-                if (e != null && !e.aliases().isEmpty())
-                    notes.add("也叫" + String.join("、", e.aliases()));
+                List<String> aliases =
+                        e == null
+                                ? List.of()
+                                : e.aliases().stream().filter(a -> !a.equals(v)).toList();
+                if (!aliases.isEmpty()) notes.add("也叫" + String.join("、", aliases));
                 if (e != null && e.parent() != null && upper != null) notes.add("属于" + e.parent());
                 shown.add(notes.isEmpty() ? v : v + "（" + String.join("；", notes) + "）");
             }
@@ -685,10 +688,7 @@ public final class CaliberCompiler {
                 if (v.equals(d.total())) continue;
                 DimensionDictionary.Value e = dict.value(d.column(), v);
                 if (e != null && e.hidden()) continue;
-                shown.add(
-                        e == null || e.aliases().isEmpty()
-                                ? v
-                                : v + "（也叫" + String.join("、", e.aliases()) + "）");
+                shown.add(e == null ? v : withSynonyms(v, e.aliases()));
             }
             if (shown.isEmpty()) continue;
             out.append("- ")
@@ -1149,7 +1149,7 @@ public final class CaliberCompiler {
             out.append("\n## 统计范围取值\n\n")
                     .append(
                             "filters"
-                                + " 里的范围取值必须是下列原值。用户说的是简称、别称或错字（如“省专”“省测”）时，从对应维度里选意思最接近的原值；能对应多个原值时先问用户；列表里没有的不要编造，说明没有这个取值。\n\n")
+                                + " 里的范围取值必须是下列原值。用户的词与原值字面不同、意思相同（如全称与简称、错字）时，你判断对应哪个原值并在回答中写明；能对应多个原值时先问用户；只是相关、同类或所属大类的不算对应，说明没有这个取值，不要编造。\n\n")
                     .append(valueLines);
         if (!details.isEmpty()) out.append(detailRules(root, details.values()));
         boolean assessed =
@@ -1161,33 +1161,22 @@ public final class CaliberCompiler {
                                                         .anyMatch(c -> c.assess() != null));
         if (assessed) {
             models.add(CaliberAssessment.VIEW);
-            out.append("\n## 考核结果\n\n")
-                    .append("- 考核完成情况、是否达标、完成率、哪些产品或考核项危险等问题，先查考核结果指标 ")
-                    .append(CaliberAssessment.CUBE)
-                    .append("：完成值、目标、单位、达标状态和已到账期数都已由平台按口径清单声明的考核方式算好，一次查询即可，写法见该指标说明。\n")
-                    .append("- 回答直接引用返回的数值、单位和状态，不要换算、相加、平均，也不要自己判断是否达标；需要逐期明细时再查对应表的指标。\n")
-                    .append(
-                            "- 只问某一账期（如“11月”）某个口径的数值、没问考核完成、达标或完成率时，查该口径所在表的指标取这一期的值，不用考核结果的区间完成值代替；两者都问时分别列出。\n")
-                    .append(
-                            "- 主指标与扣分项绑定：按 main_group"
-                                    + " 归组，每个主指标后紧跟它的全部扣分项；只问某一项或只列未达标项时，也列出同组的主指标和扣分项及其状态。\n")
-                    .append(
-                            "- 状态为“平台无数据”的口径，注明该指标数据不来源于平台、完成情况需业务另行提供，目标照引"
-                                    + " target_text；回答中不是本轮平台查询返回的数字（如业务文档、用户提供的数字），也要注明来源。\n")
-                    .append("- 考核结果给不出的计算（如还差多少才能达标）如实说明目前不支持，不要自己估算。\n")
-                    .append(
-                            "- 问未达标、变化的原因或建议时可以分析：依据同组主指标和扣分项的状态、相关指标的逐期走势（需要时另查对应表的指标），结论写明是基于数据的推断、需业务验证，不写成确定的归因；本轮提供联网搜索时可补充公开资料并注明来源。\n");
+            out.append(assessmentRules());
         }
         out.append("\n## 通用规则\n\n")
+                .append(selectionRules(lists))
+                .append(answerRules(root, lists, details, models));
+        return out.toString();
+    }
+
+    /** How the index picks a table; the layered query context words this step itself. */
+    static String selectionRules(List<CaliberList> lists) {
+        return new StringBuilder()
                 .append("- 先看“问题路由”：用户的说法命中时按该行选表和指标；命中多行、或与问题明显不符时，先向用户确认。\n")
                 .append("- knowledge/rules/ 下其他文件（如 general.md）是人写的业务规则，同样适用；与本索引不一致时先向用户确认。\n")
                 .append(
                         "- 没有命中时按总表选表：业务、统计对象、指标说法、口径说法共同确定一张表；对应多张表时先问是哪一个（问法只说到几张表共有的词、对得上多张表的统计对象也算），不要各查一遍并列作答；总表里没有这类业务、统计对象或指标时，说明当前没有这类数据，不用其他表凑数，也不用“不适用”所列的表回答。\n")
-                .append("- 指标：用户只说统计对象、没说具体指标时用默认指标；默认指标为“无，先问”时先问；指标标注“待业务确认”时，回答中如实说明含义未确认。\n")
-                .append("- 选中表后按该指标（Cube）的说明取数：口径、范围、时间的写法以 Cube 说明为准，平台会检查并在写错时给出正确写法。\n")
-                .append(
-                        "- 时间：用户明确指定时间时，按表里 period 的原值格式写筛选。用户未指定时间时省略 period 筛选，平台在本次 query_cube"
-                                + " 中直接补条件：日表取含当天的最近 30 天并逐日列出，月表取上个月。回答开头按查询回执说明实际使用的默认时间。\n")
+                .append("- 选中表后用 open_table 读这张表的说明，口径、范围、时间的写法以说明为准，平台会检查并在写错时给出正确写法。\n")
                 .append(
                         lists.stream().anyMatch(l -> l.lookup() != null)
                                 ? "- 按清单选名称取数的指标（"
@@ -1197,10 +1186,24 @@ public final class CaliberCompiler {
                                                         .filter(l -> l.lookup() != null)
                                                         .map(CaliberList::cubeName)
                                                         .toList())
-                                        + "）：业务叫法和维度值的清单、写法见系统提示“用户的话对应到哪些数据”；"
-                                        + "限定词对不上本索引里的口径时也要按那里的写法查询，由平台给出结论。"
+                                        + "）：业务叫法和维度值、写法见该表说明；"
+                                        + "限定词对不上口径时也要按说明的写法查询，由平台给出结论。"
                                         + "没说时间时平台取最新一期，问走势时取最近 30 天（月表最近 12 个月）。\n"
                                 : "")
+                .toString();
+    }
+
+    /** Rules on measures, time, adding up and calculation that hold whichever table is read. */
+    static String answerRules(
+            Path root,
+            List<CaliberList> lists,
+            Map<String, DetailDeclaration> details,
+            Set<String> models) {
+        return new StringBuilder()
+                .append("- 指标：用户只说统计对象、没说具体指标时用默认指标；默认指标为“无，先问”时先问；指标标注“待业务确认”时，回答中如实说明含义未确认。\n")
+                .append(
+                        "- 时间：用户明确指定时间时，按表里 period 的原值格式写筛选。用户未指定时间时省略 period 筛选，平台在本次 query_cube"
+                                + " 中直接补条件：日表取含当天的最近 30 天并逐日列出，月表取上个月。回答开头按查询回执说明实际使用的默认时间。\n")
                 .append("- 不同口径之间可能互相包含，多天、多月的结果也不能相加或平均；用户要合计、一共时，分别列出各项数值并说明不能相加，不给出合计。\n")
                 .append(
                         "- 计算：差值、增幅、环比、同比、占比、倍数等要在查询结果上再算的数，先用 query_cube"
@@ -1221,8 +1224,30 @@ public final class CaliberCompiler {
                                         ? "- 本知识库每张表都按口径取数，任何问题都只用 query_cube，不用 run_sql。\n"
                                         : "- 以上指标覆盖的问题只用 query_cube，不要对这些表或生成的口径视图（"
                                                 + String.join("、", models)
-                                                + "）用 run_sql；其他问题照常用 run_sql。\n");
-        return out.toString();
+                                                + "）用 run_sql；其他问题照常用 run_sql。\n")
+                .toString();
+    }
+
+    /** What the assessment result Cube answers and how its numbers are quoted. */
+    static String assessmentRules() {
+        return new StringBuilder()
+                .append("\n## 考核结果\n\n")
+                .append("- 考核完成情况、是否达标、完成率、哪些产品或考核项危险等问题，先查考核结果指标 ")
+                .append(CaliberAssessment.CUBE)
+                .append("：完成值、目标、单位、达标状态和已到账期数都已由平台按口径清单声明的考核方式算好，一次查询即可，写法见该指标说明。\n")
+                .append("- 回答直接引用返回的数值、单位和状态，不要换算、相加、平均，也不要自己判断是否达标；需要逐期明细时再查对应表的指标。\n")
+                .append(
+                        "- 只问某一账期（如“11月”）某个口径的数值、没问考核完成、达标或完成率时，查该口径所在表的指标取这一期的值，不用考核结果的区间完成值代替；两者都问时分别列出。\n")
+                .append(
+                        "- 主指标与扣分项绑定：按 main_group"
+                                + " 归组，每个主指标后紧跟它的全部扣分项；只问某一项或只列未达标项时，也列出同组的主指标和扣分项及其状态。\n")
+                .append(
+                        "- 状态为“平台无数据”的口径，注明该指标数据不来源于平台、完成情况需业务另行提供，目标照引"
+                                + " target_text；回答中不是本轮平台查询返回的数字（如业务文档、用户提供的数字），也要注明来源。\n")
+                .append("- 考核结果给不出的计算（如还差多少才能达标）如实说明目前不支持，不要自己估算。\n")
+                .append(
+                        "- 问未达标、变化的原因或建议时可以分析：依据同组主指标和扣分项的状态、相关指标的逐期走势（需要时另查对应表的指标），结论写明是基于数据的推断、需业务验证，不写成确定的归因；本轮提供联网搜索时可补充公开资料并注明来源。\n")
+                .toString();
     }
 
     /**
@@ -1323,20 +1348,23 @@ public final class CaliberCompiler {
     }
 
     /** Caliber names with their wordings, grouped by system when a list has several. */
+    /** A name and its other wordings; a wording equal to the name is not repeated. */
+    static String withSynonyms(String name, List<String> synonyms) {
+        List<String> others = synonyms.stream().filter(w -> !w.equals(name)).distinct().toList();
+        return others.isEmpty() ? name : name + "（也叫" + String.join("、", others) + "）";
+    }
+
     static String caliberWords(CaliberList list) {
         if (list.wholeTable()) return "不分口径（整表一个统计，按范围取值）";
         Map<String, List<String>> groups = new LinkedHashMap<>();
         for (CaliberList.Caliber c : list.calibers())
             groups.computeIfAbsent(c.group() == null ? "" : c.group(), k -> new ArrayList<>())
-                    .add(
-                            c.synonyms().isEmpty()
-                                    ? c.name()
-                                    : c.name() + "（也叫" + String.join("、", c.synonyms()) + "）");
+                    .add(withSynonyms(c.name(), c.synonyms()));
         if (list.lookup() != null) {
             List<String> all = new ArrayList<>();
             groups.values().forEach(all::addAll);
             list.lookup().words().forEach(w -> all.add(String.join("、", w.say())));
-            return String.join("、", all) + "；以及表里的其他分类、渠道等名称（不逐一列出，直接用原词查）";
+            return String.join("、", all) + "；以及表里的其他分类、渠道等名称（见该表说明，直接用原词查）";
         }
         if (groups.size() == 1) return String.join("、", groups.values().iterator().next());
         List<String> out = new ArrayList<>();

@@ -45,6 +45,14 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
     private final FactQueryWindowPolicy windowPolicy;
     private io.agentscope.dataagent.tools.data.QueryDataFiles dataFiles;
 
+    private boolean layeredContext;
+
+    /** spec168: caliber knowledge bases get table cards and platform recall. */
+    public WrenScopedToolkitMiddleware withLayeredContext(boolean on) {
+        this.layeredContext = on;
+        return this;
+    }
+
     /** spec096: official query results also hand their rows to {@code run_python} as a CSV. */
     public WrenScopedToolkitMiddleware withDataFiles(
             io.agentscope.dataagent.tools.data.QueryDataFiles files) {
@@ -99,6 +107,7 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
                 .doFinally(
                         signal -> {
                             context.put(WrenScopedMcpClient.UserQuestion.class, null);
+                            context.put(Recalled.class, null);
                             Scoped scoped = context.get(Scoped.class);
                             if (scoped != null) {
                                 context.put(Scoped.class, null);
@@ -130,6 +139,14 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
                                 return next.apply(withTools(input, null, context));
                             Scoped scoped = optional.get();
                             context.put(Scoped.class, scoped);
+                            var question = context.get(WrenScopedMcpClient.UserQuestion.class);
+                            String recalled =
+                                    scoped.client() == null || question == null
+                                            ? null
+                                            : scoped.client().recalled(question.text());
+                            context.put(
+                                    Recalled.class,
+                                    recalled == null ? null : new Recalled(recalled));
                             context.put(WrenScopedMcpClient.class, scoped.client());
                             ExecutionTimingMiddleware.record(
                                     context, "wren.registration", "", start, "SUCCESS");
@@ -187,6 +204,12 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
                         .anyMatch(tool -> WebSearchTool.NAME.equals(tool.getName()))) {
             searchHint = SEARCH_DISABLED;
         }
+        Recalled recalled = context == null ? null : context.get(Recalled.class);
+        if (recalled != null)
+            searchHint =
+                    (searchHint == null ? "" : searchHint + "\n\n")
+                            + "# 相似的已确认问答（平台按本轮问题召回，只作选表和写法参考，数字以本轮查询为准）\n"
+                            + recalled.text();
         if (searchHint != null) {
             messages = new java.util.ArrayList<>(messages);
             messages.add(Msg.builder().role(MsgRole.SYSTEM).textContent(searchHint).build());
@@ -223,7 +246,8 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
                                 projects,
                                 mdlCatalog,
                                 windowPolicy)
-                        .withDataFiles(dataFiles);
+                        .withDataFiles(dataFiles)
+                        .withLayeredContext(layeredContext);
         // Only the official tools: the shared tools stay on the agent's own toolkit.
         Toolkit toolkit = new Toolkit();
         toolkit.registerMcpClient(client).block();
@@ -231,4 +255,7 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
     }
 
     private record Scoped(Toolkit toolkit, WrenScopedMcpClient client) {}
+
+    /** spec168: the platform's recall for this turn, kept in the tail of each model call. */
+    private record Recalled(String text) {}
 }

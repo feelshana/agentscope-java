@@ -206,7 +206,7 @@ public final class CaliberRows {
                     .append(r.note() == null ? "" : "；" + r.note())
                     .append("。");
         return d.append("取数写法：用户的每个限定词在 filters 中各写一条，业务叫法写 term:eq:原词，")
-                .append("维度值写 value:eq:原词=维度值，清单里都没有写 none:eq:原词；清单见系统提示“用户的话对应到哪些数据”。")
+                .append("维度值写 value:eq:原词=维度值，清单里都没有写 none:eq:原词；清单见本表说明的“业务叫法”和“名称清单”。")
                 .append("不写列条件，平台核对后确定唯一一行并填好其余条件。用户没有限定对象时不写。")
                 .append("比较几个对象时每个对象各查一次；用户按维度拆开看时把该维度放进 dimensions，同一维度有多级、没说哪一级时只放最上一级。")
                 .append("追问时把上文仍然有效的限定词一起写上。")
@@ -216,9 +216,6 @@ public final class CaliberRows {
 
     // ------------------------------------------------------------------ what the model chooses
     // from
-
-    /** More names than this in one group are not listed; the model passes the user's word. */
-    private static final int MAX_LISTED = 200;
 
     /**
      * Columns that are levels of one thing: linked as upper columns, or numbered alike
@@ -254,92 +251,8 @@ public final class CaliberRows {
         return stem.isEmpty() ? lower(at) : stem;
     }
 
-    /**
-     * The wordings and names of every table with lookup, for the model to choose from. A name that
-     * is already a configured wording is listed only there, and levels are left out: the platform
-     * finds the place. Empty when no table has lookup.
-     */
-    public static String choices(java.nio.file.Path published) {
-        StringBuilder out = new StringBuilder();
-        String term = null;
-        String value = null;
-        for (Map.Entry<String, String> e : CaliberCompiler.lists(published).entrySet()) {
-            CaliberList list = CaliberList.parse(e.getKey(), e.getValue()).list();
-            if (list == null || list.lookup() == null) continue;
-            RowCatalogs.Loaded loaded = RowCatalogs.load(published, e.getKey());
-            if (loaded == null) continue;
-            DimensionDictionary dict = DimensionDictionary.read(published, e.getKey());
-            CaliberList.Scenario s = list.scenario();
-            card(out, list);
-            Set<String> covered = new LinkedHashSet<>();
-            List<String> terms = new ArrayList<>();
-            for (CaliberList.Caliber c : list.calibers()) {
-                if (pins(list, dict, c).isEmpty()) continue;
-                covered.add(QuestionWords.normalize(c.name()));
-                c.synonyms().forEach(w -> covered.add(QuestionWords.normalize(w)));
-                terms.add(withAliases(c.name(), c.synonyms()));
-                if (term == null) term = c.synonyms().isEmpty() ? c.name() : c.synonyms().get(0);
-            }
-            for (CaliberList.Wording w : list.lookup().words()) {
-                w.say().forEach(x -> covered.add(QuestionWords.normalize(x)));
-                terms.add(withAliases(w.say().get(0), w.say().subList(1, w.say().size())));
-            }
-            if (!terms.isEmpty())
-                out.append("- 业务叫法（人配置的，优先）：").append(String.join("｜", terms)).append('\n');
-            Map<String, Set<String>> labels = new LinkedHashMap<>();
-            Map<String, Set<String>> names = new LinkedHashMap<>();
-            Map<String, Set<String>> held = loaded.catalog().names();
-            for (Dimension d : dimensions(list, dict)) {
-                String family = family(dict, d.column());
-                labels.computeIfAbsent(family, f -> new LinkedHashSet<>())
-                        .add(d.label().replaceAll("[一二三四五六七八九]级", ""));
-                Set<String> into = names.computeIfAbsent(family, f -> new LinkedHashSet<>());
-                for (Map.Entry<String, Set<String>> n : held.entrySet()) {
-                    if (!n.getValue().contains(d.column())
-                            || covered.contains(QuestionWords.normalize(n.getKey()))) continue;
-                    DimensionDictionary.Value v = dict.value(d.column(), n.getKey());
-                    into.add(withAliases(n.getKey(), v == null ? List.of() : v.aliases()));
-                    if (value == null) value = n.getKey();
-                }
-            }
-            names.forEach(
-                    (family, values) -> {
-                        if (values.isEmpty()) return;
-                        out.append("- 维度值·")
-                                .append(String.join("、", labels.get(family)))
-                                .append("：");
-                        if (values.size() > MAX_LISTED) out.append("取值较多未列出，写 value:eq:原词，由平台查找");
-                        else out.append(String.join("｜", values));
-                        out.append('\n');
-                    });
-        }
-        if (out.isEmpty()) return "";
-        others(published, out);
-        return """
-
-        # 用户的话对应到哪些数据
-
-        下面是全部可查的表。先弄清用户问的是几件事、每件事统计的是什么，再自己判断查哪张表；一句话涉及几张表就分别查。
-        几张表都说得通而含义不同时，请用户选；哪张表都不统计用户问的内容时直接说明，不拿相近的数代替。
-
-        写着“按原词查”的表，用 query_cube 时只需说明用户的词是什么意思，具体取哪一行由平台确定，不写列名：
-        - 是“业务叫法”里的：%s
-        - 是“维度值”里的，或是它的简称、错字、相近说法：value:eq:原词=维度值%s；可能是几个之一时写 value:eq:原词=名称1|名称2
-        - 清单里没有对应的：none:eq:原词
-        - 只是口语或展示要求、不限定数据的：ignore:in:词；属于同一句话里另一个问题的：rest:in:词
-        原词照抄用户说的完整的词；业务和统计对象只用来选表，不写进 filters。一次查询对应一个对象，写上限定它的全部词。
-        清单没有列出全部组合，所以某个词有没有数据以查询结果为准，不要没查就回答“没有”。
-        用户的词和清单名称字面不同、意思相同（如全称与简称、错字）时，你判断对应哪个名称，写 value:eq:原词=清单名称，回答写明“原词按清单名称统计”；两个名称都可能是同一个意思时写 value:eq:原词=名称A|名称B，平台会请用户选。只是相关、同类或所属大类的名称不算对应，按清单里没有处理。
-        平台查到几处含义不同的数时都列给用户；平台要求先问用户时不给数字。
-        """
-                        .formatted(
-                                term == null ? "term:eq:原词" : "term:eq:原词（如 term:eq:" + term + "）",
-                                value == null ? "" : "（原词就是维度值时可省略等号，如 value:eq:" + value + "）")
-                + out;
-    }
-
     /** What a table counts and can answer, for the model to choose the table by. */
-    private static void card(StringBuilder out, CaliberList list) {
+    static void card(StringBuilder out, CaliberList list) {
         CaliberList.Scenario s = list.scenario();
         out.append("\n## ")
                 .append(list.cubeName())
@@ -373,42 +286,6 @@ public final class CaliberRows {
         }
         if (!s.notFor().isEmpty())
             out.append("- 不含：").append(String.join("；", s.notFor())).append('\n');
-    }
-
-    /** The tables read another way: by caliber, by assessment result, by SQL on an entry view. */
-    private static void others(java.nio.file.Path published, StringBuilder out) {
-        boolean assessed = false;
-        for (Map.Entry<String, String> e : CaliberCompiler.lists(published).entrySet()) {
-            CaliberList list = CaliberList.parse(e.getKey(), e.getValue()).list();
-            if (list == null) continue;
-            assessed |=
-                    !list.offline().isEmpty()
-                            || list.calibers().stream().anyMatch(c -> c.assess() != null);
-            if (list.lookup() != null && RowCatalogs.load(published, e.getKey()) != null) continue;
-            card(out, list);
-            out.append("- 口径：").append(CaliberCompiler.caliberWords(list)).append('\n');
-        }
-        if (assessed)
-            out.append("\n## ")
-                    .append(CaliberAssessment.CUBE)
-                    .append("（考核结果）\n- 查法：query_cube，写法见该指标说明\n")
-                    .append("- 统计对象：考核项的完成值、目标、完成率、是否达标；只问某一期的数值时查该口径所在的表\n");
-        Map<String, DetailDeclaration> details = DetailDeclaration.compiled(published);
-        if (!details.isEmpty()) {
-            out.append(CaliberCompiler.detailRules(published, details.values()));
-            for (DetailDeclaration d : details.values())
-                for (DetailDeclaration.Route r : d.routes())
-                    out.append("- 常见问法：")
-                            .append(String.join("、", r.ask()))
-                            .append(" → ")
-                            .append(d.entry())
-                            .append('\n');
-        }
-    }
-
-    private static String withAliases(String name, List<String> aliases) {
-        List<String> others = aliases.stream().filter(a -> !a.equals(name)).toList();
-        return others.isEmpty() ? name : name + "（也叫 " + String.join("、", others) + "）";
     }
 
     // ------------------------------------------------------------------ wordings

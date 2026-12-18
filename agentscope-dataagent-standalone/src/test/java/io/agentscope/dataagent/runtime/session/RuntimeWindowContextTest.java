@@ -194,4 +194,71 @@ class RuntimeWindowContextTest {
         assertThat(messages.get(0)).isSameAs(question);
         assertThat(messages.get(1).getTextContent()).contains("只用简体中文", "不输出任何英文句子");
     }
+
+    /**
+     * spec168 (ADR0171): a caliber knowledge base gets the rules and table catalog as a prompt
+     * that stays byte-identical within a day, without the MDL, the official workflow or the
+     * SQL execution rules; the date goes to the tail of every model call.
+     */
+    @Test
+    void aCaliberKnowledgeBaseGetsAStablePromptAndADatedTail(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path published) throws Exception {
+        io.agentscope.dataagent.dataset.DetailDeclarationTest.write(
+                published,
+                "models/active/metadata.yml",
+                io.agentscope.dataagent.dataset.DetailDeclarationTest.ACTIVE_MODEL);
+        io.agentscope.dataagent.dataset.DetailDeclarationTest.write(
+                published,
+                "calibers/active.yml",
+                io.agentscope.dataagent.dataset.DetailDeclarationTest.ACTIVE);
+        io.agentscope.dataagent.dataset.CaliberCompiler.sync(published);
+        var access = mock(WrenQueryAccess.class);
+        var policy = mock(FactQueryWindowPolicy.class);
+        var gateway = mock(io.agentscope.dataagent.runtime.wren.WrenQueryGateway.class);
+        var clock = mock(Clock.class);
+        when(clock.getZone()).thenReturn(ZoneId.of("Asia/Shanghai"));
+        when(clock.instant())
+                .thenReturn(Instant.parse("2026-12-17T01:00:01Z"))
+                .thenReturn(Instant.parse("2026-12-17T01:07:42Z"));
+        var ctx = RuntimeContext.builder().userId("alice").build();
+        var group = new DatasetGroupEntity("g", "owner", "总部", "");
+        group.setMdlVersion(3);
+        group.setKnowledgeMode(DatasetGroupEntity.MODE_CALIBER);
+        when(access.visible(ctx)).thenReturn(List.of(group));
+        when(policy.rules("g")).thenReturn(List.of());
+        var middleware =
+                new WrenQueryContextMiddleware(access, policy, clock, id -> published, gateway)
+                        .withLayeredContext(true);
+        String base = DataAgentConfig.QUERY_EFFICIENCY_RULES + "\n角色说明";
+
+        String first = middleware.onSystemPrompt(null, ctx, base).block();
+        assertThat(first)
+                .contains("# 口径问数：怎么查", "open_table", "active_metrics", "已发布版本=3", "角色说明")
+                .doesNotContain("# 问数执行边界", "当前时间：", "wren://mdl", "wren_workflow");
+        assertThat(middleware.onSystemPrompt(null, ctx, base).block()).isEqualTo(first);
+        verifyNoInteractions(gateway);
+
+        var sent =
+                new java.util.concurrent.atomic.AtomicReference<
+                        io.agentscope.core.middleware.ModelCallInput>();
+        middleware
+                .onModelCall(
+                        null,
+                        ctx,
+                        new io.agentscope.core.middleware.ModelCallInput(
+                                List.of(), List.of(), null, null),
+                        input -> {
+                            sent.set(input);
+                            return reactor.core.publisher.Flux.empty();
+                        })
+                .blockLast();
+        assertThat(sent.get().messages().get(0).getTextContent())
+                .contains("当前日期：2026-12-17（服务时区 Asia/Shanghai）", "只用简体中文");
+
+        // An ordinary knowledge base keeps its usual context.
+        group.setKnowledgeMode(null);
+        assertThat(middleware.onSystemPrompt(null, ctx, base).block())
+                .contains("# 问数执行边界", "当前时间：")
+                .doesNotContain("# 口径问数：怎么查");
+    }
 }

@@ -63,7 +63,23 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                     "get_context",
                     "describe_schema",
                     "list_stored_queries",
-                    "list_knowledge");
+                    "list_knowledge",
+                    io.agentscope.dataagent.dataset.CaliberContext.OPEN_TABLE,
+                    io.agentscope.dataagent.dataset.CaliberContext.FIND_NAMES);
+
+    /**
+     * spec168 (ADR0171): the official tools a caliber knowledge base offers the model. Table
+     * descriptions come from {@code open_table} and examples are recalled by the platform, so
+     * the official reading tools are not offered.
+     */
+    public static final Set<String> CALIBER_TOOLS = Set.of("query_cube", "run_sql");
+
+    /** The platform tools answered from the published snapshot, never forwarded to Wren. */
+    static final Set<String> LOCAL_TOOLS =
+            Set.of(
+                    io.agentscope.dataagent.dataset.CaliberContext.OPEN_TABLE,
+                    io.agentscope.dataagent.dataset.CaliberContext.FIND_NAMES);
+
     private final RuntimeContext context;
     private final String groupId;
     private final WrenQueryAccess access;
@@ -171,6 +187,117 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
         }
     }
 
+    private boolean layeredContext;
+
+    /** spec168: lets a caliber knowledge base be read through the layered context. */
+    public WrenScopedMcpClient withLayeredContext(boolean on) {
+        this.layeredContext = on;
+        return this;
+    }
+
+    /** spec168: whether this knowledge base is read through the layered caliber context. */
+    private boolean layered() {
+        return layeredContext
+                && projects != null
+                && access.resolve(context, groupId).isCaliberMode();
+    }
+
+    /**
+     * spec168: the confirmed questions similar to this turn's question, recalled by the platform
+     * once per turn for a layered caliber knowledge base; null when none matched or recall is not
+     * offered. A failing recall never stops the turn.
+     */
+    public String recalled(String question) {
+        if (question == null || question.isBlank() || !layered()) return null;
+        try {
+            McpSchema.CallToolResult result =
+                    callTool("recall_queries", Map.of("question", question)).block();
+            if (result == null || Boolean.TRUE.equals(result.isError())) return null;
+            StringBuilder text = new StringBuilder();
+            for (McpSchema.Content c : result.content())
+                if (c instanceof McpSchema.TextContent t) text.append(t.text());
+            String body = text.toString().strip();
+            if (body.isEmpty() || body.replaceAll("\\s", "").contains("\"matches\":[]"))
+                return null;
+            return body.length() > RECALLED_CHARS ? body.substring(0, RECALLED_CHARS) + "…" : body;
+        } catch (RuntimeException e) {
+            log.warn("platform recall skipped: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    /** Recalled examples kept in the tail of a model call. */
+    static final int RECALLED_CHARS = 3000;
+
+    private static List<McpSchema.Tool> localTools() {
+        Map<String, Object> table =
+                Map.of("type", "string", "description", "表目录里的表名（指标名、查询入口或 assessment_results）");
+        return List.of(
+                new McpSchema.Tool(
+                        io.agentscope.dataagent.dataset.CaliberContext.OPEN_TABLE,
+                        null,
+                        "读取一张表的说明：指标、口径、维度、名称清单、时间写法和查询写法。选中表后、第一次查询这张表之前调用；同一会话读过的表不用再读。",
+                        new McpSchema.JsonSchema(
+                                "object",
+                                Map.of("table", table),
+                                List.of("table"),
+                                false,
+                                null,
+                                null),
+                        null,
+                        null,
+                        null),
+                new McpSchema.Tool(
+                        io.agentscope.dataagent.dataset.CaliberContext.FIND_NAMES,
+                        null,
+                        "在一张表的口径、业务叫法、名称清单和范围取值里查与用户的词字面相近的名称，返回候选及其所在维度。只给候选，是否同一个意思由你判断。",
+                        new McpSchema.JsonSchema(
+                                "object",
+                                Map.of(
+                                        "table",
+                                        table,
+                                        "words",
+                                        Map.of(
+                                                "type",
+                                                "array",
+                                                "items",
+                                                Map.of("type", "string"),
+                                                "description",
+                                                "用户说的词，照抄原文")),
+                                List.of("table", "words"),
+                                false,
+                                null,
+                                null),
+                        null,
+                        null,
+                        null));
+    }
+
+    /** Answers {@code open_table} and {@code find_names} from the published snapshot. */
+    private McpSchema.CallToolResult local(String tool, Map<String, Object> arguments) {
+        if (!layered()) throw new DatasetException("当前知识库不提供 " + tool, 400);
+        java.nio.file.Path root = projects.publishedRoot(groupId);
+        Object table = arguments == null ? null : arguments.get("table");
+        if (!(table instanceof String name) || name.isBlank())
+            throw new DatasetException("请在 table 里写表目录中的表名", 400);
+        String text;
+        if (io.agentscope.dataagent.dataset.CaliberContext.OPEN_TABLE.equals(tool))
+            text = io.agentscope.dataagent.dataset.CaliberContext.table(root, name);
+        else {
+            Object raw = arguments.get("words");
+            List<String> words =
+                    raw instanceof List<?> l
+                            ? l.stream().map(String::valueOf).toList()
+                            : raw == null ? List.of() : List.of(String.valueOf(raw));
+            text = io.agentscope.dataagent.dataset.CaliberContext.find(root, name, words);
+        }
+        if (text == null) throw new DatasetException("表目录里没有「" + name + "」，请用表目录中的表名", 400);
+        return McpSchema.CallToolResult.builder()
+                .content(List.of(new McpSchema.TextContent(text)))
+                .isError(false)
+                .build();
+    }
+
     private void authorize() {
         if (closed) throw new DatasetException("本轮 Wren 工具已关闭", 409);
         access.resolve(context, groupId);
@@ -186,10 +313,28 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
         return Mono.fromCallable(
                         () -> {
                             authorize();
+                            boolean layered = layered();
                             List<McpSchema.Tool> tools =
-                                    gateway.listToolsAuthorized(groupId, this::authorize).stream()
-                                            .filter(tool -> READ_TOOLS.contains(tool.name()))
-                                            .toList();
+                                    new java.util.ArrayList<>(
+                                            gateway
+                                                    .listToolsAuthorized(groupId, this::authorize)
+                                                    .stream()
+                                                    .filter(
+                                                            tool ->
+                                                                    layered
+                                                                            ? CALIBER_TOOLS
+                                                                                    .contains(
+                                                                                            tool
+                                                                                                    .name())
+                                                                            : READ_TOOLS.contains(
+                                                                                            tool
+                                                                                                    .name())
+                                                                                    && !LOCAL_TOOLS
+                                                                                            .contains(
+                                                                                                    tool
+                                                                                                            .name()))
+                                                    .toList());
+                            if (layered) tools.addAll(localTools());
                             // Discovery is re-authorized; cached definitions are not an
                             // authorization decision.
                             cachedTools.clear();
@@ -217,6 +362,7 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                     });
                             if (!READ_TOOLS.contains(tool))
                                 throw new DatasetException("问数仅开放只读官方工具；样例写入需要最终答案点赞", 403);
+                            if (LOCAL_TOOLS.contains(tool)) return local(tool, arguments);
                             // spec102: an analysis turn queries only after the user confirmed
                             // the parameter card.
                             AnalysisTurn analysis = context.get(AnalysisTurn.class);

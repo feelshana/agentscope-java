@@ -82,6 +82,10 @@ spring:
 # Property prefix is `dataagent.*`. Env vars use `DATAAGENT_*`.
 # --------------------------------------------------------------------------
 dataagent:
+  # spec168: caliber knowledge bases are read through the layered context (table catalog,
+  # open_table, find_names, platform recall); false restores the MDL context for comparison.
+  query:
+    layered-context: ${DATAAGENT_QUERY_LAYERED_CONTEXT:true}
   iam:
     jdbc-url: ${DATAAGENT_IAM_JDBC_URL:}
     username: ${DATAAGENT_IAM_USERNAME:}

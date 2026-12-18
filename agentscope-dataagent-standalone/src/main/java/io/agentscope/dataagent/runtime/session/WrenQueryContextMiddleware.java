@@ -139,10 +139,14 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
                     next) {
         java.util.List<io.agentscope.core.message.Msg> messages =
                 new java.util.ArrayList<>(input.messages());
+        Layered layered = context == null ? null : context.get(Layered.class);
         messages.add(
                 io.agentscope.core.message.Msg.builder()
                         .role(io.agentscope.core.message.MsgRole.SYSTEM)
-                        .textContent(LANGUAGE_REMINDER)
+                        .textContent(
+                                layered == null
+                                        ? LANGUAGE_REMINDER
+                                        : layered.tail() + "\n" + LANGUAGE_REMINDER)
                         .build());
         return next.apply(
                 new io.agentscope.core.middleware.ModelCallInput(
@@ -153,6 +157,9 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
     public Mono<String> onSystemPrompt(Agent agent, RuntimeContext context, String prompt) {
         return Mono.fromCallable(
                         () -> {
+                            if (context != null) context.put(Layered.class, null);
+                            String layeredPrompt = layered(context, prompt);
+                            if (layeredPrompt != null) return layeredPrompt;
                             StringBuilder text = new StringBuilder(prompt == null ? "" : prompt);
                             text.append(serviceTime(clock));
                             text.append("\n\n# 已授权 Wren 知识库\n");
@@ -205,15 +212,6 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
                             text.append(dateRules(limitedTables));
                             text.append(officialWorkflow(visible));
                             text.append(officialMdl(visible));
-                            // spec165: after the MDL, which is long and the same every turn.
-                            if (publishedRoot != null)
-                                for (var group : visible) {
-                                    var root = publishedRoot.apply(group.getId());
-                                    if (root != null)
-                                        text.append(
-                                                io.agentscope.dataagent.dataset.CaliberRows.choices(
-                                                        root));
-                                }
                             text.append(
                                     "数据库策略是当前平台窗口唯一来源，历史MDL或描述中的固定天数不能覆盖它。策略列表为空表示没有登记的受限表，不能凭历史描述推断限制。修改窗口到知识库事实表时间配置，无需修改MDL或重新发布。\n");
                             text.append("字段、业务口径、视图、Cube 与示例按需从官方工具读取；DIRTY 表示草稿未发布，问数仍使用已发布版本。\n");
@@ -244,6 +242,86 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
                             return text.toString();
                         })
                 .subscribeOn(Schedulers.boundedElastic());
+    }
+
+    private boolean layeredContext;
+
+    /** spec168: caliber knowledge bases get the layered context instead of the MDL. */
+    public WrenQueryContextMiddleware withLayeredContext(boolean on) {
+        this.layeredContext = on;
+        return this;
+    }
+
+    /** spec168: the volatile tail of a layered context, sent last on every model call. */
+    record Layered(String tail) {}
+
+    /**
+     * spec168 (ADR0171): a caliber knowledge base gets a stable system prompt (rules and the
+     * table catalog, the same for one published version) and a volatile tail with the date.
+     * Table details are read with {@code open_table}; the MDL and the official workflow are not
+     * attached. Returns null when the knowledge base is read the usual way.
+     */
+    private String layered(RuntimeContext context, String prompt) {
+        if (!layeredContext || publishedRoot == null || context == null) return null;
+        var visible = access.visible(context);
+        if (visible.size() != 1 || !visible.get(0).isCaliberMode()) return null;
+        var group = visible.get(0);
+        var root = publishedRoot.apply(group.getId());
+        String catalog =
+                root == null ? "" : io.agentscope.dataagent.dataset.CaliberContext.catalog(root);
+        if (catalog.isEmpty()) return null;
+        java.util.List<String> limitedTables = new java.util.ArrayList<>();
+        if (windows != null) {
+            java.util.Set<String> governed =
+                    new java.util.HashSet<>(
+                            io.agentscope.dataagent.dataset.CaliberCompiler.governedModels(root));
+            // A detail table's query entry declares its own default date as well.
+            io.agentscope.dataagent.dataset.DetailDeclaration.compiled(root)
+                    .values()
+                    .forEach(d -> governed.add(d.entry().toLowerCase(java.util.Locale.ROOT)));
+            for (var rule : windows.rules(group.getId()))
+                if (!governed.contains(rule.table().toLowerCase(java.util.Locale.ROOT)))
+                    limitedTables.add(rule.table());
+        }
+        StringBuilder text =
+                new StringBuilder(withoutSection(prompt == null ? "" : prompt, EXECUTION_HEADING));
+        text.append("\n\n# 已授权知识库\n- ")
+                .append(group.getName())
+                .append("：group_id=")
+                .append(group.getId())
+                .append("，已发布版本=")
+                .append(group.getMdlVersion())
+                .append("。本轮只查这个知识库，历史曾选的库不能扩大范围。\n");
+        if (!limitedTables.isEmpty()) text.append(dateRules(limitedTables));
+        text.append(catalog);
+        text.append("\n# 采样使用约束\n")
+                .append(io.agentscope.dataagent.dataset.DatasetSampleDocuments.POLICY)
+                .append('\n');
+        context.put(Layered.class, new Layered(serviceDate(clock)));
+        return text.toString();
+    }
+
+    /** The heading of the SQL execution rules a caliber knowledge base leaves out. */
+    static final String EXECUTION_HEADING = "# 问数执行边界";
+
+    /** The prompt without one top-level section: its heading up to the next top-level one. */
+    static String withoutSection(String prompt, String heading) {
+        int start = prompt.indexOf(heading + "\n");
+        if (start < 0) return prompt;
+        int end = prompt.indexOf("\n# ", start + heading.length());
+        return end < 0
+                ? prompt.substring(0, start)
+                : prompt.substring(0, start) + prompt.substring(end + 1);
+    }
+
+    /** The date part of the service clock; the day, not the second, so caches survive. */
+    static String serviceDate(Clock clock) {
+        var now = ZonedDateTime.now(clock);
+        return "当前日期："
+                + now.toLocalDate()
+                + "（服务时区 "
+                + now.getZone().getId()
+                + "）。用户说“今天”“昨天”“最近”等按这个日期换算。";
     }
 
     /**
