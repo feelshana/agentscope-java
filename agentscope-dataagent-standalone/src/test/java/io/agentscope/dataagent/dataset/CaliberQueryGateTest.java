@@ -59,6 +59,51 @@ class CaliberQueryGateTest {
                 .isNull();
     }
 
+    /** spec171: a table of named calibers takes scope; each value is an exact caliber name. */
+    @Test
+    void aScopeOnACaliberTableBecomesTheCaliberFilter() {
+        // The 2026-12-18 eval case: the right filter plus a note that sets nothing still runs.
+        Map<String, Object> noted =
+                new java.util.HashMap<>(args(List.of("caliber:eq:足球通"), List.of()));
+        noted.put("analysis", "单点取值");
+        noted.put("assumptions", "按足球通统计");
+        noted.put("scope", List.of());
+        var plain = CaliberQueryGate.prepare(published, noted, null, (e, g) -> {});
+        assertThat(plain.refusal()).isNull();
+        assertThat(plain.args()).doesNotContainKeys("analysis", "assumptions", "scope");
+        assertThat(CaliberList.texts(plain.args().get("filters"))).contains("caliber:eq:足球通");
+        // A name, or a synonym of it, becomes the caliber filter.
+        for (String value : List.of("足球通", "足球通会员")) {
+            Map<String, Object> scoped = new java.util.HashMap<>(args(List.of(), List.of()));
+            scoped.put("scope", List.of(Map.of("mention", value, "value", value)));
+            var q = CaliberQueryGate.prepare(published, scoped, null, (e, g) -> {});
+            assertThat(q.refusal()).as(value).isNull();
+            assertThat(CaliberList.texts(q.args().get("filters")))
+                    .containsExactly("caliber:eq:足球通");
+        }
+        // Two names are read side by side, grouped by caliber.
+        Map<String, Object> two = new java.util.HashMap<>(args(List.of(), List.of()));
+        two.put(
+                "scope",
+                List.of(
+                        Map.of("mention", "足球通", "value", "足球通"),
+                        Map.of("mention", "篮球通", "value", "篮球通")));
+        var both = CaliberQueryGate.prepare(published, two, null, (e, g) -> {});
+        assertThat(both.refusal()).isNull();
+        assertThat(CaliberList.texts(both.args().get("filters"))).contains("caliber:in:足球通,篮球通");
+        assertThat(CaliberList.texts(both.args().get("dimensions"))).contains("caliber");
+        // Not a name of the table: refused with the names near it, never read as another.
+        Map<String, Object> near = new java.util.HashMap<>(args(List.of(), List.of()));
+        near.put("scope", List.of(Map.of("mention", "篮球", "value", "篮球")));
+        assertThat(CaliberQueryGate.prepare(published, near, null, (e, g) -> {}).refusal())
+                .contains("本表没有口径「篮球」", "篮球通");
+        // groupBy is named when it is what does not fit.
+        Map<String, Object> grouped = new java.util.HashMap<>(args(List.of(), List.of()));
+        grouped.put("groupBy", List.of("省份"));
+        assertThat(CaliberQueryGate.prepare(published, grouped, null, (e, g) -> {}).refusal())
+                .contains("groupBy 不适用", "dimensions");
+    }
+
     @Test
     void addingAcrossCalibersIsRefused() {
         assertThat(CaliberQueryGate.check(published, args(List.of(), List.of())))

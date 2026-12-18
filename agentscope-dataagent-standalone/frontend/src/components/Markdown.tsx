@@ -6,6 +6,7 @@ import { fileUrl, downloadFile } from '../api/artifacts';
 import AttachmentImage from './AttachmentImage';
 import ErrorNotice from './ErrorNotice';
 import { CHART_REF } from './answerRefs';
+import { CITE_REF } from '../utils/answerSources';
 import { isRateColumn, isSummary, percentOf, plainText, rehypeColumns, splitStatuses, statusOf, type StatusBadge } from '../utils/answerDecor';
 
 /**
@@ -152,13 +153,17 @@ const MD_STYLE = `
 .claw-rate-ok .claw-rate-fill { background: #10b981; }
 .claw-rate-low .claw-rate-fill { background: #f59e0b; }
 .claw-rate-text { font-weight: 600; }
+.claw-md .da-cite { font-size: 0.7em; line-height: 0; margin-left: 1px; }
+.claw-md .da-cite button, .claw-md .da-cite span { border: none; background: none; padding: 0 1px; cursor: pointer; color: var(--da-primary); font: inherit; }
+.claw-md .da-cite button:hover { text-decoration: underline; }
+.claw-md .da-cite-unverified button, .claw-md .da-cite-unverified span { color: #b45309; }
 `;
 
 function Badge({ badge }: { badge: StatusBadge }) {
   return <span className={`claw-status claw-status-${badge.tone}`}><span className="claw-status-icon" aria-hidden>{badge.icon}</span>{badge.status}</span>;
 }
 
-const keepChartUrls = (url: string) => (CHART_REF.test(url) ? url : defaultUrlTransform(url));
+const keepChartUrls = (url: string) => (CHART_REF.test(url) || CITE_REF.test(url) ? url : defaultUrlTransform(url));
 
 interface MarkdownDisplay {
   readOnly?: boolean;
@@ -166,6 +171,8 @@ interface MarkdownDisplay {
   resolveImage?: (src: string) => string | null;
   setLightbox: (url: string) => void;
   setDownloadError: (error: string | null) => void;
+  /** spec170: opens the source of a cited number; the index is the citation's. */
+  onCite?: (index: number) => void;
 }
 
 const MarkdownDisplayContext = createContext<MarkdownDisplay | null>(null);
@@ -197,7 +204,17 @@ const components: Components = {
     return <blockquote className={isSummary(text) ? 'claw-md-summary' : undefined}>{children}</blockquote>;
   },
   a: function MarkdownLink({ href, children, title }) {
-    const { setDownloadError, readOnly } = useContext(MarkdownDisplayContext)!;
+    const { setDownloadError, readOnly, onCite } = useContext(MarkdownDisplayContext)!;
+    const cite = CITE_REF.exec(href ?? '');
+    if (cite) {
+      const unverified = cite[1] === 'u';
+      const label = unverified ? '未核对：本轮查询结果里没有找到这个数' : `来源 ${cite[1]}，点击查看`;
+      return <sup className={`da-cite${unverified ? ' da-cite-unverified' : ''}`}>
+        {onCite
+          ? <button type="button" title={label} aria-label={label} onClick={() => onCite(Number(cite[2]))}>{children}</button>
+          : <span title={label}>{children}</span>}
+      </sup>;
+    }
     if (readOnly) return <span title="历史只读内容">{children}</span>;
     const attachment = fileUrl(href ?? '');
     return <a title={title} href={attachment ?? href} rel="noopener noreferrer" onClick={attachment ? e => {
@@ -239,8 +256,9 @@ const components: Components = {
 };
 
 /** Render answers with stable image components while text continues streaming. */
-export default function Markdown({ children, fontSize, charts, resolveImage, readOnly, portalRoot }: {
+export default function Markdown({ children, fontSize, charts, resolveImage, readOnly, portalRoot, onCite }: {
   readOnly?: boolean;
+  onCite?: (index: number) => void;
   portalRoot?: Element | null;
   children: string;
   fontSize?: number | string;
@@ -258,7 +276,7 @@ export default function Markdown({ children, fontSize, charts, resolveImage, rea
   }, [lightbox]);
 
   return (
-    <MarkdownDisplayContext.Provider value={{ charts, resolveImage, setLightbox, setDownloadError, readOnly }}>
+    <MarkdownDisplayContext.Provider value={{ charts, resolveImage, setLightbox, setDownloadError, readOnly, onCite }}>
       <style>{MD_STYLE}</style>
       <div className="claw-md" style={fontSize != null ? { fontSize } : undefined}>
         <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeColumns]} components={components} urlTransform={keepChartUrls}>{children}</ReactMarkdown>

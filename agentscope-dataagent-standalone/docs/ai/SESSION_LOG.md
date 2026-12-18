@@ -1321,3 +1321,24 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 - 新增 `scripts/qa/` 题集生成与运行脚本、62 题题集。真实模型：旧 60/62、新 61/62，输入总字数降 85%，详见测试报告。
 - 验证：相关后端 130 项 + 49 项、DocsConsistencyTest 通过。未提交。
 
+## 2026-12-18 spec169 问数入参改为结构化参数（ADR0172）
+- 用户要求不用词典把问题转成查询入参；调研开源与商业项目后写 spec169、ADR0172 与实施计划，用户确认按最小路径实施。
+- 已实现：`query_cube` 增加 scope/groupBy/analysis/assumptions/separate，`PlanArgs` 翻译为原有选择条件；新写法下未用作条件的词只提示，紧贴统计对象的词须说明，另一张表的词仍拒绝（本表维度名除外）；`find_names` 含维度名；表卡片、Cube 说明、系统提示改教 scope；重试上限；漏写 cube 中文提示。
+- 验证：相关后端 173 项仅 1 项失败（他人未提交的 RowQuery 改动所致）；62 题 60/62（2 题非本改动引起）；11 道原失败题见 docs/test-reports/20261218-spec169-structured-query-args.md。未提交。
+
+## 2026-12-18 名称目录讲解、核对层调研与 spec170 草稿
+- cube/measures 补说明并设为必填后，62 题 61/62，漏写 cube 降为 0；测试报告已更新。
+- 讲解并实测名称目录的存储与定位；压测省份展开 32 倍：定位仍为毫秒级，单目录常驻约 123 MB，`names()` 每次查数调用约 2N+1 次，建议缓存。
+- 调研选表、漏写检查与答案溯源（Snowflake、Databricks、OpenAI、Palantir、Stardog、QuickSight、ThoughtSpot、SuperSonic、GraphRAG、auto-ontology、qOntology），写入调研文档 §10、§11；写 spec170 草稿（角标溯源 + 前四步核对收缩）。未改代码，未提交。
+
+## 2026-12-18 spec170 实现（第 1～7 步）
+- 写评审文档 `docs/reference/caliber-query-pipeline-review.md`、ADR0173，spec170 改为进行中。
+- 后端：`QuestionCoverage` 字面交代检查与拦一次放行、`RowChoices` 只核事实、`Grounding` 条件来源回执、逐期点查默认账期、名称目录省份单独存储（v2）；删除选表复核等词典式理解，相关测试按新规则改写。
+- 前端：`answerSources` 数字对照、`CitedAnswer` 角标与只读来源面板。
+- 验证：后端相关 120 项、单元通道 1413 项（32 个回环连接环境错误）、前端测试与构建通过；32 省规模实测与 62 题回归见 `docs/test-reports/20261218-spec170-answer-provenance.md`。未提交。
+
+## 2026-12-18 spec171 P0/P1：评测基线与取数只核事实
+- 设计四版定稿（取数受控、计算放开、评测闭环、分析思路），新分支 `feature/metric-ontology`；ADR0176 取代 0175。
+- P0：`scripts/qa/eval.py` 与 17 题步骤集；基线 79 题 72 对。修评分器：科学计数、千分位、万/亿/% 按精度比对，误报 55→1。
+- P1：用户确认“只保证模型的条件值是精确维度值”；删原话扫描（dropped、nearby、缺口提示）与拒绝升级，`grounding` 构造时记来源、账期去运算符，拒绝附原值，scope 误用时给出 caliber 写法。
+- 验证：相关 99 项、单元通道 1413 项（32 回环环境错误）；79 题 72→72、被拒题 12→10；单题重跑 3/3。

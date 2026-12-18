@@ -273,6 +273,47 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                         null));
     }
 
+    /**
+     * spec169: a caliber knowledge base's {@code query_cube} also takes the structured plan; the
+     * platform translates it before the official call, so Wren never sees these keys.
+     */
+    static McpSchema.Tool withPlan(McpSchema.Tool tool) {
+        if (!"query_cube".equals(tool.name()) || tool.inputSchema() == null) return tool;
+        McpSchema.JsonSchema s = tool.inputSchema();
+        Map<String, Object> properties =
+                new java.util.LinkedHashMap<>(s.properties() == null ? Map.of() : s.properties());
+        // The official members carry no description; next to described plan keys the model
+        // left cube out of its first call, so the two it always needs are described and required.
+        properties.put("cube", Map.of("type", "string", "description", "必填：表目录里的表名（指标名），每次查询都要写"));
+        properties.put(
+                "measures",
+                Map.of(
+                        "type",
+                        "array",
+                        "items",
+                        Map.of("type", "string"),
+                        "description",
+                        "必填：要取的指标，至少一个"));
+        properties.putAll(io.agentscope.dataagent.dataset.CaliberContext.planProperties());
+        List<String> required = new java.util.ArrayList<>(List.of("cube", "measures"));
+        if (s.required() != null)
+            s.required().stream().filter(r -> !required.contains(r)).forEach(required::add);
+        return new McpSchema.Tool(
+                tool.name(),
+                tool.title(),
+                tool.description(),
+                new McpSchema.JsonSchema(
+                        s.type(),
+                        properties,
+                        required,
+                        s.additionalProperties(),
+                        s.defs(),
+                        s.definitions()),
+                tool.outputSchema(),
+                tool.annotations(),
+                tool.meta());
+    }
+
     /** Answers {@code open_table} and {@code find_names} from the published snapshot. */
     private McpSchema.CallToolResult local(String tool, Map<String, Object> arguments) {
         if (!layered()) throw new DatasetException("当前知识库不提供 " + tool, 400);
@@ -334,7 +375,10 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                                                                                     tool
                                                                                                             .name()))
                                                     .toList());
-                            if (layered) tools.addAll(localTools());
+                            if (layered) {
+                                tools.replaceAll(WrenScopedMcpClient::withPlan);
+                                tools.addAll(localTools());
+                            }
                             // Discovery is re-authorized; cached definitions are not an
                             // authorization decision.
                             cachedTools.clear();
@@ -419,9 +463,17 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                 }
                             }
                             CaliberQueryGate.DefaultPeriod defaultPeriod = null;
+                            io.agentscope.dataagent.dataset.Grounding grounding = null;
                             List<String> scopeNotes = List.of();
                             List<CaliberQueryGate.Companion> companions = List.of();
                             if ("query_cube".equals(tool)) {
+                                if (layered()
+                                        && (!(args.get("cube") instanceof String cube)
+                                                || cube.isBlank()))
+                                    throw new DatasetException(
+                                            "query_cube 缺少 cube：写表目录里的表名，measures 至少写一个指标；scope"
+                                                    + " 等其余参数保持不变后重查。",
+                                            400);
                                 var timed =
                                         CaliberQueryGate.timeAsPeriod(
                                                 projects.publishedRoot(groupId), args);
@@ -440,9 +492,13 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                                 asked(analysis != null, args),
                                                 (effective, gap) ->
                                                         recordGap(version, effective, gap));
+                                // spec171 (ADR0176): a refusal states a fact of this query only;
+                                // the same query always meets the same answer, and parallel
+                                // queries cannot change each other's.
                                 if (prepared.refusal() != null)
                                     throw new DatasetException(prepared.refusal(), 400);
                                 args = prepared.args();
+                                grounding = prepared.grounding();
                                 defaultPeriod = prepared.defaultPeriod();
                                 scopeNotes = new java.util.ArrayList<>(prepared.notes());
                                 if (timed.note() != null) scopeNotes.add(timed.note());
@@ -478,7 +534,8 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                     var cached = successfulQueries.get(cacheKey);
                                     if (emptyQueries.contains(cacheKey))
                                         pendingCheck = new QueryCheck(version, tool, args, null);
-                                    return queryResponse(cached, defaultPeriod, scopeNotes);
+                                    return queryResponse(
+                                            cached, defaultPeriod, scopeNotes, grounding);
                                 }
                                 long started = System.nanoTime();
                                 var result =
@@ -511,11 +568,21 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                         && analysis == null
                                         && emptyRows(payload)) {
                                     emptyQueries.add(cacheKey);
-                                    pendingCheck = new QueryCheck(version, tool, args, null);
-                                    payload +=
-                                            "\n\n"
-                                                + "**取数核查（平台）：** 本次筛选没有返回记录。若一个明确的范围值需要核实，可调用"
-                                                + " check_query_dimension，保留本次账期、指标及其余条件。空结果本身不构成口径配置问题。";
+                                    if (grounding != null)
+                                        // spec170: the name catalog already holds this row, so
+                                        // only the period can be empty.
+                                        payload +=
+                                                "\n\n**取数核查（平台）：** 名称目录确认这个组合存在，但查询的账期（"
+                                                        + grounding.period()
+                                                        + "）没有这一行数据，不是人数为 0。不要调用"
+                                                        + " check_query_dimension 核实取值。";
+                                    else {
+                                        pendingCheck = new QueryCheck(version, tool, args, null);
+                                        payload +=
+                                                "\n\n"
+                                                    + "**取数核查（平台）：** 本次筛选没有返回记录。若一个明确的范围值需要核实，可调用"
+                                                    + " check_query_dimension，保留本次账期、指标及其余条件。空结果本身不构成口径配置问题。";
+                                    }
                                     String grouped =
                                             "query_cube".equals(tool) && projects != null
                                                     ? io.agentscope.dataagent.dataset
@@ -593,10 +660,15 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                                         .beyondLatest(args, latest(args, false))
                                                 : null;
                                 if (covered != null) payload += covered;
+                                List<Map<String, Object>> companionReceipts =
+                                        new java.util.ArrayList<>();
                                 if (finished && result.ok()) {
                                     remember(compactRows(result.payload()));
-                                    for (var companion : companions)
-                                        payload += companion(companion);
+                                    for (var companion : companions) {
+                                        var done = companion(companion);
+                                        payload += done.text();
+                                        companionReceipts.add(done.receipt());
+                                    }
                                 }
                                 if (result.ok() && query) {
                                     Map<String, Object> receipt = new LinkedHashMap<>();
@@ -620,10 +692,16 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                             card.put("version", version);
                                             receipt.put("caliber", card);
                                         }
+                                        // spec170: each query shown with this one has its own
+                                        // rows, so a number can point at it.
+                                        if (!companionReceipts.isEmpty())
+                                            receipt.put("companions", companionReceipts);
+                                        receipt.put("args", args);
                                     }
                                     var executed = new SuccessfulQuery(receipt, payload);
                                     successfulQueries.put(cacheKey, executed);
-                                    return queryResponse(executed, defaultPeriod, scopeNotes);
+                                    return queryResponse(
+                                            executed, defaultPeriod, scopeNotes, grounding);
                                 }
                                 return McpSchema.CallToolResult.builder()
                                         .content(List.of(new McpSchema.TextContent(payload)))
@@ -637,10 +715,16 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
     private static McpSchema.CallToolResult queryResponse(
             SuccessfulQuery query,
             CaliberQueryGate.DefaultPeriod defaultPeriod,
-            List<String> scopeNotes)
+            List<String> scopeNotes,
+            io.agentscope.dataagent.dataset.Grounding grounding)
             throws JsonProcessingException {
         Map<String, Object> receipt = query.receipt();
         String payload = query.payload();
+        if (grounding != null) {
+            // spec170: how the user's words became this query, for the answer's sources.
+            receipt = new LinkedHashMap<>(receipt);
+            receipt.put("grounding", grounding);
+        }
         if (scopeNotes != null && !scopeNotes.isEmpty())
             payload += "\n\n**取值说明（平台）：** " + String.join("", scopeNotes);
         if (defaultPeriod != null) {
@@ -686,41 +770,48 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
     }
 
     /**
-     * The newest period of a table with lookup right now; new days arrive after a release. Null
-     * when the query does not need it or it cannot be read.
+     * spec170: the newest period of a table with lookup, found by point queries from the day
+     * before yesterday (or last month) backwards, stopping at the first with data; a large table
+     * is never sorted by period. Null when the query does not need it or no probe found data.
      */
     private String latest(Map<String, Object> args, boolean unlessDated) {
-        var query =
-                io.agentscope.dataagent.dataset.RowQuery.latestQuery(
-                        projects.publishedRoot(groupId), args, unlessDated);
-        if (query == null) return null;
+        var probes =
+                io.agentscope.dataagent.dataset.RowQuery.latestProbes(
+                        projects.publishedRoot(groupId), args, unlessDated, LocalDate.now(clock));
+        if (probes.isEmpty()) return null;
         String cube = String.valueOf(args.get("cube"));
-        String known = latestPeriods.get(cube);
-        if (known != null) return known;
-        var result = gateway.callAuthorized(groupId, "query_cube", query, this::authorize);
-        if (!result.ok()) return null;
-        try {
-            var out = JSON.readTree(compactRows(result.payload()));
-            int at = -1;
-            for (int i = 0; i < out.path("columns").size(); i++)
-                if ("period".equals(out.path("columns").path(i).asText())) at = i;
-            String period = at < 0 ? "" : out.path("rows").path(0).path(at).asText("");
-            if (period.isBlank()) return null;
-            latestPeriods.put(cube, period);
-            return period;
-        } catch (JsonProcessingException e) {
-            return null;
+        if (latestPeriods.containsKey(cube)) return latestPeriods.get(cube).orElse(null);
+        String found = null;
+        for (Map<String, Object> probe : probes) {
+            var result = gateway.callAuthorized(groupId, "query_cube", probe, this::authorize);
+            if (!result.ok()) break;
+            try {
+                var out = JSON.readTree(compactRows(result.payload()));
+                if (out.path("rows").size() > 0) {
+                    found = io.agentscope.dataagent.dataset.RowQuery.probedPeriod(probe);
+                    break;
+                }
+            } catch (JsonProcessingException e) {
+                break;
+            }
         }
+        latestPeriods.put(cube, java.util.Optional.ofNullable(found));
+        return found;
     }
 
-    private final Map<String, String> latestPeriods =
+    private final Map<String, java.util.Optional<String>> latestPeriods =
             new java.util.concurrent.ConcurrentHashMap<>();
 
     /** Runs a query shown with the main one; access is checked again before it. */
-    private String companion(CaliberQueryGate.Companion companion) {
+    private record CompanionResult(String text, Map<String, Object> receipt) {}
+
+    private CompanionResult companion(CaliberQueryGate.Companion companion) {
         var result =
                 gateway.callAuthorized(groupId, "query_cube", companion.args(), this::authorize);
         String body;
+        Map<String, Object> receipt = new LinkedHashMap<>();
+        receipt.put("label", companion.label());
+        receipt.put("args", companion.args());
         if (!result.ok()) body = "查询失败，本项没有结果，回答时如实说明。";
         else {
             String rows = compactRows(result.payload());
@@ -728,8 +819,16 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                     CaliberQueryGate.checkResult(
                             projects.publishedRoot(groupId), companion.args(), rows);
             body = refused != null ? refused : emptyRows(rows) ? "这一期没有这一行数据。" : rows;
+            if (refused == null && !emptyRows(rows))
+                try {
+                    var parsed = JSON.readTree(rows);
+                    receipt.put("columns", parsed.path("columns"));
+                    receipt.put("rows", parsed.path("rows"));
+                } catch (JsonProcessingException e) {
+                    // Rows that are not JSON stay in the text only.
+                }
         }
-        return "\n\n**" + companion.label() + "（平台同时查询）：**\n" + body;
+        return new CompanionResult("\n\n**" + companion.label() + "（平台同时查询）：**\n" + body, receipt);
     }
 
     private void remember(String payload) {

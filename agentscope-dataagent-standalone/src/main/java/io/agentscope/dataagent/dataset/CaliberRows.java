@@ -205,12 +205,11 @@ public final class CaliberRows {
                                     : "一次查询并列展示 " + String.join("、", r.measures()))
                     .append(r.note() == null ? "" : "；" + r.note())
                     .append("。");
-        return d.append("取数写法：用户的每个限定词在 filters 中各写一条，业务叫法写 term:eq:原词，")
-                .append("维度值写 value:eq:原词=维度值，清单里都没有写 none:eq:原词；清单见本表说明的“业务叫法”和“名称清单”。")
+        return d.append("取数写法见本表说明的“查询写法（scope）”：限定统计范围的词写进 scope，每项是用户原词和它对应的本表原值；")
                 .append("不写列条件，平台核对后确定唯一一行并填好其余条件。用户没有限定对象时不写。")
-                .append("比较几个对象时每个对象各查一次；用户按维度拆开看时把该维度放进 dimensions，同一维度有多级、没说哪一级时只放最上一级。")
-                .append("追问时把上文仍然有效的限定词一起写上。")
-                .append("没说时间时不写 period，平台取最新一期；问走势时只把 period 放进 dimensions。")
+                .append("按维度拆开看时写 groupBy，同一维度有多级、没说哪一级时只放最上一级；趋势、原因等分析要求写 analysis。")
+                .append("比较几个对象时每个对象各查一次。追问时把上文仍然有效的限定词一起写上。")
+                .append("没说时间时不写 period，平台取最新一期；问走势时 groupBy 写 period。")
                 .toString();
     }
 

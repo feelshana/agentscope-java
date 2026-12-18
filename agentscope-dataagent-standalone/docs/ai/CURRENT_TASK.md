@@ -1,10 +1,17 @@
-# 当前任务 · 口径问数知识库的分层问数上下文（spec168，ADR0171）
+# 当前任务 · 取数受控、计算放开、评测闭环（spec171，ADR0176）
 
-2026-12-17，Claude，`develop-2.0`，未提交。用户确认 spec168 后实施：参照 Codex / Claude Code，把口径库的问数上下文改为稳定前缀 + 按需读取。
+2026-12-18，Claude，分支 `feature/metric-ontology`（自 develop-2.0 拉出，带着 spec170 未提交改动），未提交。用户确认第四版设计后要求写代码，顺序 P0 评测 → P1 取数受控 → P2 计算放开（DuckDB `compute`、结果登记 q/c）→ P3 分析思路。
 
-- 已实现：系统提示只放规则、表目录和人写规则（`CaliberContext#catalog`，同版本逐字节不变，约 1 万字，原 9.5 万字）；表说明 `open_table`、名称检索 `find_names` 为平台工具，每次调用复核 QUERY；当前日期放调用末尾；召回由平台在本轮首次调用做一次；口径库不再给 `wren://mdl`、官方流程和 get_instructions。只对问数助手生效，`dataagent.query.layered-context` 可关。
-- 回归（`docs/test-reports/20261217-spec168-layered-context-regression.md`）：62 题，期望值直查 MySQL。旧上下文 60/62，新 61/62；每次调用输入中位 8.5 万→2 万字，耗时中位 14.0→11.3 秒。新上下文修好意甲、省测两题；“咪咕视频有多少人”从先问变成按全场景日活作答并写明，待用户定是否算错。
-- 未做：查询回执精简（前端和点赞依赖）；官方 usage 技能清单仍由 harness 挂载（约 2.6 千字）；线上知识库实测。
+- P0 已完成：`scripts/qa/eval.py`（run/score/compare，按数值与显示精度判“无出处数字”）、17 题步骤集 `docs/fixtures/caliber-qa-steps-zbjy.json`；基线 79 题 72 对（`logs/eval/baseline-rescored.json`，logs 不入库）。
+- P1 已完成：平台不再扫描原话判断漏词（删 `dropped`、`nearby`、缺口提示与“同样的问题出现 2 次”升级）；只核对条件值是精确维度值、mention 在原话里、日期；拒绝附本表原值；`grounding` 构造时记来源，账期去运算符；口径清单表误用 scope 时给出 `caliber:eq:口径名`。
+- 验证：相关后端 99 项通过；单元通道 1413 项 0 失败、32 个本机回环连接错误；79 题 72→72，被拒题 12→10，D1 修好；“咪咕游戏客户端社区化占比”一次被同一拒绝 10 次后答错，已改拒绝信息，单题重跑 3/3 正确（未触发拒绝路径）。B2（学生会员）仍错：漏用限定词由模型判断，按设计交给评测。
+- 口径表也接受 `scope`（`CaliberQueryGate#scoped`，精确口径名或同义词 → `caliber:eq:`），`analysis`/`assumptions`/`separate` 不再导致拒绝；口径表 25 题实测 25/25，其中 10 次查询走 scope。
+- 未做：统一本体索引与 `probe_members`；P2、P3；E2/E4 因 `run_python` 依赖 Docker（本机沙箱启动失败）而错，P2 换 DuckDB 解决。
+- 他人未提交：`TmpPeakProbeTest.java`。
+
+## 上一任务 · 平台只核对事实、答案数字溯源（spec170，ADR0173）
+
+2026-12-18，Claude。`Grounding` 条件来源回执、逐期点查默认账期、名称目录省份单独存储、前端数字角标与来源面板；62 题回归见 `docs/test-reports/20261218-spec170-answer-provenance.md`。spec169（结构化入参）、spec168（分层上下文）见会话记录。
 
 ## 上一任务 · 问数由 agent 自己理解和选表（spec165、spec166，ADR0168）
 
@@ -17,16 +24,6 @@
 - 已知问题：模型自己换算时长会错（分钟折年）；剧集明细时长单位被说成秒；单题回答约 18～47 秒。
 - 待用户：提示词里是否去掉不能直接查的原始表字段；是否加“补考核设置”入口；“直播”是否要有默认含义。
 - **并行任务** [历史会话与个人收藏](../specs/167-session-history.md) 已实现搜索、改名、置顶、批量删除、独立收藏和评价批量回显，保留清理开关。部署前在平台库执行 [0169 增量 SQL](../migrations/0169-session-history-saved-queries-mysql.sql)，保持生产 validate。详见 [会话记录](SESSION_LOG.md)。
-## 上一任务 · 口径与维度在页面配置（spec163 A4，ADR0165）
-
-2026-12-12，Claude，`develop-2.0`，未提交（含 A3 一期）。
-
-- 用户要求：取值只来自采样，别名、口径名与组合条件只在页面配置，文档不写；取值字典入口要提升。用户确认 A4 后开发。
-- 已实现：助手只起草表说明与指标，任何轮次不能改口径、`scope`、`fixed_scope`，不能写 `dimensions/`（`CaliberPageParts`）；维度页按列设用途、叫法、汇总值/默认值、上级与取值别名（`PUT /dimensions`，范围写回清单）；口径页新建、改名、删除、批量新建（`POST /rows`，保存记为本人已核对）；页签改名“口径与维度”，表卡片直达维度/口径；提示词与文档校验同步。
-- 验证：dataset/session/toolkit 相关 794 项中只有 2 个本机回环错误；新增 `CaliberPageConfigTest` 6 项；前端 `calibers.test.mjs` 28 项、tsc、`npm run build` 通过。
-- 待办：由用户在页面配置会员表并发布，再做真实问数验收（spec163 A4 验收 1–8）；P1 说法测试；冷启动文档（`E:/总部常规性分析/冷启动/`）中的口径与统计范围章节按 A4 改为页面配置；本地知识库遗留 `combos/` 目录可移入备份。
-- 12-12 追加（Claude）：删表后清单与生成视图残留导致发布失败——移出知识库的表的清单保留但不生成、不发布（`CaliberCompiler#dormantModel/dropDormant`）；维度保存时按数据自动补上级取值（`DimensionDictionaryService#withInferredParents`）；口径总览改为按业务分组的紧凑表格，表页统一页签头。本机 MySQL `bvreport` 的 13 张表换成与 Doris 视图同形，Doris 视图改为透传（`E:/doris/scripts/bvreport-passthrough-views.sql`）；测试文档在 `E:/总部经营分析新/`。选上级列时页面即按数据预填上级取值；删除挂着扣分项的考核主指标被拒；问数门禁按人设上下级拦“取值写错层级”，空结果多维分组时提示只保留要求的分组；未改动的表“取值不在近 7 天数据”降为警告。真实问数已验证会员表支付上下级（补上级、按下级分组带上级）。
-
 ## 上一任务 · 口径问数默认日期（spec160 / ADR0163）
 
 2026-12-10，Codex，`codex/architecture-phase1`。汇总指标 Cube 缺少账期时，按服务日期直接补参并在本次执行。日表取含当天最近 30 天并逐日分组，月表取上个月。显式条件照常校验。工具结果、回执、问数提示词以及生成的口径规则已同步。

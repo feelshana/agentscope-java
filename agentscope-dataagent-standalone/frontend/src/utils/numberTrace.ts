@@ -63,9 +63,9 @@ const NUMBER = /(?<![\w.])(-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?)\s*(�
 const NOT_AMOUNT = /^\s*(?:年|月|日|号|期|季度|个月|天|周|月份|点|时|:|：\d)/;
 
 /** `bare`: no unit word follows, e.g. a table cell whose header says （万户）. */
-interface Mention { text: string; value: number; scale: number; decimals: number; bare: boolean }
+export interface Mention { text: string; value: number; scale: number; decimals: number; bare: boolean; index: number; end: number }
 
-function mentions(answer: string): Mention[] {
+export function mentions(answer: string): Mention[] {
   const out: Mention[] = [];
   for (const m of answer.matchAll(NUMBER)) {
     const raw = m[1].replace(/,/g, '');
@@ -81,13 +81,14 @@ function mentions(answer: string): Mention[] {
       text: m[0].trim(), value: Number(raw), scale: unitScale(m[2]),
       decimals: raw.includes('.') ? raw.length - raw.indexOf('.') - 1 : 0,
       bare: !m[2] && !/^\s*\p{L}/u.test(after),
+      index: m.index ?? 0, end: (m.index ?? 0) + m[0].trimEnd().length,
     });
   }
   return out;
 }
 
 /** Whether a written number is the value rounded to the written precision. */
-function rounds(written: number, decimals: number, value: number): boolean {
+export function rounds(written: number, decimals: number, value: number): boolean {
   return Math.abs(written - value) <= 0.5 * 10 ** -decimals * (1 + 1e-9) + Math.abs(value) * 1e-12;
 }
 

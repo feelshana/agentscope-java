@@ -15,10 +15,17 @@ import sys
 import time
 import urllib.request
 
-SET, GROUP = sys.argv[1:3]
-TOKEN, OUT = (sys.argv[3:5] + [None, None])[:2]
-BASE = sys.argv[5] if len(sys.argv) > 5 else 'http://localhost:8080'
-TOK = open(TOKEN, encoding='utf-8').read().strip() if TOKEN else ''
+GROUP = None
+BASE = 'http://localhost:8080'
+TOK = ''
+
+
+def configure(group, token_file, base=None):
+    """Sets where questions go; scripts/qa/eval.py calls this before asking."""
+    global GROUP, BASE, TOK
+    GROUP = group
+    BASE = base or BASE
+    TOK = open(token_file, encoding='utf-8').read().strip() if token_file else ''
 
 
 def ask(item):
@@ -48,11 +55,12 @@ def ask_once(item):
             if kind == 'token':
                 text.append(j.get('data', ''))
             elif kind == 'tool_call':
-                calls.append({'name': j['toolName'], 'input': j.get('toolInput')})
+                calls.append({'name': j['toolName'], 'input': j.get('toolInput'), 'id': j.get('toolCallId')})
             elif kind == 'tool_result':
                 for c in reversed(calls):
-                    if c['name'] == j['toolName'] and 'result' not in c:
-                        c['result'] = (j.get('toolResult') or '')[:2000]
+                    same = c.get('id') == j.get('toolCallId') if j.get('toolCallId') else c['name'] == j['toolName']
+                    if same and 'result' not in c:
+                        c['result'] = j.get('toolResult') or ''
                         break
             elif kind == 'error':
                 err = str(j.get('error') or j)[:500]
@@ -105,8 +113,8 @@ def regrade(path):
     return results
 
 
-if __name__ == '__main__' and SET == '--regrade':
-    results = regrade(GROUP)
+if __name__ == '__main__' and sys.argv[1] == '--regrade':
+    results = regrade(sys.argv[2])
     print(f"{sum(r['ok'] for r in results)}/{len(results)} correct")
     for r in results:
         if not r['ok']:
@@ -114,6 +122,8 @@ if __name__ == '__main__' and SET == '--regrade':
     sys.exit()
 
 if __name__ == '__main__':
+    SET, OUT = sys.argv[1], sys.argv[4]
+    configure(sys.argv[2], sys.argv[3], sys.argv[5] if len(sys.argv) > 5 else None)
     items = json.load(open(SET, encoding='utf-8'))
     with cf.ThreadPoolExecutor(3) as ex:
         results = list(ex.map(ask, items))

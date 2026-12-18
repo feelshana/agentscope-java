@@ -77,6 +77,15 @@ public final class QuestionWords {
             return near(at, -1) || near(at, 1);
         }
 
+        /** Whether an unexplained stretch is written right in front of this table's subject. */
+        public boolean modifiesSubject(Token unknown) {
+            for (int i = tokens.indexOf(unknown) + 1; i > 0 && i < tokens.size(); i++) {
+                if (PARTICLES.contains(tokens.get(i).text())) continue;
+                return tokens.get(i).role() == Role.SUBJECT;
+            }
+            return false;
+        }
+
         private boolean near(int at, int step) {
             for (int i = at + step; i >= 0 && i < tokens.size(); i += step) {
                 if (PARTICLES.contains(tokens.get(i).text())) continue;
@@ -341,6 +350,28 @@ public final class QuestionWords {
         List<String> out = new ArrayList<>();
         Matcher m = TIME.matcher(text);
         while (m.find()) if (DATE.matcher(m.group()).find()) out.add(m.group());
+        return out;
+    }
+
+    /** spec170: the words any question has besides its conditions: asking, analysis, linking. */
+    static Set<String> fillers() {
+        Set<String> out = new java.util.LinkedHashSet<>(ASKING);
+        out.addAll(CONNECTORS);
+        out.addAll(WHOLE);
+        out.addAll(PARTICLES);
+        return out;
+    }
+
+    /**
+     * spec170: the stretches of a normalized text that say when, as {start, end, 1 if it names a
+     * date else 0}; "最新" or "目前" name no date.
+     */
+    static List<int[]> times(String normalized) {
+        List<int[]> out = new ArrayList<>();
+        Matcher m = TIME.matcher(normalized);
+        while (m.find())
+            if (m.end() > m.start())
+                out.add(new int[] {m.start(), m.end(), DATE.matcher(m.group()).find() ? 1 : 0});
         return out;
     }
 

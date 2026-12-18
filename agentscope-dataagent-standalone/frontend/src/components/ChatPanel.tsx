@@ -2,7 +2,6 @@ import { useHistoryState } from './SessionState';
 import { LandingSavedTabs, SaveButton } from './LandingSavedTabs';
 import { toast } from './Toast';
 import { normalizeChartReferences } from './answerRefs';
-import AnswerContent from './AnswerContent';
 import KnowledgeScopeLabel from './KnowledgeScopeLabel';
 import { singleKnowledgeSelection, SINGLE_KNOWLEDGE_NOTICE } from '../utils/singleKnowledgeSelection';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -33,7 +32,7 @@ import OntologyGraphView from './OntologyGraphView';
 import type { OntologyGraphData } from '../api/ontology';
 import Markdown from './Markdown';
 import QueryDataDownloads from './QueryDataDownloads';
-import CaliberCards, { caliberCards } from './CaliberCards';
+import CitedAnswer from './CitedAnswer';
 import { numberSlips, slipText } from '../utils/numberTrace';
 import { citedChartIds, queryDataFiles } from './answerRefs';
 import PythonArtifactsPanel from './PythonArtifactsPanel';
@@ -1512,7 +1511,6 @@ export default function ChatPanel({
           const answerText = failure ? failure.answer : m.text;
           const webSources = m.pending || m.failed ? [] : citedWebSources(answerText, m.tools);
           const queryFiles = m.pending ? [] : queryDataFiles(m.tools.map(t => t.result));
-          const calibers = m.pending ? [] : caliberCards(m.tools.map(t => t.result));
           const slips = m.pending || m.failed ? [] : numberSlips(answerText ?? '',
             m.tools.filter(t => t.name !== 'run_python').map(t => t.result),
             m.tools.filter(t => t.name === 'run_python').map(t => t.result));
@@ -1550,10 +1548,13 @@ export default function ChatPanel({
                   </TaskTrace>
                   <div className="da-answer">
                     {answerText
-                      ? <AnswerContent
+                      ? <CitedAnswer
+                          tools={m.tools}
+                          question={prevUserQuestion}
+                          pending={!!m.pending || !!m.failed}
                           charts={inlineCharts}
                           resolveImage={answerText.includes('![') ? pythonImageResolver(m.tools) : undefined}
-                        >{answerText}</AnswerContent>
+                        >{answerText}</CitedAnswer>
                       : m.pending
                         ? m.capacityMessage || m.preparingMessage
                           ? <div role="status" style={{ color: 'var(--da-text-muted)', fontSize: 14 }}>{m.capacityMessage || m.preparingMessage}</div>
@@ -1576,7 +1577,6 @@ export default function ChatPanel({
                       </details>
                     )}
                     {slips.length > 0 && <div role="note" className="da-number-slip" style={{ color: 'var(--da-text-muted)', fontSize: 12, margin: '6px 0' }}>数字核对：{slipText(slips)}</div>}
-                    <CaliberCards items={calibers} />
                     {answer}
                     {!m.pending && (queryFiles.length > 0 || hasPythonResults) && (
                       <div className="da-answer-artifacts">
