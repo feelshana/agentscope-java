@@ -509,7 +509,8 @@ class WrenScopedMcpClientTest {
         var client = client("alice", "a").withLayeredContext(true);
 
         assertThat(client.listTools().block().stream().map(McpSchema.Tool::name))
-                .containsExactlyInAnyOrder("run_sql", "query_cube", "open_table", "find_names");
+                .containsExactlyInAnyOrder(
+                        "run_sql", "query_cube", "open_table", "find_names", "compute");
         String card =
                 text(client.callTool("open_table", Map.of("table", "active_metrics")).block());
         assertThat(card).contains("# active_metrics", "咪咕视频APP");

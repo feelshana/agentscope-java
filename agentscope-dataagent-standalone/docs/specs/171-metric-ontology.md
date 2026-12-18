@@ -1,6 +1,6 @@
 # spec 171: 自由问数与智能分析（取数受控、计算放开、评测闭环）
 
-状态：草稿，待用户确认（2026-12-18 第四版；原“平台分析算子”“指标本体步骤语言”两版均已放弃）。分支：`feature/metric-ontology`。设计：[第四版设计](../reference/ontology-architecture-design.md)。ADR：[0176](../adr/0176-free-query-with-fact-checks-and-evals.md)。
+状态：进行中（P0～P2 已实现；2026-12-18 第四版；原“平台分析算子”“指标本体步骤语言”两版均已放弃）。分支：`feature/metric-ontology`。设计：[第四版设计](../reference/ontology-architecture-design.md)。ADR：[0176](../adr/0176-free-query-with-fact-checks-and-evals.md)。
 
 ## 背景与目标
 

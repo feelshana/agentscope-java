@@ -1,12 +1,13 @@
 # 当前任务 · 取数受控、计算放开、评测闭环（spec171，ADR0176）
 
-2026-12-18，Claude，分支 `feature/metric-ontology`（自 develop-2.0 拉出，带着 spec170 未提交改动），未提交。用户确认第四版设计后要求写代码，顺序 P0 评测 → P1 取数受控 → P2 计算放开（DuckDB `compute`、结果登记 q/c）→ P3 分析思路。
+2026-12-18，Claude，分支 `feature/metric-ontology`；P0/P1 已提交 72eff5e9，P2 随本次提交。用户确认第四版设计后要求写代码，顺序 P0 评测 → P1 取数受控 → P2 计算放开（DuckDB `compute`、结果登记 q/c）→ P3 分析思路。
 
 - P0 已完成：`scripts/qa/eval.py`（run/score/compare，按数值与显示精度判“无出处数字”）、17 题步骤集 `docs/fixtures/caliber-qa-steps-zbjy.json`；基线 79 题 72 对（`logs/eval/baseline-rescored.json`，logs 不入库）。
 - P1 已完成：平台不再扫描原话判断漏词（删 `dropped`、`nearby`、缺口提示与“同样的问题出现 2 次”升级）；只核对条件值是精确维度值、mention 在原话里、日期；拒绝附本表原值；`grounding` 构造时记来源，账期去运算符；口径清单表误用 scope 时给出 `caliber:eq:口径名`。
 - 验证：相关后端 99 项通过；单元通道 1413 项 0 失败、32 个本机回环连接错误；79 题 72→72，被拒题 12→10，D1 修好；“咪咕游戏客户端社区化占比”一次被同一拒绝 10 次后答错，已改拒绝信息，单题重跑 3/3 正确（未触发拒绝路径）。B2（学生会员）仍错：漏用限定词由模型判断，按设计交给评测。
 - 口径表也接受 `scope`（`CaliberQueryGate#scoped`，精确口径名或同义词 → `caliber:eq:`），`analysis`/`assumptions`/`separate` 不再导致拒绝；口径表 25 题实测 25/25，其中 10 次查询走 scope。
-- 未做：统一本体索引与 `probe_members`；P2、P3；E2/E4 因 `run_python` 依赖 Docker（本机沙箱启动失败）而错，P2 换 DuckDB 解决。
+- P2 已完成：每轮查询结果登记为 q1、q2（补本次固定条件为常量列），`compute` 在内嵌 DuckDB（关外部访问、锁配置、限时限行）对结果表执行一条 SELECT，结果登记 c1、c2；提醒口径求和、汇总行、SQL 抄写数字；口径与归因提示改指 `compute`。真实模型 6 题验收 6/6（`docs/fixtures/caliber-qa-compute-zbjy.json`），全部调用 compute。
+- 未做：P3 分析思路；前端步骤展示与“平台计算”引用；统一本体索引与 `probe_members`；79 题全量重跑对比。
 - 他人未提交：`TmpPeakProbeTest.java`。
 
 ## 上一任务 · 平台只核对事实、答案数字溯源（spec170，ADR0173）

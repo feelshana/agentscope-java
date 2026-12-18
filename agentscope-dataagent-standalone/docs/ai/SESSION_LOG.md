@@ -1342,3 +1342,8 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 - P0：`scripts/qa/eval.py` 与 17 题步骤集；基线 79 题 72 对。修评分器：科学计数、千分位、万/亿/% 按精度比对，误报 55→1。
 - P1：用户确认“只保证模型的条件值是精确维度值”；删原话扫描（dropped、nearby、缺口提示）与拒绝升级，`grounding` 构造时记来源、账期去运算符，拒绝附原值，scope 误用时给出 caliber 写法。
 - 验证：相关 99 项、单元通道 1413 项（32 回环环境错误）；79 题 72→72、被拒题 12→10；单题重跑 3/3。
+
+## 2026-12-18 spec171 P2：计算放开（compute + DuckDB）
+- 新增 `ResultTables`（每轮 q/c 结果表）、`ComputeEngine`（内嵌 DuckDB 1.1.3，MIT；关外部访问与扩展、单线程、256MB、10 秒、1 万行）、`ComputeTool`（schema、回执 `[COMPUTE_RECEIPT]`、提醒）；`WrenScopedMcpClient` 分层模式登记查询结果并提供 `compute`。
+- 模型文本由 `run_python` 改指 `compute`：`CaliberContext` 规则 5、`CaliberQueryGate` 口径结果说明、`CaliberCompiler` 生成规则、`DataAgentConfig` 归因下钻。
+- 验证：ComputeToolTest 等相关类通过；单元通道 1420 项，失败均为本机回环连接或偶发（单独重跑通过）；真实模型 6 题 6/6，每题都用 compute（环比、占比、峰值、排名、跨表、贡献）。

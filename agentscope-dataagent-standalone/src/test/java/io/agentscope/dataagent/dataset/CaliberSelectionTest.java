@@ -188,7 +188,7 @@ class CaliberSelectionTest {
                 .contains("任何问题都只用 query_cube，不用 run_sql")
                 // 2026-12-14: differences and growth were sometimes computed in the answer text;
                 // they come from run_python over the query_cube data files.
-                .contains("再调用 run_python 读取这些数据文件计算", "不心算、不手算，也不用 run_sql 代算")
+                .contains("再调用 compute 对这些结果表写 SQL 计算", "不心算、不手算，也不用 run_sql 代算")
                 .doesNotContain("province:eq:全国", "time_dimension", "## 问题路由");
         assertThat(CaliberCompiler.check(root)).isEmpty();
         assertThat(CaliberCompiler.indexWarnings(root)).isEmpty();
@@ -357,7 +357,7 @@ class CaliberSelectionTest {
         var compiled = CaliberCompiler.compile(root, "calibers/active.yml", withTarget);
         assertThat(compiled.errors()).isEmpty();
         assertThat(compiled.cube())
-                .contains("口径「全部用户」的说明写了考核目标和考核方式", "run_python 对同一口径各期取平均", "说明数据不足");
+                .contains("口径「全部用户」的说明写了考核目标和考核方式", "compute 对查询结果按同一口径各期取平均", "说明数据不足");
         assertThat(compiled.view()).contains("考核目标：30万；考核方式：近4个月月均与目标比较");
 
         var plain = CaliberCompiler.compile(root, "calibers/active.yml", ACTIVE);

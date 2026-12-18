@@ -65,7 +65,8 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                     "list_stored_queries",
                     "list_knowledge",
                     io.agentscope.dataagent.dataset.CaliberContext.OPEN_TABLE,
-                    io.agentscope.dataagent.dataset.CaliberContext.FIND_NAMES);
+                    io.agentscope.dataagent.dataset.CaliberContext.FIND_NAMES,
+                    ComputeTool.NAME);
 
     /**
      * spec168 (ADR0171): the official tools a caliber knowledge base offers the model. Table
@@ -78,7 +79,8 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
     static final Set<String> LOCAL_TOOLS =
             Set.of(
                     io.agentscope.dataagent.dataset.CaliberContext.OPEN_TABLE,
-                    io.agentscope.dataagent.dataset.CaliberContext.FIND_NAMES);
+                    io.agentscope.dataagent.dataset.CaliberContext.FIND_NAMES,
+                    ComputeTool.NAME);
 
     private final RuntimeContext context;
     private final String groupId;
@@ -230,6 +232,12 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
     static final int RECALLED_CHARS = 3000;
 
     private static List<McpSchema.Tool> localTools() {
+        List<McpSchema.Tool> out = new java.util.ArrayList<>(platformReadTools());
+        out.add(ComputeTool.schema());
+        return out;
+    }
+
+    private static List<McpSchema.Tool> platformReadTools() {
         Map<String, Object> table =
                 Map.of("type", "string", "description", "表目录里的表名（指标名、查询入口或 assessment_results）");
         return List.of(
@@ -315,6 +323,59 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
     }
 
     /** Answers {@code open_table} and {@code find_names} from the published snapshot. */
+    /**
+     * spec171 P2: this turn's results, q1, q2 for queries and c1, c2 for computations. The client
+     * lives for one turn, so the tables do too.
+     */
+    private final ResultTables results = new ResultTables();
+
+    ResultTables results() {
+        return results;
+    }
+
+    private McpSchema.CallToolResult compute(Map<String, Object> arguments) {
+        if (!layered()) throw new DatasetException("当前知识库不提供 " + ComputeTool.NAME, 400);
+        String text;
+        try {
+            text = ComputeTool.call(arguments, results);
+        } catch (ComputeEngine.ComputeException e) {
+            throw new DatasetException(e.getMessage(), 400);
+        }
+        return McpSchema.CallToolResult.builder()
+                .content(List.of(new McpSchema.TextContent(text)))
+                .isError(false)
+                .build();
+    }
+
+    /**
+     * spec171 P2: a query result as a table, with the dimensions the query fixed added as constant
+     * columns, so a later JOIN or comparison sees the whole coordinate of each row.
+     */
+    static ResultTables.Parsed withCoordinates(
+            ResultTables.Parsed parsed, io.agentscope.dataagent.dataset.Grounding grounding) {
+        if (grounding == null) return parsed;
+        List<String> columns = new java.util.ArrayList<>(parsed.columns());
+        List<String> values = new java.util.ArrayList<>();
+        for (io.agentscope.dataagent.dataset.Grounding.Condition c : grounding.conditions()) {
+            if (c.column() == null
+                    || c.value() == null
+                    || io.agentscope.dataagent.dataset.Grounding.Source.GROUPED
+                            .label()
+                            .equals(c.source())
+                    || columns.contains(c.column())) continue;
+            columns.add(c.column());
+            values.add(c.value());
+        }
+        if (values.isEmpty()) return parsed;
+        List<List<Object>> rows = new java.util.ArrayList<>();
+        for (List<Object> row : parsed.rows()) {
+            List<Object> out = new java.util.ArrayList<>(row);
+            out.addAll(values);
+            rows.add(java.util.Collections.unmodifiableList(out));
+        }
+        return new ResultTables.Parsed(columns, rows);
+    }
+
     private McpSchema.CallToolResult local(String tool, Map<String, Object> arguments) {
         if (!layered()) throw new DatasetException("当前知识库不提供 " + tool, 400);
         java.nio.file.Path root = projects.publishedRoot(groupId);
@@ -406,6 +467,7 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                     });
                             if (!READ_TOOLS.contains(tool))
                                 throw new DatasetException("问数仅开放只读官方工具；样例写入需要最终答案点赞", 403);
+                            if (ComputeTool.NAME.equals(tool)) return compute(arguments);
                             if (LOCAL_TOOLS.contains(tool)) return local(tool, arguments);
                             // spec102: an analysis turn queries only after the user confirmed
                             // the parameter card.
@@ -624,6 +686,23 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                                         .generatedCube(
                                                                 projects.publishedRoot(groupId),
                                                                 args.get("cube"));
+                                // spec171 P2: every result of a layered knowledge base is a
+                                // table the compute tool can read.
+                                if (!partial && query && result.ok() && layered()) {
+                                    ResultTables.Parsed parsed =
+                                            ResultTables.parse(compactRows(result.payload()));
+                                    if (parsed != null && !parsed.rows().isEmpty()) {
+                                        parsed = withCoordinates(parsed, grounding);
+                                        Object source = args.getOrDefault("cube", args.get("sql"));
+                                        ResultTables.Table registered =
+                                                results.addQuery(
+                                                        parsed.columns(),
+                                                        parsed.rows(),
+                                                        tool + ":" + source,
+                                                        finished || grounding != null);
+                                        payload += ComputeTool.registered(registered);
+                                    }
+                                }
                                 if (!partial && query && result.ok() && !finished)
                                     payload +=
                                             columnTotals(
