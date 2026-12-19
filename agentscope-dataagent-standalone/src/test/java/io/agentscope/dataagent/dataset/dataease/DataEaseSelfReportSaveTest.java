@@ -331,6 +331,22 @@ class DataEaseSelfReportSaveTest {
                 .doesNotContain("/chartData/getData", "/datasetData/getDatasetTotal");
     }
 
+    @Test
+    void summaryGivesFieldNamesAndUsageWithoutReadingData() {
+        Map<String, Object> summary = service.summary("admin", "902");
+        assertThat(summary)
+                .containsEntry("name", "Dify问答详情")
+                .containsEntry("dimensions", List.of("created_at", "应用名称"))
+                .containsEntry("measures", List.of("记录数*"))
+                .containsEntry("dateFields", List.of("created_at"));
+        assertThat(summary.get("dashboards")).isInstanceOf(Integer.class);
+        assertThatThrownBy(() -> service.summary("admin", "999"))
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining("没有这个数据集");
+        assertThat(client.paths())
+                .doesNotContain("/chartData/getData", "/datasetData/previewData/902");
+    }
+
     private RuntimeContext conversation(String id) {
         return RuntimeContext.builder()
                 .userId("admin")

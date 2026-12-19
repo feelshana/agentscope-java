@@ -111,6 +111,13 @@ public class DataEaseDashboardController {
         return run(auth, exchange, () -> dashboards.datasets((String) auth.getPrincipal()));
     }
 
+    @GetMapping("/datasets/{datasetId}/summary")
+    public Mono<Map<String, Object>> summary(
+            Authentication auth, ServerWebExchange exchange, @PathVariable String datasetId) {
+        return run(
+                auth, exchange, () -> dashboards.summary((String) auth.getPrincipal(), datasetId));
+    }
+
     @PostMapping("/sessions/{conversationId}")
     public Mono<DataEaseDashboardService.Session> bind(
             Authentication auth,

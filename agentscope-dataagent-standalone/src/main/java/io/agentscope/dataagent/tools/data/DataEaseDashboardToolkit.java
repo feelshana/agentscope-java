@@ -58,7 +58,8 @@ public final class DataEaseDashboardToolkit {
                默认周期：数据按天的用 {"recent":30}（近 30 天，含今天）；按月汇总的用 {"recent":12,"unit":"month"}；
                也可用 {"preset":"thisMonth|lastMonth|thisYear|LastThreeMonths|LastSixMonths|LastTwelveMonths|yearBeginning|monthBeginning|thisWeek|yesterday|today"}
                或固定 {"from":"2026-09-01","to":"2026-09-30"}。
-               样本最晚日期明显早于近期（如几个月前）时，近 30 天可能没有数据，改用覆盖样本日期的固定范围并向用户说明。
+               预览前 100 行没有排序，样本日期不代表数据最新到哪天：默认仍用近 30 天，不要据样本日期改成固定范围，
+               也不要提醒“可能取不到数据”；只有用户说明数据停更或指定时段时才用固定范围。
                不应随时间筛选变化的图（如历史累计）写 "dateFilter":false。指标卡标题不要写“近 30 天”，周期由副标题说明。
             5. 用户常常只说“生成一些图”“做个看板”。这时不要追问，按数据集已划好的维度和指标直接生成一版（单数据集 5～8 个图表）：
                数据集里的维度就是分组口径，指标就是度量，不另行推断字段含义；样本只用来看取值格式和大致粒度。

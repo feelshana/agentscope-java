@@ -59,6 +59,19 @@ export async function dataEaseDatasets(signal?: AbortSignal): Promise<DataEaseDa
   return read(await apiFetch('/api/dataease/datasets', { headers: headers(), signal }), '无法读取 DataEase 数据集');
 }
 
+export interface DataEaseDatasetSummary {
+  id: string; name: string; dimensions: string[]; measures: string[]; dateFields: string[]; dashboards: number | null;
+}
+
+export async function dataEaseDatasetSummary(datasetId: string, signal?: AbortSignal): Promise<DataEaseDatasetSummary> {
+  return read(await apiFetch(`/api/dataease/datasets/${encodeURIComponent(datasetId)}/summary`, { headers: headers(), signal }), '无法读取数据集字段');
+}
+
+/** Read-only view of a saved dashboard in the DataEase editor app. */
+export function dataEaseViewUrl(editorRoot: string, dashboardId: string): string {
+  return `${editorRoot}/#/preview?dvId=${encodeURIComponent(dashboardId)}&dvType=dashboard`;
+}
+
 export async function bindDataEaseSession(conversationId: string, datasetIds: string[]): Promise<DataEaseSession> {
   return read(await apiFetch(`/api/dataease/sessions/${encodeURIComponent(conversationId)}`, {
     method: 'POST', headers: headers(true), body: JSON.stringify({ datasetIds }),

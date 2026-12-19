@@ -144,6 +144,49 @@ public class DataEaseDashboardService {
         return availableDatasets(userId);
     }
 
+    /**
+     * What a dataset offers, for the picker: field names by kind and how many dashboards in the
+     * user's project already use it. Metadata only; no data is read.
+     */
+    public Map<String, Object> summary(String userId, String datasetId) {
+        requireAllowed(userId);
+        DataEaseClient.Dataset dataset =
+                availableDatasets(userId).stream()
+                        .filter(d -> d.id().equals(datasetId))
+                        .findFirst()
+                        .orElseThrow(() -> new DatasetException("DataEase 中没有这个数据集", 404));
+        return asUser(
+                userId,
+                () -> {
+                    JsonNode fields = client.chartFields(dataset.id());
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("id", dataset.id());
+                    out.put("name", dataset.name());
+                    List<String> dims = new ArrayList<>();
+                    List<String> dates = new ArrayList<>();
+                    for (JsonNode f : fields.path("dimensionList")) {
+                        dims.add(f.path("name").asText());
+                        if (f.path("deType").asInt() == 1) dates.add(f.path("name").asText());
+                    }
+                    List<String> quotas = new ArrayList<>();
+                    for (JsonNode f : fields.path("quotaList")) quotas.add(f.path("name").asText());
+                    out.put("dimensions", dims);
+                    out.put("measures", quotas);
+                    out.put("dateFields", dates);
+                    SelfReportIdentity identity = identities.get(userId);
+                    Integer used = null;
+                    if (selfReport != null && identity != null && identity.present()) {
+                        try {
+                            used = selfReport.dashboardsUsing(identity, dataset.id()).size();
+                        } catch (DatasetException e) {
+                            used = null;
+                        }
+                    }
+                    out.put("dashboards", used);
+                    return out;
+                });
+    }
+
     /** Self-report mode lists what the self-report project lets this user pick. */
     private List<DataEaseClient.Dataset> availableDatasets(String userId) {
         if (!client.properties().selfReport()) return client.datasets();
