@@ -237,7 +237,7 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
 
     private static List<McpSchema.Tool> localTools() {
         List<McpSchema.Tool> out = new java.util.ArrayList<>(platformReadTools());
-        out.add(ComputeTool.schema());
+        if (ComputeEngine.unavailable() == null) out.add(ComputeTool.schema());
         return out;
     }
 
@@ -344,6 +344,10 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
             text = ComputeTool.call(arguments, results);
         } catch (ComputeEngine.ComputeException e) {
             throw new DatasetException(e.getMessage(), 400);
+        } catch (LinkageError e) {
+            // Reactor would rethrow this as JVM-fatal and the tool call would never answer.
+            log.error("compute failed to link", e);
+            throw new DatasetException(ComputeEngine.UNAVAILABLE, 503);
         }
         return McpSchema.CallToolResult.builder()
                 .content(List.of(new McpSchema.TextContent(text)))
@@ -709,7 +713,11 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                 // an error.
                                 if (partial) payload += ANALYSIS_TRUNCATED_NOTE;
                                 else if (query && result.ok() && dataFiles != null)
-                                    payload += dataFiles.note(context, result.payload());
+                                    payload +=
+                                            dataFiles.note(
+                                                    context,
+                                                    result.payload(),
+                                                    analysis != null || !layered());
                                 // spec149 P7: rows of a caliber Cube are finished statistics of
                                 // different calibers or periods; a platform total would invite
                                 // adding them, so none is offered.

@@ -14,12 +14,15 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeoutException;
 import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * spec171 P2 (ADR0176): runs the model's SQL over this turn's results in an embedded DuckDB.
@@ -50,7 +53,44 @@ public final class ComputeEngine {
                         return t;
                     });
 
+    private static final Logger log = LoggerFactory.getLogger(ComputeEngine.class);
+
+    /**
+     * Why the embedded engine cannot run on this host, or null. A native library that fails to load
+     * throws a {@link LinkageError}, which Reactor treats as JVM-fatal and never delivers to the
+     * tool call, so the call would hang; it is turned into a refusal here and remembered.
+     */
+    private static volatile String unavailable;
+
+    static final String UNAVAILABLE =
+            "计算环境不可用（平台的计算组件在本机无法加载），本轮不要再调用 compute：需要的数字直接用查询结果里的值作答，"
+                    + "差值、占比等无法由平台算出的数不要自己心算，说明未做进一步计算。";
+
     private ComputeEngine() {}
+
+    /** Why computing is unavailable on this host, or null when it may run. */
+    public static String unavailable() {
+        return unavailable;
+    }
+
+    /** Opens the in-memory engine; a library that cannot load becomes a refusal, not a hang. */
+    static Connection open(Callable<Connection> opener) throws ComputeException {
+        if (unavailable != null) throw new ComputeException(UNAVAILABLE);
+        try {
+            return opener.call();
+        } catch (LinkageError e) {
+            unavailable = String.valueOf(e);
+            log.error("compute engine unavailable on this host; compute is withdrawn", e);
+            throw new ComputeException(UNAVAILABLE);
+        } catch (Exception e) {
+            throw new ComputeException("计算环境启动失败：" + e.getMessage());
+        }
+    }
+
+    /** Test hook: forgets an earlier load failure. */
+    static void resetAvailability() {
+        unavailable = null;
+    }
 
     /** A computed result. */
     public record Result(List<String> columns, List<List<Object>> rows, boolean truncated) {}
@@ -83,12 +123,7 @@ public final class ComputeEngine {
         if (refused != null) throw new ComputeException(refused);
         String query = stripComments(sql).strip();
         while (query.endsWith(";")) query = query.substring(0, query.length() - 1).strip();
-        Connection conn;
-        try {
-            conn = DriverManager.getConnection("jdbc:duckdb:");
-        } catch (SQLException e) {
-            throw new ComputeException("计算环境启动失败：" + e.getMessage());
-        }
+        Connection conn = open(() -> DriverManager.getConnection("jdbc:duckdb:"));
         try {
             try (Statement st = conn.createStatement()) {
                 st.execute("SET autoinstall_known_extensions = false");

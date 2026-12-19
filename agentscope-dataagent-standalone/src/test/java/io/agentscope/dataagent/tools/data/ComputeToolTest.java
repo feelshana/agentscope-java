@@ -175,4 +175,28 @@ class ComputeToolTest {
                 .extracting(ResultTables.Table::name)
                 .containsExactly("q42", "q41");
     }
+
+    @Test
+    void aNativeLibraryThatCannotLoadIsRefusedAndWithdrawnInsteadOfHanging() throws Exception {
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    ComputeEngine.open(
+                                            () -> {
+                                                throw new UnsatisfiedLinkError("libduckdb_java.so");
+                                            }))
+                    .isInstanceOf(ComputeEngine.ComputeException.class)
+                    .hasMessageContaining("计算环境不可用")
+                    .hasMessageContaining("不要再调用 compute");
+            assertThat(ComputeEngine.unavailable()).contains("libduckdb_java.so");
+            // Later calls are refused at once, even the ones whose class init would now fail.
+            assertThatThrownBy(() -> ComputeTool.call(sql("SELECT * FROM q1"), channels()))
+                    .isInstanceOf(ComputeEngine.ComputeException.class)
+                    .hasMessageContaining("计算环境不可用");
+        } finally {
+            ComputeEngine.resetAvailability();
+        }
+        assertThat(ComputeTool.call(sql("SELECT * FROM q1"), channels()))
+                .contains("[COMPUTE_RECEIPT]");
+    }
 }

@@ -73,6 +73,10 @@ class QueryDataFilesTest {
                                                 java.util.List.of(false), java.util.List.of(0))));
         assertThat(new QueryDataFiles(filesystem, store).note(context, payload))
                 .contains("4 行 × 1 列");
+        // spec171 P2: a layered turn computes with compute; the line must not invite run_python.
+        assertThat(new QueryDataFiles(filesystem, store).note(context, payload, false))
+                .contains("4 行 × 1 列，供下载", "下载查询数据")
+                .doesNotContain("run_python");
         assertThat(new String(bytes.getValue(), StandardCharsets.UTF_8))
                 .isEqualTo("值\n\"a\"\"b\nc\"\n001\nfalse\n0\n");
         verifyNoInteractions(filesystem);
