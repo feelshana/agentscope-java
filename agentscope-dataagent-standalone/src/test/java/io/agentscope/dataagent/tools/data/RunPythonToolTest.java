@@ -101,4 +101,20 @@ class RunPythonToolTest {
         code.append("]\n");
         assertThat(RunPythonTool.literalRows(code.toString())).isEqualTo(21);
     }
+
+    // 2026-12-19: the labels of a trend's highest and lowest points sat above and below the plot
+    // area and ran into the title and the dates. Every save now pulls such labels inside first.
+    @Test
+    void everySaveFitsPointLabelsInsideThePlotArea() throws Exception {
+        java.lang.reflect.Field field = RunPythonTool.class.getDeclaredField("MATPLOTLIB_PREAMBLE");
+        field.setAccessible(true);
+        String preamble = (String) field.get(null);
+        assertThat(preamble)
+                .contains("def _fit_annotations(fig")
+                .contains("_mfig.Figure.savefig = _fitted_savefig")
+                .contains("_fit_annotations(self)")
+                // Only labels that move with the data; axes-coordinate notes stay where they are.
+                .contains("t.xycoords == 'data'")
+                .contains("2 * span");
+    }
 }
