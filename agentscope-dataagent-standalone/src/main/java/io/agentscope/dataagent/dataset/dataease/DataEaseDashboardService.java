@@ -42,13 +42,34 @@ public class DataEaseDashboardService {
     public static final String AGENT_ID = "dataease-dashboard-agent";
 
     /** Conversation binding; dashboardId is null until the first save. */
+    /** A dataset chosen for the conversation. */
+    public record DatasetRef(String id, String name) {}
+
+    /**
+     * One conversation's binding: the chosen datasets (at most {@link #MAX_DATASETS}) and the
+     * dashboard made from them. datasetId/datasetName are the first dataset, for older pages.
+     */
     public record Session(
             String conversationId,
-            String datasetId,
-            String datasetName,
+            List<DatasetRef> datasets,
             String dashboardId,
             String dashboardName,
-            String editUrl) {}
+            String editUrl) {
+        public String datasetId() {
+            return datasets.get(0).id();
+        }
+
+        public String datasetName() {
+            return datasets.get(0).name();
+        }
+
+        Session withDashboard(String id, String name, String url) {
+            return new Session(conversationId, datasets, id, name, url);
+        }
+    }
+
+    /** More datasets make the page too long to read; three covers an overview plus two areas. */
+    public static final int MAX_DATASETS = 3;
 
     /** advice: design suggestions that did not block the save, for the assistant to act on. */
     public record Saved(
@@ -132,23 +153,49 @@ public class DataEaseDashboardService {
     }
 
     public Session bind(String userId, String conversationId, String datasetId) {
+        return bind(userId, conversationId, datasetId == null ? null : List.of(datasetId));
+    }
+
+    /**
+     * Binds the conversation to one to three datasets. Before a dashboard exists the choice can
+     * change; afterwards datasets can only be added, since charts already read the bound ones.
+     */
+    public Session bind(String userId, String conversationId, List<String> datasetIds) {
         requireAllowed(userId);
-        if (conversationId == null || conversationId.isBlank() || datasetId == null)
+        if (conversationId == null || conversationId.isBlank() || datasetIds == null)
             throw new DatasetException("缺少会话或数据集", 400);
-        DataEaseClient.Dataset dataset =
-                availableDatasets(userId).stream()
-                        .filter(d -> d.id().equals(datasetId))
-                        .findFirst()
-                        .orElseThrow(() -> new DatasetException("DataEase 中没有这个数据集", 404));
+        List<String> ids =
+                datasetIds.stream().filter(i -> i != null && !i.isBlank()).distinct().toList();
+        if (ids.isEmpty()) throw new DatasetException("请至少选择一个数据集", 400);
+        if (ids.size() > MAX_DATASETS)
+            throw new DatasetException("一个仪表盘最多选 " + MAX_DATASETS + " 个数据集", 400);
+        List<DataEaseClient.Dataset> available = availableDatasets(userId);
+        List<DatasetRef> chosen = new ArrayList<>();
+        for (String id : ids) {
+            DataEaseClient.Dataset dataset =
+                    available.stream()
+                            .filter(d -> d.id().equals(id))
+                            .findFirst()
+                            .orElseThrow(() -> new DatasetException("DataEase 中没有这个数据集", 404));
+            chosen.add(new DatasetRef(dataset.id(), dataset.name()));
+        }
         String key = key(userId, conversationId);
         Session previous = sessions.get(key);
-        if (previous != null && !previous.datasetId().equals(datasetId))
-            throw new DatasetException("此对话已绑定数据集「" + previous.datasetName() + "」，请新建对话切换", 400);
+        if (previous != null && previous.dashboardId() != null) {
+            for (DatasetRef old : previous.datasets())
+                if (!ids.contains(old.id()))
+                    throw new DatasetException(
+                            "仪表盘已用到数据集「" + old.name() + "」，只能追加数据集；换数据集请新建对话", 400);
+        }
         Session session =
-                previous != null
-                        ? previous
+                previous == null
+                        ? new Session(conversationId, List.copyOf(chosen), null, null, null)
                         : new Session(
-                                conversationId, dataset.id(), dataset.name(), null, null, null);
+                                conversationId,
+                                List.copyOf(chosen),
+                                previous.dashboardId(),
+                                previous.dashboardName(),
+                                previous.editUrl());
         sessions.put(key, session);
         return session;
     }
@@ -173,36 +220,43 @@ public class DataEaseDashboardService {
         return asUser(
                 userId,
                 () -> {
-                    JsonNode fields = client.chartFields(session.datasetId());
                     Map<String, Object> out = new LinkedHashMap<>();
-                    JsonNode preview = null;
-                    try {
-                        preview = client.previewData(session.datasetId());
-                        out.put("样本说明", "样例与样本统计来自数据集预览的前 100 行，只反映取值格式，不代表全量分布");
-                    } catch (DatasetException e) {
-                        out.put("样本说明", "数据集预览失败，只有字段定义：" + e.getMessage());
+                    out.put("样本说明", "样例与样本统计来自各数据集预览的前 100 行，只反映取值格式，不代表全量分布");
+                    List<Map<String, Object>> datasets = new ArrayList<>();
+                    for (DatasetRef ref : session.datasets()) {
+                        Map<String, Object> d = new LinkedHashMap<>();
+                        d.put("dataset", ref.name());
+                        JsonNode fields = client.chartFields(ref.id());
+                        JsonNode preview = null;
+                        try {
+                            preview = client.previewData(ref.id());
+                        } catch (DatasetException e) {
+                            d.put("样本", "预览失败，只有字段定义：" + e.getMessage());
+                        }
+                        d.put("字段", DataEaseDatasetProfiler.fields(fields, preview));
+                        d.put("已有图表用法", usage(userId, session, ref.id()));
+                        datasets.add(d);
                     }
-                    out.put("字段", DataEaseDatasetProfiler.fields(fields, preview));
-                    out.put("已有图表用法", usage(userId, session));
+                    out.put("数据集", datasets);
                     return out;
                 });
     }
 
-    private Object usage(String userId, Session session) {
+    private Object usage(String userId, Session session, String datasetId) {
         SelfReportIdentity identity = identities.get(userId);
         if (selfReport == null || identity == null || !identity.present()) return List.of();
         try {
             List<Map<String, Object>> charts = new ArrayList<>();
             int read = 0;
             for (SelfReportClient.DashboardRef ref :
-                    selfReport.dashboardsUsing(identity, session.datasetId())) {
+                    selfReport.dashboardsUsing(identity, datasetId)) {
                 if (read == USAGE_DASHBOARDS) break;
                 if (ref.id().equals(session.dashboardId())) continue;
                 JsonNode dv =
                         ref.published()
                                 ? client.findPublished(ref.id())
                                 : client.findDashboard(ref.id());
-                DataEaseDatasetProfiler.usage(dv, session.datasetId(), charts);
+                DataEaseDatasetProfiler.usage(dv, datasetId, charts);
                 read++;
             }
             return charts;
@@ -218,7 +272,7 @@ public class DataEaseDashboardService {
 
     private Map<String, Object> currentDashboard(Session session) {
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("dataset", session.datasetName());
+        out.put("datasets", session.datasets().stream().map(DatasetRef::name).toList());
         if (session.dashboardId() == null) {
             out.put("dashboard", null);
             return out;
@@ -299,7 +353,12 @@ public class DataEaseDashboardService {
         String key = key(context.getUserId(), turn(context).conversationId());
         synchronized (locks.computeIfAbsent(key, k -> new Object())) {
             Session session = turn(context);
-            JsonNode fields = client.chartFields(session.datasetId());
+            List<DataEaseCanvasBuilder.Source> sources = new ArrayList<>();
+            for (DatasetRef ref : session.datasets())
+                sources.add(
+                        new DataEaseCanvasBuilder.Source(
+                                ref.id(), ref.name(), client.chartFields(ref.id())));
+            JsonNode fields = DataEaseCanvasBuilder.mergedFields(json, sources);
             String id = session.dashboardId();
             JsonNode existing = id == null ? null : client.findDashboard(id);
             DataEaseCanvasBuilder.encodeCalcFields(existing);
@@ -308,7 +367,12 @@ public class DataEaseDashboardService {
                             ? spec.title().trim()
                             : existing != null
                                     ? existing.path("name").asText(session.dashboardName())
-                                    : session.datasetName() + " 仪表盘";
+                                    : String.join(
+                                                    "、",
+                                                    session.datasets().stream()
+                                                            .map(DatasetRef::name)
+                                                            .toList())
+                                            + " 仪表盘";
             if (requested.length() > 60) throw new DatasetException("仪表盘名称不能超过 60 个字", 400);
             long folder =
                     existing == null
@@ -316,22 +380,12 @@ public class DataEaseDashboardService {
                             : existing.path("pid").asLong(client.properties().getFolderId());
             // Validate the whole spec before anything is written, so a rejected spec never
             // leaves an empty dashboard behind in DataEase.
-            DataEaseCanvasBuilder.Canvas canvas =
-                    builder.build(
-                            spec, session.datasetId(), session.datasetName(), id, fields, existing);
+            DataEaseCanvasBuilder.Canvas canvas = builder.build(spec, sources, id, existing);
             String name = uniqueName(requested, folder, id);
             if (client.properties().selfReport()) {
                 id = saveSelfReport(context.getUserId(), key, session, id, name, existing, canvas);
                 String url = editUrl(id);
-                sessions.put(
-                        key,
-                        new Session(
-                                session.conversationId(),
-                                session.datasetId(),
-                                session.datasetName(),
-                                id,
-                                name,
-                                url));
+                sessions.put(key, session.withDashboard(id, name, url));
                 return new Saved(
                         id,
                         name,
@@ -346,15 +400,7 @@ public class DataEaseDashboardService {
                 empty.set("canvasViewInfo", json.createObjectNode());
                 id = client.createDashboard(empty);
                 // Bind at once: a failing update below is retried on this dashboard.
-                sessions.put(
-                        key,
-                        new Session(
-                                session.conversationId(),
-                                session.datasetId(),
-                                session.datasetName(),
-                                id,
-                                name,
-                                editUrl(id)));
+                sessions.put(key, session.withDashboard(id, name, editUrl(id)));
                 for (JsonNode view : canvas.canvasViewInfo())
                     if (view.isObject()) ((ObjectNode) view).put("sceneId", id);
             }
@@ -366,15 +412,7 @@ public class DataEaseDashboardService {
             update.set("canvasViewInfo", canvas.canvasViewInfo());
             client.updateDashboard(update);
             String url = editUrl(id);
-            sessions.put(
-                    key,
-                    new Session(
-                            session.conversationId(),
-                            session.datasetId(),
-                            session.datasetName(),
-                            id,
-                            name,
-                            url));
+            sessions.put(key, session.withDashboard(id, name, url));
             return new Saved(
                     id, name, url, canvas.chartIds(), DataEaseCanvasBuilder.advise(spec, fields));
         }
@@ -425,15 +463,7 @@ public class DataEaseDashboardService {
             body.put("status", 0);
             id = client.createDashboard(body);
             // Bind at once: a failing publish below is retried as an update of this dashboard.
-            sessions.put(
-                    key,
-                    new Session(
-                            session.conversationId(),
-                            session.datasetId(),
-                            session.datasetName(),
-                            id,
-                            name,
-                            editUrl(id)));
+            sessions.put(key, session.withDashboard(id, name, editUrl(id)));
         } else {
             // People may have taken this user's permission away in self-report meanwhile.
             if (identity != null && identity.present()) selfReport.requireManage(identity, id);

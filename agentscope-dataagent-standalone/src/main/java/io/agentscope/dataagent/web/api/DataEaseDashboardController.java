@@ -73,7 +73,13 @@ public class DataEaseDashboardController {
         return new SelfReportIdentity(session, token);
     }
 
-    public record Bind(String datasetId) {}
+    /** datasetIds: one to three datasets; datasetId alone is the single-dataset form. */
+    public record Bind(String datasetId, List<String> datasetIds) {
+        List<String> ids() {
+            if (datasetIds != null && !datasetIds.isEmpty()) return datasetIds;
+            return datasetId == null ? null : List.of(datasetId);
+        }
+    }
 
     private <T> Mono<T> run(Authentication auth, ServerWebExchange exchange, Callable<T> action) {
         SelfReportIdentity identity = identity(exchange);
@@ -118,7 +124,7 @@ public class DataEaseDashboardController {
                         dashboards.bind(
                                 (String) auth.getPrincipal(),
                                 conversationId,
-                                body == null ? null : body.datasetId()));
+                                body == null ? null : body.ids()));
     }
 
     @GetMapping("/sessions/{conversationId}")

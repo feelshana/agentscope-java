@@ -95,6 +95,9 @@ final class DataEaseDashboardDesigner {
             int height,
             boolean filtered) {}
 
+    /** A dataset of the page: id, display name and chart fields by name. */
+    record Source(String id, String name, Map<String, JsonNode> byName) {}
+
     /** What the page adds around the charts. */
     record Page(ArrayNode components, ObjectNode extraViews) {}
 
@@ -119,10 +122,14 @@ final class DataEaseDashboardDesigner {
 
     // ---- sections and sizes ----
 
-    /** Section a chart falls under when the assistant did not name one. */
-    static String autoSection(String type, boolean dateDimension) {
+    /**
+     * Section a chart falls under when the assistant did not name one. With several datasets
+     * (datasetName given) KPI cards and tables stay shared, other charts group by dataset.
+     */
+    static String autoSection(String type, boolean dateDimension, String datasetName) {
         if ("indicator".equals(type)) return KPI;
         if (type.startsWith("table")) return DETAIL;
+        if (datasetName != null) return datasetName;
         if (Set.of("line", "area").contains(type) || ("bar".equals(type) && dateDimension))
             return TREND;
         return COMPARE;
@@ -170,9 +177,7 @@ final class DataEaseDashboardDesigner {
             String title,
             String subtitle,
             DateFilter dateFilter,
-            Map<String, JsonNode> fieldsByName,
-            String datasetId,
-            String datasetName,
+            List<Source> sources,
             String dashboardId,
             int firstDragId) {
         ArrayNode out = json.createArrayNode();
@@ -183,12 +188,20 @@ final class DataEaseDashboardDesigner {
             throw new DatasetException("当前 DataEase 模板没有查询组件，不能设置 dateFilter", 400);
 
         int y = 1;
-        JsonNode dateField = dateFilter == null ? null : dateField(fieldsByName, dateFilter);
+        Map<String, JsonNode> dateFields =
+                dateFilter == null ? Map.of() : dateFields(sources, dateFilter);
         if (decorated) {
             String sub =
                     subtitle != null && !subtitle.isBlank()
                             ? subtitle.trim()
-                            : defaultSubtitle(datasetName, dateFilter);
+                            : defaultSubtitle(
+                                    String.join(
+                                            "、",
+                                            sources.stream()
+                                                    .map(Source::name)
+                                                    .filter(n -> n != null && !n.isBlank())
+                                                    .toList()),
+                                    dateFilter);
             int titleWidth = dateFilter == null ? GRID : GRID - FILTER_WIDTH;
             ObjectNode header =
                     richText(
@@ -207,9 +220,8 @@ final class DataEaseDashboardDesigner {
                 out.add(
                         query(
                                 dateFilter,
-                                dateField,
+                                dateFields,
                                 items,
-                                datasetId,
                                 1 + titleWidth,
                                 y,
                                 FILTER_WIDTH,
@@ -219,10 +231,16 @@ final class DataEaseDashboardDesigner {
             y += HEADER_HEIGHT;
         }
 
-        List<String> order = sectionOrder(items);
+        List<String> order = sectionOrder(items, sources.stream().map(Source::name).toList());
         boolean headings = decorated && order.size() > 1 && items.size() >= 4;
         for (String section : order) {
-            List<Item> inSection = items.stream().filter(i -> section.equals(i.section())).toList();
+            List<Item> inSection =
+                    items.stream()
+                            .filter(i -> section.equals(i.section()))
+                            .sorted(
+                                    java.util.Comparator.comparingInt(
+                                            DataEaseDashboardDesigner::rank))
+                            .toList();
             if (headings) {
                 out.add(
                         richText(
@@ -244,13 +262,29 @@ final class DataEaseDashboardDesigner {
         return new Page(out, views);
     }
 
-    /** Sections in the order charts first name them; the default kinds keep a fixed order. */
-    static List<String> sectionOrder(List<Item> items) {
+    /**
+     * Sections in reading order: overview KPIs, trends, comparisons, one block per dataset (in
+     * the order they were chosen), details last. Sections the assistant named itself keep the
+     * order in which charts first name them.
+     */
+    static List<String> sectionOrder(List<Item> items, List<String> datasetNames) {
         List<String> named = new ArrayList<>();
         for (Item i : items) if (!named.contains(i.section())) named.add(i.section());
-        if (SECTION_ORDER.containsAll(named))
-            return SECTION_ORDER.stream().filter(named::contains).toList();
+        List<String> canonical = new ArrayList<>(SECTION_ORDER.subList(0, 3));
+        for (String n : datasetNames) if (n != null && !canonical.contains(n)) canonical.add(n);
+        canonical.add(DETAIL);
+        if (canonical.containsAll(named))
+            return canonical.stream().filter(named::contains).toList();
         return named;
+    }
+
+    /** Within a section: KPI cards, then trends, then comparisons, then tables. */
+    static int rank(Item item) {
+        String t = item.type();
+        if ("indicator".equals(t)) return 0;
+        if (t.startsWith("table")) return 3;
+        if (Set.of("line", "area").contains(t)) return 1;
+        return 2;
     }
 
     /**
@@ -389,28 +423,55 @@ final class DataEaseDashboardDesigner {
         return u;
     }
 
-    static JsonNode dateField(Map<String, JsonNode> byName, DateFilter f) {
-        List<String> dates = new ArrayList<>();
-        byName.forEach(
-                (name, field) -> {
-                    if (field.path("deType").asInt() == 1) dates.add(name);
-                });
-        JsonNode field = f.field() == null ? null : byName.get(f.field().trim());
-        if (field == null || field.path("deType").asInt() != 1)
+    /**
+     * Date field per dataset id. A dataset named in {@code fields} must have that date field; the
+     * shared {@code field} applies to every dataset that has a date field of that name. Datasets
+     * without one stay unfiltered, but at least one must be linked.
+     */
+    static Map<String, JsonNode> dateFields(List<Source> sources, DateFilter f) {
+        Map<String, JsonNode> out = new LinkedHashMap<>();
+        List<String> options = new ArrayList<>();
+        for (Source s : sources) {
+            List<String> dates = new ArrayList<>();
+            s.byName()
+                    .forEach(
+                            (name, field) -> {
+                                if (field.path("deType").asInt() == 1) dates.add(name);
+                            });
+            options.add(
+                    (sources.size() > 1 ? "「" + s.name() + "」" : "")
+                            + (dates.isEmpty() ? "没有日期字段" : String.join("、", dates)));
+            String wanted = null;
+            boolean explicit = false;
+            if (f.fields() != null) {
+                wanted = f.fields().get(s.name());
+                if (wanted == null) wanted = f.fields().get(s.id());
+                explicit = wanted != null;
+            }
+            if (wanted == null) wanted = f.field();
+            JsonNode field = wanted == null ? null : s.byName().get(wanted.trim());
+            boolean isDate = field != null && field.path("deType").asInt() == 1;
+            if (isDate) out.put(s.id(), field);
+            else if (explicit || (sources.size() == 1 && wanted != null))
+                throw new DatasetException(
+                        "日期筛选字段「"
+                                + wanted
+                                + "」不是"
+                                + (sources.size() > 1 ? "数据集「" + s.name() + "」" : "数据集")
+                                + "的日期字段，可选："
+                                + options.get(options.size() - 1),
+                        400);
+        }
+        if (out.isEmpty())
             throw new DatasetException(
-                    "dateFilter.field 须是数据集里的日期字段"
-                            + (dates.isEmpty()
-                                    ? "；该数据集没有日期字段，不能加日期筛选"
-                                    : "，可选：" + String.join("、", dates)),
-                    400);
-        return field;
+                    "dateFilter 没有对上任何日期字段，可选：" + String.join("；", options), 400);
+        return out;
     }
 
     private ObjectNode query(
             DateFilter filter,
-            JsonNode dateField,
+            Map<String, JsonNode> dateFields,
             List<Item> items,
-            String datasetId,
             int x,
             int y,
             int w,
@@ -453,10 +514,10 @@ final class DataEaseDashboardDesigner {
                         "checkedFieldsMapEndNum");
         Map<String, ObjectNode> maps = new LinkedHashMap<>();
         for (String key : perView) maps.put(key, json.createObjectNode());
-        String fieldId = dateField.path("id").asText();
         for (Item item : items) {
-            boolean linked = item.filtered() && datasetId.equals(item.tableId());
-            map.put(item.viewId(), linked ? fieldId : "");
+            JsonNode field = dateFields.get(item.tableId());
+            boolean linked = item.filtered() && field != null;
+            map.put(item.viewId(), linked ? field.path("id").asText() : "");
             if (linked) checked.add(item.viewId());
             for (Map.Entry<String, ObjectNode> e : maps.entrySet()) {
                 if (e.getKey().contains("Start") || e.getKey().contains("End"))

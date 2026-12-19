@@ -38,9 +38,19 @@ public record DataEaseDashboardSpec(
      * Default period of the date filter: either recent (last N days/months, today included), a
      * preset of the DataEase editor, or a fixed from/to (yyyy-MM-dd).
      */
+    /**
+     * @param field date field used for every dataset that has a date field of this name
+     * @param fields per dataset (name or id) date field, for datasets whose date fields differ
+     */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record DateFilter(
-            String field, Integer recent, String unit, String preset, String from, String to) {}
+            String field,
+            java.util.Map<String, String> fields,
+            Integer recent,
+            String unit,
+            String preset,
+            String from,
+            String to) {}
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Chart(
@@ -59,7 +69,9 @@ public record DataEaseDashboardSpec(
             /* Section heading the chart sits under; omitted, sections follow the chart kind. */
             String section,
             /* false: the date filter does not apply (e.g. an all-time total). */
-            Boolean dateFilter) {}
+            Boolean dateFilter,
+            /* Dataset name or id; required when the conversation has several datasets. */
+            String dataset) {}
 
     /** label: name shown in legends, tooltips and table headers instead of the field name. */
     @JsonIgnoreProperties(ignoreUnknown = true)

@@ -57,7 +57,10 @@ class DataEaseSelfReportSaveTest {
                     return json.readTree("{\"id\":\"44001\",\"name\":\"张三\",\"orgId\":\"58\"}");
                 if (path.equals("/rest/dataease/model/listForSelectToBi"))
                     return json.readTree(
-                            "[{\"id\":\"900\",\"name\":\"租户_报表_相关信息\",\"editable\":true}]");
+                            "[{\"id\":\"900\",\"name\":\"租户_报表_相关信息\",\"editable\":true},"
+                                    + "{\"id\":\"902\",\"name\":\"Dify问答详情\",\"editable\":true},"
+                                    + "{\"id\":\"903\",\"name\":\"三\",\"editable\":true},"
+                                    + "{\"id\":\"904\",\"name\":\"四\",\"editable\":true}]");
                 if (path.startsWith("/rest/dashboard/checkManagePermission/")) {
                     if (manageDenied) throw new DatasetException("自助报表拒绝：无权限", 400);
                     return json.getNodeFactory().textNode("校验通过");
@@ -89,6 +92,13 @@ class DataEaseSelfReportSaveTest {
                                     """
                                     [{"id":"0","name":"root","leaf":false,"children":[
                                       {"id":"900","name":"租户_报表_相关信息","leaf":true}]}]
+                                    """);
+                    case "/chart/listByDQ/902/-1" ->
+                            json.readTree(
+                                    """
+                                    {"dimensionList":[{"id":"31","name":"created_at","groupType":"d","deType":1,"summary":"count","sort":"none","extField":0},
+                                      {"id":"32","name":"应用名称","groupType":"d","deType":0,"summary":"count","sort":"none","extField":0}],
+                                     "quotaList":[{"id":"-1","name":"记录数*","groupType":"q","deType":2,"summary":"count","sort":"none","extField":1}]}
                                     """);
                     case "/chart/listByDQ/900/-1" ->
                             json.readTree(
@@ -294,7 +304,7 @@ class DataEaseSelfReportSaveTest {
     void onlyDatasetsTheSelfReportProjectOffersCanBeBound() {
         assertThat(service.datasets("admin"))
                 .extracting(DataEaseClient.Dataset::id)
-                .containsExactly("900");
+                .containsExactly("900", "902", "903", "904");
         assertThatThrownBy(() -> service.bind("admin", "c3", "901"))
                 .isInstanceOf(DatasetException.class)
                 .hasMessageContaining("没有这个数据集");
@@ -302,19 +312,123 @@ class DataEaseSelfReportSaveTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
     void fieldsCarryPreviewSampleAndUsageOfDashboardsOnTheSameDataset() {
         Map<String, Object> facts = service.fields(context);
 
         assertThat(facts.get("样本说明").toString()).contains("前 100 行");
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> fields = (List<Map<String, Object>>) facts.get("字段");
+        List<Map<String, Object>> datasets = (List<Map<String, Object>>) facts.get("数据集");
+        assertThat(datasets)
+                .singleElement()
+                .satisfies(d -> assertThat(d).containsEntry("dataset", "租户_报表_相关信息"));
+        List<Map<String, Object>> fields = (List<Map<String, Object>>) datasets.get(0).get("字段");
         assertThat(fields.get(0)).containsEntry("name", "项目名称").containsEntry("样本不同值", 2);
-        @SuppressWarnings("unchecked")
-        List<Map<String, Object>> usage = (List<Map<String, Object>>) facts.get("已有图表用法");
+        List<Map<String, Object>> usage = (List<Map<String, Object>>) datasets.get(0).get("已有图表用法");
         assertThat(usage).hasSize(1);
         assertThat(usage.get(0)).containsEntry("仪表盘", "使用情况").containsEntry("图表", "用户数");
         // Only DataEase's own preview runs against the data; nothing scans the whole dataset.
         assertThat(client.paths())
                 .doesNotContain("/chartData/getData", "/datasetData/getDatasetTotal");
+    }
+
+    private RuntimeContext conversation(String id) {
+        return RuntimeContext.builder()
+                .userId("admin")
+                .sessionId("s-" + id)
+                .put(DataEaseTurn.class, new DataEaseTurn(id))
+                .build();
+    }
+
+    @Test
+    void bindsUpToThreeDatasetsAndOnlyAddsOnceADashboardExists() {
+        assertThatThrownBy(() -> service.bind("admin", "c5", List.of("900", "902", "903", "904")))
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining("最多选 3 个");
+        var session = service.bind("admin", "c5", List.of("902"));
+        // Before a dashboard exists the choice can change freely.
+        session = service.bind("admin", "c5", List.of("900", "902"));
+        assertThat(session.datasets())
+                .extracting(DataEaseDashboardService.DatasetRef::name)
+                .containsExactly("租户_报表_相关信息", "Dify问答详情");
+
+        service.save(conversation("c5"), MULTI_SPEC);
+        assertThatThrownBy(() -> service.bind("admin", "c5", List.of("902")))
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining("只能追加");
+        assertThat(service.bind("admin", "c5", List.of("900", "902", "903")).dashboardId())
+                .isEqualTo("555");
+    }
+
+    private static final String MULTI_SPEC =
+            """
+            {"title":"平台使用情况","dateFilter":{"field":"created_at","recent":30},"charts":[
+             {"type":"indicator","title":"累计访问","dataset":"租户_报表_相关信息","measures":[{"field":"累计访问次数","agg":"sum"}]},
+             {"type":"indicator","title":"问答次数","dataset":"Dify问答详情","measures":[{"field":"记录数*","agg":"count"}]},
+             {"type":"bar","title":"各项目访问","dataset":"租户_报表_相关信息","dimensions":["项目名称"],"measures":[{"field":"累计访问次数","agg":"sum"}],"limit":10},
+             {"type":"area","title":"每日问答","dataset":"Dify问答详情","dimensions":["created_at"],"measures":[{"field":"记录数*","agg":"count"}],"granularity":"day"},
+             {"type":"bar-horizontal","title":"应用排行","dataset":"Dify问答详情","dimensions":["应用名称"],"measures":[{"field":"记录数*","agg":"count"}],"limit":10}]}
+            """;
+
+    @Test
+    void severalDatasetsGetAnOverviewThenOneBlockEachAndPerDatasetDateLinks() throws Exception {
+        service.bind("admin", "c6", List.of("900", "902"));
+        service.save(conversation("c6"), MULTI_SPEC);
+        JsonNode body = client.last("/dataVisualization/saveCanvas");
+        JsonNode all = json.readTree(body.path("componentData").asText());
+        JsonNode views = body.path("canvasViewInfo");
+
+        List<String> headings = new java.util.ArrayList<>();
+        JsonNode query = null;
+        for (JsonNode c : all) {
+            if ("VQuery".equals(c.path("component").asText())) query = c;
+            else if ("rich-text".equals(c.path("innerType").asText()) && c.path("y").asInt() > 1)
+                headings.add(
+                        c.path("propValue").path("textValue").asText().replaceAll("<[^>]+>|▍", ""));
+        }
+        assertThat(headings).containsExactly("核心指标", "租户_报表_相关信息", "Dify问答详情");
+
+        // Both KPI cards share the overview row; each dataset block follows in the chosen order.
+        int kpiY = -1, projectsY = -1, difyY = -1;
+        for (JsonNode c : all) {
+            JsonNode v = views.path(c.path("id").asText());
+            switch (v.path("title").asText()) {
+                case "累计访问", "问答次数" -> {
+                    if (kpiY >= 0) assertThat(c.path("y").asInt()).isEqualTo(kpiY);
+                    kpiY = c.path("y").asInt();
+                    assertThat(c.path("sizeX").asInt()).isEqualTo(36);
+                }
+                case "各项目访问" -> projectsY = c.path("y").asInt();
+                case "每日问答" -> difyY = c.path("y").asInt();
+                default -> {}
+            }
+        }
+        assertThat(kpiY).isLessThan(projectsY);
+        assertThat(projectsY).isLessThan(difyY);
+        assertThat(views.toString()).contains("\"tableId\":\"902\"", "\"tableId\":\"900\"");
+
+        // The date filter links only the dataset that has created_at, on its field id.
+        JsonNode cond = query.path("propValue").get(0);
+        assertThat(cond.path("checkedFields")).hasSize(3);
+        for (JsonNode id : cond.path("checkedFields")) {
+            assertThat(views.path(id.asText()).path("tableId").asText()).isEqualTo("902");
+            assertThat(cond.path("checkedFieldsMap").path(id.asText()).asText()).isEqualTo("31");
+        }
+        assertThat(all.get(0).path("propValue").path("textValue").asText())
+                .contains("数据来源：租户_报表_相关信息、Dify问答详情");
+    }
+
+    @Test
+    void chartsMustNameTheirDatasetWhenThereAreSeveral() {
+        service.bind("admin", "c7", List.of("900", "902"));
+        assertThatThrownBy(() -> service.save(conversation("c7"), SPEC))
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining("每个图表须写 dataset");
+        assertThatThrownBy(
+                        () ->
+                                service.save(
+                                        conversation("c7"),
+                                        MULTI_SPEC.replace("\"项目名称\"", "\"应用名称\"")))
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining("没有字段「应用名称」");
     }
 }

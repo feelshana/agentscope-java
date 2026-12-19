@@ -4,10 +4,11 @@ export const DATAEASE_AGENT_ID = 'dataease-dashboard-agent';
 
 export interface DataEaseStatus { enabled: boolean; allowed: boolean; editorRoot: string; selfReport?: boolean; user?: string; reason?: string }
 export interface DataEaseDataset { id: string; name: string; path: string }
+export const DATAEASE_MAX_DATASETS = 3;
+export interface DataEaseDatasetRef { id: string; name: string }
 export interface DataEaseSession {
   conversationId: string;
-  datasetId: string;
-  datasetName: string;
+  datasets: DataEaseDatasetRef[];
   dashboardId: string | null;
   dashboardName: string | null;
   editUrl: string | null;
@@ -58,9 +59,9 @@ export async function dataEaseDatasets(signal?: AbortSignal): Promise<DataEaseDa
   return read(await apiFetch('/api/dataease/datasets', { headers: headers(), signal }), '无法读取 DataEase 数据集');
 }
 
-export async function bindDataEaseSession(conversationId: string, datasetId: string): Promise<DataEaseSession> {
+export async function bindDataEaseSession(conversationId: string, datasetIds: string[]): Promise<DataEaseSession> {
   return read(await apiFetch(`/api/dataease/sessions/${encodeURIComponent(conversationId)}`, {
-    method: 'POST', headers: headers(true), body: JSON.stringify({ datasetId }),
+    method: 'POST', headers: headers(true), body: JSON.stringify({ datasetIds }),
   }), '无法绑定数据集');
 }
 

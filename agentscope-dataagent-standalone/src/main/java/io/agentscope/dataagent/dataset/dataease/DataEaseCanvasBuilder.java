@@ -57,6 +57,9 @@ public class DataEaseCanvasBuilder {
             ObjectNode canvasViewInfo,
             List<String> chartIds) {}
 
+    /** One dataset of the dashboard with its chart fields ({@code dimensionList}/{@code quotaList}). */
+    public record Source(String id, String name, JsonNode fields) {}
+
     private final ObjectMapper json;
     private final JsonNode defaults;
     private java.time.Clock clock = java.time.Clock.system(DataEaseDashboardDesigner.ZONE);
@@ -106,13 +109,6 @@ public class DataEaseCanvasBuilder {
         return build(spec, datasetId, null, dashboardId, fields, existing);
     }
 
-    /**
-     * Expands the assistant's description into a full page: title card and date filter, section
-     * headings, charts laid out in flush rows with one visual style (DataEaseDashboardDesigner).
-     *
-     * @param fields the dataset's chart fields ({@code dimensionList}/{@code quotaList})
-     * @param existing the current draft from findById, or null for a new dashboard
-     */
     public Canvas build(
             DataEaseDashboardSpec spec,
             String datasetId,
@@ -120,9 +116,29 @@ public class DataEaseCanvasBuilder {
             String dashboardId,
             JsonNode fields,
             JsonNode existing) {
+        return build(
+                spec, List.of(new Source(datasetId, datasetName, fields)), dashboardId, existing);
+    }
+
+    /**
+     * Expands the assistant's description into a full page: title card and date filter, section
+     * headings, charts laid out in flush rows with one visual style (DataEaseDashboardDesigner).
+     * With several datasets every chart names its dataset; KPI cards share one overview block,
+     * each dataset's trend and comparison charts get a block of their own, tables come last.
+     *
+     * @param existing the current draft from findById, or null for a new dashboard
+     */
+    public Canvas build(
+            DataEaseDashboardSpec spec,
+            List<Source> sources,
+            String dashboardId,
+            JsonNode existing) {
         if (spec == null || spec.charts() == null || spec.charts().isEmpty())
             throw new DatasetException("仪表盘至少需要一个图表", 400);
-        Map<String, JsonNode> byName = fieldsByName(fields);
+        if (sources == null || sources.isEmpty()) throw new DatasetException("没有数据集", 400);
+        Map<String, Map<String, JsonNode>> fieldsOf = new LinkedHashMap<>();
+        for (Source s : sources) fieldsOf.put(s.id(), fieldsByName(s.fields()));
+        boolean multi = sources.size() > 1;
         Map<String, ObjectNode> oldComponents = new LinkedHashMap<>();
         ObjectNode oldViews = json.createObjectNode();
         boolean hasExisting = existing != null && !existing.isMissingNode() && !existing.isNull();
@@ -162,16 +178,23 @@ public class DataEaseCanvasBuilder {
                                 chart.height() != null
                                         ? chart.height()
                                         : component.path("sizeY").asInt(12));
+                String tableId = view.path("tableId").asText(sources.get(0).id());
+                Source keptSource =
+                        sources.stream()
+                                .filter(src -> src.id().equals(tableId))
+                                .findFirst()
+                                .orElse(sources.get(0));
                 String section =
                         chart.section() != null && !chart.section().isBlank()
                                 ? chart.section().trim()
-                                : DataEaseDashboardDesigner.autoSection(type, dateFirst(view));
+                                : DataEaseDashboardDesigner.autoSection(
+                                        type, dateFirst(view), multi ? keptSource.name() : null);
                 items.add(
                         new DataEaseDashboardDesigner.Item(
                                 component,
                                 type,
                                 chart.keep(),
-                                view.path("tableId").asText(datasetId),
+                                tableId,
                                 section,
                                 size[0],
                                 size[1],
@@ -184,6 +207,9 @@ public class DataEaseCanvasBuilder {
             if (template.isMissingNode())
                 throw new DatasetException(
                         "不支持的图表类型 " + type + "，可选：" + String.join("、", chartTypes()), 400);
+            Source source = source(chart.dataset(), sources);
+            String datasetId = source.id();
+            Map<String, JsonNode> byName = fieldsOf.get(datasetId);
             String id = nextId();
             String title = chart.title() == null || chart.title().isBlank() ? type : chart.title();
             ObjectNode view = template.path("view").deepCopy();
@@ -213,7 +239,8 @@ public class DataEaseCanvasBuilder {
             String section =
                     chart.section() != null && !chart.section().isBlank()
                             ? chart.section().trim()
-                            : DataEaseDashboardDesigner.autoSection(type, dateFirst(view));
+                            : DataEaseDashboardDesigner.autoSection(
+                                    type, dateFirst(view), multi ? source.name() : null);
             items.add(
                     new DataEaseDashboardDesigner.Item(
                             component, type, id, datasetId, section, size[0], size[1], filtered));
@@ -230,19 +257,23 @@ public class DataEaseCanvasBuilder {
         for (DataEaseDashboardDesigner.Item item : items)
             if (dragIds && !item.component().has("_dragId"))
                 item.component().put("_dragId", ++dragId);
+        String firstName = sources.get(0).name();
         String title =
                 spec.title() == null || spec.title().isBlank()
-                        ? (datasetName == null ? "仪表盘" : datasetName + " 仪表盘")
+                        ? (firstName == null ? "仪表盘" : firstName + " 仪表盘")
                         : spec.title().trim();
+        List<DataEaseDashboardDesigner.Source> designed = new ArrayList<>();
+        for (Source src : sources)
+            designed.add(
+                    new DataEaseDashboardDesigner.Source(
+                            src.id(), src.name(), fieldsOf.get(src.id())));
         DataEaseDashboardDesigner.Page page =
                 designer.compose(
                         items,
                         title,
                         spec.subtitle(),
                         spec.dateFilter(),
-                        byName,
-                        datasetId,
-                        datasetName,
+                        designed,
                         dashboardId,
                         dragId);
         views.setAll(page.extraViews());
@@ -252,6 +283,33 @@ public class DataEaseCanvasBuilder {
                         ? existing.path("canvasStyleData").asText()
                         : DataEaseDashboardDesigner.canvasStyle(defaults.path("canvasStyle"));
         return new Canvas(canvasStyle, page.components().toString(), views, ids);
+    }
+
+    /** The dataset a chart reads: named by name or id; may be omitted with one dataset. */
+    static Source source(String wanted, List<Source> sources) {
+        if (wanted == null || wanted.isBlank()) {
+            if (sources.size() == 1) return sources.get(0);
+            throw new DatasetException("选了多个数据集，每个图表须写 dataset，可选：" + names(sources), 400);
+        }
+        String w = wanted.trim();
+        for (Source s : sources) if (w.equals(s.id()) || w.equals(s.name())) return s;
+        throw new DatasetException("没有数据集「" + w + "」，可选：" + names(sources), 400);
+    }
+
+    private static String names(List<Source> sources) {
+        return String.join("、", sources.stream().map(Source::name).toList());
+    }
+
+    /** Fields of several datasets as one list, for checks that only look at field types. */
+    public static JsonNode mergedFields(ObjectMapper json, List<Source> sources) {
+        ObjectNode out = json.createObjectNode();
+        ArrayNode dims = out.putArray("dimensionList");
+        ArrayNode quotas = out.putArray("quotaList");
+        for (Source s : sources) {
+            s.fields().path("dimensionList").forEach(dims::add);
+            s.fields().path("quotaList").forEach(quotas::add);
+        }
+        return out;
     }
 
     /** Whether a chart's first dimension is a date (trend charts group by it). */

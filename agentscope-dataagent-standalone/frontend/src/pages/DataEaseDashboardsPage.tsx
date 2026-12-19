@@ -2,7 +2,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import Markdown from '../components/Markdown';
 import { stream } from '../api/chat';
 import {
-  DATAEASE_AGENT_ID, DataEaseDataset, DataEaseSession, DataEaseStatus,
+  DATAEASE_AGENT_ID, DATAEASE_MAX_DATASETS, DataEaseDataset, DataEaseSession, DataEaseStatus,
   bindDataEaseSession, dataEaseDatasets, dataEaseSession, dataEaseStatus,
 } from '../api/dataease';
 
@@ -18,7 +18,8 @@ const TOOL_NAMES: Record<string, string> = {
 export default function DataEaseDashboardsPage() {
   const [status, setStatus] = useState<DataEaseStatus | null>(null);
   const [datasets, setDatasets] = useState<DataEaseDataset[]>([]);
-  const [datasetId, setDatasetId] = useState('');
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [query, setQuery] = useState('');
   const [conversationId, setConversationId] = useState(() => crypto.randomUUID());
   const [session, setSession] = useState<DataEaseSession | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
@@ -40,16 +41,23 @@ export default function DataEaseDashboardsPage() {
 
   useEffect(() => { bottom.current?.scrollIntoView({ block: 'end' }); }, [lines]);
 
-  const bound = session?.datasetId;
-  const datasetLabel = useMemo(() => {
-    const d = datasets.find(x => x.id === (bound || datasetId));
-    return d ? (d.path ? `${d.path} / ${d.name}` : d.name) : '';
-  }, [datasets, bound, datasetId]);
+  const bound = session?.datasets?.length ? session.datasets : null;
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const label = (d: DataEaseDataset) => (d.path ? `${d.path} / ${d.name}` : d.name);
+    const list = q ? datasets.filter(d => label(d).toLowerCase().includes(q)) : datasets;
+    // Chosen ones stay on top so they can be unticked while searching.
+    return [...datasets.filter(d => chosen.includes(d.id)), ...list.filter(d => !chosen.includes(d.id))].slice(0, 200);
+  }, [datasets, query, chosen]);
+  const toggle = (id: string) => setChosen(prev => prev.includes(id)
+    ? prev.filter(x => x !== id)
+    : prev.length >= DATAEASE_MAX_DATASETS ? prev : [...prev, id]);
 
   const newConversation = () => {
     abort.current?.abort();
     setConversationId(crypto.randomUUID());
     setSession(null);
+    setChosen([]);
     setLines([]);
     setError('');
   };
@@ -58,7 +66,7 @@ export default function DataEaseDashboardsPage() {
     e.preventDefault();
     const message = input.trim();
     if (!message || busy) return;
-    if (!bound && !datasetId) { setError('请先选择一个 DataEase 数据集'); return; }
+    if (!bound && chosen.length === 0) { setError('请先选择至少一个数据集'); return; }
     setError('');
     setBusy(true);
     setInput('');
@@ -66,7 +74,7 @@ export default function DataEaseDashboardsPage() {
     const controller = new AbortController();
     abort.current = controller;
     try {
-      if (!bound) setSession(await bindDataEaseSession(conversationId, datasetId));
+      if (!bound) setSession(await bindDataEaseSession(conversationId, chosen));
       let answer = '';
       setLines(prev => [...prev, { role: 'assistant', text: '' }]);
       for await (const event of stream(DATAEASE_AGENT_ID, { message, sessionKey: conversationId, groupIds: [] }, controller.signal)) {
@@ -110,22 +118,36 @@ export default function DataEaseDashboardsPage() {
             <button type="button" className="btn btn-secondary" onClick={newConversation} disabled={busy}>新对话</button>
           </div>
           {bound ? (
-            <div style={{ fontSize: 13, color: 'var(--da-text-secondary)' }}>数据集：{datasetLabel || session?.datasetName}</div>
+            <div style={{ fontSize: 13, color: 'var(--da-text-secondary)' }}>数据集：{bound.map(d => d.name).join('、')}</div>
           ) : (
-            <label style={{ display: 'grid', gap: 4, fontSize: 13 }}>
-              {status?.selfReport ? `选择有权限的数据集（${status.user || ''}）` : '选择 DataEase 中已建好的数据集'}
-              <select value={datasetId} onChange={e => setDatasetId(e.target.value)} aria-label="DataEase 数据集">
-                <option value="">请选择…</option>
-                {datasets.map(d => <option key={d.id} value={d.id}>{d.path ? `${d.path} / ${d.name}` : d.name}</option>)}
-              </select>
-            </label>
+            <div style={{ display: 'grid', gap: 6, fontSize: 13 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <span>{status?.selfReport ? `选择有权限的数据集（${status.user || ''}）` : '选择 DataEase 中已建好的数据集'}</span>
+                <span style={{ color: 'var(--da-text-secondary)' }}>已选 {chosen.length}/{DATAEASE_MAX_DATASETS}</span>
+              </div>
+              <input value={query} onChange={e => setQuery(e.target.value)} placeholder="搜索数据集" aria-label="搜索数据集" />
+              <div role="group" aria-label="DataEase 数据集" style={{ maxHeight: 180, overflow: 'auto', border: '1px solid var(--da-border)', borderRadius: 6, padding: '4px 8px' }}>
+                {visible.length === 0 && <div style={{ color: 'var(--da-text-secondary)', padding: 4 }}>没有匹配的数据集</div>}
+                {visible.map(d => {
+                  const on = chosen.includes(d.id);
+                  const full = !on && chosen.length >= DATAEASE_MAX_DATASETS;
+                  return (
+                    <label key={d.id} style={{ display: 'flex', gap: 6, alignItems: 'center', padding: '2px 0', opacity: full ? 0.5 : 1 }}>
+                      <input type="checkbox" checked={on} disabled={full} onChange={() => toggle(d.id)} />
+                      <span>{d.path ? `${d.path} / ${d.name}` : d.name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+              {chosen.length > 1 && <div style={{ color: 'var(--da-text-secondary)' }}>多个数据集会按“核心指标 → 各数据集 → 明细”分区展示，日期筛选按各自的日期字段关联。</div>}
+            </div>
           )}
           {error && <div role="alert" style={{ color: 'var(--da-danger, #d4380d)', fontSize: 13 }}>{error}</div>}
         </header>
         <div style={{ flex: 1, overflow: 'auto', padding: 16, display: 'grid', gap: 10, alignContent: 'start' }}>
           {lines.length === 0 && (
             <div style={{ color: 'var(--da-text-secondary)', fontSize: 13, lineHeight: 1.7 }}>
-              例：“做一个销售概览：顶部放销售额、订单数指标卡，下面放各区域销售额柱状图、按月趋势折线图和品类占比饼图。”
+              例：“帮我做个看板看平台使用情况”，或“顶部放活跃人数、点击次数，下面看每天的趋势和各模块排行，默认看近 30 天”。
             </div>
           )}
           {lines.map((line, i) => line.role === 'tool' ? (
@@ -158,7 +180,7 @@ export default function DataEaseDashboardsPage() {
           <iframe key={frameKey} title="DataEase 仪表盘" src={session.editUrl} style={{ flex: 1, border: 0, width: '100%' }} />
         ) : (
           <div style={{ flex: 1, display: 'grid', placeItems: 'center', color: 'var(--da-text-secondary)', fontSize: 14, padding: 24, textAlign: 'center' }}>
-            生成后在这里打开 DataEase 编辑页（需在同一浏览器登录 DataEase）。<br />仪表盘保存为 DataEase 草稿，可直接二次配置，再在 DataEase 中发布。
+            生成后在这里打开仪表盘编辑页（需在同一浏览器登录）。<br />生成的仪表盘可在仪表盘配置中继续编辑。
           </div>
         )}
       </section>
