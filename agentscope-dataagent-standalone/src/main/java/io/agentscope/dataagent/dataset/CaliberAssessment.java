@@ -453,13 +453,15 @@ public final class CaliberAssessment {
                    + " filters 写 owner:eq:主体，measures 用"
                    + " actual_value、target_value、completion_rate，dimensions 加入"
                    + " caliber、item、item_role、main、main_group、unit、method、target_text、op、state、present_periods、window_periods、last_period，不按"
-                   + " state 过滤；比较各主体时 dimensions 加入 owner，measures 用"
-                   + " not_met_count、no_data_count、item_count。回答直接引用返回的数值、单位和"
-                   + " state，不要换算、相加、平均，也不要自己判断是否达标；按 main_group"
-                   + " 归组，每个主指标后紧跟它的全部扣分项，只谈某一项或未达标项时也列出同组的主指标和扣分项；state"
+                   + " state 过滤；看各主体的达标状态分布时 dimensions 加入 owner、state，measures 用"
+                   + " item_count，平台按全部状态分组计数，一次查询即可，不要取逐项明细后自己数，也不要用 compute 按状态计数；全部主体合计的状态分布"
+                   + " dimensions 只写 state，平台直接给出各状态的总项数，不要数返回的行数，也不要把各主体的项数相加；只要未达标、无数据的合计时用"
+                   + " not_met_count、no_data_count。回答直接引用返回的数值、单位和 state，不要换算、相加、平均，也不要自己判断是否达标；按"
+                   + " main_group 归组，每个主指标后紧跟它的全部扣分项，只谈某一项或未达标项时也列出同组的主指标和扣分项；state"
                    + " 为平台无数据时注明该指标数据不来源于平台、完成情况需业务另行提供，目标照引 target_text；present_periods 少于"
-                   + " window_periods 时注明已到几期、截至"
-                   + " last_period。本指标给不出的计算（如还差多少才能达标）如实说明不支持；原因与建议可依据同组指标和逐期走势分析，写明是推断、需业务验证。";
+                   + " window_periods 时注明已到几期、截至 last_period。还差多少才能达标可以用 compute 对查询结果按"
+                   + " actual_value − target_value"
+                   + " 计算并写明是平台计算，是否达标、单位换算、区间平均或累计以平台结果为准，不要重算；原因与建议可依据同组指标和逐期走势分析，写明是推断、需业务验证。";
     }
 
     private static Map<String, Object> member(

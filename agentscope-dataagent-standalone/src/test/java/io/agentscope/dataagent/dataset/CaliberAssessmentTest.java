@@ -309,11 +309,25 @@ class CaliberAssessmentTest {
         assertThat(Files.readString(root.resolve(CaliberCompiler.RULES_FILE)))
                 .contains("## 考核结果", "assessment_results")
                 // Causes and advice may be inferred, but must be marked as inference.
-                .contains("还差多少才能达标）如实说明目前不支持", "基于数据的推断、需业务验证")
+                .contains("基于数据的推断、需业务验证")
+                // A gap is computed by the platform; a state distribution is one grouped query.
+                .contains(
+                        "用 compute 对考核结果的 actual_value、target_value 求差",
+                        "按 owner、state 分组查 item_count",
+                        "全部主体合计只按 state 分组查 item_count")
+                .doesNotContain("如实说明目前不支持")
                 // 2026-12-14: "11月付费活跃用户规模" asks for that month, not the interval result.
                 .contains("不用考核结果的区间完成值代替")
                 .doesNotContain("原因分析）如实说明目前不支持");
         assertThat(cube).contains("写明是推断、需业务验证");
+        assertThat(CaliberAssessment.cubeDescription())
+                .contains(
+                        "dimensions 加入 owner、state，measures 用 item_count",
+                        "不要用 compute 按状态计数",
+                        "全部主体合计的状态分布 dimensions 只写 state",
+                        "不要数返回的行数")
+                .contains("actual_value − target_value")
+                .doesNotContain("如实说明不支持");
 
         // A hand edit is reported; the platform owns these files.
         write(CaliberAssessment.CUBE_PATH, cube.replace("目标值", "目标"));

@@ -499,8 +499,9 @@ public final class CaliberQueryGate {
         return "指标 "
                 + cube
                 + " 每个考核口径一行，actual_value、target_value、completion_rate 要按口径读取：请在 dimensions 中加入"
-                + " caliber（可同时加入 item、item_role、main、unit、state 等），或用 caliber:eq:口径名 筛选单个口径。"
-                + "比较各主体时用 not_met_count、no_data_count、item_count 并按 owner 分组。";
+                + " caliber（可同时加入 item、item_role、main、unit、state 等），或用 caliber:eq:口径名"
+                + " 筛选单个口径。看各主体的达标状态分布时 dimensions 写 owner、state，measures 写 item_count，全部主体合计时"
+                + " dimensions 只写 state；只要未达标、无数据的合计时用 not_met_count、no_data_count 并按 owner 分组。";
     }
 
     /** spec159: whether a Cube is the knowledge base's generated assessment Cube. */
