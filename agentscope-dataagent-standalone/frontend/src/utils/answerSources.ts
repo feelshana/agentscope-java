@@ -1,4 +1,4 @@
-import { mentions, rounds, unitScale } from './numberTrace';
+import { mentions, rounds, unitScale, type Mention } from './numberTrace';
 import { parseWrenResult, record } from './wrenToolPresentation';
 
 /**
@@ -152,6 +152,8 @@ function textNumbers(cell: unknown): number[] {
 
 /** Cells a derivation may combine: small results only, or the pairs explode. */
 const MAX_DERIVED_CELLS = 40;
+/** Cells the answer writes, kept for derivations; an answer rarely writes more. */
+const MAX_WRITTEN_CELLS = 200;
 
 /** Ties each number of the answer to a query cell, a conversion of cells, or a script's output. */
 export function citeNumbers(answer: string, sources: AnswerSource[], question = ''): Citation[] {
@@ -177,6 +179,10 @@ export function citeNumbers(answer: string, sources: AnswerSource[], question = 
       for (const m of s.output.matchAll(/-?\d+(?:\.\d+)?/g)) printed.push({ source: s, value: Number(m[0]) });
   const asked = new Set(mentions(question).map(m => m.value));
   const out: Citation[] = [];
+  // Cells the answer itself writes: a change or share next to them is derived from them, however
+  // large the results are (12-06 minus 12-05 of one province among hundreds of cells).
+  const written: Cell[] = [];
+  const later: { at: number; n: Mention }[] = [];
   for (const n of mentions(answer)) {
     if (asked.has(n.value)) continue;
     const base = { start: n.index, end: n.end, text: n.text };
@@ -184,28 +190,41 @@ export function citeNumbers(answer: string, sources: AnswerSource[], question = 
     // The cell as written in its own row unit, e.g. "6864.66 万小时" for 6864.66 in a 万小时 row.
     const same = cells.find(c => (n.scale === 1 || n.scale === c.scale) && rounds(n.value, n.decimals, c.value))
       ?? texts.find(c => n.scale === 1 && rounds(n.value, n.decimals, c.value) && c.value === n.value);
-    if (same) { out.push({ ...base, kind: kindOf(same, false), source: same.source.id, cell: { row: same.row, column: same.column } }); continue; }
+    if (same) {
+      if (cells.includes(same)) written.push(same);
+      out.push({ ...base, kind: kindOf(same, false), source: same.source.id, cell: { row: same.row, column: same.column } });
+      continue;
+    }
     const scaled = cells.find(c => rounds(n.value, n.decimals, (c.value * c.scale) / n.scale) || rounds(n.value, n.decimals, c.value / n.scale)
       || n.bare && rounds(n.value, n.decimals, c.value));
     if (scaled) {
+      written.push(scaled);
       out.push({ ...base, kind: kindOf(scaled, n.scale !== 1), source: scaled.source.id,
         cell: { row: scaled.row, column: scaled.column }, from: String(scaled.value) });
       continue;
     }
-    const derived = derive(n.value, n.decimals, n.scale, cells.slice(0, MAX_DERIVED_CELLS));
-    if (derived) { out.push({ ...base, kind: 'conversion', source: derived.source, from: derived.from }); continue; }
-    const computed = printed.find(p => rounds(n.value, n.decimals, p.value) || rounds(n.value, n.decimals, p.value / n.scale));
-    if (computed) { out.push({ ...base, kind: 'computation', source: computed.source.id }); continue; }
+    later.push({ at: out.length, n });
     out.push({ ...base, kind: 'unverified' });
+  }
+  const pool = [...new Set(written)].slice(0, MAX_WRITTEN_CELLS);
+  for (const { at, n } of later) {
+    const base = { start: n.index, end: n.end, text: n.text };
+    const derived = derive(n.value, n.decimals, n.scale, pool, true) ?? derive(n.value, n.decimals, n.scale, cells.slice(0, MAX_DERIVED_CELLS));
+    if (derived) { out[at] = { ...base, kind: 'conversion', source: derived.source, from: derived.from }; continue; }
+    const computed = printed.find(p => rounds(n.value, n.decimals, p.value) || rounds(n.value, n.decimals, p.value / n.scale));
+    if (computed) out[at] = { ...base, kind: 'computation', source: computed.source.id };
   }
   return out;
 }
 
-/** A difference, ratio or share of two cells of one source, written at its own precision. */
-function derive(value: number, decimals: number, scale: number, cells: Cell[]): { source: number; from: string } | undefined {
+/**
+ * A difference, ratio or share of two cells written at its own precision: of one source, or of
+ * any two cells the answer itself writes (`written`), e.g. the same figure of two queried days.
+ */
+function derive(value: number, decimals: number, scale: number, cells: Cell[], written = false): { source: number; from: string } | undefined {
   for (const a of cells)
     for (const b of cells) {
-      if (a === b || a.source !== b.source) continue;
+      if (a === b || (!written && a.source !== b.source)) continue;
       const candidates: [number, string][] = [[a.value - b.value, `${a.value} − ${b.value}`]];
       if (b.value !== 0) candidates.push([a.value / b.value, `${a.value} ÷ ${b.value}`], [(a.value - b.value) / b.value, `(${a.value} − ${b.value}) ÷ ${b.value}`]);
       for (const [v, from] of candidates)

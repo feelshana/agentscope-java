@@ -96,3 +96,15 @@ test('a row unit and a compute result count as sources', () => {
   assert.equal(by['166'].kind, 'query');
   assert.equal(by['123.45 万'].kind, 'unverified');
 });
+
+// 2026-12-19: a day-over-day change of one province among dozens of result cells, and of two
+// queries, showed "?" because derivations only looked at the first cells of one source.
+test('a change between two written cells is derived however large the results are', () => {
+  const day = (period, base) => receipt({ args: { cube: 'active_users' }, grounding: { table: 'active_users', period } }) + '\n'
+    + JSON.stringify({ columns: ['province', 'users'], rows: Array.from({ length: 31 }, (_, i) => [`省${i}`, base + i * 1013]) });
+  const sources = answerSources([{ name: 'query_cube', result: day('20261205', 400000) }, { name: 'query_cube', result: day('20261206', 500000) }]);
+  const answer = '| 省份 | 12月5日 | 12月6日 | 变化 |\n|---|---|---|---|\n| 省30 | 430,390 | 530,390 | +100,000 |\n| 省3 | 403,039 | 503,039 | +100,000 |\n\n另有 +123,457。';
+  const by = citeNumbers(answer, sources).filter(c => c.text.includes('100,000') || c.text.includes('123,457'));
+  assert.deepEqual(by.map(c => c.kind), ['conversion', 'conversion', 'unverified']);
+  assert.match(by[0].from, /530390 − 430390/);
+});
