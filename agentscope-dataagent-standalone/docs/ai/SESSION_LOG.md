@@ -1384,4 +1384,4 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 - 一次对话绑定 1～3 个数据集；字段工具按数据集返回；图表写 dataset；页面“核心指标 → 各数据集区块 → 明细”；日期筛选按各自日期字段关联。
 - 前端数据集选择改为可搜索多选（最多 3 个）。
 - 验证：DataEase 相关 39 个测试 + ArchitectureDependencyTest 通过，前端 tsc 与 build 通过；线上未验证。
-
+- 线上验证（同日晚）：双数据集看板保存、编辑器打开、日期筛选分别关联均正常；修复富文本 dataFrom=template 导致的“获取数据异常”；两张测试看板已删除。详见 test-reports/20261219-selfreport-dashboard-roundtrip.md。

@@ -386,6 +386,12 @@ class DataEaseSelfReportSaveTest {
                         c.path("propValue").path("textValue").asText().replaceAll("<[^>]+>|▍", ""));
         }
         assertThat(headings).containsExactly("核心指标", "租户_报表_相关信息", "Dify问答详情");
+        // Text cards must not query data: "template" makes the editor call getData and fail.
+        views.forEach(
+                v -> {
+                    if ("rich-text".equals(v.path("type").asText()))
+                        assertThat(v.path("dataFrom").asText()).isEqualTo("dataset");
+                });
 
         // Both KPI cards share the overview row; each dataset block follows in the chosen order.
         int kpiY = -1, projectsY = -1, difyY = -1;

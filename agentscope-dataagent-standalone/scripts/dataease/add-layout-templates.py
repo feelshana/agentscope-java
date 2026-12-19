@@ -56,6 +56,8 @@ def main():
     rich_view = copy.deepcopy(views[rich["id"]])
     for key in ("id", "sceneId", "data", "createTime", "updateTime", "createBy", "privileges"):
         rich_view.pop(key, None)
+    # Static text must not ask getData; dataFrom "template" makes the editor try.
+    rich_view["dataFrom"] = "dataset"
 
     query_component = strip_component(query)
     condition = normalize_condition(query["propValue"][0])

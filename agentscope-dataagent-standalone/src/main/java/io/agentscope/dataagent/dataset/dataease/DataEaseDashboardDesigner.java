@@ -362,6 +362,10 @@ final class DataEaseDashboardDesigner {
         ObjectNode view = layout.path("rich-text").path("view").deepCopy();
         view.put("id", id);
         view.put("title", name);
+        // Static text: with dataFrom "template" the editor asks getData for a dataset-less view
+        // and shows a data error in place of the text; "dataset" with no tableId skips the query.
+        view.put("dataFrom", "dataset");
+        view.putNull("tableId");
         if (dashboardId != null) view.put("sceneId", dashboardId);
         views.set(id, view);
         return c;

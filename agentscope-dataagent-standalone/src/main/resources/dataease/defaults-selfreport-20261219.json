@@ -8872,7 +8872,7 @@
         "stylePriority": "panel",
         "chartType": "private",
         "isPlugin": null,
-        "dataFrom": "template",
+        "dataFrom": "dataset",
         "viewFields": [],
         "refreshViewEnable": false,
         "refreshUnit": "minute",
