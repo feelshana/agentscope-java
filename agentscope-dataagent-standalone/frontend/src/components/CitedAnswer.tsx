@@ -54,7 +54,7 @@ export default function CitedAnswer({ tools, question, pending, children, ...res
 }
 
 function summary(s: AnswerSource): string {
-  if (s.kind === 'python') return s.label;
+  if (s.kind === 'python' || s.kind === 'compute') return s.label;
   const caliber = s.caliber && Array.isArray(s.caliber.calibers)
     ? s.caliber.calibers.map(c => (c && typeof c === 'object' && 'name' in c ? String((c as { name: unknown }).name) : '')).filter(Boolean).join('、')
     : '';
@@ -88,7 +88,7 @@ function SourcePanel({ source, citation, question, onClose }: {
           <div style={{ ...MUTED, marginTop: 4 }}>
             {citationKindLabel(citation.kind)}
             {citation.kind === 'conversion' && citation.from ? `：由 ${citation.from} 换算` : ''}
-            {citation.kind === 'computation' ? '：来自本轮 run_python 的输出' : ''}
+            {citation.kind === 'computation' ? `：来自本轮${source?.kind === 'compute' ? '平台计算（compute）' : ' run_python '}的输出` : ''}
             {citation.kind === 'unverified' ? '：本轮查询结果和计算输出里都没有找到这个数，请以查询数据为准。' : ''}
           </div>
         )}
@@ -125,6 +125,10 @@ function SourcePanel({ source, citation, question, onClose }: {
             {caliber?.document && <div>业务文档：{caliber.document}</div>}
             {caliber?.version !== undefined && <div>知识库发布版本：v{caliber.version}</div>}
           </div>
+        </>}
+        {source?.kind === 'compute' && <>
+          <div style={SECTION}>计算 SQL</div>
+          <pre style={{ whiteSpace: 'pre-wrap', fontSize: 12 }}>{source.code ?? '（没有记录 SQL）'}</pre>
         </>}
         {source?.kind === 'python' && <>
           <div style={SECTION}>计算代码</div>

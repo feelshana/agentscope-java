@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import Markdown from '../src/components/Markdown.tsx';
 import { isRateColumn, isSummary, percentOf, plainText, rehypeColumns, splitStatuses, statusOf } from '../src/utils/answerDecor.ts';
 
 test('assessment states map to badges, longest word first', () => {
@@ -40,4 +43,14 @@ test('body cells carry their column header', () => {
   rehypeColumns()(tree);
   assert.equal(row.children[1].properties.dataCol, '完成率');
   assert.equal(row.children[0].properties.dataCol, '口径');
+});
+
+// 2026-12-19: a cited number carries a superscript link, and a cell holding it lost its bar and badge.
+test('a cited rate keeps its bar and a cited state its badge', () => {
+  const text = '| 考核项 | 完成率 | 状态 |\n|---|---|---|\n| 播放时长 | 228.8%[²](cite://2/0) | 已达标 |\n\n**进行中·暂达标**[²](cite://2/1)';
+  const html = renderToStaticMarkup(React.createElement(Markdown, { children: text, onCite: () => {} })).split('</style>')[1];
+  assert.match(html, /claw-rate-ok/);
+  assert.match(html, /claw-rate-text">228\.8%<sup class="da-cite">/);
+  assert.match(html, /claw-status-met/);
+  assert.match(html, /进行中·暂达标<\/span><sup class="da-cite">/);
 });

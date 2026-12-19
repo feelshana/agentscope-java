@@ -15,7 +15,7 @@ export interface SourceCondition { word?: string; column: string; value: string;
 export interface AnswerSource {
   /** 1-based number shown as the superscript. */
   id: number;
-  kind: 'query' | 'companion' | 'python';
+  kind: 'query' | 'companion' | 'python' | 'compute';
   label: string;
   table?: string;
   columns: string[];
@@ -82,6 +82,21 @@ export function answerSources(tools: ToolLike[]): AnswerSource[] {
       out.push({ id: out.length + 1, kind: 'python', label: '计算（run_python）', columns: [], rows: [], conditions: [], unused: [], code, output: t.result, raw: t.result });
       continue;
     }
+    if (t.name === 'compute') {
+      const newline = t.result.indexOf('\n');
+      let receipt: unknown;
+      let data: unknown;
+      try { receipt = JSON.parse(t.result.slice(0, newline < 0 ? undefined : newline).replace(/^\[COMPUTE_RECEIPT\]/, '')); } catch { /* no receipt */ }
+      // The table is the line after the receipt; a note for the model may follow it.
+      const body = newline < 0 ? '' : t.result.slice(newline + 1).split('\n')[0];
+      try { data = body ? JSON.parse(body) : undefined; } catch { /* not a table */ }
+      const purpose = record(receipt) ? str(receipt.purpose) : undefined;
+      out.push({
+        id: out.length + 1, kind: 'compute', label: purpose ? `计算：${purpose}` : '计算（compute）', ...table(data),
+        conditions: [], unused: [], code: record(receipt) ? str(receipt.sql) : undefined, raw: t.result,
+      });
+      continue;
+    }
     if (t.name !== 'query_cube' && t.name !== 'run_sql') continue;
     const display = parseWrenResult(t.result);
     if (display.error) continue;
@@ -122,7 +137,18 @@ function amount(columns: string[], column: number, value: number): boolean {
   return !/^(?:19|20)\d{2}(?:\d{2}){0,2}$/.test(String(value));
 }
 
-interface Cell { source: AnswerSource; row: number; column: number; value: number }
+/** The cell's own value times its row unit, e.g. 6864.66 in a row whose unit is 万小时. */
+interface Cell { source: AnswerSource; row: number; column: number; value: number; scale: number }
+
+/** A row's unit column (assessment results carry `unit` per row); it does not apply to ratio columns. */
+const UNIT_COLUMN = /(?:^|\.)(?:unit|value_unit|caliber_unit)$/;
+const RATIO_COLUMN = /(?:rate|ratio|率|百分比)/;
+
+/** Numbers written inside text cells, e.g. 166 of a target written as "166部". */
+function textNumbers(cell: unknown): number[] {
+  if (typeof cell !== 'string' || numeric(cell) !== undefined) return [];
+  return [...cell.matchAll(/(?<![\d.])-?\d+(?:\.\d+)?(?![\d.])/g)].map(m => Number(m[0]));
+}
 
 /** Cells a derivation may combine: small results only, or the pairs explode. */
 const MAX_DERIVED_CELLS = 40;
@@ -130,13 +156,21 @@ const MAX_DERIVED_CELLS = 40;
 /** Ties each number of the answer to a query cell, a conversion of cells, or a script's output. */
 export function citeNumbers(answer: string, sources: AnswerSource[], question = ''): Citation[] {
   const cells: Cell[] = [];
+  const texts: Cell[] = [];
   for (const s of sources)
-    if (s.kind !== 'python')
-      s.rows.forEach((r, row) => r.forEach((cell, column) => {
-        const value = numeric(cell);
-        if (value !== undefined && amount(s.columns, column, value)) cells.push({ source: s, row, column, value });
-      }));
-  if (cells.length === 0) return [];
+    if (s.kind !== 'python') {
+      const unitAt = s.columns.findIndex(c => UNIT_COLUMN.test(c));
+      s.rows.forEach((r, row) => {
+        const unit = unitAt >= 0 && typeof r[unitAt] === 'string' ? r[unitAt] as string : undefined;
+        r.forEach((cell, column) => {
+          const value = numeric(cell);
+          const scale = unit && !RATIO_COLUMN.test(s.columns[column] ?? '') ? unitScale(unit) : 1;
+          if (value !== undefined && amount(s.columns, column, value)) cells.push({ source: s, row, column, value, scale });
+          for (const v of textNumbers(cell)) texts.push({ source: s, row, column, value: v, scale: 1 });
+        });
+      });
+    }
+  if (cells.length === 0 && texts.length === 0) return [];
   const printed: { source: AnswerSource; value: number }[] = [];
   for (const s of sources)
     if (s.kind === 'python' && s.output)
@@ -146,11 +180,15 @@ export function citeNumbers(answer: string, sources: AnswerSource[], question = 
   for (const n of mentions(answer)) {
     if (asked.has(n.value)) continue;
     const base = { start: n.index, end: n.end, text: n.text };
-    const same = cells.find(c => n.scale === 1 && rounds(n.value, n.decimals, c.value));
-    if (same) { out.push({ ...base, kind: 'query', source: same.source.id, cell: { row: same.row, column: same.column } }); continue; }
-    const scaled = cells.find(c => rounds(n.value, n.decimals, c.value / n.scale) || n.bare && rounds(n.value, n.decimals, c.value));
+    const kindOf = (c: Cell, converted: boolean): CitationKind => c.source.kind === 'compute' ? 'computation' : converted ? 'conversion' : 'query';
+    // The cell as written in its own row unit, e.g. "6864.66 万小时" for 6864.66 in a 万小时 row.
+    const same = cells.find(c => (n.scale === 1 || n.scale === c.scale) && rounds(n.value, n.decimals, c.value))
+      ?? texts.find(c => n.scale === 1 && rounds(n.value, n.decimals, c.value) && c.value === n.value);
+    if (same) { out.push({ ...base, kind: kindOf(same, false), source: same.source.id, cell: { row: same.row, column: same.column } }); continue; }
+    const scaled = cells.find(c => rounds(n.value, n.decimals, (c.value * c.scale) / n.scale) || rounds(n.value, n.decimals, c.value / n.scale)
+      || n.bare && rounds(n.value, n.decimals, c.value));
     if (scaled) {
-      out.push({ ...base, kind: n.scale === 1 ? 'query' : 'conversion', source: scaled.source.id,
+      out.push({ ...base, kind: kindOf(scaled, n.scale !== 1), source: scaled.source.id,
         cell: { row: scaled.row, column: scaled.column }, from: String(scaled.value) });
       continue;
     }
@@ -171,7 +209,8 @@ function derive(value: number, decimals: number, scale: number, cells: Cell[]): 
       const candidates: [number, string][] = [[a.value - b.value, `${a.value} − ${b.value}`]];
       if (b.value !== 0) candidates.push([a.value / b.value, `${a.value} ÷ ${b.value}`], [(a.value - b.value) / b.value, `(${a.value} − ${b.value}) ÷ ${b.value}`]);
       for (const [v, from] of candidates)
-        if (rounds(value, decimals, v / scale)) return { source: a.source.id, from };
+        if (rounds(value, decimals, v / scale) || (a.scale === b.scale && rounds(value, decimals, (v * a.scale) / scale)))
+          return { source: a.source.id, from };
     }
   return undefined;
 }

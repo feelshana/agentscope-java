@@ -69,3 +69,30 @@ test('the question shows condition words and unused words', () => {
   assert.deepEqual(parts.filter(p => p.mark).map(p => [p.text, p.mark]),
     [['台球', 'unused'], ['话费付费黄金会员', 'condition']]);
 });
+
+// 2026-12-19: assessment results carry their unit per row (actual_value 6864.66 in a 万小时 row) and
+// the gap came from compute, so every number of a correct answer showed the "?" of an unverified one.
+test('a row unit and a compute result count as sources', () => {
+  const assessment = receipt({ args: { cube: 'assessment_results' }, grounding: { table: 'assessment_results' } }) + '\n'
+    + JSON.stringify({
+      columns: ['owner', 'caliber', 'unit', 'target_text', 'actual_value', 'target_value', 'completion_rate'],
+      rows: [['咪咕视频', '自制内容播放时长', '万小时', '3000万小时', 6864.66, 3000, 2.2882], ['咪咕互娱', '市场化付费用户', '万户', '636万户', 568.6912, 636, 0.894],
+        ['咪咕视频', '推荐用户覆盖率', '%', '20%', 47.405, 20, 2.37], ['咪咕数媒', '精品', '部', '166部', null, 166, null]],
+    });
+  const compute = '[COMPUTE_RECEIPT]' + JSON.stringify({ tool: 'compute', purpose: '与目标的差距', sql: 'SELECT target_value - actual_value AS gap FROM q1' })
+    + '\n' + JSON.stringify({ columns: ['owner', 'unit', 'gap'], rows: [['咪咕互娱', '万户', 67.3088]] })
+    + '\n\n**结果表（平台）：** c1（1 行 × 3 列）';
+  const sources = answerSources([{ name: 'query_cube', result: assessment }, { name: 'compute', input: '{}', result: compute }]);
+  assert.deepEqual(sources.map(s => s.kind), ['query', 'compute']);
+  assert.equal(sources[1].label, '计算：与目标的差距');
+  assert.deepEqual(sources[1].rows, [['咪咕互娱', '万户', 67.3088]]);
+  const by = Object.fromEntries(citeNumbers('播放时长 6864.66 万小时，付费用户 568.69 万户，覆盖率 47.41%，还差 67.31 万户，目标 166部，另有 123.45 万户。', sources)
+    .map(c => [c.text, c]));
+  assert.equal(by['6864.66 万'].kind, 'query');
+  assert.equal(by['568.69 万'].source, 1);
+  assert.equal(by['47.41%'].kind, 'query');
+  assert.equal(by['67.31 万'].kind, 'computation');
+  assert.equal(by['67.31 万'].source, 2);
+  assert.equal(by['166'].kind, 'query');
+  assert.equal(by['123.45 万'].kind, 'unverified');
+});

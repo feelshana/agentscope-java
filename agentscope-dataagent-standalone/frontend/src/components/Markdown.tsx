@@ -163,6 +163,21 @@ function Badge({ badge }: { badge: StatusBadge }) {
   return <span className={`claw-status claw-status-${badge.tone}`}><span className="claw-status-icon" aria-hidden>{badge.icon}</span>{badge.status}</span>;
 }
 
+/** A cited number's superscript link among rendered children. */
+function isCite(child: React.ReactNode): boolean {
+  return React.isValidElement<{ href?: string }>(child) && CITE_REF.test(child.props.href ?? '');
+}
+
+/**
+ * The plain text of children with their citation superscripts set aside, so a cited rate still
+ * gets its bar and a cited state its badge; the superscripts are drawn after the text.
+ */
+function textWithCites(children: React.ReactNode): { text: string | null; cites: React.ReactNode[] } {
+  const list = React.Children.toArray(children);
+  const cites = list.filter(isCite);
+  return { text: plainText(list.filter(c => !isCite(c))), cites };
+}
+
 const keepChartUrls = (url: string) => (CHART_REF.test(url) || CITE_REF.test(url) ? url : defaultUrlTransform(url));
 
 interface MarkdownDisplay {
@@ -182,21 +197,21 @@ const components: Components = {
   table: ({ children }) => <div className="claw-md-table-wrap" tabIndex={0} role="region" aria-label="回答表格，可横向滚动"><table>{children}</table></div>,
   th: ({ children }) => <th scope="col">{children}</th>,
   td: ({ node, children }) => {
-    const text = plainText(children);
+    const { text, cites } = textWithCites(children);
     if (text == null) return <td>{children}</td>;
     const rate = percentOf(text);
     if (rate != null && isRateColumn(node?.properties?.dataCol as string | undefined)) {
       return <td><span className={`claw-rate ${rate >= 100 ? 'claw-rate-ok' : 'claw-rate-low'}`}>
         <span className="claw-rate-track"><span className="claw-rate-fill" style={{ width: `${Math.max(0, Math.min(rate, 100))}%` }} /></span>
-        <span className="claw-rate-text">{text}</span>
+        <span className="claw-rate-text">{text}{cites}</span>
       </span></td>;
     }
-    return <td>{splitStatuses(text).map((part, i) => typeof part === 'string' ? part : <Badge key={i} badge={part} />)}</td>;
+    return <td>{splitStatuses(text).map((part, i) => typeof part === 'string' ? part : <Badge key={i} badge={part} />)}{cites}</td>;
   },
   strong: ({ children }) => {
-    const text = plainText(children);
+    const { text, cites } = textWithCites(children);
     const badge = text == null ? null : statusOf(text);
-    return badge ? <Badge badge={badge} /> : <strong>{children}</strong>;
+    return badge ? <><Badge badge={badge} />{cites}</> : <strong>{children}</strong>;
   },
   blockquote: ({ node, children }) => {
     const first = node?.children.find(child => child.type === 'element');
