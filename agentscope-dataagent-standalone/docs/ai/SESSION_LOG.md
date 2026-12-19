@@ -1354,3 +1354,29 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 - 前端：聊天页 `PlaybookChecklist`（回答前列步骤并打勾）、业务规则页“分析思路”核对、工具中文名。
 - 真实流程：建模对话按用户原话写入思路 → 发布 v20 → 问数。验收题 4 步全记录，E2 由错变对；第 4 步首次因对象统计表日期列写错被拒，核对里补写日期列后通过。
 - 验证：相关后端 191 项（2 个回环环境错误）、前端 playbook-steps 与 tsc、浏览器两处页面。
+
+## 2026-12-19 DataEase 对话仪表盘 demo（Claude，未提交）
+- 用户要求：同步 DataEase v2.10.15 源码到 E 盘（`E:\dataease-2.10.15`），在 DataEase 已建数据集上对话生成仪表盘配置，写入 DataEase 后人工二次配置；先自定方案跑 demo，确认后再写 spec。
+- 方案：平台新增 `dataease-dashboard-agent`（三个工具），助手写精简描述，`DataEaseCanvasBuilder` 展开成原生 componentData/canvasViewInfo，经 DataEase REST（RSA 登录、listByDQ、saveCanvas+updateCanvas）存为草稿；模板由 `scripts/dataease/export-defaults.mjs` 从 DataEase 前端源码导出。详见 ARCHITECTURE 14.6a。
+- 本机 Docker 为 Windows 容器模式，拉不了 DataEase 镜像；已从镜像仓库只取 app.jar/xpack 层到 `E:\dataease-runtime`，配置 `E:\dataease-runtime\config\application.yml`（本机 MySQL dataease 库），运行目录 `E:\opt\dataease2.0`，JDK 21。启动 DataEase 被自动模式拦截，待用户放行。
+- 验证：DataEaseCanvasBuilderTest、DataEaseClientTest 5 项，ArchitectureDependencyTest 7 项，DocsConsistencyTest 5 项通过；DataAgentConfigTest 仅 1 个本机回环错误；前端 tsc、`npm run build` 通过。未做：端到端（DataEase 未启动）。
+- 端到端（用户放行后）：DataEase 从 `.claude/launch.json` 的 `dataease` 配置启动（需 `-Djdk.net.unixdomain.tmpdir`，否则 Tomcat 回环失败）。用内置【官方示例】茶饮订单明细对话生成 6 个图表，编辑器中全部出数；编辑器改柱状图为前 5 并保存，再对话“趋势改面积图、加冷/热条形图、其他不变”，保留图表 id 与前 5 不变。过程中修复：组件 `state` 须为 `ready` 才取数；keep 写回时计算字段须重新 base64 编码（否则 updateCanvas 400，助手退回整张重建、冲掉人工改动）；同名仪表盘自动加序号；先校验再建，失败不留空仪表盘；`记录数*` 只允许 count；DataEase 错误信息透传给助手。DataEaseCanvasBuilderTest、DataEaseClientTest 6 项通过。
+
+### 2026-12-19 自助报表二开编辑器图表模板导出（Claude）
+
+- 在线上自助报表 DataEase 编辑器新建空白仪表盘（未保存）拖入 9 类图表，从编辑器内存导出默认配置，归一为 `dataease/defaults-selfreport-20261219.json`；比开源多 `aiInterpretationCfg`、阈值 `indicatorThreshold/trendEnable`、`namePosition`、组件 `_dragId` 等。
+- 新增配置 `dataagent.dataease.templates` 选择模板；`DataEaseCanvasBuilder` 按保留组件顺延 `_dragId`；脚本 `scripts/dataease/export-online-defaults.js`、`normalize-online-defaults.py`。
+- 验证：DataEaseCanvasBuilderTest(6)、DataEaseClientTest、DocsConsistencyTest 通过；未在线上保存验证二次编辑。
+- 往返验证（同日）：线上编辑器保存本地生成的 10 张图，重新打开配置不变、人工修改只影响被改图，自助报表同步建档；测试仪表盘已删除。报告 `docs/test-reports/20261219-selfreport-dashboard-roundtrip.md`。
+- 抓编辑器保存请求（同日）：新建为一次 saveCanvas 带目录与权限再发布；修改为 checkCanvasChange、nameCheck、updateCanvas（不带权限）、发布。实现 `save-mode=selfreport`（`DataEaseDashboardService#saveSelfReport`），`DataEaseClient` 改为懒建 HttpClient；`DataEaseSelfReportSaveTest` 3 例通过。测试仪表盘已删除。
+- 抓自助报表身份与权限接口（同日，只读）：operator/get、model/listForSelectToBi、dashboard/checkView/ManagePermission；cookie 即可鉴权，DataEase 端共用 admin。待接入平台。
+- 接入自助报表用户身份（同日）：`SelfReportClient` 转发 easyBiSession cookie 取当前用户、可选数据集、仪表盘管理权限；DataEase 调用借用页面 `user.token`；本地开发用 `dev-bi-session`/`dev-de-token` 环境变量。新增 `DataEaseDashboardControllerIdentityTest`，`DataEaseSelfReportSaveTest` 扩到 6 例。未在线上实测。
+- 按数据集特点出图（同日）：不做全量统计（用户要求，会超）；`de_dataset_fields` 改为返回维度指标、预览 100 行样本情况与同数据集已有仪表盘用法（`DataEaseDatasetProfiler`、`SelfReportClient#dashboardsUsing`）；提示改为模糊需求直接按区块出初稿、不顶替口径；指标卡允许文本指标 count_distinct，维度计数提示 `_copy`。DataEase 相关测试 28 例通过。
+- 线上联调与还原评测（同日）：模糊需求出 7 图且口径沿用已有看板；按普通说法还原「大数据平台看板_使用情况」同数据集 4/4 图一致，其余为多数据集、筛选组件、富文本未覆盖。新增日期 granularity（day/month/year）与字段“默认分组”。4 张测试看板已删除。
+
+## 2026-12-19 自助报表 AI 仪表盘：日期筛选与样式（Claude）
+- 用户决定：不做草稿（保存即发布）、不给 AI 看板打标、样本回退为 DataEase 预览前 100 行（明细取 500 行会整表排序）、模糊需求直接生成。
+- 实现：`DataEaseDashboardDesigner`（标题卡+VQuery 日期范围、区块小标题、铺满等高行、统一卡片与图表样式）、Top N 自动降序、指标显示名、近似字段提示与设计提醒；富文本/查询组件模板取自参考看板「大数据平台看板_使用情况」。
+- 验证：DataEase 相关 36 个测试通过；未做线上保存验证（需用户同意后在自助报表保存并删除测试看板）。
+- 下一步：一次对话多个数据集（按数据集分区、筛选按各自日期字段关联）。
+

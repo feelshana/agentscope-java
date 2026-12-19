@@ -1,0 +1,545 @@
+/*
+ * Copyright 2024-2026 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.agentscope.dataagent.dataset.dataease;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.dataagent.dataset.DatasetException;
+import io.agentscope.dataagent.dataset.KnowledgeBaseAccessService;
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.stereotype.Service;
+
+/**
+ * Chat-driven DataEase dashboards (demo). A conversation is bound to one existing DataEase dataset;
+ * the assistant's spec is expanded into a native, unpublished DataEase dashboard that people keep
+ * editing and publish in DataEase. All calls use the configured DataEase service account, so the
+ * demo is limited to platform administrators.
+ */
+@Service
+public class DataEaseDashboardService {
+    public static final String AGENT_ID = "dataease-dashboard-agent";
+
+    /** Conversation binding; dashboardId is null until the first save. */
+    public record Session(
+            String conversationId,
+            String datasetId,
+            String datasetName,
+            String dashboardId,
+            String dashboardName,
+            String editUrl) {}
+
+    /** advice: design suggestions that did not block the save, for the assistant to act on. */
+    public record Saved(
+            String dashboardId,
+            String dashboardName,
+            String editUrl,
+            List<String> chartIds,
+            List<String> advice) {}
+
+    private final DataEaseClient client;
+    private final DataEaseCanvasBuilder builder;
+    private final KnowledgeBaseAccessService access;
+    private final ObjectMapper json;
+    private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+    private final Map<String, Object> locks = new ConcurrentHashMap<>();
+    private final SelfReportClient selfReport;
+
+    /** Latest self-report login per platform user, refreshed by every page request. */
+    private final Map<String, SelfReportIdentity> identities = new ConcurrentHashMap<>();
+
+    public DataEaseDashboardService(
+            DataEaseClient client,
+            DataEaseCanvasBuilder builder,
+            KnowledgeBaseAccessService access,
+            ObjectMapper json) {
+        this(client, builder, access, json, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public DataEaseDashboardService(
+            DataEaseClient client,
+            DataEaseCanvasBuilder builder,
+            KnowledgeBaseAccessService access,
+            ObjectMapper json,
+            SelfReportClient selfReport) {
+        this.client = client;
+        this.builder = builder;
+        this.access = access;
+        this.json = json;
+        this.selfReport = selfReport;
+    }
+
+    /**
+     * Records the self-report login a page request arrived with, so the assistant's tool calls in
+     * the following turns act as that self-report user. A request without one keeps the last.
+     */
+    public void remember(String userId, SelfReportIdentity identity) {
+        if (userId != null && identity != null && identity.present())
+            identities.put(userId, identity);
+    }
+
+    public Map<String, Object> status(String userId) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("enabled", client.properties().isEnabled());
+        out.put("selfReport", client.properties().selfReport());
+        if (client.properties().selfReport()) {
+            try {
+                SelfReportClient.User user = selfReportUser(userId);
+                out.put("allowed", true);
+                out.put("user", user.name());
+            } catch (DatasetException e) {
+                out.put("allowed", false);
+                out.put("reason", e.getMessage());
+            }
+        } else out.put("allowed", access.isAdmin(userId));
+        out.put("editorRoot", client.properties().browserRoot());
+        return out;
+    }
+
+    public List<DataEaseClient.Dataset> datasets(String userId) {
+        requireAllowed(userId);
+        return availableDatasets(userId);
+    }
+
+    /** Self-report mode lists what the self-report project lets this user pick. */
+    private List<DataEaseClient.Dataset> availableDatasets(String userId) {
+        if (!client.properties().selfReport()) return client.datasets();
+        return selfReport.datasets(identity(userId)).stream()
+                .map(d -> new DataEaseClient.Dataset(d.id(), d.name(), ""))
+                .toList();
+    }
+
+    public Session bind(String userId, String conversationId, String datasetId) {
+        requireAllowed(userId);
+        if (conversationId == null || conversationId.isBlank() || datasetId == null)
+            throw new DatasetException("缺少会话或数据集", 400);
+        DataEaseClient.Dataset dataset =
+                availableDatasets(userId).stream()
+                        .filter(d -> d.id().equals(datasetId))
+                        .findFirst()
+                        .orElseThrow(() -> new DatasetException("DataEase 中没有这个数据集", 404));
+        String key = key(userId, conversationId);
+        Session previous = sessions.get(key);
+        if (previous != null && !previous.datasetId().equals(datasetId))
+            throw new DatasetException("此对话已绑定数据集「" + previous.datasetName() + "」，请新建对话切换", 400);
+        Session session =
+                previous != null
+                        ? previous
+                        : new Session(
+                                conversationId, dataset.id(), dataset.name(), null, null, null);
+        sessions.put(key, session);
+        return session;
+    }
+
+    public Session session(String userId, String conversationId) {
+        requireAllowed(userId);
+        return sessions.get(key(userId, conversationId));
+    }
+
+    // ---- assistant tools ----
+
+    /** How many existing dashboards on the dataset are read for usage hints. */
+    private static final int USAGE_DASHBOARDS = 3;
+
+    /**
+     * Fields with what DataEase's 100-row preview shows, and how people already chart this
+     * dataset. Sample and usage are best effort: when either fails the fields still come back.
+     */
+    public Map<String, Object> fields(RuntimeContext context) {
+        Session session = turn(context);
+        String userId = context.getUserId();
+        return asUser(
+                userId,
+                () -> {
+                    JsonNode fields = client.chartFields(session.datasetId());
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    JsonNode preview = null;
+                    try {
+                        preview = client.previewData(session.datasetId());
+                        out.put("样本说明", "样例与样本统计来自数据集预览的前 100 行，只反映取值格式，不代表全量分布");
+                    } catch (DatasetException e) {
+                        out.put("样本说明", "数据集预览失败，只有字段定义：" + e.getMessage());
+                    }
+                    out.put("字段", DataEaseDatasetProfiler.fields(fields, preview));
+                    out.put("已有图表用法", usage(userId, session));
+                    return out;
+                });
+    }
+
+    private Object usage(String userId, Session session) {
+        SelfReportIdentity identity = identities.get(userId);
+        if (selfReport == null || identity == null || !identity.present()) return List.of();
+        try {
+            List<Map<String, Object>> charts = new ArrayList<>();
+            int read = 0;
+            for (SelfReportClient.DashboardRef ref :
+                    selfReport.dashboardsUsing(identity, session.datasetId())) {
+                if (read == USAGE_DASHBOARDS) break;
+                if (ref.id().equals(session.dashboardId())) continue;
+                JsonNode dv =
+                        ref.published()
+                                ? client.findPublished(ref.id())
+                                : client.findDashboard(ref.id());
+                DataEaseDatasetProfiler.usage(dv, session.datasetId(), charts);
+                read++;
+            }
+            return charts;
+        } catch (DatasetException e) {
+            return "读取已有仪表盘失败：" + e.getMessage();
+        }
+    }
+
+    public Map<String, Object> current(RuntimeContext context) {
+        Session session = turn(context);
+        return asUser(context.getUserId(), () -> currentDashboard(session));
+    }
+
+    private Map<String, Object> currentDashboard(Session session) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("dataset", session.datasetName());
+        if (session.dashboardId() == null) {
+            out.put("dashboard", null);
+            return out;
+        }
+        JsonNode dv = client.findDashboard(session.dashboardId());
+        out.put("dashboard", dv.path("name").asText(session.dashboardName()));
+        out.put("editUrl", session.editUrl());
+        List<Map<String, Object>> charts = new ArrayList<>();
+        JsonNode views = dv.path("canvasViewInfo");
+        List<String> page = new ArrayList<>();
+        for (JsonNode c : readArray(dv.path("componentData").asText("[]"))) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            String id = c.path("id").asText();
+            JsonNode view = views.path(id);
+            // Title, section headings and the date filter are regenerated from title/dateFilter.
+            if ("VQuery".equals(c.path("component").asText())) {
+                for (JsonNode cond : c.path("propValue"))
+                    page.add(
+                            "日期筛选："
+                                    + cond.path("name").asText()
+                                    + "（"
+                                    + cond.path("checkedFields").size()
+                                    + " 个图表关联）");
+                continue;
+            }
+            if ("rich-text".equals(c.path("innerType").asText())) {
+                page.add(
+                        "文字："
+                                + c.path("propValue")
+                                        .path("textValue")
+                                        .asText()
+                                        .replaceAll("<[^>]+>", " ")
+                                        .replaceAll("&nbsp;|▍", " ")
+                                        .replaceAll("\\s+", " ")
+                                        .trim());
+                continue;
+            }
+            item.put("id", id);
+            item.put("component", c.path("component").asText());
+            item.put("type", view.path("type").asText(c.path("innerType").asText()));
+            item.put("title", view.path("title").asText(c.path("name").asText()));
+            item.put(
+                    "position",
+                    Map.of(
+                            "x", c.path("x").asInt(),
+                            "y", c.path("y").asInt(),
+                            "width", c.path("sizeX").asInt(),
+                            "height", c.path("sizeY").asInt()));
+            List<String> x = new ArrayList<>();
+            view.path("xAxis").forEach(f -> x.add(f.path("name").asText()));
+            List<String> y = new ArrayList<>();
+            view.path("yAxis")
+                    .forEach(
+                            f -> y.add(f.path("name").asText() + ":" + f.path("summary").asText()));
+            item.put("dimensions", x);
+            item.put("measures", y);
+            if ("custom".equals(view.path("resultMode").asText()))
+                item.put("limit", view.path("resultCount").asInt());
+            charts.add(item);
+        }
+        out.put("charts", charts);
+        out.put("pageParts", page);
+        return out;
+    }
+
+    public Saved save(RuntimeContext context, String specJson) {
+        turn(context);
+        return asUser(context.getUserId(), () -> saveAs(context, specJson));
+    }
+
+    private Saved saveAs(RuntimeContext context, String specJson) {
+        DataEaseDashboardSpec spec;
+        try {
+            spec = json.readValue(specJson, DataEaseDashboardSpec.class);
+        } catch (IOException e) {
+            throw new DatasetException("仪表盘描述不是合法 JSON：" + e.getMessage(), 400);
+        }
+        String key = key(context.getUserId(), turn(context).conversationId());
+        synchronized (locks.computeIfAbsent(key, k -> new Object())) {
+            Session session = turn(context);
+            JsonNode fields = client.chartFields(session.datasetId());
+            String id = session.dashboardId();
+            JsonNode existing = id == null ? null : client.findDashboard(id);
+            DataEaseCanvasBuilder.encodeCalcFields(existing);
+            String requested =
+                    spec.title() != null && !spec.title().isBlank()
+                            ? spec.title().trim()
+                            : existing != null
+                                    ? existing.path("name").asText(session.dashboardName())
+                                    : session.datasetName() + " 仪表盘";
+            if (requested.length() > 60) throw new DatasetException("仪表盘名称不能超过 60 个字", 400);
+            long folder =
+                    existing == null
+                            ? client.properties().getFolderId()
+                            : existing.path("pid").asLong(client.properties().getFolderId());
+            // Validate the whole spec before anything is written, so a rejected spec never
+            // leaves an empty dashboard behind in DataEase.
+            DataEaseCanvasBuilder.Canvas canvas =
+                    builder.build(
+                            spec, session.datasetId(), session.datasetName(), id, fields, existing);
+            String name = uniqueName(requested, folder, id);
+            if (client.properties().selfReport()) {
+                id = saveSelfReport(context.getUserId(), key, session, id, name, existing, canvas);
+                String url = editUrl(id);
+                sessions.put(
+                        key,
+                        new Session(
+                                session.conversationId(),
+                                session.datasetId(),
+                                session.datasetName(),
+                                id,
+                                name,
+                                url));
+                return new Saved(
+                        id,
+                        name,
+                        url,
+                        canvas.chartIds(),
+                        DataEaseCanvasBuilder.advise(spec, fields));
+            }
+            if (id == null) {
+                ObjectNode empty = request(null, name);
+                empty.put("canvasStyleData", "{}");
+                empty.put("componentData", "[]");
+                empty.set("canvasViewInfo", json.createObjectNode());
+                id = client.createDashboard(empty);
+                // Bind at once: a failing update below is retried on this dashboard.
+                sessions.put(
+                        key,
+                        new Session(
+                                session.conversationId(),
+                                session.datasetId(),
+                                session.datasetName(),
+                                id,
+                                name,
+                                editUrl(id)));
+                for (JsonNode view : canvas.canvasViewInfo())
+                    if (view.isObject()) ((ObjectNode) view).put("sceneId", id);
+            }
+            ObjectNode update = request(id, name);
+            update.put("pid", folder);
+            if (existing != null) update.put("status", existing.path("status").asInt(0));
+            update.put("canvasStyleData", canvas.canvasStyleData());
+            update.put("componentData", canvas.componentData());
+            update.set("canvasViewInfo", canvas.canvasViewInfo());
+            client.updateDashboard(update);
+            String url = editUrl(id);
+            sessions.put(
+                    key,
+                    new Session(
+                            session.conversationId(),
+                            session.datasetId(),
+                            session.datasetName(),
+                            id,
+                            name,
+                            url));
+            return new Saved(
+                    id, name, url, canvas.chartIds(), DataEaseCanvasBuilder.advise(spec, fields));
+        }
+    }
+
+    /**
+     * Saves the way the self-report editor does (captured 2026-12-19): a new dashboard is one
+     * saveCanvas carrying the self-report directory and permissions, which the customized backend
+     * files into the self-report catalogue; later saves check for concurrent edits, update the
+     * canvas without permission fields (so people's permission changes stay) and publish.
+     */
+    private String saveSelfReport(
+            String userId,
+            String key,
+            Session session,
+            String id,
+            String name,
+            JsonNode existing,
+            DataEaseCanvasBuilder.Canvas canvas) {
+        DataEaseProperties props = client.properties();
+        ObjectNode body = selfReportRequest(id, name, existing);
+        body.put("canvasStyleData", canvas.canvasStyleData());
+        body.put("componentData", canvas.componentData());
+        body.set("canvasViewInfo", canvas.canvasViewInfo());
+        SelfReportIdentity identity = identities.get(userId);
+        if (id == null) {
+            if (props.getDirectoryId() == null || props.getDirectoryId().isBlank())
+                throw new DatasetException("未配置自助报表目录（dataagent.dataease.directory-id）", 503);
+            // The signed-in self-report user owns the new dashboard; configured operators are
+            // only for setups without a self-report login.
+            List<String> operators =
+                    identity != null && identity.present()
+                            ? List.of(selfReport.currentUser(identity).id())
+                            : props.getOperatorIds();
+            if (operators.isEmpty())
+                throw new DatasetException("未配置自助报表权限用户（dataagent.dataease.operator-ids）", 503);
+            body.putArray("parentIds").add(props.getDirectoryId());
+            ArrayNode manage = body.putArray("manageOperators");
+            ArrayNode view = body.putArray("viewOperators");
+            operators.forEach(manage::add);
+            operators.forEach(view::add);
+            body.putArray("manageGroups");
+            body.putArray("viewGroups");
+            body.put("assets", "NO");
+            body.put("ttl", 0);
+            body.put("unit", "min");
+            body.put("description", "");
+            body.put("status", 0);
+            id = client.createDashboard(body);
+            // Bind at once: a failing publish below is retried as an update of this dashboard.
+            sessions.put(
+                    key,
+                    new Session(
+                            session.conversationId(),
+                            session.datasetId(),
+                            session.datasetName(),
+                            id,
+                            name,
+                            editUrl(id)));
+        } else {
+            // People may have taken this user's permission away in self-report meanwhile.
+            if (identity != null && identity.present()) selfReport.requireManage(identity, id);
+            ObjectNode check = selfReportRequest(id, name, existing);
+            check.put("contentId", existing.path("contentId").asText(""));
+            client.checkCanvasChange(check);
+            client.updateDashboard(body);
+        }
+        // Every view is active, rich-text headings included, as the editor sends on publish.
+        List<String> viewIds = new ArrayList<>();
+        canvas.canvasViewInfo().fieldNames().forEachRemaining(viewIds::add);
+        client.publishDashboard(id, name, viewIds);
+        return id;
+    }
+
+    private ObjectNode selfReportRequest(String id, String name, JsonNode existing) {
+        ObjectNode node = json.createObjectNode();
+        node.put("id", id);
+        node.put("name", name);
+        node.put("type", "dashboard");
+        node.put("mobileLayout", false);
+        node.put("selfWatermarkStatus", true);
+        node.putNull("watermarkInfo");
+        node.putNull("optType");
+        node.putNull("appData");
+        node.put("dataState", "ready");
+        node.put("subcategory", 0);
+        node.put("weight", existing == null ? 9 : existing.path("weight").asInt(9));
+        node.put("status", existing == null ? 0 : existing.path("status").asInt(1));
+        node.put("checkVersion", client.properties().getCheckVersion());
+        node.put("contentId", DataEaseCanvasBuilder.nextId());
+        return node;
+    }
+
+    /** DataEase refuses to save a dashboard whose name repeats in its folder: add a number. */
+    private String uniqueName(String name, long folder, String selfId) {
+        for (int n = 1; n <= 50; n++) {
+            String candidate = n == 1 ? name : name + "（" + n + "）";
+            if (!client.dashboardNameTaken(candidate, folder, selfId)) return candidate;
+        }
+        throw new DatasetException("同名仪表盘过多，请换一个名称", 400);
+    }
+
+    private ObjectNode request(String id, String name) {
+        ObjectNode node = json.createObjectNode();
+        if (id != null) node.put("id", id);
+        node.put("name", name);
+        node.put("pid", client.properties().getFolderId());
+        node.put("type", "dashboard");
+        node.put("nodeType", "leaf");
+        node.put("mobileLayout", false);
+        node.put("selfWatermarkStatus", false);
+        node.put("contentId", UUID.randomUUID().toString());
+        return node;
+    }
+
+    String editUrl(String dashboardId) {
+        return client.properties().browserRoot() + "/#/dashboard?resourceId=" + dashboardId;
+    }
+
+    private Session turn(RuntimeContext context) {
+        DataEaseTurn turn = context == null ? null : context.get(DataEaseTurn.class);
+        if (turn == null) throw new DatasetException("请从 DataEase 仪表盘页面发起对话", 403);
+        requireAllowed(context.getUserId());
+        Session session = sessions.get(key(context.getUserId(), turn.conversationId()));
+        if (session == null) throw new DatasetException("本对话还没有选择 DataEase 数据集", 400);
+        return session;
+    }
+
+    private void requireAllowed(String userId) {
+        client.requireEnabled();
+        if (userId == null) throw new DatasetException("未登录", 401);
+        if (client.properties().selfReport()) {
+            selfReportUser(userId);
+            return;
+        }
+        if (!access.isAdmin(userId)) throw new DatasetException("DataEase 仪表盘演示仅对平台管理员开放", 403);
+    }
+
+    /** The self-report user behind the platform user's latest self-report login. */
+    private SelfReportClient.User selfReportUser(String userId) {
+        return selfReport.currentUser(identity(userId));
+    }
+
+    private SelfReportIdentity identity(String userId) {
+        SelfReportIdentity identity = userId == null ? null : identities.get(userId);
+        if (identity == null || !identity.present())
+            throw new DatasetException("请先登录自助报表，再从自助报表进入对话建仪表盘", 401);
+        return identity;
+    }
+
+    /** DataEase calls use the DataEase token of the self-report login when there is one. */
+    private <T> T asUser(String userId, java.util.function.Supplier<T> action) {
+        SelfReportIdentity identity = userId == null ? null : identities.get(userId);
+        return client.as(identity == null ? null : identity.deToken(), action);
+    }
+
+    private JsonNode readArray(String text) {
+        try {
+            return json.readTree(text == null || text.isBlank() ? "[]" : text);
+        } catch (IOException e) {
+            return json.createArrayNode();
+        }
+    }
+
+    private static String key(String userId, String conversationId) {
+        return userId + "|" + conversationId;
+    }
+}

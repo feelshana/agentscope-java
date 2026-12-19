@@ -57,6 +57,7 @@ import AdminAgentDetailPage from './pages/admin/AgentDetailPage';
 import AdminChannelDetailPage from './pages/admin/ChannelDetailPage';
 
 const DashboardsPage = React.lazy(() => import('./pages/DashboardsPage'));
+const DataEaseDashboardsPage = React.lazy(() => import('./pages/DataEaseDashboardsPage'));
 const dashboardPage = <React.Suspense fallback={<div role="status" style={{ padding: 32 }}>正在打开仪表盘…</div>}><DashboardsPage /></React.Suspense>;
 
 function PrivateRoute({ children }: { children: React.ReactElement }) {
@@ -90,6 +91,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <Route path="/chat" element={<ChatPage />} />
           <Route path="/dashboards" element={dashboardPage} />
           <Route path="/dashboards/:dashboardId" element={dashboardPage} />
+          <Route path="/dataease-dashboards" element={<React.Suspense fallback={null}><DataEaseDashboardsPage /></React.Suspense>} />
 
           {/* Isolated ontology MCP agent page */}
           <Route path="/ontology" element={<OntologyChatPage />} />

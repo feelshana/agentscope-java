@@ -530,7 +530,8 @@ public class DataAgentConfig {
         Set<String> sandboxlessAgents =
                 Set.of(
                         ModelingToolkitRegistrar.MODELING_AGENT_ID,
-                        io.agentscope.dataagent.dataset.DashboardService.AGENT_ID);
+                        io.agentscope.dataagent.dataset.DashboardService.AGENT_ID,
+                        io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService.AGENT_ID);
         Path modelingWorkspace =
                 DataAgentBootstrap.DEFAULT_WORKSPACE_ROOT.resolveSibling(
                         "workspace-modeling-agent");
@@ -696,7 +697,9 @@ public class DataAgentConfig {
                         b.middleware(
                                 new io.agentscope.dataagent.runtime.session
                                         .AnalysisSkillMiddleware());
-                    } else {
+                    } else if (!io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService
+                            .AGENT_ID
+                            .equals(agentId)) {
                         b.middleware(
                                 new DataDynamicContextMiddleware(
                                         dataSourceRegistry,
@@ -766,6 +769,26 @@ public class DataAgentConfig {
                     mountWrenSkills(b, wrenSkillsLocator, List.of("genbi", "usage"));
                 });
 
+        // DataEase dashboard demo: builds native DataEase dashboards on an existing DataEase
+        // dataset; its only tools are installed by DataEaseDashboardToolkitRegistrar.
+        Path dataEaseWorkspace =
+                DataAgentBootstrap.DEFAULT_WORKSPACE_ROOT.resolveSibling(
+                        "workspace-dataease-dashboard-agent");
+        Files.createDirectories(dataEaseWorkspace);
+        builder.configureAgent(
+                io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService.AGENT_ID,
+                b ->
+                        b.name("DataEase仪表盘助手")
+                                .description("在 DataEase 已有数据集上按对话生成可二次编辑的仪表盘")
+                                .sysPrompt(
+                                        io.agentscope.dataagent.tools.data.DataEaseDashboardToolkit
+                                                .PROMPT)
+                                .disableWorkspaceContext()
+                                .maxIters(20)
+                                .enablePendingToolRecovery(true)
+                                .disableSubagents()
+                                .workspace(dataEaseWorkspace));
+
         DataAgentBootstrap bootstrap = builder.agentStateStore(stateStore).build();
 
         // Hand the gateway a reference to the per-user sandbox registry so every run(...) turn
@@ -814,8 +837,9 @@ public class DataAgentConfig {
     static ToolsConfig scopedWrenToolsConfig(String agentId, ToolsConfig source) {
         if (!"data-agent".equals(agentId)
                 && !ModelingToolkitRegistrar.MODELING_AGENT_ID.equals(agentId)
-                && !io.agentscope.dataagent.dataset.DashboardService.AGENT_ID.equals(agentId))
-            return source;
+                && !io.agentscope.dataagent.dataset.DashboardService.AGENT_ID.equals(agentId)
+                && !io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService.AGENT_ID
+                        .equals(agentId)) return source;
         ToolsConfig scoped = new ToolsConfig();
         if (source != null) {
             scoped.setAllow(source.getAllow());

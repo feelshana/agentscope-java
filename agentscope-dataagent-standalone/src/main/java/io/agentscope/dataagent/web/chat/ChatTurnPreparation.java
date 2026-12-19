@@ -129,6 +129,11 @@ public final class ChatTurnPreparation {
             runtimeContext.put(
                     io.agentscope.dataagent.dataset.DashboardTurn.class,
                     new io.agentscope.dataagent.dataset.DashboardTurn(conversationId));
+        if (io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService.AGENT_ID.equals(
+                agentId))
+            runtimeContext.put(
+                    io.agentscope.dataagent.dataset.dataease.DataEaseTurn.class,
+                    new io.agentscope.dataagent.dataset.dataease.DataEaseTurn(conversationId));
         if (agentId == null || agentId.isBlank()) {
             return InboundMessage.dm(ChatUiChannel.CHANNEL_ID, userId, List.copyOf(msgs))
                     .withRuntimeContext(runtimeContext);
@@ -158,6 +163,9 @@ public final class ChatTurnPreparation {
                 throw new DatasetException("此看板已绑定知识库，请新建看板切换", 400);
             return List.of(asset.groupId());
         }
+        // The DataEase assistant reads DataEase datasets only, never a knowledge base.
+        if (io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService.AGENT_ID.equals(
+                agentId)) return List.of();
         if (allGroups || (groupIds != null && groupIds.stream().distinct().count() > 1))
             throw new DatasetException("本次只支持单知识库问数，请重新选择一个知识库", 400);
         if (allGroups && modeling) throw new DatasetException("建模会话必须选择一个知识库", 400);

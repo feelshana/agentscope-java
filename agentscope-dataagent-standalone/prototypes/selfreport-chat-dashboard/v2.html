@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>自助报表 · AI 创建仪表盘 原型 v2</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.6 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#1f2329;background:#f2f3f5}
+header{height:48px;background:#fff;border-bottom:1px solid #e5e6eb;display:flex;align-items:center;padding:0 16px;gap:12px}
+header b{font-size:15px}.crumb{color:#86909c}.steps{margin-left:auto;display:flex;gap:6px}
+.st{padding:2px 10px;border-radius:12px;background:#f2f3f5;color:#86909c;font-size:12px}.st.on{background:#e8f3ff;color:#1664ff}
+main{display:flex;height:calc(100vh - 48px)}
+.chat{width:420px;background:#fff;border-right:1px solid #e5e6eb;display:flex;flex-direction:column}
+.msgs{flex:1;overflow:auto;padding:14px}
+.m{margin:10px 0;max-width:96%}.m.u{margin-left:auto;background:#1664ff;color:#fff;padding:8px 12px;border-radius:10px 10px 2px 10px;width:fit-content}
+.m.a{background:#f7f8fa;padding:10px 12px;border-radius:10px 10px 10px 2px}
+.card{background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:10px;margin-top:8px}
+.card h4{margin:0 0 6px;font-size:13px}
+.tag{display:inline-block;font-size:12px;padding:0 6px;border-radius:4px;margin:2px 4px 2px 0;background:#f2f3f5}
+.tag.d{background:#e8f3ff;color:#1664ff}.tag.q{background:#e8ffea;color:#00a854}.tag.src{background:#fff7e8;color:#d46b08}.tag.ai{background:#f5e8ff;color:#7c3aed}
+.blk{border-left:3px solid #1664ff;padding:2px 8px;margin:6px 0}.blk small{color:#86909c}
+.btns{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+button{white-space:nowrap;font:inherit;border:1px solid #c9cdd4;background:#fff;border-radius:6px;padding:3px 12px;cursor:pointer}button.p{background:#1664ff;color:#fff;border-color:#1664ff}
+.chips{display:flex;gap:6px;flex-wrap:wrap;padding:8px 14px 0}.chip{font-size:12px;border:1px solid #e5e6eb;border-radius:12px;padding:1px 10px;cursor:pointer;background:#fff}.chip:hover{border-color:#1664ff;color:#1664ff}
+.focus{margin:6px 14px 0;font-size:12px;background:#fff7e8;color:#d46b08;padding:3px 8px;border-radius:4px;display:none}
+.input{display:flex;gap:6px;padding:10px 14px 14px}.input textarea{flex:1;height:56px;resize:none;border:1px solid #c9cdd4;border-radius:6px;padding:6px;font:inherit}
+.stage{flex:1;overflow:auto;padding:16px}
+.pick{max-width:860px;margin:0 auto}.ds{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.dsc{background:#fff;border:1px solid #e5e6eb;border-radius:8px;padding:10px;cursor:pointer}.dsc.sel{border-color:#1664ff;box-shadow:0 0 0 2px #e8f3ff}
+.dsc small{color:#86909c;display:block}
+.bar{display:flex;justify-content:space-between;align-items:center;margin:10px 0}
+.dash{background:#fff;border-radius:8px;padding:12px;max-width:1100px;margin:0 auto;position:relative}
+.draft{position:absolute;right:12px;top:12px;font-size:12px;color:#d46b08;background:#fff7e8;padding:1px 8px;border-radius:4px}
+.title{font-size:18px;font-weight:600;margin:0 0 4px}.qry{display:flex;gap:8px;align-items:center;font-size:12px;color:#4e5969;margin-bottom:10px}
+.qry span{border:1px solid #c9cdd4;border-radius:4px;padding:1px 8px}
+.sec{font-weight:600;margin:12px 0 6px;padding-left:8px;border-left:3px solid #1664ff}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.w{border:1px solid #e5e6eb;border-radius:6px;padding:8px;cursor:pointer;position:relative;min-height:90px}.w:hover{border-color:#94bfff}.w.on{border-color:#1664ff;box-shadow:0 0 0 2px #e8f3ff}
+.w.s2{grid-column:span 2}.w.s4{grid-column:span 4}.w h5{margin:0 0 4px;font-size:12px;color:#4e5969}
+.kpi{font-size:24px;font-weight:600}.w .tag{margin:0 0 4px;font-size:11px}
+table{border-collapse:collapse;width:100%;font-size:12px}td,th{border-bottom:1px solid #f2f3f5;padding:3px 6px;text-align:left}
+.foot{display:flex;justify-content:flex-end;gap:8px;max-width:1100px;margin:10px auto}
+.hint{font-size:12px;color:#86909c}.warn{font-size:12px;color:#d46b08;background:#fff7e8;padding:4px 8px;border-radius:4px;margin-top:6px}
+.hidden{display:none}
+</style>
+</head>
+<body>
+<header><b>自助报表</b><span class="crumb">仪表盘配置 / AI 创建仪表盘</span>
+<div class="steps"><span class="st on" id="s1">① 选数据</span><span class="st" id="s2">② 理解数据</span><span class="st" id="s3">③ 生成并发布</span><span class="st" id="s4">④ 对话修改</span><span class="st hidden" id="s5"></span></div></header>
+<main>
+<section class="chat">
+ <div class="msgs" id="msgs">
+  <div class="m a">你好，我会基于你有查看权限的数据集生成可在「仪表盘配置」里继续编辑的仪表盘。先在右侧选 1～3 个数据集。</div>
+ </div>
+ <div class="focus" id="focus"></div>
+ <div class="chips" id="chips"></div>
+ <div class="input"><textarea id="txt" placeholder="一句话说需求，如：帮我做个看板看平台使用情况"></textarea><button class="p" onclick="send()">发送</button></div>
+</section>
+<section class="stage" id="stage">
+ <div class="pick" id="pick">
+  <div class="bar"><b>选择有权限的数据集（王超 · 项目 58）</b><input placeholder="搜索数据集" style="padding:3px 8px;border:1px solid #c9cdd4;border-radius:6px"></div>
+  <div class="ds" id="ds"></div>
+  <div class="bar"><span class="hint">已选 <b id="cnt">0</b>/3 · 数据只读取字段定义和预览前 100 行，不做全量统计</span><button class="p" onclick="understand()">下一步</button></div>
+ </div>
+ <div class="hidden" id="board"></div>
+</section>
+</main>
+<script>
+const DS=[
+ {id:'a',n:'分析云页面点击实时',d:['操作时间','操作人','模块名称','页面URL'],q:['记录数*','操作人_copy'],used:3,date:'2026-12-12～12-18，含时分'},
+ {id:'b',n:'Dify问答详情',d:['created_at','应用名称','from_end_user_id'],q:['记录数*','query_copy','from_end_user_id_copy'],used:1,date:'2026-12-01～12-18'},
+ {id:'c',n:'已上线报表明细',d:['报表名称','所属项目','上线时间'],q:['记录数*'],used:2,date:'2025-03～2026-12'},
+ {id:'d',n:'报表访问明细',d:['访问时间','报表名称','访问人'],q:['记录数*','访问人_copy'],used:2,date:'2026-11-19～12-18'},
+ {id:'e',n:'分析云用户维表',d:['用户名','部门','状态'],q:['记录数*'],used:1,date:'无日期字段'},
+ {id:'f',n:'省份销售日报',d:['日期','省份','渠道'],q:['销售额','订单数'],used:0,date:'2026-10～12'}];
+let sel=[],step=1,focus=null,ver=[];
+const $=id=>document.getElementById(id);
+function setStep(n){step=n;for(let i=1;i<=5;i++)$('s'+i).classList.toggle('on',i<=n)}
+function say(html,who='a'){const d=document.createElement('div');d.className='m '+who;d.innerHTML=html;$('msgs').appendChild(d);$('msgs').scrollTop=1e6}
+function chips(list){$('chips').innerHTML=list.map(c=>`<span class="chip" onclick="cmd('${c}')">${c}</span>`).join('')}
+function renderDs(){$('ds').innerHTML=DS.map(d=>`<div class="dsc ${sel.includes(d.id)?'sel':''}" onclick="toggle('${d.id}')"><b>${d.n}</b><small>维度 ${d.d.length} · 指标 ${d.q.length} · ${d.used?'被 '+d.used+' 个看板使用':'尚无看板使用'}</small></div>`).join('');$('cnt').textContent=sel.length}
+function toggle(id){sel=sel.includes(id)?sel.filter(x=>x!==id):sel.length<3?[...sel,id]:sel;renderDs()}
+function understand(){if(!sel.length)return;setStep(2);
+ const cards=sel.map(id=>{const d=DS.find(x=>x.id===id);return `<div class="card"><h4>${d.n}</h4>${d.d.map(x=>`<span class="tag d">${x}</span>`).join('')}${d.q.map(x=>`<span class="tag q">${x}</span>`).join('')}<div class="hint">样本日期：${d.date}；${d.used?'已有 '+d.used+' 个看板的口径可沿用':'无已有口径，按数据集默认聚合'}</div></div>`}).join('');
+ say(`我看过了这 ${sel.length} 个数据集：${cards}<div style="margin-top:8px">可以试试：</div>`);
+ chips(['帮我做个看板看平台使用情况','每天有多少人在用','哪些模块最常用','直接生成']);}
+function send(){const t=$('txt').value.trim();if(!t)return;$('txt').value='';cmd(t)}
+function cmd(t){say(t,'u');
+ if(step<3){return build()}
+ if(t==='生成'||t==='直接生成'&&step===3)return build();
+ if(t==='换个思路'){say('换个思路：改为以报表访问为主线重新生成。');return build()}
+ if(t==='撤销'){if(ver.length>1){ver.pop();draw(ver[ver.length-1]);say('已撤销到上一版。')}return}
+ if(t==='保存并发布')return save();
+ edit(t)}
+function outline(t){setStep(3);
+ if(t==='直接生成'){return build()}
+ const alt=t==='换';
+ say(`这个需求比较宽，先给你一个方案，确认后再生成：<div class="card">
+ <div class="blk"><b>标题区</b> 富文本标题 + 日期查询（近 30 天，联动全部图表）</div>
+ <div class="blk"><b>${alt?'访问':'使用'}概览</b><br>${alt?'报表访问次数、访问人数':'活跃人数、点击次数、问答次数、报表访问人数'} <small>回答：整体用得怎么样</small><br><span class="tag src">沿用「大数据平台看板_使用情况」口径</span></div>
+ <div class="blk"><b>趋势</b><br>每日活跃人数（面积图，按天）· 每日问答次数（柱图）<small> 回答：是否在增长</small></div>
+ <div class="blk"><b>对比</b><br>模块点击 Top 10（横向条形）<small> 回答：哪些功能最常用</small><br><span class="tag">数据集默认聚合</span></div>
+ <div class="blk"><b>明细</b><br>报表访问明细（访问时间、报表、访问人，8 列内）</div>
+ <div class="hint">共 7 个图表，来自 ${sel.length} 个数据集；不会顶替含义不同的字段。</div>
+ <div class="btns"><button class="p" onclick="cmd('生成')">生成</button><button onclick="cmd('换个思路')">换个思路</button><button onclick="say('可以直接说要增删哪些，比如：不要明细，多加一个按部门的对比。')">我来调整</button></div></div>`);}
+const BASE={title:'平台使用情况',sections:[
+ {n:'使用概览',w:[{t:'活跃人数',k:'1,284',src:'沿用'},{t:'点击次数',k:'35,902',src:'沿用'},{t:'问答次数',k:'2,317',src:'沿用'},{t:'报表访问人数',k:'612',src:'沿用'}]},
+ {n:'趋势',w:[{t:'每日活跃人数',c:'area',s:2,src:'沿用'},{t:'每日问答次数',c:'bar',s:2,src:'沿用'}]},
+ {n:'对比与明细',w:[{t:'模块点击 Top 10',c:'hbar',s:2,src:'默认'},{t:'报表访问明细',c:'table',s:2,src:'默认'}]}]};
+function svg(c){const v=[12,18,15,22,26,24,30,28,35,33,38,41];
+ if(c==='area'||c==='line'){const p=v.map((y,i)=>`${i*20},${60-y}`).join(' ');return `<svg width="100%" height="70" viewBox="0 0 220 64"><polyline points="${p}" fill="none" stroke="#1664ff" stroke-width="2"/>${c==='area'?`<polygon points="0,64 ${p} 220,64" fill="#1664ff22"/>`:''}</svg>`}
+ if(c==='bar')return `<svg width="100%" height="70" viewBox="0 0 240 64">${v.map((y,i)=>`<rect x="${i*20}" y="${60-y}" width="12" height="${y}" fill="#1664ff"/>`).join('')}</svg>`;
+ if(c==='hbar')return `<svg width="100%" height="70" viewBox="0 0 240 64">${['数据集','仪表盘','报表','问答','管理'].map((n,i)=>`<text x="0" y="${i*12+10}" font-size="8">${n}</text><rect x="34" y="${i*12+3}" width="${180-i*30}" height="8" fill="#1664ff"/>`).join('')}</svg>`;
+ if(c==='pie')return `<svg width="100%" height="70" viewBox="0 0 64 64"><circle r="16" cx="32" cy="32" fill="none" stroke="#1664ff" stroke-width="32" stroke-dasharray="60 100"/><circle r="16" cx="32" cy="32" fill="none" stroke="#14c9c9" stroke-width="32" stroke-dasharray="30 100" stroke-dashoffset="-60"/></svg>`;
+ return `<table><tr><th>访问时间</th><th>报表</th><th>访问人</th></tr><tr><td>12-18 10:02</td><td>经营日报</td><td>张**</td></tr><tr><td>12-18 09:47</td><td>用户分析</td><td>李**</td></tr></table>`}
+function draw(b){$('pick').classList.add('hidden');const B=$('board');B.classList.remove('hidden');
+ B.innerHTML=`<div class="dash"><span class="draft">已保存并发布</span><div class="title">${b.title}</div><div class="qry">查询条件 <span>日期：近 30 天 ▾</span><span class="hint">联动全部图表</span></div>
+ ${b.sections.map((s,si)=>`<div class="sec">${s.n}</div><div class="grid">${s.w.map((w,wi)=>`<div class="w s${w.s||1} ${focus===si+'-'+wi?'on':''}" onclick="pickW(${si},${wi})"><h5>${w.t}</h5><span class="tag ${w.src==='沿用'?'src':''}">${w.src==='沿用'?'沿用已有口径':'默认聚合'}</span>${w.k?`<div class="kpi">${w.k}</div>`:svg(w.c)}</div>`).join('')}</div>`).join('')}
+ </div><div class="foot"><span class="hint" style="margin-right:auto">点图表可单独修改 · 数值由 DataEase 实时计算</span><button onclick="cmd('撤销')">撤销</button><button class="p">在仪表盘配置中打开</button></div>`}
+function clone(o){return JSON.parse(JSON.stringify(o))}
+function build(){setStep(4);ver=[clone(BASE)];draw(ver[0]);
+ say(`已生成并保存发布，右侧是效果；回复里列出每个图回答的问题：<div class="card"><table><tr><th>图表</th><th>回答的问题</th><th>口径</th></tr>
+ <tr><td>活跃人数</td><td>多少人在用</td><td>操作人_copy 去重计数（沿用）</td></tr><tr><td>每日活跃人数</td><td>是否在增长</td><td>按天，沿用</td></tr><tr><td>模块点击 Top 10</td><td>哪些功能最常用</td><td>记录数 降序前 10</td></tr></table>
+ <div class="warn">提醒：报表访问明细有 9 列，已精简为 8 列。</div></div>`);
+ chips(['换成折线图','按月看','只看前 5','改成去重计数','删除此图','加一个按部门的对比','换个思路','撤销']);}
+function pickW(si,wi){focus=si+'-'+wi;draw(ver[ver.length-1]);const w=ver[ver.length-1].sections[si].w[wi];$('focus').style.display='block';$('focus').innerHTML=`正在修改：${w.t} <a href="#" onclick="focus=null;this.parentNode.style.display='none';draw(ver[ver.length-1]);return false">取消选中</a>`}
+function edit(t){const b=clone(ver[ver.length-1]);let msg='';
+ const tgt=focus?b.sections[focus.split('-')[0]].w[focus.split('-')[1]]:null;
+ if(t==='换成折线图'){if(tgt&&tgt.c){tgt.c='line';msg=`「${tgt.t}」改成了折线图。`}else{b.sections.forEach(s=>s.w.forEach(w=>{if(w.c==='bar'||w.c==='area')w.c='line'}));msg='趋势区的图都改成了折线图。'}}
+ else if(t==='按月看'){b.sections[1].w.forEach(w=>w.t=w.t.replace('每日','每月'));msg='趋势图改为按月分组（日期维度 y_M）。'}
+ else if(t==='只看前 5'){const w=tgt||b.sections[2].w[0];w.t=w.t.replace('10','5');msg=`「${w.t}」改为降序前 5。`}
+ else if(t==='删除此图'){if(!tgt){msg='请先在右侧点选要删除的图表。'}else{const[si,wi]=focus.split('-');b.sections[si].w.splice(wi,1);focus=null;$('focus').style.display='none';msg=`已删除「${tgt.t}」。`}}
+ else if(t==='改成去重计数'){msg=tgt?`「${tgt.t}」的指标已是去重计数（操作人_copy）。文本字段请用其 _copy 指标。`:'请先点选一个图表。'}
+ else if(t.includes('部门')){b.sections[2].w.unshift({t:'各部门活跃人数',c:'pie',s:2,src:'默认'});msg='加了「各部门活跃人数」，来自分析云用户维表。'}
+ else {msg='（原型）实际由助手理解这句话并修改；每次修改都会列出变化，可撤销。'}
+ if(b!==null){ver.push(b);draw(b)}
+ say(msg+(t.includes('部门')?'<div class="warn">提醒：部门有 14 个取值，饼图难以辨认，建议改条形图。<button onclick="cmd(\'改成条形图\')">改成条形图</button></div>':''))}
+function save(){setStep(5);$('board').querySelector('.draft').textContent='已发布';
+ say(`已保存到「仪表盘 / 默认目录」并发布，管理与查看权限：王超。<div class="btns"><button class="p">在仪表盘配置中打开</button><button>继续修改</button></div>`)}
+renderDs();
+</script>
+</body>
+</html>
