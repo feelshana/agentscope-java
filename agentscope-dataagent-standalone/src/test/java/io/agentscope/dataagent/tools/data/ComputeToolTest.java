@@ -199,4 +199,52 @@ class ComputeToolTest {
         assertThat(ComputeTool.call(sql("SELECT * FROM q1"), channels()))
                 .contains("[COMPUTE_RECEIPT]");
     }
+
+    @Test
+    void anEngineThatBlocksWhileStartingAnswersWithinTheLimitAndIsWithdrawn() throws Exception {
+        ResultTables results = channels();
+        List<ResultTables.Table> inputs = results.named("SELECT * FROM q1");
+        long began = System.nanoTime();
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    ComputeEngine.run(
+                                            "SELECT * FROM q1",
+                                            inputs,
+                                            () -> {
+                                                Thread.sleep(60_000);
+                                                return null;
+                                            },
+                                            java.time.Duration.ofMillis(200)))
+                    .isInstanceOf(ComputeEngine.ComputeException.class)
+                    .hasMessageContaining("计算环境不可用");
+            assertThat(java.time.Duration.ofNanos(System.nanoTime() - began))
+                    .isLessThan(ComputeEngine.TIMEOUT.plusSeconds(5));
+            assertThat(ComputeEngine.unavailable()).contains("did not start");
+        } finally {
+            ComputeEngine.resetAvailability();
+        }
+    }
+
+    @Test
+    void anEngineThatFailsToLinkInsideTheWorkerIsRefused() throws Exception {
+        List<ResultTables.Table> inputs = channels().named("SELECT * FROM q1");
+        try {
+            assertThatThrownBy(
+                            () ->
+                                    ComputeEngine.run(
+                                            "SELECT * FROM q1",
+                                            inputs,
+                                            () -> {
+                                                throw new NoClassDefFoundError(
+                                                        "Could not initialize class"
+                                                                + " org.duckdb.DuckDBNative");
+                                            },
+                                            ComputeEngine.STARTUP))
+                    .isInstanceOf(ComputeEngine.ComputeException.class)
+                    .hasMessageContaining("计算环境不可用");
+        } finally {
+            ComputeEngine.resetAvailability();
+        }
+    }
 }

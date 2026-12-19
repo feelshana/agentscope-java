@@ -20,6 +20,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -34,6 +36,10 @@ import org.slf4j.LoggerFactory;
 public final class ComputeEngine {
 
     static final Duration TIMEOUT = Duration.ofSeconds(10);
+
+    /** Time for the engine to start; the first start extracts and loads its native library. */
+    static final Duration STARTUP = Duration.ofSeconds(30);
+
     static final int MAX_RESULT_ROWS = ResultTables.MAX_ROWS;
     private static final String MEMORY = "256MB";
 
@@ -119,12 +125,78 @@ public final class ComputeEngine {
 
     /** Runs {@code sql} over {@code inputs}; every input is loaded as a table of its name. */
     public static Result run(String sql, List<ResultTables.Table> inputs) throws ComputeException {
+        return run(sql, inputs, () -> DriverManager.getConnection("jdbc:duckdb:"), STARTUP);
+    }
+
+    /**
+     * Runs the whole computation, opening the engine included, on a worker under one limit: a
+     * native library that blocks while loading, or fails with an error Reactor would swallow, still
+     * answers the tool call within {@code startup} plus {@link #TIMEOUT}.
+     */
+    static Result run(
+            String sql,
+            List<ResultTables.Table> inputs,
+            Callable<Connection> opener,
+            Duration startup)
+            throws ComputeException {
         String refused = check(sql);
         if (refused != null) throw new ComputeException(refused);
+        if (unavailable != null) throw new ComputeException(UNAVAILABLE);
         String query = stripComments(sql).strip();
         while (query.endsWith(";")) query = query.substring(0, query.length() - 1).strip();
-        Connection conn = open(() -> DriverManager.getConnection("jdbc:duckdb:"));
+        String q = query;
+        AtomicBoolean opened = new AtomicBoolean();
+        AtomicReference<Statement> current = new AtomicReference<>();
+        Future<Result> running = RUNNER.submit(() -> execute(q, inputs, opener, opened, current));
         try {
+            return running.get(
+                    startup.plus(TIMEOUT).toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            Statement st = current.get();
+            if (st != null) {
+                try {
+                    st.cancel();
+                } catch (SQLException ignored) {
+                    // The worker closes the connection either way.
+                }
+            }
+            running.cancel(true);
+            if (!opened.get()) {
+                unavailable = "engine did not start within " + startup;
+                log.error("compute engine did not start within {}; compute is withdrawn", startup);
+                throw new ComputeException(UNAVAILABLE);
+            }
+            throw new ComputeException(
+                    "计算超过 " + TIMEOUT.toSeconds() + " 秒被中止：请减少参与计算的行，或先在取数时按需要的维度分组。");
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            running.cancel(true);
+            throw new ComputeException("计算被中断。");
+        } catch (ExecutionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof ComputeException refusal) throw refusal;
+            if (cause instanceof LinkageError broken) {
+                unavailable = String.valueOf(broken);
+                log.error("compute engine unavailable on this host; compute is withdrawn", broken);
+                throw new ComputeException(UNAVAILABLE);
+            }
+            throw new ComputeException(
+                    "计算 SQL 出错："
+                            + brief(cause == null ? e.getMessage() : cause.getMessage())
+                            + tables(inputs));
+        }
+    }
+
+    private static Result execute(
+            String query,
+            List<ResultTables.Table> inputs,
+            Callable<Connection> opener,
+            AtomicBoolean opened,
+            AtomicReference<Statement> current)
+            throws ComputeException, SQLException {
+        Connection conn = open(opener);
+        opened.set(true);
+        try (conn) {
             try (Statement st = conn.createStatement()) {
                 st.execute("SET autoinstall_known_extensions = false");
                 st.execute("SET autoload_known_extensions = false");
@@ -135,37 +207,8 @@ public final class ComputeEngine {
             }
             for (ResultTables.Table t : inputs) load(conn, t);
             Statement st = conn.createStatement();
-            String q = query;
-            Future<Result> running = RUNNER.submit(() -> read(st, q));
-            try {
-                return running.get(TIMEOUT.toMillis(), java.util.concurrent.TimeUnit.MILLISECONDS);
-            } catch (TimeoutException e) {
-                try {
-                    st.cancel();
-                } catch (SQLException ignored) {
-                    // The connection is closed below either way.
-                }
-                running.cancel(true);
-                throw new ComputeException(
-                        "计算超过 " + TIMEOUT.toSeconds() + " 秒被中止：请减少参与计算的行，或先在取数时按需要的维度分组。");
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new ComputeException("计算被中断。");
-            } catch (ExecutionException e) {
-                Throwable cause = e.getCause();
-                throw new ComputeException(
-                        "计算 SQL 出错："
-                                + brief(cause == null ? e.getMessage() : cause.getMessage())
-                                + tables(inputs));
-            }
-        } catch (SQLException e) {
-            throw new ComputeException("计算 SQL 出错：" + brief(e.getMessage()) + tables(inputs));
-        } finally {
-            try {
-                conn.close();
-            } catch (SQLException ignored) {
-                // In-memory database: nothing to keep.
-            }
+            current.set(st);
+            return read(st, query);
         }
     }
 
