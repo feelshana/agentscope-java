@@ -14,7 +14,7 @@ export interface AdminHistorySession {
   lastActivityMs: number;
   hasMessages?: boolean;
   questionCount?: number;
-  assistantType?: 'query' | 'modeling' | 'dashboard' | 'other';
+  assistantType?: 'query' | 'modeling' | 'dashboard' | 'dataease' | 'other';
   owner: AdminDirectoryUser;
 }
 
@@ -37,7 +37,7 @@ export interface AdminHistoryFilters {
 }
 
 export interface HistoryQuery {
-  assistantType: 'query' | 'modeling' | 'dashboard' | 'all';
+  assistantType: 'query' | 'modeling' | 'dashboard' | 'dataease' | 'all';
   userId: string; query: string; from: string; to: string;
   sort: 'activity' | 'questions'; direction: 'asc' | 'desc'; page: number; pageSize: number;
 }

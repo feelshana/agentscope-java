@@ -2,7 +2,8 @@ import type { AdminHistorySession, HistoryQuery } from '../../api/adminHistory';
 
 export const historyTypes: { value: HistoryQuery['assistantType']; label: string }[] = [
   { value: 'query', label: '问数' }, { value: 'modeling', label: '建模' },
-  { value: 'dashboard', label: '仪表盘' }, { value: 'all', label: '全部' },
+  { value: 'dashboard', label: '主题仪表盘' }, { value: 'dataease', label: '数据集仪表盘' },
+  { value: 'all', label: '全部' },
 ];
 
 export function historyAssistantLabel(type: AdminHistorySession['assistantType'] | 'all'): string {

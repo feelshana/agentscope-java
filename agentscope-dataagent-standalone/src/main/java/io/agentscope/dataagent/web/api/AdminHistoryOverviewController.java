@@ -129,7 +129,7 @@ public class AdminHistoryOverviewController {
     private static String countLabel(String type) {
         return switch (type) {
             case "query" -> "本会话提问数";
-            case "modeling", "dashboard" -> "本会话对话轮次";
+            case "modeling", "dashboard", "dataease" -> "本会话对话轮次";
             default -> "本会话用户消息数";
         };
     }

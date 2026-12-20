@@ -243,12 +243,22 @@ class AdminHistoryHttpTest {
         addUser("types-b", "同事乙", "user");
         long now = System.currentTimeMillis();
         String[] keys = {
-            "typed-query", "typed-modeling", "typed-dashboard", "typed-custom", "typed-unknown"
+            "typed-query",
+            "typed-modeling",
+            "typed-dashboard",
+            "typed-custom",
+            "typed-unknown",
+            "typed-dataease"
         };
         String[] routes = {
-            "data-agent", "modeling-agent", "dashboard-agent", "uca-types-b-data-agent", null
+            "data-agent",
+            "modeling-agent",
+            "dashboard-agent",
+            "uca-types-b-data-agent",
+            null,
+            "dataease-dashboard-agent"
         };
-        int[] counts = {2, 3, 2, 1, 0};
+        int[] counts = {2, 3, 2, 1, 0, 2};
         for (int i = 0; i < keys.length; i++) {
             addSession(keys[i], i < 2 ? "types-a" : "types-b", "main", now + i);
             var s = registry.findById(keys[i]).orElseThrow();
@@ -277,13 +287,13 @@ class AdminHistoryHttpTest {
         assertThat(defaultPage.path("totals").path("questions").asInt()).isEqualTo(2);
         assertThat(defaultPage.path("items").get(0).path("sessionKey").asText())
                 .isEqualTo("typed-query");
-        for (String type : List.of("query", "modeling", "dashboard", "all")) {
+        for (String type : List.of("query", "modeling", "dashboard", "dataease", "all")) {
             String filter = "?assistantType=" + type;
             var page = json.readTree(request("GET", base + "overview" + filter, token).body());
             assertThat(page.path("totals").path("sessions").asInt())
-                    .isEqualTo("all".equals(type) ? 5 : 1);
+                    .isEqualTo("all".equals(type) ? 6 : 1);
             assertThat(page.path("totals").path("questions").asInt())
-                    .isEqualTo("all".equals(type) ? 8 : "modeling".equals(type) ? 3 : 2);
+                    .isEqualTo("all".equals(type) ? 10 : "modeling".equals(type) ? 3 : 2);
             assertThat(page.path("totals").path("users").asInt())
                     .isEqualTo("all".equals(type) ? 2 : 1);
             if (!"all".equals(type))
@@ -297,7 +307,8 @@ class AdminHistoryHttpTest {
             assertThat(csv.statusCode()).isEqualTo(200);
             assertThat(csv.body()).contains("助手类型");
             if ("all".equals(type))
-                assertThat(csv.body()).contains("问数助手", "建模助手", "仪表盘助手", "其他助手", "用户消息数");
+                assertThat(csv.body())
+                        .contains("问数助手", "建模助手", "仪表盘助手", "数据集仪表盘助手", "其他助手", "用户消息数");
             else {
                 assertThat(csv.body().split("\r\n")).hasSize(2);
                 assertThat(csv.body()).contains("query".equals(type) ? "提问数" : "对话轮次");
@@ -324,7 +335,8 @@ class AdminHistoryHttpTest {
                         groups,
                         new io.agentscope.dataagent.runtime.session.ConversationScopeRegistry(),
                         new io.agentscope.dataagent.dataset.WrenProperties(
-                                "wren", mdlHome.toString(), "test", "mysql", 10));
+                                "wren", mdlHome.toString(), "test", "mysql", 10),
+                        null);
         var bootstrap =
                 org.mockito.Mockito.mock(io.agentscope.dataagent.runtime.DataAgentBootstrap.class);
         org.mockito.Mockito.when(bootstrap.gateway())

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.dataagent.dataset.WrenProperties;
 import io.agentscope.dataagent.runtime.session.ConversationScopeRegistry;
 import io.agentscope.dataagent.runtime.session.SessionEntry;
+import io.agentscope.dataagent.web.persistence.jpa.DataEaseConversationRepository;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupRepository;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,12 +18,17 @@ public class ConversationHistoryTitles {
     private final DatasetGroupRepository groups;
     private final ConversationScopeRegistry scopes;
     private final WrenProperties wren;
+    private final DataEaseConversationRepository dataEase;
 
     public ConversationHistoryTitles(
-            DatasetGroupRepository groups, ConversationScopeRegistry scopes, WrenProperties wren) {
+            DatasetGroupRepository groups,
+            ConversationScopeRegistry scopes,
+            WrenProperties wren,
+            DataEaseConversationRepository dataEase) {
         this.groups = groups;
         this.scopes = scopes;
         this.wren = wren;
+        this.dataEase = dataEase;
     }
 
     public String title(SessionEntry entry) {
@@ -57,11 +63,34 @@ public class ConversationHistoryTitles {
                                                     : "知识库名称未记录 · 建模对话")
                             .orElse("知识库已删除 · 建模对话");
         }
+        if (type == HistoryAssistant.DATAEASE) {
+            String name = dataEaseName(entry.userId(), conversation);
+            return name == null ? null : name + " · 数据集仪表盘对话";
+        }
         if (type == HistoryAssistant.DASHBOARD) {
             String name = dashboardName(conversation);
             return name == null ? "看板记录不可用 · 看板对话" : name + " · 看板对话";
         }
         return null;
+    }
+
+    /** Dashboard name of a DataEase conversation, else its datasets; null when not recorded. */
+    private String dataEaseName(String userId, String conversation) {
+        if (dataEase == null || userId == null || conversation == null) return null;
+        try {
+            var row = dataEase.findById(userId + ":" + conversation).orElse(null);
+            if (row == null) return null;
+            if (row.getDashboardName() != null && !row.getDashboardName().isBlank())
+                return clean(row.getDashboardName());
+            var names = new java.util.ArrayList<String>();
+            for (var d : JSON.readTree(row.getDatasetsJson())) {
+                String n = d.path("name").asText();
+                if (!n.isBlank()) names.add(n);
+            }
+            return names.isEmpty() ? null : clean(String.join("、", names));
+        } catch (Exception unavailable) {
+            return null;
+        }
     }
 
     private String dashboardName(String id) {

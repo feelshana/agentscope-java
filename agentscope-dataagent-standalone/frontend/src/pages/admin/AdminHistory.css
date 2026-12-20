@@ -342,6 +342,7 @@ span.admin-username { display: block; }
 .ah-assistant-badge[data-assistant-type=query] { color:#4965a4; background:#eef3ff; }
 .ah-assistant-badge[data-assistant-type=modeling] { color:#7960ad; background:#f2edfb; }
 .ah-assistant-badge[data-assistant-type=dashboard] { color:#327b72; background:#eaf5f1; }
+.ah-assistant-badge[data-assistant-type=dataease] { color:#a35f17; background:#fff4e6; }
 .ah-long-message { max-width:95%; margin:0 0 12px; color:var(--da-text-2); font-size:12px; }
 .ah-long-message summary { cursor:pointer; color:var(--da-primary); padding:5px 0; }
 .ah-long-message p { max-height:480px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; padding:12px; border:1px solid var(--da-border); border-radius:10px; background:var(--da-surface-sunken); line-height:1.7; }
