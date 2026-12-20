@@ -115,6 +115,17 @@ class DataEaseSelfReportSaveTest {
                                 .put("weight", 9);
                         yield json.getNodeFactory().textNode("555");
                     }
+                    case "/dataVisualization/updateCanvas" -> {
+                        var o = (com.fasterxml.jackson.databind.node.ObjectNode) stored;
+                        for (String f :
+                                List.of(
+                                        "name",
+                                        "canvasStyleData",
+                                        "componentData",
+                                        "canvasViewInfo",
+                                        "contentId")) if (node.has(f)) o.set(f, node.get(f));
+                        yield json.nullNode();
+                    }
                     case "/dataVisualization/findById" ->
                             "777".equals(node.path("id").asText())
                                     ? json.readTree(
@@ -329,6 +340,43 @@ class DataEaseSelfReportSaveTest {
         // Only DataEase's own preview runs against the data; nothing scans the whole dataset.
         assertThat(client.paths())
                 .doesNotContain("/chartData/getData", "/datasetData/getDatasetTotal");
+    }
+
+    @Test
+    void conversationsAreListedAndUndoPutsBackThePreviousVersion() {
+        service.save(context, SPEC);
+        String first = client.stored.path("componentData").asText();
+        service.save(
+                context,
+                """
+                {"title":"项目访问2","charts":[
+                 {"type":"bar","title":"各项目","dimensions":["项目名称"],"measures":[{"field":"累计访问次数","agg":"sum"}]}]}
+                """);
+        assertThat(client.stored.path("componentData").asText()).isNotEqualTo(first);
+
+        Map<String, Object> charts = service.charts("admin", "c1");
+        assertThat(charts).containsEntry("undoable", 1);
+        assertThat((List<?>) charts.get("charts"))
+                .singleElement()
+                .satisfies(c -> assertThat(((Map<?, ?>) c).get("title")).isEqualTo("各项目"));
+
+        var restored = service.undo("admin", "c1");
+        assertThat(restored.dashboardName()).isEqualTo("项目访问");
+        assertThat(client.last("/dataVisualization/updateCanvas").path("componentData").asText())
+                .isEqualTo(first);
+        assertThat(service.undoable("admin", "c1")).isZero();
+        assertThatThrownBy(() -> service.undo("admin", "c1"))
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining("没有可撤销");
+
+        assertThat(service.conversations("admin"))
+                .singleElement()
+                .satisfies(
+                        row ->
+                                assertThat(row)
+                                        .containsEntry("conversationId", "c1")
+                                        .containsEntry("dashboardId", "555")
+                                        .containsEntry("dashboardName", "项目访问"));
     }
 
     @Test

@@ -1385,3 +1385,10 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 - 前端数据集选择改为可搜索多选（最多 3 个）。
 - 验证：DataEase 相关 39 个测试 + ArchitectureDependencyTest 通过，前端 tsc 与 build 通过；线上未验证。
 - 线上验证（同日晚）：双数据集看板保存、编辑器打开、日期筛选分别关联均正常；修复富文本 dataFrom=template 导致的“获取数据异常”；两张测试看板已删除。详见 test-reports/20261219-selfreport-dashboard-roundtrip.md。
+
+## 2026-12-20 两类建仪表盘入口、对话记录与小Q式优化（Claude）
+- 侧栏：“分析主题建仪表盘”（/dashboards）与“数据集建仪表盘”（/dataease-dashboards）并列，“更多”中移除演示入口。
+- 对话记录：DataEase 对话绑定持久化到 `dataagent_dataease_conversation`，页面“历史对话”可重新打开（恢复数据集、仪表盘与消息）。
+- 参考 Quick BI 小Q（只看了公开文档，未登录产品）：按字段生成建议问题；撤销上一步（进程内 10 版快照）；“修改范围”选定单个图表；指令中心分组指令。
+- 验证：DataEase 相关后端测试、ArchitectureDependencyTest、前端 dataease-assist 测试、tsc、build 通过；本地页面已核对入口、选数据集、建议问题与历史对话；线上生成、撤销未实测（需保存到自助报表，待用户同意）。
+

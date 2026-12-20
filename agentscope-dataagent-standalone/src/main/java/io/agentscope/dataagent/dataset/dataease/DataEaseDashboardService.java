@@ -83,8 +83,18 @@ public class DataEaseDashboardService {
     private final DataEaseCanvasBuilder builder;
     private final KnowledgeBaseAccessService access;
     private final ObjectMapper json;
-    private final Map<String, Session> sessions = new ConcurrentHashMap<>();
+    private final DataEaseSessionStore sessions;
     private final Map<String, Object> locks = new ConcurrentHashMap<>();
+
+    /** How many earlier versions each conversation can step back through. */
+    private static final int UNDO_DEPTH = 10;
+
+    /** Earlier versions of each conversation's dashboard, newest last. */
+    private final Map<String, java.util.Deque<Snapshot>> history = new ConcurrentHashMap<>();
+
+    /** A saved version of the page, as findById returned it before a change. */
+    record Snapshot(String name, String canvasStyleData, String componentData, ObjectNode views) {}
+
     private final SelfReportClient selfReport;
 
     /** Latest self-report login per platform user, refreshed by every page request. */
@@ -95,7 +105,16 @@ public class DataEaseDashboardService {
             DataEaseCanvasBuilder builder,
             KnowledgeBaseAccessService access,
             ObjectMapper json) {
-        this(client, builder, access, json, null);
+        this(client, builder, access, json, null, new DataEaseSessionStore.InMemory());
+    }
+
+    public DataEaseDashboardService(
+            DataEaseClient client,
+            DataEaseCanvasBuilder builder,
+            KnowledgeBaseAccessService access,
+            ObjectMapper json,
+            SelfReportClient selfReport) {
+        this(client, builder, access, json, selfReport, new DataEaseSessionStore.InMemory());
     }
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -104,7 +123,9 @@ public class DataEaseDashboardService {
             DataEaseCanvasBuilder builder,
             KnowledgeBaseAccessService access,
             ObjectMapper json,
-            SelfReportClient selfReport) {
+            SelfReportClient selfReport,
+            DataEaseSessionStore sessions) {
+        this.sessions = sessions;
         this.client = client;
         this.builder = builder;
         this.access = access;
@@ -223,7 +244,7 @@ public class DataEaseDashboardService {
             chosen.add(new DatasetRef(dataset.id(), dataset.name()));
         }
         String key = key(userId, conversationId);
-        Session previous = sessions.get(key);
+        Session previous = sessions.get(userId, conversationId);
         if (previous != null && previous.dashboardId() != null) {
             for (DatasetRef old : previous.datasets())
                 if (!ids.contains(old.id()))
@@ -239,13 +260,61 @@ public class DataEaseDashboardService {
                                 previous.dashboardId(),
                                 previous.dashboardName(),
                                 previous.editUrl());
-        sessions.put(key, session);
+        sessions.put(userId, session);
         return session;
+    }
+
+    /**
+     * The charts on this conversation's dashboard (id, type, title), in page order, so people
+     * can pick one to change; plus how many earlier versions can be restored.
+     */
+    public Map<String, Object> charts(String userId, String conversationId) {
+        requireAllowed(userId);
+        Session session = sessions.get(userId, conversationId);
+        if (session == null) throw new DatasetException("本对话还没有选择 DataEase 数据集", 404);
+        return asUser(
+                userId,
+                () -> {
+                    Map<String, Object> page = currentDashboard(session);
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    List<Map<String, Object>> charts = new ArrayList<>();
+                    Object listed = page.get("charts");
+                    if (listed instanceof List<?> list)
+                        for (Object o : list)
+                            if (o instanceof Map<?, ?> m) {
+                                Map<String, Object> c = new LinkedHashMap<>();
+                                c.put("id", m.get("id"));
+                                c.put("type", m.get("type"));
+                                c.put("title", m.get("title"));
+                                charts.add(c);
+                            }
+                    out.put("charts", charts);
+                    out.put("undoable", undoable(userId, conversationId));
+                    return out;
+                });
+    }
+
+    /** The user's dashboard conversations, newest first, for the history list. */
+    public List<Map<String, Object>> conversations(String userId) {
+        requireAllowed(userId);
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (DataEaseSessionStore.Entry e : sessions.list(userId, 100)) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            Session s = e.session();
+            row.put("conversationId", s.conversationId());
+            row.put("datasets", s.datasets());
+            row.put("dashboardId", s.dashboardId());
+            row.put("dashboardName", s.dashboardName());
+            row.put("editUrl", s.editUrl());
+            row.put("updatedAt", e.updatedAt().toEpochMilli());
+            out.add(row);
+        }
+        return out;
     }
 
     public Session session(String userId, String conversationId) {
         requireAllowed(userId);
-        return sessions.get(key(userId, conversationId));
+        return sessions.get(userId, conversationId);
     }
 
     // ---- assistant tools ----
@@ -425,10 +494,11 @@ public class DataEaseDashboardService {
             // leaves an empty dashboard behind in DataEase.
             DataEaseCanvasBuilder.Canvas canvas = builder.build(spec, sources, id, existing);
             String name = uniqueName(requested, folder, id);
+            remember(key, existing);
             if (client.properties().selfReport()) {
                 id = saveSelfReport(context.getUserId(), key, session, id, name, existing, canvas);
                 String url = editUrl(id);
-                sessions.put(key, session.withDashboard(id, name, url));
+                sessions.put(context.getUserId(), session.withDashboard(id, name, url));
                 return new Saved(
                         id,
                         name,
@@ -443,7 +513,7 @@ public class DataEaseDashboardService {
                 empty.set("canvasViewInfo", json.createObjectNode());
                 id = client.createDashboard(empty);
                 // Bind at once: a failing update below is retried on this dashboard.
-                sessions.put(key, session.withDashboard(id, name, editUrl(id)));
+                sessions.put(context.getUserId(), session.withDashboard(id, name, editUrl(id)));
                 for (JsonNode view : canvas.canvasViewInfo())
                     if (view.isObject()) ((ObjectNode) view).put("sceneId", id);
             }
@@ -455,10 +525,81 @@ public class DataEaseDashboardService {
             update.set("canvasViewInfo", canvas.canvasViewInfo());
             client.updateDashboard(update);
             String url = editUrl(id);
-            sessions.put(key, session.withDashboard(id, name, url));
+            sessions.put(context.getUserId(), session.withDashboard(id, name, url));
             return new Saved(
                     id, name, url, canvas.chartIds(), DataEaseCanvasBuilder.advise(spec, fields));
         }
+    }
+
+    private void remember(String key, JsonNode existing) {
+        if (existing == null || !existing.path("componentData").isTextual()) return;
+        java.util.Deque<Snapshot> stack =
+                history.computeIfAbsent(
+                        key, k -> new java.util.concurrent.ConcurrentLinkedDeque<>());
+        stack.addLast(
+                new Snapshot(
+                        existing.path("name").asText(),
+                        existing.path("canvasStyleData").asText("{}"),
+                        existing.path("componentData").asText("[]"),
+                        existing.path("canvasViewInfo").isObject()
+                                ? ((ObjectNode) existing.path("canvasViewInfo")).deepCopy()
+                                : json.createObjectNode()));
+        while (stack.size() > UNDO_DEPTH) stack.pollFirst();
+    }
+
+    /** How many earlier versions of this conversation's dashboard can be restored. */
+    public int undoable(String userId, String conversationId) {
+        java.util.Deque<Snapshot> stack = history.get(key(userId, conversationId));
+        return stack == null ? 0 : stack.size();
+    }
+
+    /**
+     * Puts back the version before the last change, the same way a change is saved (self-report
+     * update and publish, or a DataEase update), so people see the earlier page again.
+     */
+    public Session undo(String userId, String conversationId) {
+        requireAllowed(userId);
+        String key = key(userId, conversationId);
+        return asUser(
+                userId,
+                () -> {
+                    synchronized (locks.computeIfAbsent(key, k -> new Object())) {
+                        Session session = sessions.get(userId, conversationId);
+                        if (session == null || session.dashboardId() == null)
+                            throw new DatasetException("这个对话还没有生成仪表盘", 400);
+                        java.util.Deque<Snapshot> stack = history.get(key);
+                        Snapshot snap = stack == null ? null : stack.pollLast();
+                        if (snap == null) throw new DatasetException("没有可撤销的修改", 400);
+                        String id = session.dashboardId();
+                        JsonNode existing = client.findDashboard(id);
+                        DataEaseCanvasBuilder.Canvas canvas =
+                                new DataEaseCanvasBuilder.Canvas(
+                                        snap.canvasStyleData(),
+                                        snap.componentData(),
+                                        snap.views(),
+                                        List.of());
+                        String name =
+                                snap.name() == null || snap.name().isBlank()
+                                        ? session.dashboardName()
+                                        : snap.name();
+                        if (client.properties().selfReport()) {
+                            saveSelfReport(userId, key, session, id, name, existing, canvas);
+                        } else {
+                            ObjectNode update = request(id, name);
+                            update.put(
+                                    "pid",
+                                    existing.path("pid").asLong(client.properties().getFolderId()));
+                            update.put("status", existing.path("status").asInt(0));
+                            update.put("canvasStyleData", canvas.canvasStyleData());
+                            update.put("componentData", canvas.componentData());
+                            update.set("canvasViewInfo", canvas.canvasViewInfo());
+                            client.updateDashboard(update);
+                        }
+                        Session restored = session.withDashboard(id, name, editUrl(id));
+                        sessions.put(userId, restored);
+                        return restored;
+                    }
+                });
     }
 
     /**
@@ -506,7 +647,7 @@ public class DataEaseDashboardService {
             body.put("status", 0);
             id = client.createDashboard(body);
             // Bind at once: a failing publish below is retried as an update of this dashboard.
-            sessions.put(key, session.withDashboard(id, name, editUrl(id)));
+            sessions.put(userId, session.withDashboard(id, name, editUrl(id)));
         } else {
             // People may have taken this user's permission away in self-report meanwhile.
             if (identity != null && identity.present()) selfReport.requireManage(identity, id);
@@ -571,7 +712,7 @@ public class DataEaseDashboardService {
         DataEaseTurn turn = context == null ? null : context.get(DataEaseTurn.class);
         if (turn == null) throw new DatasetException("请从 DataEase 仪表盘页面发起对话", 403);
         requireAllowed(context.getUserId());
-        Session session = sessions.get(key(context.getUserId(), turn.conversationId()));
+        Session session = sessions.get(context.getUserId(), turn.conversationId());
         if (session == null) throw new DatasetException("本对话还没有选择 DataEase 数据集", 400);
         return session;
     }

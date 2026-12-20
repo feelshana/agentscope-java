@@ -134,6 +134,30 @@ public class DataEaseDashboardController {
                                 body == null ? null : body.ids()));
     }
 
+    @GetMapping("/sessions/{conversationId}/charts")
+    public Mono<Map<String, Object>> charts(
+            Authentication auth, ServerWebExchange exchange, @PathVariable String conversationId) {
+        return run(
+                auth,
+                exchange,
+                () -> dashboards.charts((String) auth.getPrincipal(), conversationId));
+    }
+
+    @PostMapping("/sessions/{conversationId}/undo")
+    public Mono<DataEaseDashboardService.Session> undo(
+            Authentication auth, ServerWebExchange exchange, @PathVariable String conversationId) {
+        return run(
+                auth,
+                exchange,
+                () -> dashboards.undo((String) auth.getPrincipal(), conversationId));
+    }
+
+    @GetMapping("/sessions")
+    public Mono<List<Map<String, Object>>> conversations(
+            Authentication auth, ServerWebExchange exchange) {
+        return run(auth, exchange, () -> dashboards.conversations((String) auth.getPrincipal()));
+    }
+
     @GetMapping("/sessions/{conversationId}")
     public Mono<ResponseEntity<DataEaseDashboardService.Session>> session(
             Authentication auth, ServerWebExchange exchange, @PathVariable String conversationId) {

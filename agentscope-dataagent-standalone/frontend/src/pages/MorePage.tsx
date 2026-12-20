@@ -8,7 +8,6 @@ import { setHelpOpen } from '../api/onboarding';
 import './MorePage.css';
 
 const ADMIN_LINKS: { to: string; label: string; description: string; icon: IconName }[] = [
-  { to: '/dataease-dashboards', label: 'DataEase 仪表盘（演示）', description: '在 DataEase 已有数据集上对话生成仪表盘，再到 DataEase 二次配置。', icon: 'chart' },
   { to: '/admin/bi-sync', label: '数据同步', description: '配置单表定时同步与历史补跑，查看 BI 同步状态。', icon: 'database' },
   { to: '/admin/models', label: '大模型服务', description: '管理服务连接，手动切换当前使用的模型。', icon: 'sliders' },
   { to: '/admin/public-knowledge-bases', label: '公共分析主题', description: '设置全体已登录用户可使用的分析主题。', icon: 'book' },

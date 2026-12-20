@@ -22,7 +22,8 @@ interface UtilityItem {
 /** Primary nav (新建对话 and 更多 are rendered separately). */
 const NAV_ITEMS: UtilityItem[] = [
   { label: '分析主题', path: '/configure/datasets', icon: 'book' },
-  { label: '仪表盘', path: '/dashboards', icon: 'chart' },
+  { label: '分析主题建仪表盘', path: '/dashboards', icon: 'chart' },
+  { label: '数据集建仪表盘', path: '/dataease-dashboards', icon: 'database' },
   { label: '例行任务', path: '/configure/scheduled-tasks', icon: 'calendar' },
 ];
 

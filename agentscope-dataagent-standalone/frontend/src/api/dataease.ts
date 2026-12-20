@@ -83,3 +83,29 @@ export async function dataEaseSession(conversationId: string, signal?: AbortSign
   if (res.status === 204) return null;
   return read(res, '无法读取对话状态');
 }
+
+export interface DataEaseConversation {
+  conversationId: string;
+  datasets: DataEaseDatasetRef[];
+  dashboardId: string | null;
+  dashboardName: string | null;
+  editUrl: string | null;
+  updatedAt: number;
+}
+
+export async function dataEaseConversations(signal?: AbortSignal): Promise<DataEaseConversation[]> {
+  return read(await apiFetch('/api/dataease/sessions', { headers: headers(), signal }), '无法读取历史对话');
+}
+
+export interface DataEaseChart { id: string; type: string; title: string }
+
+export async function dataEaseCharts(conversationId: string, signal?: AbortSignal): Promise<{ charts: DataEaseChart[]; undoable: number }> {
+  return read(await apiFetch(`/api/dataease/sessions/${encodeURIComponent(conversationId)}/charts`, { headers: headers(), signal }), '无法读取仪表盘图表');
+}
+
+export async function undoDataEaseDashboard(conversationId: string): Promise<DataEaseSession> {
+  return read(await apiFetch(`/api/dataease/sessions/${encodeURIComponent(conversationId)}/undo`, {
+    method: 'POST', headers: headers(true), body: '{}',
+  }), '撤销失败');
+}
+
