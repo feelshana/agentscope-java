@@ -33,6 +33,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.server.ServerWebExchange;
@@ -141,6 +142,38 @@ public class DataEaseDashboardController {
                 auth,
                 exchange,
                 () -> dashboards.charts((String) auth.getPrincipal(), conversationId));
+    }
+
+    @GetMapping("/sessions/{conversationId}/render")
+    public Mono<Map<String, Object>> render(
+            Authentication auth,
+            ServerWebExchange exchange,
+            @PathVariable String conversationId,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to,
+            @RequestParam(defaultValue = "true") boolean data) {
+        return run(
+                auth,
+                exchange,
+                () ->
+                        dashboards.render(
+                                (String) auth.getPrincipal(), conversationId, from, to, data));
+    }
+
+    @GetMapping("/sessions/{conversationId}/charts/{viewId}/data")
+    public Mono<Map<String, Object>> chartData(
+            Authentication auth,
+            ServerWebExchange exchange,
+            @PathVariable String conversationId,
+            @PathVariable String viewId,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to) {
+        return run(
+                auth,
+                exchange,
+                () ->
+                        dashboards.chartData(
+                                (String) auth.getPrincipal(), conversationId, viewId, from, to));
     }
 
     @PostMapping("/sessions/{conversationId}/undo")

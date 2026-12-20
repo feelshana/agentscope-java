@@ -174,6 +174,14 @@ public class DataEaseClient {
         return post("/datasetData/previewData", details);
     }
 
+    /**
+     * One chart's data, the same aggregated request the dashboard view page sends; detail tables
+     * are paged by the request itself.
+     */
+    public JsonNode chartData(JsonNode view) {
+        return post("/chartData/getData", view);
+    }
+
     /** Published version of a dashboard, as viewers see it. */
     public JsonNode findPublished(String id) {
         return post(

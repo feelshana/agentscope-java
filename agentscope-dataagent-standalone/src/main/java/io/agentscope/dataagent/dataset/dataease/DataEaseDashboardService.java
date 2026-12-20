@@ -131,6 +131,117 @@ public class DataEaseDashboardService {
         this.access = access;
         this.json = json;
         this.selfReport = selfReport;
+        this.renderer = new DataEaseDashboardRenderer(json, java.time.Clock.systemDefaultZone());
+    }
+
+    private final DataEaseDashboardRenderer renderer;
+
+    /** Reads a dashboard's charts in parallel; bounded so one page cannot flood DataEase. */
+    private static final java.util.concurrent.ExecutorService CHART_READS =
+            java.util.concurrent.Executors.newFixedThreadPool(
+                    6,
+                    r -> {
+                        Thread t = new Thread(r, "dataease-chart-read");
+                        t.setDaemon(true);
+                        return t;
+                    });
+
+    private record Timed(Object value, java.time.Instant at) {}
+
+    /** Short-lived answers of slow self-report reads that only inform the picking page. */
+    private final Map<String, Timed> memos = new ConcurrentHashMap<>();
+
+    @SuppressWarnings("unchecked")
+    private <T> T memo(String key, java.time.Duration ttl, java.util.function.Supplier<T> load) {
+        java.time.Instant now = java.time.Instant.now();
+        Timed hit = memos.get(key);
+        if (hit != null && hit.at().plus(ttl).isAfter(now)) return (T) hit.value();
+        T value = load.get();
+        memos.put(key, new Timed(value, now));
+        return value;
+    }
+
+    /** How long a dashboard definition read for the page is reused; saves and undo clear it. */
+    private static final java.time.Duration DEFINITION_TTL = java.time.Duration.ofMinutes(2);
+
+    private record Definition(JsonNode dv, java.time.Instant at) {}
+
+    /** Definitions read for the page, per user and dashboard (findById is slow in DataEase). */
+    private final Map<String, Definition> definitions = new ConcurrentHashMap<>();
+
+    /**
+     * The conversation's dashboard as its view page shows it: layout, text, date range and, when
+     * {@code withData}, each chart's data. {@code from}/{@code to} replace the date component's
+     * default when given. Without data each chart is marked pending for {@link #chartData}.
+     */
+    public Map<String, Object> render(
+            String userId, String conversationId, String from, String to, boolean withData) {
+        Session session = drawn(userId, conversationId);
+        DataEaseDashboardRenderer.Range asked = range(from, to);
+        JsonNode dv = definition(userId, session.dashboardId());
+        Map<String, Object> page =
+                renderer.render(
+                        dv,
+                        asked,
+                        request -> asUser(userId, () -> client.chartData(request)),
+                        withData ? CHART_READS : null);
+        page.put("editUrl", session.editUrl());
+        page.put("undoable", undoable(userId, conversationId));
+        return page;
+    }
+
+    public Map<String, Object> render(
+            String userId, String conversationId, String from, String to) {
+        return render(userId, conversationId, from, to, true);
+    }
+
+    /** One chart of the conversation's dashboard with its data, for pages that load charts one by one. */
+    public Map<String, Object> chartData(
+            String userId, String conversationId, String viewId, String from, String to) {
+        Session session = drawn(userId, conversationId);
+        DataEaseDashboardRenderer.Range asked = range(from, to);
+        JsonNode dv = definition(userId, session.dashboardId());
+        return renderer.chartData(
+                dv, viewId, asked, request -> asUser(userId, () -> client.chartData(request)));
+    }
+
+    private Session drawn(String userId, String conversationId) {
+        requireAllowed(userId);
+        Session session = sessions.get(userId, conversationId);
+        if (session == null) throw new DatasetException("本对话还没有选择 DataEase 数据集", 404);
+        if (session.dashboardId() == null) throw new DatasetException("这个对话还没有生成仪表盘", 404);
+        return session;
+    }
+
+    private static DataEaseDashboardRenderer.Range range(String from, String to) {
+        if (from == null || from.isBlank() || to == null || to.isBlank()) return null;
+        DataEaseDashboardRenderer.Range range;
+        try {
+            range =
+                    new DataEaseDashboardRenderer.Range(
+                            java.time.LocalDate.parse(from), java.time.LocalDate.parse(to));
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new DatasetException("日期须是 yyyy-MM-dd", 400);
+        }
+        if (range.from().isAfter(range.to())) throw new DatasetException("开始日期不能晚于结束日期", 400);
+        return range;
+    }
+
+    private JsonNode definition(String userId, String dashboardId) {
+        String key = userId + ":" + dashboardId;
+        Definition cached = definitions.get(key);
+        java.time.Instant now = java.time.Instant.now();
+        if (cached != null && cached.at().plus(DEFINITION_TTL).isAfter(now)) return cached.dv();
+        JsonNode dv = asUser(userId, () -> client.findDashboard(dashboardId));
+        definitions.put(key, new Definition(dv, now));
+        return dv;
+    }
+
+    /** Stores the session and drops any cached definition of its dashboard, which just changed. */
+    private void store(String userId, Session session) {
+        sessions.put(userId, session);
+        if (session.dashboardId() != null)
+            definitions.keySet().removeIf(k -> k.endsWith(":" + session.dashboardId()));
     }
 
     /**
@@ -171,8 +282,14 @@ public class DataEaseDashboardService {
      */
     public Map<String, Object> summary(String userId, String datasetId) {
         requireAllowed(userId);
+        // Shown while picking only; binding re-checks the live list, so a revoked dataset still
+        // fails there.
         DataEaseClient.Dataset dataset =
-                availableDatasets(userId).stream()
+                memo(
+                                "datasets:" + userId,
+                                java.time.Duration.ofMinutes(2),
+                                () -> availableDatasets(userId))
+                        .stream()
                         .filter(d -> d.id().equals(datasetId))
                         .findFirst()
                         .orElseThrow(() -> new DatasetException("DataEase 中没有这个数据集", 404));
@@ -198,7 +315,14 @@ public class DataEaseDashboardService {
                     Integer used = null;
                     if (selfReport != null && identity != null && identity.present()) {
                         try {
-                            used = selfReport.dashboardsUsing(identity, dataset.id()).size();
+                            used =
+                                    memo(
+                                            "usage:" + userId + ":" + dataset.id(),
+                                            java.time.Duration.ofMinutes(5),
+                                            () ->
+                                                    selfReport
+                                                            .dashboardsUsing(identity, dataset.id())
+                                                            .size());
                         } catch (DatasetException e) {
                             used = null;
                         }
@@ -260,7 +384,7 @@ public class DataEaseDashboardService {
                                 previous.dashboardId(),
                                 previous.dashboardName(),
                                 previous.editUrl());
-        sessions.put(userId, session);
+        store(userId, session);
         return session;
     }
 
@@ -498,7 +622,7 @@ public class DataEaseDashboardService {
             if (client.properties().selfReport()) {
                 id = saveSelfReport(context.getUserId(), key, session, id, name, existing, canvas);
                 String url = editUrl(id);
-                sessions.put(context.getUserId(), session.withDashboard(id, name, url));
+                store(context.getUserId(), session.withDashboard(id, name, url));
                 return new Saved(
                         id,
                         name,
@@ -513,7 +637,7 @@ public class DataEaseDashboardService {
                 empty.set("canvasViewInfo", json.createObjectNode());
                 id = client.createDashboard(empty);
                 // Bind at once: a failing update below is retried on this dashboard.
-                sessions.put(context.getUserId(), session.withDashboard(id, name, editUrl(id)));
+                store(context.getUserId(), session.withDashboard(id, name, editUrl(id)));
                 for (JsonNode view : canvas.canvasViewInfo())
                     if (view.isObject()) ((ObjectNode) view).put("sceneId", id);
             }
@@ -525,7 +649,7 @@ public class DataEaseDashboardService {
             update.set("canvasViewInfo", canvas.canvasViewInfo());
             client.updateDashboard(update);
             String url = editUrl(id);
-            sessions.put(context.getUserId(), session.withDashboard(id, name, url));
+            store(context.getUserId(), session.withDashboard(id, name, url));
             return new Saved(
                     id, name, url, canvas.chartIds(), DataEaseCanvasBuilder.advise(spec, fields));
         }
@@ -596,7 +720,7 @@ public class DataEaseDashboardService {
                             client.updateDashboard(update);
                         }
                         Session restored = session.withDashboard(id, name, editUrl(id));
-                        sessions.put(userId, restored);
+                        store(userId, restored);
                         return restored;
                     }
                 });
@@ -647,7 +771,7 @@ public class DataEaseDashboardService {
             body.put("status", 0);
             id = client.createDashboard(body);
             // Bind at once: a failing publish below is retried as an update of this dashboard.
-            sessions.put(userId, session.withDashboard(id, name, editUrl(id)));
+            store(userId, session.withDashboard(id, name, editUrl(id)));
         } else {
             // People may have taken this user's permission away in self-report meanwhile.
             if (identity != null && identity.present()) selfReport.requireManage(identity, id);

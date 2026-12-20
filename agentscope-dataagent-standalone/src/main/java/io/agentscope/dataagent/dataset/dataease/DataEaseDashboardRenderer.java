@@ -1,0 +1,374 @@
+/*
+ * Copyright 2024-2026 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.agentscope.dataagent.dataset.dataease;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import io.agentscope.dataagent.dataset.DatasetException;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Turns a saved DataEase dashboard into what its view page shows: the layout, the text, the date
+ * range of the query component and each chart's data, read with the same {@code
+ * /chartData/getData} request the view page sends. Lets the platform show the finished dashboard
+ * where an iframe of DataEase cannot sign in (third-party storage is partitioned).
+ */
+public final class DataEaseDashboardRenderer {
+
+    /** DataEase dashboards lay components out on a 72-column grid. */
+    static final int COLUMNS = 72;
+
+    /** Rows returned per chart; tables show this many, charts never need more. */
+    static final int MAX_ROWS = 500;
+
+    private static final Set<String> CHART_FIELDS =
+            Set.of(
+                    "xAxis",
+                    "xAxisExt",
+                    "yAxis",
+                    "yAxisExt",
+                    "extBubble",
+                    "extLabel",
+                    "extStack",
+                    "extTooltip",
+                    "extColor");
+    private static final Pattern TAG = Pattern.compile("<[^>]+>");
+    private static final Pattern BREAK = Pattern.compile("(?i)<(br|/p|/div|/h[1-6]|/li)[^>]*>");
+    private static final Pattern FONT = Pattern.compile("font-size:\\s*(\\d+)px");
+
+    /** The date range the charts are read with. */
+    public record Range(LocalDate from, LocalDate to) {}
+
+    private final ObjectMapper json;
+    private final Clock clock;
+
+    public DataEaseDashboardRenderer(ObjectMapper json, Clock clock) {
+        this.json = json;
+        this.clock = clock;
+    }
+
+    /**
+     * @param dv findById result of the dashboard
+     * @param asked range the viewer picked, or null for the query component's default
+     * @param fetch sends one getData request (already carrying the user's DataEase login)
+     * @param executor runs the chart reads in parallel; null returns the layout only, each chart
+     *     marked pending for {@link #chartData}
+     */
+    public Map<String, Object> render(
+            JsonNode dv, Range asked, Function<JsonNode, JsonNode> fetch, Executor executor) {
+        List<JsonNode> components = new ArrayList<>();
+        for (JsonNode c : read(dv.path("componentData").asText("[]"))) components.add(c);
+        JsonNode views = dv.path("canvasViewInfo");
+        JsonNode style = read(dv.path("canvasStyleData").asText("{}"));
+
+        JsonNode query = null;
+        for (JsonNode c : components)
+            if ("VQuery".equals(c.path("innerType").asText()) && query == null) query = c;
+        JsonNode condition = query == null ? null : query.path("propValue").path(0);
+        Range range = condition == null ? null : asked != null ? asked : defaultRange(condition);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("id", dv.path("id").asText());
+        out.put("name", dv.path("name").asText());
+        out.put("columns", COLUMNS);
+        out.put("background", background(style));
+        if (range != null) {
+            Map<String, Object> r = new LinkedHashMap<>();
+            r.put("from", range.from().toString());
+            r.put("to", range.to().toString());
+            r.put(
+                    "unit",
+                    "month".equals(condition.path("timeGranularity").asText()) ? "month" : "date");
+            r.put("label", condition.path("name").asText("时间范围"));
+            out.put("range", r);
+        } else out.put("range", null);
+
+        List<Map<String, Object>> blocks = new ArrayList<>();
+        Map<Map<String, Object>, CompletableFuture<Map<String, Object>>> pending =
+                new LinkedHashMap<>();
+        for (JsonNode c : components) {
+            Map<String, Object> b = new LinkedHashMap<>();
+            String id = c.path("id").asText();
+            b.put("id", id);
+            b.put("x", Math.max(1, c.path("x").asInt(1)));
+            b.put("y", Math.max(1, c.path("y").asInt(1)));
+            b.put("w", Math.max(1, c.path("sizeX").asInt(COLUMNS)));
+            b.put("h", Math.max(1, c.path("sizeY").asInt(4)));
+            String inner = c.path("innerType").asText();
+            JsonNode view = views.path(id);
+            if ("VQuery".equals(inner)) {
+                b.put("kind", "query");
+            } else if ("rich-text".equals(inner)
+                    || "rich-text".equals(view.path("type").asText())) {
+                b.put("kind", "text");
+                text(c.path("propValue").path("textValue").asText(""), b);
+            } else if (view.isObject()
+                    && !view.path("tableId").isNull()
+                    && !view.path("tableId").asText().isBlank()) {
+                b.put("kind", "chart");
+                if (executor == null) {
+                    Map<String, Object> meta = meta(view);
+                    meta.put("pending", true);
+                    b.put("chart", meta);
+                    blocks.add(b);
+                    continue;
+                }
+                JsonNode request = request(view, condition, query, range);
+                pending.put(
+                        b,
+                        CompletableFuture.supplyAsync(() -> chart(view, fetch, request), executor));
+            } else {
+                b.put("kind", "other");
+                b.put("title", view.path("title").asText(c.path("name").asText("")));
+            }
+            blocks.add(b);
+        }
+        pending.forEach((b, f) -> b.put("chart", f.join()));
+        blocks.sort(
+                (a, z) ->
+                        (int) a.get("y") != (int) z.get("y")
+                                ? Integer.compare((int) a.get("y"), (int) z.get("y"))
+                                : Integer.compare((int) a.get("x"), (int) z.get("x")));
+        out.put("blocks", blocks);
+        return out;
+    }
+
+    /** One chart of the dashboard, read with the same date filter {@link #render} would use. */
+    public Map<String, Object> chartData(
+            JsonNode dv, String viewId, Range asked, Function<JsonNode, JsonNode> fetch) {
+        JsonNode query = null;
+        for (JsonNode c : read(dv.path("componentData").asText("[]")))
+            if ("VQuery".equals(c.path("innerType").asText()) && query == null) query = c;
+        JsonNode condition = query == null ? null : query.path("propValue").path(0);
+        Range range = condition == null ? null : asked != null ? asked : defaultRange(condition);
+        JsonNode view = dv.path("canvasViewInfo").path(viewId);
+        if (!view.isObject()
+                || view.path("tableId").isNull()
+                || view.path("tableId").asText().isBlank())
+            throw new DatasetException("仪表盘里没有这个图表", 404);
+        return chart(view, fetch, request(view, condition, query, range));
+    }
+
+    /** The range the editor shows by default: dynamic ranges move with today, fixed ones stay. */
+    Range defaultRange(JsonNode condition) {
+        LocalDate today = LocalDate.now(clock.withZone(DataEaseDashboardDesigner.ZONE));
+        boolean month = "month".equals(condition.path("timeGranularity").asText());
+        if ("dynamic".equals(condition.path("timeType").asText())) {
+            String preset = condition.path("relativeToCurrentRange").asText("custom");
+            if (!"custom".equals(preset) && DataEaseDashboardDesigner.PRESETS.containsKey(preset)) {
+                LocalDate[] r = DataEaseDashboardDesigner.presetRange(preset, today);
+                return new Range(r[0], r[1]);
+            }
+            int n = Math.max(0, condition.path("timeNum").asInt(0));
+            if (month)
+                return new Range(
+                        today.minusMonths(n).withDayOfMonth(1),
+                        today.withDayOfMonth(today.lengthOfMonth()));
+            return new Range(today.minusDays(n), today);
+        }
+        JsonNode value = condition.path("defaultValue");
+        if (value.isArray() && value.size() == 2) {
+            LocalDate from = local(value.get(0).asText());
+            LocalDate to = local(value.get(1).asText());
+            if (from != null && to != null) return new Range(from, to);
+        }
+        return new Range(today.minusDays(29), today);
+    }
+
+    /** The getData body the view page sends: the view plus the query component's filter. */
+    JsonNode request(JsonNode view, JsonNode condition, JsonNode query, Range range) {
+        ObjectNode v = view.deepCopy();
+        v.remove("data");
+        for (String key : CHART_FIELDS)
+            for (JsonNode f : v.path(key))
+                if (f.path("extField").asInt() == 2 && f instanceof ObjectNode o)
+                    o.put(
+                            "originName",
+                            Base64.getEncoder()
+                                    .encodeToString(
+                                            f.path("originName")
+                                                    .asText("")
+                                                    .getBytes(StandardCharsets.UTF_8)));
+        ObjectNode ext = v.putObject("chartExtRequest");
+        ArrayNode filter = ext.putArray("filter");
+        String fieldId =
+                condition == null
+                        ? ""
+                        : condition
+                                .path("checkedFieldsMap")
+                                .path(view.path("id").asText())
+                                .asText("");
+        if (range != null && !fieldId.isBlank()) {
+            ObjectNode f = filter.addObject();
+            f.put("componentId", query.path("id").asText());
+            f.put("fieldId", fieldId);
+            f.put("operator", "between");
+            ArrayNode value = f.putArray("value");
+            value.add(Long.toString(millis(range.from(), LocalTime.MIN)));
+            value.add(Long.toString(millis(range.to(), LocalTime.of(23, 59, 59))));
+            f.putArray("parameters");
+            f.put("isTree", false);
+        }
+        ext.putArray("linkageFilters");
+        ext.putArray("outerParamsFilters");
+        ext.putArray("webParamsFilters");
+        ext.putArray("drill");
+        ext.put("resultMode", "all");
+        ext.put("resultCount", 1000);
+        if ("table-info".equals(view.path("type").asText())) {
+            ext.put("goPage", 1);
+            ext.put("pageSize", 50);
+        }
+        return v;
+    }
+
+    /** One chart: its kind, title, columns (dimensions first) and rows, or the read error. */
+    Map<String, Object> chart(JsonNode view, Function<JsonNode, JsonNode> fetch, JsonNode request) {
+        Map<String, Object> out = meta(view);
+        try {
+            JsonNode result = fetch.apply(request);
+            JsonNode data = result.path("data");
+            Set<String> dimensions = new HashSet<>();
+            for (JsonNode f : view.path("xAxis")) dimensions.add(f.path("id").asText());
+            for (JsonNode f : view.path("xAxisExt")) dimensions.add(f.path("id").asText());
+            List<Map<String, Object>> columns = new ArrayList<>();
+            List<String> keys = new ArrayList<>();
+            for (JsonNode f : data.path("fields")) {
+                Map<String, Object> col = new LinkedHashMap<>();
+                String label = f.path("chartShowName").asText("");
+                col.put("label", label.isBlank() ? f.path("name").asText() : label);
+                col.put(
+                        "role",
+                        dimensions.contains(f.path("id").asText()) ? "dimension" : "measure");
+                columns.add(col);
+                keys.add(f.path("dataeaseName").asText());
+            }
+            List<List<Object>> rows = new ArrayList<>();
+            for (JsonNode r : data.path("tableRow")) {
+                if (rows.size() >= MAX_ROWS) break;
+                List<Object> row = new ArrayList<>();
+                for (String k : keys) row.add(value(r.path(k)));
+                rows.add(row);
+            }
+            out.put("columns", columns);
+            out.put("rows", rows);
+            out.put("total", result.path("totalItems").asLong(rows.size()));
+        } catch (DatasetException e) {
+            out.put("error", e.getMessage());
+        } catch (RuntimeException e) {
+            out.put("error", "图表数据读取失败");
+        }
+        return out;
+    }
+
+    /** What a chart is, before its data: id, kind, title and its own colours. */
+    private Map<String, Object> meta(JsonNode view) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("viewId", view.path("id").asText());
+        out.put("type", view.path("type").asText());
+        out.put("title", view.path("title").asText(""));
+        JsonNode colors =
+                read(view.path("customAttr").asText("{}")).path("basicStyle").path("colors");
+        if (view.path("customAttr").isObject())
+            colors = view.path("customAttr").path("basicStyle").path("colors");
+        if (colors.isArray() && !colors.isEmpty()) {
+            List<String> list = new ArrayList<>();
+            colors.forEach(c -> list.add(c.asText()));
+            out.put("colors", list);
+        }
+        return out;
+    }
+
+    /** Text of a rich-text block with its largest font size and alignment. */
+    private static void text(String html, Map<String, Object> block) {
+        String plain = BREAK.matcher(html).replaceAll("\n");
+        plain = TAG.matcher(plain).replaceAll("");
+        plain =
+                plain.replace("&nbsp;", " ")
+                        .replace("&lt;", "<")
+                        .replace("&gt;", ">")
+                        .replace("&quot;", "\"")
+                        .replace("&#39;", "'")
+                        .replace("&amp;", "&")
+                        .replaceAll("[ \\t]+", " ")
+                        .replaceAll("\\n\\s*\\n+", "\n")
+                        .strip();
+        int size = 14;
+        Matcher m = FONT.matcher(html);
+        while (m.find()) size = Math.max(size, Integer.parseInt(m.group(1)));
+        block.put("text", plain);
+        block.put("fontSize", Math.min(size, 48));
+        block.put("bold", html.contains("bold") || html.contains("<strong") || size >= 18);
+        block.put("align", html.contains("text-align: center") ? "center" : "left");
+    }
+
+    private static Object value(JsonNode v) {
+        if (v == null || v.isMissingNode() || v.isNull()) return null;
+        if (v.isNumber()) {
+            java.math.BigDecimal d = v.decimalValue();
+            if (d.signum() == 0 || d.stripTrailingZeros().scale() <= 0) return d.longValue();
+            return d.doubleValue();
+        }
+        return v.asText();
+    }
+
+    private static String background(JsonNode style) {
+        String color = style.path("backgroundColor").asText("");
+        if (color.isBlank()) color = style.path("dashboard").path("backgroundColor").asText("");
+        return color.isBlank() ? "rgba(240, 242, 245, 1)" : color;
+    }
+
+    private static long millis(LocalDate day, LocalTime time) {
+        return day.atTime(time).atZone(DataEaseDashboardDesigner.ZONE).toInstant().toEpochMilli();
+    }
+
+    private static LocalDate local(String iso) {
+        try {
+            return OffsetDateTime.parse(iso)
+                    .atZoneSameInstant(DataEaseDashboardDesigner.ZONE)
+                    .toLocalDate();
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private JsonNode read(String text) {
+        try {
+            JsonNode n = json.readTree(text == null || text.isBlank() ? "null" : text);
+            return n == null ? json.nullNode() : n;
+        } catch (Exception e) {
+            return json.nullNode();
+        }
+    }
+}

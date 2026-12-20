@@ -14,17 +14,20 @@ export function measureLabel(name: string): string {
 
 const ID_LIKE = /(^id$|_id$|ID$|编号|url|URL|链接|时间|日期|date|time|_at$)/;
 
-/** Starter questions from the fields: a trend on the date field, a ranking on a category. */
+/**
+ * Starter questions from the fields: a daily trend when there is a date, a ranking and a share
+ * by real categories. Measures are left to the assistant, which reads how existing dashboards
+ * count them; the platform only names what the fields make possible.
+ */
 export function starterQuestions(datasets: DatasetFacts[]): string[] {
   const out = ['直接生成一版看板'];
   for (const d of datasets) {
-    const measure = d.measures.find(m => !/^记录数/.test(m)) ?? d.measures[0];
-    if (!measure) continue;
-    const label = measureLabel(measure);
+    if (!d.measures.length) continue;
     const prefix = datasets.length > 1 ? `${d.name}：` : '';
-    if (d.dateFields.length) out.push(`${prefix}每天的${label}走势`);
-    const category = d.dimensions.find(x => !d.dateFields.includes(x) && !ID_LIKE.test(x));
-    if (category) out.push(`${prefix}各${category}的${label}排行`);
+    if (d.dateFields.length) out.push(`${prefix}每天的整体走势`);
+    const categories = d.dimensions.filter(x => !d.dateFields.includes(x) && !ID_LIKE.test(x));
+    if (categories[0]) out.push(`${prefix}各${categories[0]}的对比排行`);
+    if (categories[1] && datasets.length === 1) out.push(`${categories[1]}的占比分布`);
   }
   if (datasets.length > 1) out.push('把各数据集的核心指标放在一起对比');
   return [...new Set(out)].slice(0, 5);

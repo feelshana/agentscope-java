@@ -134,6 +134,12 @@ class DataEaseSelfReportSaveTest {
                                               "xAxis":[{"name":"项目名称"}],"yAxis":[{"name":"累计访问次数","summary":"sum"}]}}}
                                             """)
                                     : stored;
+                    case "/chartData/getData" ->
+                            json.readTree(
+                                    """
+                                    {"data":{"fields":[{"id":"21","name":"累计访问次数","dataeaseName":"*"}],
+                                     "tableRow":[{"*":42.0}]}}
+                                    """);
                     case "/datasetTree/details/900" -> json.readTree("{\"id\":\"900\"}");
                     case "/datasetData/previewData" ->
                             json.readTree(
@@ -377,6 +383,54 @@ class DataEaseSelfReportSaveTest {
                                         .containsEntry("conversationId", "c1")
                                         .containsEntry("dashboardId", "555")
                                         .containsEntry("dashboardName", "项目访问"));
+    }
+
+    @Test
+    void thePageDrawsTheLayoutFirstThenEachChartAndRedrawsAfterASave() {
+        service.save(context, SPEC);
+        Map<String, Object> page = service.render("admin", "c1", null, null, false);
+        assertThat(page).containsEntry("name", "项目访问").containsEntry("undoable", 0);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> blocks = (List<Map<String, Object>>) page.get("blocks");
+        List<Map<?, ?>> charts =
+                blocks.stream()
+                        .filter(b -> "chart".equals(b.get("kind")))
+                        .<Map<?, ?>>map(b -> (Map<?, ?>) b.get("chart"))
+                        .toList();
+        assertThat(charts)
+                .isNotEmpty()
+                .allSatisfy(c -> assertThat(c.get("pending")).isEqualTo(true));
+        assertThat(client.paths()).doesNotContain("/chartData/getData");
+
+        String viewId = (String) charts.get(0).get("viewId");
+        Map<String, Object> one =
+                service.chartData("admin", "c1", viewId, "2026-12-01", "2026-12-07");
+        assertThat(one.get("rows")).isEqualTo(List.of(List.of(42L)));
+        assertThatThrownBy(() -> service.chartData("admin", "c1", "nope", null, null))
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining("没有这个图表");
+        assertThatThrownBy(
+                        () -> service.chartData("admin", "c1", viewId, "2026-12-08", "2026-12-01"))
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining("不能晚于");
+
+        long reads = client.paths().stream().filter("/dataVisualization/findById"::equals).count();
+        service.render("admin", "c1", null, null, false);
+        assertThat(client.paths().stream().filter("/dataVisualization/findById"::equals).count())
+                .as("the definition is reused while unchanged")
+                .isEqualTo(reads);
+
+        service.save(
+                context,
+                """
+                {"title":"项目访问2","charts":[
+                 {"type":"bar","title":"各项目","dimensions":["项目名称"],"measures":[{"field":"累计访问次数","agg":"sum"}]}]}
+                """);
+        assertThat(service.render("admin", "c1", null, null, false))
+                .as("a save drops the cached definition")
+                .containsEntry("name", "项目访问2");
+        assertThatThrownBy(() -> service.render("admin", "nobody-here", null, null, false))
+                .isInstanceOf(DatasetException.class);
     }
 
     @Test

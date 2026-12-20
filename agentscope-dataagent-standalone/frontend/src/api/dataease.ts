@@ -109,3 +109,33 @@ export async function undoDataEaseDashboard(conversationId: string): Promise<Dat
   }), '撤销失败');
 }
 
+
+export interface DeColumn { label: string; role: 'dimension' | 'measure' }
+export interface DeChartData {
+  viewId: string; type: string; title: string; colors?: string[];
+  columns?: DeColumn[]; rows?: (string | number | null)[][]; total?: number; error?: string; pending?: boolean;
+}
+export interface DeBlock {
+  id: string; kind: 'text' | 'query' | 'chart' | 'other'; x: number; y: number; w: number; h: number;
+  text?: string; fontSize?: number; bold?: boolean; align?: 'left' | 'center'; title?: string; chart?: DeChartData;
+}
+export interface DeRange { from: string; to: string; unit: 'date' | 'month'; label: string }
+export interface DeRender {
+  id: string; name: string; columns: number; background: string; range: DeRange | null;
+  blocks: DeBlock[]; editUrl: string | null; undoable: number;
+}
+
+/** The conversation's dashboard as its view page shows it; with layoutOnly each chart comes back pending. */
+export async function renderDataEaseDashboard(conversationId: string, range?: { from: string; to: string }, layoutOnly = false, signal?: AbortSignal): Promise<DeRender> {
+  const q = new URLSearchParams();
+  if (range) { q.set('from', range.from); q.set('to', range.to); }
+  if (layoutOnly) q.set('data', 'false');
+  const qs = q.toString() ? `?${q}` : '';
+  return read(await apiFetch(`/api/dataease/sessions/${encodeURIComponent(conversationId)}/render${qs}`, { headers: headers(), signal }), '无法读取仪表盘');
+}
+
+/** One chart's data, read with the dashboard's date filter (or the picked range). */
+export async function dataEaseChartData(conversationId: string, viewId: string, range?: { from: string; to: string } | null, signal?: AbortSignal): Promise<DeChartData> {
+  const q = range ? `?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}` : '';
+  return read(await apiFetch(`/api/dataease/sessions/${encodeURIComponent(conversationId)}/charts/${encodeURIComponent(viewId)}/data${q}`, { headers: headers(), signal }), '图表数据读取失败');
+}
