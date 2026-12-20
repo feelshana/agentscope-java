@@ -93,6 +93,7 @@ export default function DataEaseStudioPage() {
   const [busy, setBusy] = useState(false);
   const [phase, setPhase] = useState<Phase>('done');
   const [started, setStarted] = useState(0);
+  const [undoing, setUndoing] = useState(false);
   const [now, setNow] = useState(Date.now());
   const [error, setError] = useState('');
   const [page, setPage] = useState<DeRender | null>(null);
@@ -108,6 +109,7 @@ export default function DataEaseStudioPage() {
 
   const bound = session?.datasets?.length ? session.datasets : null;
   const hasDashboard = Boolean(session?.dashboardId);
+  const gone = renderError.includes('已在自助报表中删除');
   const asked = messages.filter(m => m.role === 'user').length;
   const step = !bound ? 0 : !hasDashboard ? (busy ? 2 : 1) : asked > 1 ? 3 : 2;
 
@@ -150,7 +152,10 @@ export default function DataEaseStudioPage() {
         setPage(cur => (cur ? { ...cur, blocks: cur.blocks.map(x => (x.chart?.viewId === meta.viewId ? { ...x, chart: data } : x)) } : cur));
       }));
     } catch (e) {
-      if (gen === drawGen.current) setRenderError(String((e as Error).message));
+      if (gen !== drawGen.current) return;
+      const msg = String((e as Error).message);
+      if (msg.includes('已在自助报表中删除')) setPage(null);
+      setRenderError(msg);
     } finally {
       if (gen === drawGen.current) setRendering(false);
     }
@@ -319,6 +324,8 @@ export default function DataEaseStudioPage() {
   const undo = async () => {
     if (busy || !page?.undoable) return;
     setBusy(true);
+    setUndoing(true);
+    setStarted(Date.now());
     setError('');
     try {
       setSession(await undoDataEaseDashboard(conversationId));
@@ -328,6 +335,7 @@ export default function DataEaseStudioPage() {
       setError(String((e as Error).message));
     } finally {
       setBusy(false);
+      setUndoing(false);
     }
   };
 
@@ -359,7 +367,7 @@ export default function DataEaseStudioPage() {
         <div className="des-logo"><Icon name="spark" size={14} /></div>
         <div className="des-top-name">
           <strong title={title}>{title}</strong>
-          <span>{hasDashboard ? '已保存并发布到自助报表' : 'AI 搭建仪表盘'}</span>
+          <span>{gone ? '已在自助报表中删除' : hasDashboard ? '已保存并发布到自助报表' : 'AI 搭建仪表盘'}</span>
         </div>
         <ol className="des-steps" aria-label="进度">
           {STEPS.map((s, i) => (
@@ -371,7 +379,7 @@ export default function DataEaseStudioPage() {
         <div className="des-top-actions">
           <button type="button" className="des-btn des-btn-ghost" onClick={() => { setDrawer(v => !v); loadHistory(); }} aria-expanded={drawer}><Icon name="history" />历史</button>
           {bound && <button type="button" className="des-btn des-btn-ghost" onClick={fresh} disabled={busy}><Icon name="plus" />新建</button>}
-          {hasDashboard && <>
+          {hasDashboard && !gone && <>
             <span className="des-divider" />
             <button type="button" className="des-btn des-btn-ghost" onClick={() => void undo()} disabled={busy || !page?.undoable}
               title={page?.undoable ? `可撤销 ${page.undoable} 步` : '本次打开后还没有可撤销的修改'}><Icon name="undo" />撤销</button>
@@ -557,8 +565,8 @@ export default function DataEaseStudioPage() {
             ) : page ? (
               <div className="des-board">
                 {(busy || rendering) && <div className="des-bar" />}
-                {busy && phase !== 'done' && (
-                  <div className="des-status-pill"><span className="des-dot" />{PHASES[Math.max(0, phaseAt)]?.label ?? '处理中'}… {elapsed}s</div>
+                {busy && (undoing || phase !== 'done') && (
+                  <div className="des-status-pill"><span className="des-dot" />{undoing ? '正在恢复上一版并重新发布' : PHASES[Math.max(0, phaseAt)]?.label ?? '处理中'}… {elapsed}s</div>
                 )}
                 {renderError && <div className="des-banner">{renderError} <button type="button" onClick={() => void draw(conversationId, viewRange)}>重试</button></div>}
                 <div className="des-board-scroll">
@@ -570,7 +578,7 @@ export default function DataEaseStudioPage() {
               </div>
             ) : hasDashboard ? (
               <div className="des-center">
-                {renderError ? <><span>{renderError}</span><button type="button" className="des-btn" onClick={() => void draw(conversationId, viewRange)}>重试</button></>
+                {renderError ? <><span>{renderError}</span>{!renderError.includes('已在自助报表中删除') && <button type="button" className="des-btn" onClick={() => void draw(conversationId, viewRange)}>重试</button>}</>
                   : <><div className="des-spinner" /><span>正在读取仪表盘…</span></>}
               </div>
             ) : (

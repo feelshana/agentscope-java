@@ -76,6 +76,7 @@ class DataEaseSelfReportSaveTest {
     private class FakeClient extends DataEaseClient {
         final List<Call> calls = new ArrayList<>();
         JsonNode stored;
+        boolean deleted;
 
         FakeClient(DataEaseProperties properties) {
             super(properties, json);
@@ -107,6 +108,7 @@ class DataEaseSelfReportSaveTest {
                                      "quotaList":[{"id":"21","name":"累计访问次数","groupType":"q","deType":2,"summary":"sum","sort":"none","extField":0}]}
                                     """);
                     case "/dataVisualization/saveCanvas" -> {
+                        deleted = false;
                         stored = node.deepCopy();
                         ((com.fasterxml.jackson.databind.node.ObjectNode) stored)
                                 .put("id", "555")
@@ -126,14 +128,18 @@ class DataEaseSelfReportSaveTest {
                                         "contentId")) if (node.has(f)) o.set(f, node.get(f));
                         yield json.nullNode();
                     }
-                    case "/dataVisualization/findById" ->
-                            "777".equals(node.path("id").asText())
-                                    ? json.readTree(
-                                            """
-                                            {"name":"使用情况","canvasViewInfo":{"v":{"tableId":"900","type":"area","title":"用户数",
-                                              "xAxis":[{"name":"项目名称"}],"yAxis":[{"name":"累计访问次数","summary":"sum"}]}}}
-                                            """)
-                                    : stored;
+                    case "/dataVisualization/findById" -> {
+                        if (deleted && !"777".equals(node.path("id").asText()))
+                            throw new DatasetException(
+                                    "DataEase /dataVisualization/findById 失败：资源不存在或已经被删除...", 502);
+                        yield "777".equals(node.path("id").asText())
+                                ? json.readTree(
+                                        """
+                                        {"name":"使用情况","canvasViewInfo":{"v":{"tableId":"900","type":"area","title":"用户数",
+                                          "xAxis":[{"name":"项目名称"}],"yAxis":[{"name":"累计访问次数","summary":"sum"}]}}}
+                                        """)
+                                : stored;
+                    }
                     case "/chartData/getData" ->
                             json.readTree(
                                     """
@@ -149,6 +155,8 @@ class DataEaseSelfReportSaveTest {
                                     """);
                     default -> json.nullNode();
                 };
+            } catch (DatasetException e) {
+                throw e;
             } catch (Exception e) {
                 throw new IllegalStateException(e);
             }
@@ -431,6 +439,36 @@ class DataEaseSelfReportSaveTest {
                 .containsEntry("name", "项目访问2");
         assertThatThrownBy(() -> service.render("admin", "nobody-here", null, null, false))
                 .isInstanceOf(DatasetException.class);
+    }
+
+    @Test
+    void aDashboardDeletedInSelfReportIsReportedPlainlyAndTheNextSaveCreatesANewOne() {
+        service.save(context, SPEC);
+        service.save(
+                context,
+                """
+                {"title":"项目访问","charts":[
+                 {"type":"bar","title":"各项目","dimensions":["项目名称"],"measures":[{"field":"累计访问次数","agg":"sum"}]}]}
+                """);
+        client.deleted = true;
+        assertThatThrownBy(() -> service.render("admin", "c1", null, null, false))
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining("已在自助报表中删除")
+                .extracting(e -> ((DatasetException) e).status())
+                .isEqualTo(410);
+        assertThatThrownBy(() -> service.undo("admin", "c1"))
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining("已在自助报表中删除");
+
+        long creates =
+                client.paths().stream().filter("/dataVisualization/saveCanvas"::equals).count();
+        service.save(context, SPEC);
+        assertThat(client.paths().stream().filter("/dataVisualization/saveCanvas"::equals).count())
+                .as("a new dashboard is created instead of updating the deleted one")
+                .isGreaterThan(creates);
+        assertThat(service.render("admin", "c1", null, null, false))
+                .containsEntry("name", "项目访问")
+                .containsEntry("undoable", 0);
     }
 
     @Test

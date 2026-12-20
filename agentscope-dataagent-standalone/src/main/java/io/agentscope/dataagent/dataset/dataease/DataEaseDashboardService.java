@@ -232,9 +232,33 @@ public class DataEaseDashboardService {
         Definition cached = definitions.get(key);
         java.time.Instant now = java.time.Instant.now();
         if (cached != null && cached.at().plus(DEFINITION_TTL).isAfter(now)) return cached.dv();
-        JsonNode dv = asUser(userId, () -> client.findDashboard(dashboardId));
+        JsonNode dv = asUser(userId, () -> findOrGone(dashboardId));
         definitions.put(key, new Definition(dv, now));
         return dv;
+    }
+
+    static final String GONE = "这个仪表盘已在自助报表中删除，在对话里再说一次需求即可重新生成";
+
+    /** Reads a dashboard; one deleted in self-report becomes a plain 410 instead of a 502. */
+    private JsonNode findOrGone(String id) {
+        try {
+            return client.findDashboard(id);
+        } catch (DatasetException e) {
+            String msg = String.valueOf(e.getMessage());
+            if (msg.contains("资源不存在") || msg.contains("已经被删除"))
+                throw new DatasetException(GONE, 410, e);
+            throw e;
+        }
+    }
+
+    /** Null when the dashboard was deleted in self-report, so the next save creates a new one. */
+    private JsonNode findIfPresent(String id) {
+        try {
+            return findOrGone(id);
+        } catch (DatasetException e) {
+            if (e.status() == 410) return null;
+            throw e;
+        }
     }
 
     /** Stores the session and drops any cached definition of its dashboard, which just changed. */
@@ -513,7 +537,12 @@ public class DataEaseDashboardService {
             out.put("dashboard", null);
             return out;
         }
-        JsonNode dv = client.findDashboard(session.dashboardId());
+        JsonNode dv = findIfPresent(session.dashboardId());
+        if (dv == null) {
+            out.put("dashboard", null);
+            out.put("note", "上一版仪表盘已被用户在自助报表中删除，保存时会新建一个");
+            return out;
+        }
         out.put("dashboard", dv.path("name").asText(session.dashboardName()));
         out.put("editUrl", session.editUrl());
         List<Map<String, Object>> charts = new ArrayList<>();
@@ -596,7 +625,12 @@ public class DataEaseDashboardService {
                                 ref.id(), ref.name(), client.chartFields(ref.id())));
             JsonNode fields = DataEaseCanvasBuilder.mergedFields(json, sources);
             String id = session.dashboardId();
-            JsonNode existing = id == null ? null : client.findDashboard(id);
+            JsonNode existing = id == null ? null : findIfPresent(id);
+            if (existing == null && id != null) {
+                // Deleted in self-report: start a new dashboard; old undo steps belong to it.
+                id = null;
+                history.remove(key);
+            }
             DataEaseCanvasBuilder.encodeCalcFields(existing);
             String requested =
                     spec.title() != null && !spec.title().isBlank()
@@ -695,7 +729,7 @@ public class DataEaseDashboardService {
                         Snapshot snap = stack == null ? null : stack.pollLast();
                         if (snap == null) throw new DatasetException("没有可撤销的修改", 400);
                         String id = session.dashboardId();
-                        JsonNode existing = client.findDashboard(id);
+                        JsonNode existing = findOrGone(id);
                         DataEaseCanvasBuilder.Canvas canvas =
                                 new DataEaseCanvasBuilder.Canvas(
                                         snap.canvasStyleData(),
