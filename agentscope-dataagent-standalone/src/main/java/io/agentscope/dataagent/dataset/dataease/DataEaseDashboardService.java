@@ -48,13 +48,19 @@ public class DataEaseDashboardService {
     /**
      * One conversation's binding: the chosen datasets (at most {@link #MAX_DATASETS}) and the
      * dashboard made from them. datasetId/datasetName are the first dataset, for older pages.
+     * orgId is the self-report project the conversation belongs to; directoryId/directoryName
+     * the project directory a new dashboard is filed into (null in standard mode and for older
+     * conversations).
      */
     public record Session(
             String conversationId,
             List<DatasetRef> datasets,
             String dashboardId,
             String dashboardName,
-            String editUrl) {
+            String editUrl,
+            String orgId,
+            String directoryId,
+            String directoryName) {
         public String datasetId() {
             return datasets.get(0).id();
         }
@@ -64,7 +70,8 @@ public class DataEaseDashboardService {
         }
 
         Session withDashboard(String id, String name, String url) {
-            return new Session(conversationId, datasets, id, name, url);
+            return new Session(
+                    conversationId, datasets, id, name, url, orgId, directoryId, directoryName);
         }
     }
 
@@ -206,8 +213,7 @@ public class DataEaseDashboardService {
     }
 
     private Session drawn(String userId, String conversationId) {
-        requireAllowed(userId);
-        Session session = sessions.get(userId, conversationId);
+        Session session = owned(userId, conversationId);
         if (session == null) throw new DatasetException("本对话还没有选择 DataEase 数据集", 404);
         if (session.dashboardId() == null) throw new DatasetException("这个对话还没有生成仪表盘", 404);
         return session;
@@ -373,7 +379,16 @@ public class DataEaseDashboardService {
      * change; afterwards datasets can only be added, since charts already read the bound ones.
      */
     public Session bind(String userId, String conversationId, List<String> datasetIds) {
-        requireAllowed(userId);
+        return bind(userId, conversationId, datasetIds, null);
+    }
+
+    /**
+     * directoryId: where the first save files the dashboard, one of {@link #directories}; kept
+     * from before when null, and fixed once the dashboard exists.
+     */
+    public Session bind(
+            String userId, String conversationId, List<String> datasetIds, String directoryId) {
+        SelfReportClient.User user = requireAllowed(userId);
         if (conversationId == null || conversationId.isBlank() || datasetIds == null)
             throw new DatasetException("缺少会话或数据集", 400);
         List<String> ids =
@@ -393,6 +408,23 @@ public class DataEaseDashboardService {
         }
         String key = key(userId, conversationId);
         Session previous = sessions.get(userId, conversationId);
+        if (previous != null) sameProject(user, previous);
+        String dirId = previous == null ? null : previous.directoryId();
+        String dirName = previous == null ? null : previous.directoryName();
+        boolean filed = previous != null && previous.dashboardId() != null;
+        if (user != null && directoryId != null && !directoryId.isBlank() && !filed) {
+            SelfReportClient.Directory dir =
+                    projectDirectories(userId, user).stream()
+                            .filter(d -> d.id().equals(directoryId))
+                            .findFirst()
+                            .orElseThrow(() -> new DatasetException("当前项目里没有这个目录，请重新选择", 400));
+            dirId = dir.id();
+            dirName = dir.path();
+        }
+        String org =
+                previous != null && previous.orgId() != null
+                        ? previous.orgId()
+                        : user == null ? null : user.orgId();
         if (previous != null && previous.dashboardId() != null) {
             for (DatasetRef old : previous.datasets())
                 if (!ids.contains(old.id()))
@@ -401,13 +433,24 @@ public class DataEaseDashboardService {
         }
         Session session =
                 previous == null
-                        ? new Session(conversationId, List.copyOf(chosen), null, null, null)
+                        ? new Session(
+                                conversationId,
+                                List.copyOf(chosen),
+                                null,
+                                null,
+                                null,
+                                org,
+                                dirId,
+                                dirName)
                         : new Session(
                                 conversationId,
                                 List.copyOf(chosen),
                                 previous.dashboardId(),
                                 previous.dashboardName(),
-                                previous.editUrl());
+                                previous.editUrl(),
+                                org,
+                                dirId,
+                                dirName);
         store(userId, session);
         return session;
     }
@@ -417,8 +460,7 @@ public class DataEaseDashboardService {
      * can pick one to change; plus how many earlier versions can be restored.
      */
     public Map<String, Object> charts(String userId, String conversationId) {
-        requireAllowed(userId);
-        Session session = sessions.get(userId, conversationId);
+        Session session = owned(userId, conversationId);
         if (session == null) throw new DatasetException("本对话还没有选择 DataEase 数据集", 404);
         return asUser(
                 userId,
@@ -444,16 +486,19 @@ public class DataEaseDashboardService {
 
     /** The user's dashboard conversations, newest first, for the history list. */
     public List<Map<String, Object>> conversations(String userId) {
-        requireAllowed(userId);
+        SelfReportClient.User user = requireAllowed(userId);
         List<Map<String, Object>> out = new ArrayList<>();
         for (DataEaseSessionStore.Entry e : sessions.list(userId, 100)) {
             Map<String, Object> row = new LinkedHashMap<>();
             Session s = e.session();
+            // Only the current project's: the others' datasets and dashboards are not reachable.
+            if (user != null && !user.orgId().equals(s.orgId())) continue;
             row.put("conversationId", s.conversationId());
             row.put("datasets", s.datasets());
             row.put("dashboardId", s.dashboardId());
             row.put("dashboardName", s.dashboardName());
             row.put("editUrl", s.editUrl());
+            row.put("directoryName", s.directoryName());
             row.put("updatedAt", e.updatedAt().toEpochMilli());
             out.add(row);
         }
@@ -461,8 +506,7 @@ public class DataEaseDashboardService {
     }
 
     public Session session(String userId, String conversationId) {
-        requireAllowed(userId);
-        return sessions.get(userId, conversationId);
+        return owned(userId, conversationId);
     }
 
     // ---- assistant tools ----
@@ -716,7 +760,7 @@ public class DataEaseDashboardService {
      * update and publish, or a DataEase update), so people see the earlier page again.
      */
     public Session undo(String userId, String conversationId) {
-        requireAllowed(userId);
+        owned(userId, conversationId);
         String key = key(userId, conversationId);
         return asUser(
                 userId,
@@ -781,8 +825,14 @@ public class DataEaseDashboardService {
         body.set("canvasViewInfo", canvas.canvasViewInfo());
         SelfReportIdentity identity = identities.get(userId);
         if (id == null) {
-            if (props.getDirectoryId() == null || props.getDirectoryId().isBlank())
-                throw new DatasetException("未配置自助报表目录（dataagent.dataease.directory-id）", 503);
+            // The directory picked for this conversation; the configured one only serves
+            // conversations started before directories were picked.
+            String directory =
+                    session.directoryId() != null && !session.directoryId().isBlank()
+                            ? session.directoryId()
+                            : props.getDirectoryId();
+            if (directory == null || directory.isBlank())
+                throw new DatasetException("还没有选择保存目录：请新建对话，在选择数据时选好保存到自助报表的哪个目录", 400);
             // The signed-in self-report user owns the new dashboard; configured operators are
             // only for setups without a self-report login.
             List<String> operators =
@@ -791,7 +841,7 @@ public class DataEaseDashboardService {
                             : props.getOperatorIds();
             if (operators.isEmpty())
                 throw new DatasetException("未配置自助报表权限用户（dataagent.dataease.operator-ids）", 503);
-            body.putArray("parentIds").add(props.getDirectoryId());
+            body.putArray("parentIds").add(directory);
             ArrayNode manage = body.putArray("manageOperators");
             ArrayNode view = body.putArray("viewOperators");
             operators.forEach(manage::add);
@@ -869,20 +919,77 @@ public class DataEaseDashboardService {
     private Session turn(RuntimeContext context) {
         DataEaseTurn turn = context == null ? null : context.get(DataEaseTurn.class);
         if (turn == null) throw new DatasetException("请从 DataEase 仪表盘页面发起对话", 403);
-        requireAllowed(context.getUserId());
-        Session session = sessions.get(context.getUserId(), turn.conversationId());
+        Session session = owned(context.getUserId(), turn.conversationId());
         if (session == null) throw new DatasetException("本对话还没有选择 DataEase 数据集", 400);
         return session;
     }
 
-    private void requireAllowed(String userId) {
+    /** Returns the self-report user in self-report mode, null in standard mode. */
+    private SelfReportClient.User requireAllowed(String userId) {
         client.requireEnabled();
         if (userId == null) throw new DatasetException("未登录", 401);
-        if (client.properties().selfReport()) {
-            selfReportUser(userId);
-            return;
-        }
+        if (client.properties().selfReport()) return selfReportUser(userId);
         if (!access.isAdmin(userId)) throw new DatasetException("DataEase 仪表盘演示仅对平台管理员开放", 403);
+        return null;
+    }
+
+    static final String OTHER_PROJECT = "这个仪表盘建在自助报表的另一个项目里，请先在自助报表切换到该项目，再刷新本页打开";
+
+    /**
+     * The conversation, when it belongs to the self-report project the user is in now. Datasets
+     * and dashboards live in one project, so another project's conversation cannot be used.
+     */
+    private Session owned(String userId, String conversationId) {
+        SelfReportClient.User user = requireAllowed(userId);
+        Session session = sessions.get(userId, conversationId);
+        if (session != null) sameProject(user, session);
+        return session;
+    }
+
+    private static void sameProject(SelfReportClient.User user, Session session) {
+        if (user != null && session.orgId() != null && !session.orgId().equals(user.orgId()))
+            throw new DatasetException(OTHER_PROJECT, 409);
+    }
+
+    /** The current project's dashboard directories, read at most every five minutes. */
+    private List<SelfReportClient.Directory> projectDirectories(
+            String userId, SelfReportClient.User user) {
+        return memo(
+                "dirs:" + userId + ":" + user.orgId(),
+                java.time.Duration.ofMinutes(5),
+                () -> selfReport.directories(identity(userId)));
+    }
+
+    /**
+     * Where new dashboards can be filed in the user's current project, and the one to preselect:
+     * the directory last chosen in this project, else the configured one when it is here.
+     */
+    public Map<String, Object> directories(String userId) {
+        SelfReportClient.User user = requireAllowed(userId);
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (user == null) {
+            out.put("required", false);
+            out.put("directories", List.of());
+            out.put("last", null);
+            return out;
+        }
+        List<SelfReportClient.Directory> dirs = projectDirectories(userId, user);
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        dirs.forEach(d -> ids.add(d.id()));
+        String last = null;
+        for (DataEaseSessionStore.Entry e : sessions.list(userId, 100)) {
+            Session s = e.session();
+            if (user.orgId().equals(s.orgId()) && ids.contains(s.directoryId())) {
+                last = s.directoryId();
+                break;
+            }
+        }
+        if (last == null && ids.contains(client.properties().getDirectoryId()))
+            last = client.properties().getDirectoryId();
+        out.put("required", true);
+        out.put("directories", dirs);
+        out.put("last", last);
+        return out;
     }
 
     /** The self-report user behind the platform user's latest self-report login. */

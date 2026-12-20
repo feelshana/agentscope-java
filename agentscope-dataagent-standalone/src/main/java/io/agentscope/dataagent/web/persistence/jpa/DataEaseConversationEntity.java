@@ -35,6 +35,17 @@ public class DataEaseConversationEntity {
     @Column(name = "edit_url", length = 512)
     private String editUrl;
 
+    /** Self-report project (orgId) the conversation was started in; null for older rows. */
+    @Column(name = "org_id", length = 64)
+    private String orgId;
+
+    /** Self-report directory a new dashboard is filed into, and its path for display. */
+    @Column(name = "directory_id", length = 64)
+    private String directoryId;
+
+    @Column(name = "directory_name", length = 512)
+    private String directoryName;
+
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt = Instant.now();
 
@@ -53,6 +64,24 @@ public class DataEaseConversationEntity {
         this.dashboardName = dashboardName;
         this.editUrl = editUrl;
         this.updatedAt = Instant.now();
+    }
+
+    public void place(String orgId, String directoryId, String directoryName) {
+        this.orgId = orgId;
+        this.directoryId = directoryId;
+        this.directoryName = directoryName;
+    }
+
+    public String getOrgId() {
+        return orgId;
+    }
+
+    public String getDirectoryId() {
+        return directoryId;
+    }
+
+    public String getDirectoryName() {
+        return directoryName;
     }
 
     public String getKey() {

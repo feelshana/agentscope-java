@@ -27,6 +27,7 @@ class DataEaseSelfReportSaveTest {
         final List<String> paths = new ArrayList<>();
         final List<String> sessions = new ArrayList<>();
         boolean manageDenied;
+        String org = "58";
 
         FakeSelfReport(DataEaseProperties properties) {
             super(properties, json);
@@ -54,7 +55,13 @@ class DataEaseSelfReportSaveTest {
             sessions.add(identity.biSession());
             try {
                 if (path.equals("/rest/auth/operator/get"))
-                    return json.readTree("{\"id\":\"44001\",\"name\":\"张三\",\"orgId\":\"58\"}");
+                    return json.readTree(
+                            "{\"id\":\"44001\",\"name\":\"张三\",\"orgId\":\"" + org + "\"}");
+                if (path.equals("/rest/directory/listDirectoryWithOutLeaf?objType=1"))
+                    return json.readTree(
+                            "[{\"id\":\"d-1\",\"name\":\"市场经营\",\"children\":"
+                                    + "[{\"id\":\"d-2\",\"name\":\"收入\",\"children\":[]}]},"
+                                    + "{\"id\":\"dir-1\",\"name\":\"默认目录\"}]");
                 if (path.equals("/rest/dataease/model/listForSelectToBi"))
                     return json.readTree(
                             "[{\"id\":\"900\",\"name\":\"租户_报表_相关信息\",\"editable\":true},"
@@ -299,7 +306,7 @@ class DataEaseSelfReportSaveTest {
         properties.setDirectoryId("");
         assertThatThrownBy(() -> service.save(context, SPEC))
                 .isInstanceOf(DatasetException.class)
-                .hasMessageContaining("directory-id");
+                .hasMessageContaining("保存目录");
         assertThat(client.paths()).doesNotContain("/dataVisualization/saveCanvas");
     }
 
@@ -592,5 +599,58 @@ class DataEaseSelfReportSaveTest {
                                         MULTI_SPEC.replace("\"项目名称\"", "\"应用名称\"")))
                 .isInstanceOf(DatasetException.class)
                 .hasMessageContaining("没有字段「应用名称」");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void directoriesAreTheCurrentProjectsAndTheLastChoiceIsPreselected() {
+        Map<String, Object> first = service.directories("admin");
+        List<SelfReportClient.Directory> dirs =
+                (List<SelfReportClient.Directory>) first.get("directories");
+        assertThat(dirs)
+                .extracting(SelfReportClient.Directory::path)
+                .containsExactly("市场经营", "市场经营 / 收入", "默认目录");
+        // Nothing chosen yet in this project: the configured directory, since it is here.
+        assertThat(first.get("last")).isEqualTo("dir-1");
+
+        service.bind("admin", "c2", List.of("900"), "d-2");
+        assertThat(service.directories("admin").get("last")).isEqualTo("d-2");
+        assertThat(service.session("admin", "c2").directoryName()).isEqualTo("市场经营 / 收入");
+        assertThatThrownBy(() -> service.bind("admin", "c3", List.of("900"), "elsewhere"))
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining("没有这个目录");
+    }
+
+    @Test
+    void aNewDashboardIsFiledInTheDirectoryChosenForTheConversation() {
+        service.bind("admin", "c1", List.of("900"), "d-2");
+        service.save(context, SPEC);
+        assertThat(client.last("/dataVisualization/saveCanvas").path("parentIds").toString())
+                .isEqualTo("[\"d-2\"]");
+        // Filed: picking another directory afterwards does not move it.
+        service.bind("admin", "c1", List.of("900"), "d-1");
+        assertThat(service.session("admin", "c1").directoryId()).isEqualTo("d-2");
+    }
+
+    @Test
+    void conversationsOfAnotherSelfReportProjectAreHiddenAndCannotBeUsed() {
+        service.save(context, SPEC);
+        assertThat(service.conversations("admin")).hasSize(1);
+
+        selfReport.org = "959";
+
+        assertThat(service.conversations("admin")).isEmpty();
+        for (Runnable use :
+                List.<Runnable>of(
+                        () -> service.session("admin", "c1"),
+                        () -> service.render("admin", "c1", null, null, false),
+                        () -> service.save(context, SPEC),
+                        () -> service.undo("admin", "c1"),
+                        () -> service.bind("admin", "c1", "900")))
+            assertThatThrownBy(use::run)
+                    .isInstanceOf(DatasetException.class)
+                    .hasMessageContaining("另一个项目")
+                    .satisfies(e -> assertThat(((DatasetException) e).status()).isEqualTo(409));
+        assertThat(service.directories("admin").get("last")).isEqualTo("dir-1");
     }
 }

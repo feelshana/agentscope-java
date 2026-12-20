@@ -48,6 +48,7 @@ public class JpaDataEaseSessionStore implements DataEaseSessionStore {
                     session.dashboardId(),
                     session.dashboardName(),
                     session.editUrl());
+            entity.place(session.orgId(), session.directoryId(), session.directoryName());
         } catch (IOException e) {
             throw new IllegalStateException("cannot store DataEase conversation", e);
         }
@@ -75,6 +76,9 @@ public class JpaDataEaseSessionStore implements DataEaseSessionStore {
                 refs,
                 e.getDashboardId(),
                 e.getDashboardName(),
-                e.getEditUrl());
+                e.getEditUrl(),
+                e.getOrgId(),
+                e.getDirectoryId(),
+                e.getDirectoryName());
     }
 }

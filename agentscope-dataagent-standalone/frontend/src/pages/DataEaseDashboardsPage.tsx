@@ -74,7 +74,7 @@ export default function DataEaseDashboardsPage() {
                 <div className="des-lib-body">
                   <b title={c.dashboardName ?? ''}>{c.dashboardName || '尚未生成仪表盘'}</b>
                   <span className="des-lib-meta">{c.datasets.map(d => d.name).join('、')}</span>
-                  <span className="des-lib-meta">{when(c.updatedAt)}</span>
+                  <span className="des-lib-meta">{c.directoryName ? `${c.directoryName} · ` : ''}{when(c.updatedAt)}</span>
                 </div>
                 <div className="des-lib-actions">
                   <a className="des-btn des-btn-sm" href={open(c.conversationId)} target="_blank" rel="noreferrer">继续搭建</a>

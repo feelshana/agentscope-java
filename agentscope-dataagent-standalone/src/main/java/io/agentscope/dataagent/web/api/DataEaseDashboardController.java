@@ -74,8 +74,11 @@ public class DataEaseDashboardController {
         return new SelfReportIdentity(session, token);
     }
 
-    /** datasetIds: one to three datasets; datasetId alone is the single-dataset form. */
-    public record Bind(String datasetId, List<String> datasetIds) {
+    /**
+     * datasetIds: one to three datasets; datasetId alone is the single-dataset form. directoryId:
+     * the self-report directory the first save files the dashboard into.
+     */
+    public record Bind(String datasetId, List<String> datasetIds, String directoryId) {
         List<String> ids() {
             if (datasetIds != null && !datasetIds.isEmpty()) return datasetIds;
             return datasetId == null ? null : List.of(datasetId);
@@ -112,6 +115,11 @@ public class DataEaseDashboardController {
         return run(auth, exchange, () -> dashboards.datasets((String) auth.getPrincipal()));
     }
 
+    @GetMapping("/directories")
+    public Mono<Map<String, Object>> directories(Authentication auth, ServerWebExchange exchange) {
+        return run(auth, exchange, () -> dashboards.directories((String) auth.getPrincipal()));
+    }
+
     @GetMapping("/datasets/{datasetId}/summary")
     public Mono<Map<String, Object>> summary(
             Authentication auth, ServerWebExchange exchange, @PathVariable String datasetId) {
@@ -132,7 +140,8 @@ public class DataEaseDashboardController {
                         dashboards.bind(
                                 (String) auth.getPrincipal(),
                                 conversationId,
-                                body == null ? null : body.ids()));
+                                body == null ? null : body.ids(),
+                                body == null ? null : body.directoryId()));
     }
 
     @GetMapping("/sessions/{conversationId}/charts")

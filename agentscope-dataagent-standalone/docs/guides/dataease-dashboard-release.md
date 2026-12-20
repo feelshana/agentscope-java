@@ -6,9 +6,9 @@
 
 ## 1. 数据库
 
-平台库新增一张表 `dataagent_dataease_conversation`，保存每次对话所选数据集与生成的仪表盘 ID、名称、编辑地址，不存 cookie、令牌或数据集数据。生产使用 `DATAAGENT_JPA_DDL_AUTO=validate`，缺表时应用启动失败（`missing table [dataagent_dataease_conversation]`）。
+平台库新增一张表 `dataagent_dataease_conversation`，保存每次对话所选数据集、所属自助报表项目与保存目录，以及生成的仪表盘 ID、名称、编辑地址，不存 cookie、令牌或数据集数据。生产使用 `DATAAGENT_JPA_DDL_AUTO=validate`，缺表时应用启动失败（`missing table [dataagent_dataease_conversation]`）。
 
-部署新版本前，在平台库执行 [20261220 迁移](../migrations/20261220-dataease-conversation-mysql.sql)。没有已有表要修改、没有数据要搬，可重复执行；末行预期为当前平台库、1、8，出现 STOP 说明连错库，先不要部署。2026-12-20 已在本地平台库结构副本上执行并以 `validate` 启动通过，同一副本删表后启动报上述缺表错误。
+部署新版本前，在平台库执行 [20261220 迁移](../migrations/20261220-dataease-conversation-mysql.sql)。没有已有表要修改、没有数据要搬，可重复执行；末行预期为当前平台库、1、11，出现 STOP 说明连错库，先不要部署。2026-12-20 已在本地平台库结构副本上执行并以 `validate` 启动通过，同一副本删表后启动报上述缺表错误。
 
 ## 2. 配置
 
@@ -22,12 +22,15 @@
 | `DATAAGENT_DATAEASE_PUBLIC_URL` | `https://dc.migu.cn/dataease` | 页面里的查看、编辑链接；`BASE_URL` 是内网地址时必须配置，否则浏览器打不开。 |
 | `DATAAGENT_DATAEASE_SDAR_URL` | `https://dc.migu.cn/sdar` | 自助报表后端，用于取当前用户、可选数据集与管理权限；须是应用服务器能访问的地址。 |
 | `DATAAGENT_DATAEASE_TEMPLATES` | `dataease/defaults-selfreport-20261219.json` | 从自助报表编辑器导出的图表模板，已打包在应用内。 |
-| `DATAAGENT_DATAEASE_DIRECTORY_ID` | 生产自助报表目录 ID | 新建仪表盘放入的目录；开发验证用的目录不一定适用于生产，上线前与自助报表管理员确认。 |
 | `DATAAGENT_DATAEASE_CHECK_VERSION` | `2.10.15` | 与自助报表所用 DataEase 版本一致。 |
 | `DATAAGENT_DATAEASE_BI_SESSION_COOKIE` | `easyBiSession`（默认） | 自助报表登录 cookie 名，名称未变时不用设置。 |
 | `DATAAGENT_DATAEASE_DEV_BI_SESSION`、`DATAAGENT_DATAEASE_DEV_DE_TOKEN` | 留空 | 仅本地开发使用；生产设置会让所有人以同一身份访问自助报表。 |
 
 `selfreport` 模式不使用 DataEase 服务账号与固定操作人，`DATAAGENT_DATAEASE_USERNAME`、`PASSWORD`、`FOLDER_ID`、`OPERATOR_IDS` 不用设置。
+
+`DATAAGENT_DATAEASE_DIRECTORY_ID` 也不用设置。自助报表的目录按项目划分，同一个“默认目录”在不同项目里 ID 不同，所在层级也不同，所以不能用一个固定目录：用户在“选择数据”一步从当前项目的目录中选择“保存到”哪里，同一项目下次默认选上次的目录。只有在这项改动之前开始、还没选过目录的对话，第一次保存才会用这个配置。
+
+对话记下开始时所在的项目。用户在自助报表切换项目后，列表和“继续最近的仪表盘”只显示当前项目的仪表盘；打开其他项目的对话会提示先切回该项目。
 
 ## 3. 同域要求
 
@@ -43,6 +46,7 @@
 ## 4. 上线后核对
 
 1. 从自助报表进入应用，打开侧栏“数据集建仪表盘”，列表只出现当前用户在自助报表有权使用的数据集。
-2. 选一个数据集新开创作页，生成一版仪表盘：右侧逐图出数，自助报表“仪表盘配置”目录中出现该仪表盘，管理人为当前用户。
+2. 选一个数据集和“保存到”的目录，生成一版仪表盘：右侧逐图出数，自助报表中所选目录下出现该仪表盘，管理人为当前用户。
 3. 管理员在“更多 → 用户对话历史”切到“数据集仪表盘”，能看到这条对话，标题为仪表盘名。
-4. 核对完成后，在自助报表中删除用于验证的仪表盘。
+4. 在自助报表切换到另一个项目后刷新页面：数据集和目录换成该项目的，之前项目的仪表盘不再列出。
+5. 核对完成后，在自助报表中删除用于验证的仪表盘。

@@ -71,6 +71,30 @@ public class SelfReportClient {
         return out;
     }
 
+    /** A dashboard directory of the current project; path joins the names from the top. */
+    public record Directory(String id, String name, String path) {}
+
+    /**
+     * Dashboard directories of the user's current self-report project, in tree order. Each
+     * project has its own tree, so a directory id from another project is never offered.
+     */
+    public List<Directory> directories(SelfReportIdentity identity) {
+        List<Directory> out = new ArrayList<>();
+        collect(get(identity, "/rest/directory/listDirectoryWithOutLeaf?objType=1"), "", out);
+        return out;
+    }
+
+    private static void collect(JsonNode nodes, String parent, List<Directory> out) {
+        for (JsonNode n : nodes) {
+            String id = n.path("id").asText("");
+            if (id.isBlank()) continue;
+            String name = n.path("name").asText("");
+            String path = parent.isEmpty() ? name : parent + " / " + name;
+            out.add(new Directory(id, name, path));
+            collect(n.path("children"), path, out);
+        }
+    }
+
     /** A self-report dashboard that reads the dataset; published ones come first. */
     public record DashboardRef(String id, String name, boolean published) {}
 

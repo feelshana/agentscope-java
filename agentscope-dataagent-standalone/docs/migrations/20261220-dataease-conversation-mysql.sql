@@ -2,7 +2,7 @@
 -- 平台库通常为 dataagent_platform；不在上传数据集库 data_agent 执行。整份脚本使用同一连接。
 -- 只在表不存在时创建，可重复执行；已有同名表不会重建或修改，请核对末尾的结构输出。
 -- 生产使用 DATAAGENT_JPA_DDL_AUTO=validate，缺这张表时应用启动校验会失败。
--- 表中只存对话所选数据集、生成的仪表盘 ID/名称/编辑地址，不存 cookie、令牌或数据集数据。
+-- 表中只存对话所选数据集、所属自助报表项目与保存目录、生成的仪表盘 ID/名称/编辑地址，不存 cookie、令牌或数据集数据。
 
 SELECT DATABASE() AS platform_database, VERSION() AS mysql_version;
 
@@ -20,6 +20,9 @@ SET @dataease_ddl = IF(@has_history = 1,
     dashboard_id     VARCHAR(64)   NULL,
     dashboard_name   VARCHAR(191)  NULL,
     edit_url         VARCHAR(512)  NULL,
+    org_id           VARCHAR(64)   NULL,
+    directory_id     VARCHAR(64)   NULL,
+    directory_name   VARCHAR(512)  NULL,
     updated_at       DATETIME(6)   NOT NULL,
     PRIMARY KEY (conv_key),
     KEY ix_dataease_conv_user (user_id, updated_at)
@@ -29,7 +32,7 @@ PREPARE dataease_stmt FROM @dataease_ddl;
 EXECUTE dataease_stmt;
 DEALLOCATE PREPARE dataease_stmt;
 
--- 核对字段定义。预期 8 行。
+-- 核对字段定义。预期 11 行。
 SELECT column_name, column_type, is_nullable
 FROM information_schema.columns
 WHERE table_schema = DATABASE() AND table_name = 'dataagent_dataease_conversation'
@@ -42,7 +45,7 @@ WHERE table_schema = DATABASE() AND table_name = 'dataagent_dataease_conversatio
 GROUP BY index_name, non_unique
 ORDER BY index_name;
 
--- 最后一行。预期为当前平台库、1、8。若不符合预期或出现 STOP，请先不要部署。
+-- 最后一行。预期为当前平台库、1、11。若不符合预期或出现 STOP，请先不要部署。
 SELECT DATABASE() AS platform_database, @has_history AS has_session_history,
        COUNT(*) AS dataease_columns
 FROM information_schema.columns

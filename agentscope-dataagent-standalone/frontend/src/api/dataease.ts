@@ -12,7 +12,15 @@ export interface DataEaseSession {
   dashboardId: string | null;
   dashboardName: string | null;
   editUrl: string | null;
+  /** Self-report project and the directory a new dashboard is filed into. */
+  orgId?: string | null;
+  directoryId?: string | null;
+  directoryName?: string | null;
 }
+
+/** A dashboard directory of the current self-report project; path joins names from the top. */
+export interface DataEaseDirectory { id: string; name: string; path: string }
+export interface DataEaseDirectories { required: boolean; directories: DataEaseDirectory[]; last: string | null }
 
 /**
  * DataEase token the self-report page keeps in localStorage `user.token` ({c,e,v} with v a JSON
@@ -72,9 +80,13 @@ export function dataEaseViewUrl(editorRoot: string, dashboardId: string): string
   return `${editorRoot}/#/preview?dvId=${encodeURIComponent(dashboardId)}&dvType=dashboard`;
 }
 
-export async function bindDataEaseSession(conversationId: string, datasetIds: string[]): Promise<DataEaseSession> {
+export async function dataEaseDirectories(signal?: AbortSignal): Promise<DataEaseDirectories> {
+  return read(await apiFetch('/api/dataease/directories', { headers: headers(), signal }), '无法读取自助报表目录');
+}
+
+export async function bindDataEaseSession(conversationId: string, datasetIds: string[], directoryId?: string): Promise<DataEaseSession> {
   return read(await apiFetch(`/api/dataease/sessions/${encodeURIComponent(conversationId)}`, {
-    method: 'POST', headers: headers(true), body: JSON.stringify({ datasetIds }),
+    method: 'POST', headers: headers(true), body: JSON.stringify({ datasetIds, directoryId: directoryId || undefined }),
   }), '无法绑定数据集');
 }
 
@@ -90,6 +102,7 @@ export interface DataEaseConversation {
   dashboardId: string | null;
   dashboardName: string | null;
   editUrl: string | null;
+  directoryName?: string | null;
   updatedAt: number;
 }
 

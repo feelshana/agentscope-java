@@ -127,6 +127,7 @@ dataagent:
     templates: ${DATAAGENT_DATAEASE_TEMPLATES:dataease/defaults-v2.10.15.json}
     # standard | selfreport (self-report editor: saveCanvas also files directory and permissions)
     save-mode: ${DATAAGENT_DATAEASE_SAVE_MODE:standard}
+    # Fallback only for conversations started before the page let people pick a directory per project
     directory-id: ${DATAAGENT_DATAEASE_DIRECTORY_ID:}
     operator-ids: ${DATAAGENT_DATAEASE_OPERATOR_IDS:}
     check-version: ${DATAAGENT_DATAEASE_CHECK_VERSION:2.10.15}

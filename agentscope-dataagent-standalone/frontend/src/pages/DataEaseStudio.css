@@ -141,6 +141,10 @@
 .des-chip button { border: 0; background: transparent; cursor: pointer; display: inline-flex; padding: 2px; border-radius: 50%; color: inherit; }
 .des-chip button:hover { background: rgba(22, 100, 255, .12); }
 .des-error-inline { color: var(--des-red); font-size: 13px; }
+.des-dir { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--des-muted); white-space: nowrap; }
+.des-dir select { width: 240px; height: 36px; padding: 0 8px; border: 1px solid var(--des-line, #e5e6eb); border-radius: 8px; background: #fff; color: var(--des-text, #1d2129); font-size: 13px; text-overflow: ellipsis; }
+.des-dir select:focus { outline: 2px solid var(--des-primary-soft); border-color: var(--des-primary); }
+.des-pick-banner { margin-top: 14px; text-align: left; }
 
 /* ---------- work stage ---------- */
 .des-work { flex: 1; display: flex; min-height: 0; }

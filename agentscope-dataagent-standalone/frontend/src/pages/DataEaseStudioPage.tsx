@@ -7,7 +7,7 @@ import { turns } from '../api/sessions';
 import {
   DATAEASE_AGENT_ID, DATAEASE_MAX_DATASETS, DataEaseConversation, DeChartData, dataEaseChartData, DataEaseDataset, DataEaseDatasetSummary,
   DataEaseSession, DataEaseStatus, DeRender, bindDataEaseSession, dataEaseConversations, dataEaseDatasetSummary,
-  dataEaseDatasets, dataEaseSession, dataEaseStatus, dataEaseViewUrl, renderDataEaseDashboard, undoDataEaseDashboard,
+  dataEaseDatasets, dataEaseDirectories, DataEaseDirectory, dataEaseSession, dataEaseStatus, dataEaseViewUrl, renderDataEaseDashboard, undoDataEaseDashboard,
 } from '../api/dataease';
 import { CHART_ONLY, INSTRUCTIONS, replay, scoped, starterQuestions, unscoped } from '../utils/dataeaseAssist';
 import './DataEaseStudio.css';
@@ -80,6 +80,10 @@ export default function DataEaseStudioPage() {
   const libraryHref = useHref('/dataease-dashboards');
   const [status, setStatus] = useState<DataEaseStatus | null>(null);
   const [datasets, setDatasets] = useState<DataEaseDataset[] | null>(null);
+  // Where the first save files the dashboard: a directory of the current self-report project.
+  const [dirs, setDirs] = useState<DataEaseDirectory[] | null>(null);
+  const [dirRequired, setDirRequired] = useState(false);
+  const [dir, setDir] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
   const [summaries, setSummaries] = useState<Summaries>({});
   const [query, setQuery] = useState('');
@@ -188,7 +192,15 @@ export default function DataEaseStudioPage() {
         setMessages(restore(stored));
       }
     } catch (e) {
-      setError(String((e as Error).message));
+      const message = String((e as Error).message);
+      setError(message);
+      if (message.includes('另一个项目')) {
+        // Another project's conversation: start a new one here instead of half-opening it.
+        drawGen.current++;
+        setPage(null); setRenderError(''); setRendering(false);
+        setConversationId(crypto.randomUUID());
+        setParams({}, { replace: true });
+      }
     } finally {
       setOpening(false);
     }
@@ -203,6 +215,9 @@ export default function DataEaseStudioPage() {
       if (!s.enabled || !s.allowed) { setOpening(false); return; }
       loadHistory();
       dataEaseDatasets(controller.signal).then(setDatasets).catch(e => { if (!controller.signal.aborted) setError(String((e as Error).message)); });
+      dataEaseDirectories(controller.signal).then(d => {
+        setDirRequired(d.required); setDirs(d.directories); setDir(d.last ?? '');
+      }).catch(e => { if (!controller.signal.aborted) setError(String((e as Error).message)); });
     }).catch(e => { if (!controller.signal.aborted) { setError(String((e as Error).message)); setOpening(false); } });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -249,11 +264,11 @@ export default function DataEaseStudioPage() {
   };
 
   const begin = async () => {
-    if (!chosen.length || busy) return;
+    if (!chosen.length || busy || (dirRequired && !dir)) return;
     setError('');
     setBusy(true);
     try {
-      const s = await bindDataEaseSession(conversationId, chosen);
+      const s = await bindDataEaseSession(conversationId, chosen, dir);
       setSession(s);
       setParams({ c: conversationId }, { replace: true });
       const known = chosen.map(id => summaries[id]).filter((x): x is DataEaseDatasetSummary => typeof x === 'object');
@@ -415,6 +430,7 @@ export default function DataEaseStudioPage() {
               <Icon name="search" />
               <input value={query} onChange={e => setQuery(e.target.value)} placeholder={`在 ${datasets?.length ?? 0} 个数据集中搜索名称或目录`} aria-label="搜索数据集" autoFocus />
             </label>
+            {error && !chosen.length && <div className="des-banner des-pick-banner" role="alert">{error}</div>}
           </div>
           {history.length > 0 && !query && (
             <section className="des-recent">
@@ -466,8 +482,17 @@ export default function DataEaseStudioPage() {
               })}
               <span className="des-muted">已选 {chosen.length}/{DATAEASE_MAX_DATASETS} · 只读取字段定义和预览前 100 行，不做全量统计</span>
             </div>
+            {dirRequired && (
+              <label className="des-dir" title={dirs?.find(d => d.id === dir)?.path ?? ''}>
+                <span>保存到</span>
+                <select value={dir} onChange={e => setDir(e.target.value)} aria-label="保存到自助报表的目录">
+                  <option value="">{dirs === null ? '读取目录中…' : '选择自助报表目录'}</option>
+                  {dirs?.map(d => <option key={d.id} value={d.id}>{d.path}</option>)}
+                </select>
+              </label>
+            )}
             {error && <span className="des-error-inline">{error}</span>}
-            <button type="button" className="des-btn des-btn-primary des-btn-lg" disabled={!chosen.length || busy} onClick={() => void begin()}>{busy ? '正在读取…' : '下一步：理解数据'}</button>
+            <button type="button" className="des-btn des-btn-primary des-btn-lg" disabled={!chosen.length || busy || (dirRequired && !dir)} onClick={() => void begin()}>{busy ? '正在读取…' : '下一步：理解数据'}</button>
           </div>
         </main>
       ) : (
