@@ -73,7 +73,7 @@ export default function SessionsSidebar({ refreshKey, collapsed = false, onNewCh
   const navigate = useNavigate();
   const location = useLocation();
   const navigationItems = NAV_ITEMS;
-  const moreActive = ['/more', '/workspace', '/admin/models', '/admin/public-knowledge-bases', '/admin/conversation-history', '/admin/administrators'].includes(location.pathname)
+  const moreActive = ['/more', '/more/deployment', '/workspace', '/admin/models', '/admin/public-knowledge-bases', '/admin/conversation-history', '/admin/administrators'].includes(location.pathname)
     || location.pathname.startsWith('/admin/bi-sync');
   const isNavigationActive = (path: string) => location.pathname.startsWith(path)
     || (path === '/configure/datasets' && location.pathname === '/configure/datasources');

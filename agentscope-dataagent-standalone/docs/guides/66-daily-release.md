@@ -25,7 +25,7 @@ bash "$HOME/dataagent-source/agentscope-java/agentscope-dataagent-standalone/doc
 5. 沿用现有两库只读、离线向量、兄弟沙箱预检和启动健康检查；新镜像启动失败时，由原控制器尝试恢复原镜像。
 6. 核对运行镜像、健康接口和状态，输出发布摘要及记录目录。
 
-升级时应用会短暂重启。数据库、runtime配置、模型服务与加密主密钥、知识库、会话、文件、每日02:00 BI任务和旧镜像都继续保留。脚本不运行首次prepare/activate、平台初始化、人员导入或cron安装，不清理资源。
+升级时应用会短暂重启。数据库、runtime配置、模型服务与加密主密钥、知识库、会话、文件、每日02:00 BI任务和上一健康镜像都继续保留。脚本不运行首次prepare/activate、平台初始化、人员导入或cron安装，新版只回收已登记的过期构建文件、日志和旧应用标签。保留规则和独立网页入口见[66 版本发布](66-web-release.md)。
 
 ## 输出与失败处理
 
@@ -34,6 +34,7 @@ bash "$HOME/dataagent-source/agentscope-java/agentscope-dataagent-standalone/doc
 | 文件 | 用途 |
 | --- | --- |
 | `deploy.log` | 脱敏阶段日志及控制器输出 |
+| `startup-failed.log` | 候选容器启动失败时，在恢复旧版前按批次采集的最后 150 行原文。仅采集成功时生成，随本批次清理。 |
 | `status.env` | RUNNING、SUCCESS、SKIPPED或FAILED及阶段、提交、镜像 |
 | `context.env` | 源码目录、目标提交、原镜像，用于同一次执行的版本交接 |
 | `build-result.env` | 本次成功构建的镜像、ID及原始构建记录路径 |

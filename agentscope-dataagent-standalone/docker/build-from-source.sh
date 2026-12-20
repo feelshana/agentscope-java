@@ -4,14 +4,21 @@ set -Eeuo pipefail
 fail() { echo "构建失败：$*" >&2; exit 1; }
 [[ $# -le 1 ]] || fail '用法：bash docker/build-from-source.sh [完整提交号或HEAD]'
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-repo="$(cd -- "$script_dir/../.." && pwd -P)"
+if [[ -n "${DATAAGENT_WEB_ID:-}" ]]; then
+    repo="${DATAAGENT_WEB_REPO:?}"
+    [[ "$script_dir" == "${DATAAGENT_RELEASE_CONTROL:?}/docker" ]] || fail '控制脚本路径不符'
+else
+    repo="$(cd -- "$script_dir/../.." && pwd -P)"
+fi
 cd -- "$repo"
 [[ -d agentscope-core && -f agentscope-dataagent-standalone/pom.xml ]] || fail '需要完整agentscope-java仓库'
 [[ "$(git rev-parse --show-toplevel)" == "$repo" ]] || fail '源码目录不是仓库根'
 git diff --quiet && git diff --cached --quiet || fail '有未提交修改，先明确要发布的源码'
-for file in build-from-source.sh build-in-container.sh build-maven-settings.xml application.Dockerfile application-entrypoint.sh; do
-    git ls-files --error-unmatch "agentscope-dataagent-standalone/docker/$file" >/dev/null 2>&1 || fail "文件尚未提交：$file"
-done
+if [[ -z "${DATAAGENT_WEB_ID:-}" ]]; then
+    for file in build-from-source.sh build-in-container.sh build-maven-settings.xml application.Dockerfile application-entrypoint.sh; do
+        git ls-files --error-unmatch "agentscope-dataagent-standalone/docker/$file" >/dev/null 2>&1 || fail "文件尚未提交：$file"
+    done
+fi
 requested="${1:-HEAD}"
 [[ "$requested" == HEAD || "$requested" =~ ^[a-fA-F0-9]{40}$ ]] || fail '只接受HEAD或完整提交号'
 revision="$(git rev-parse --verify "$requested^{commit}")"
@@ -36,11 +43,31 @@ mkdir -p -- "$root/jobs" "$root/cache"
 root="$(cd -- "$root" && pwd -P)"
 exec 9>"$root/build.lock"
 flock -n 9 || fail '已有本项目构建进行中'
+umask 077
+if [[ -f "$script_dir/release-retention.sh" ]]; then
+    source "$script_dir/release-retention.sh"
+    trim_batches "$root/jobs" build || echo '旧构建清理跳过'
+fi
 job="$(mktemp -d "$root/jobs/${revision:0:12}.XXXXXX")"
+printf '%s\n' "$job" > "$job/.managed-v1"
+complete_build() {
+    local rc=$?
+    if declare -F cleanup >/dev/null; then cleanup || return 0; fi
+    if ((rc == 0)); then
+        echo SUCCESS > "$job/.finished" || return 0
+        if declare -F release_intermediates >/dev/null; then
+            release_intermediates "$job" || echo '构建中间文件未完全清理'
+        fi
+    else
+        echo FAILED > "$job/.finished" || true
+    fi
+}
+trap complete_build EXIT
 mkdir -p -- "$job/source" "$job/image" "$job/control"
 git archive --format=tar "$revision" > "$job/source.tar"
 tar -xf "$job/source.tar" -C "$job/source"
 control_source="$job/source/agentscope-dataagent-standalone/docker"
+if [[ -n "${DATAAGENT_WEB_ID:-}" ]]; then control_source="$script_dir"; fi
 cp -- "$control_source/build-in-container.sh" "$job/control/build-in-container.sh"
 settings="${DATAAGENT_MAVEN_SETTINGS:-$control_source/build-maven-settings.xml}"
 [[ -r "$settings" ]] || fail 'Maven设置文件不可读'
@@ -64,10 +91,9 @@ done
 cleanup() {
     # A cancelled Docker CLI can leave the builder running. Only stop our labelled builder.
     if [[ "$(d container inspect --format '{{index .Config.Labels "dataagent.build"}}' "$name" 2>/dev/null || true)" == "$root" ]]; then
-        d stop --timeout 30 "$name" >/dev/null || true
+        d stop --timeout 30 "$name" >/dev/null || return 1
     fi
 }
-trap cleanup EXIT
 timeout --foreground "${DATAAGENT_BUILD_TIMEOUT:-3600}s" "${docker_cmd[@]}" "${args[@]}" \
     --entrypoint /bin/bash "$builder" /control/build-in-container.sh 2>&1 | tee "$job/build.log"
 cp -- "$control_source/application-entrypoint.sh" "$job/image/application-entrypoint.sh"

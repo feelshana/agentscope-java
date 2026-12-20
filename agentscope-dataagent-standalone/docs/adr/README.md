@@ -8,6 +8,12 @@ ADR 记录"为什么这样做"。规则：
 
 ## 当前有效主线（按主题）
 
+[ADR0179 独立发布容器](0179-release-container.md) · 正式发布接入及分支策略。
+
+[ADR0178 发布程序与日志](0178-java-release-worker.md) · 独立 Java 程序和原文日志，替代 ADR0177 的语言选择。
+
+[ADR0177 正式环境版本发布](0177-version-release.md) · 网页发布与 SSH 互斥，自动回收受管产物。
+
 [ADR0171](0171-layered-query-context-for-caliber-kb.md) 口径问数知识库的问数上下文：系统提示只放规则与表目录（同一发布版本逐字节不变），表说明用 open_table、名称用 find_names 按需读取，日期等易变内容放在每次调用末尾，召回由平台做；不再注入 wren://mdl 与 get_instructions。
 
 [ADR0170](0170-trust-model-choice-of-listed-name.md) 用户的词与清单名称字面不同时，按模型选的名称取数，回答写明对应关系；模型给多个候选、词属于另一张表时仍先问用户。

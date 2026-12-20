@@ -5,6 +5,7 @@ import Icon from '../components/Icon';
 import type { IconName } from '../components/Icon';
 import { isAdmin } from '../api/auth';
 import { setHelpOpen } from '../api/onboarding';
+import { useReleaseAccess } from '../api/deployment';
 import './MorePage.css';
 
 const ADMIN_LINKS: { to: string; label: string; description: string; icon: IconName }[] = [
@@ -17,6 +18,7 @@ const ADMIN_LINKS: { to: string; label: string; description: string; icon: IconN
 
 export default function MorePage() {
   const admin = isAdmin();
+  const release = useReleaseAccess();
   return <div className="kw-page workspace-overview more-page">
     <KnowledgeBreadcrumb items={[{ label: '对话', to: '/chat' }, { label: '更多' }]} />
     <div className="kw-scroll"><div className="kw-content">
@@ -43,6 +45,13 @@ export default function MorePage() {
           ))}
         </div>
       </section>}
+      {release && <div className="more-entries">
+        <Link className="overview-surface more-entry" to="/more/deployment">
+          <span className="overview-icon more-entry-icon"><Icon name="upload" /></span>
+          <span className="more-entry-copy"><strong>版本发布</strong><small>查看正式环境变更、发布记录和运行日志。</small></span>
+          <Icon name="chevron" size="sm" className="more-entry-arrow" />
+        </Link>
+      </div>}
       <p className="more-note"><Icon name="info" size="sm" /><span>个人对话和分析文件仍在对应会话中查看。</span></p>
     </div></div>
   </div>;

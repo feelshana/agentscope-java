@@ -204,10 +204,22 @@ class DebugLoggingMiddlewareTest {
                     .write("session-m", List.of(textMsg("m1", MsgRole.USER, "有哪些表")));
 
             assertThat(appender.list.stream().map(ILoggingEvent::getFormattedMessage).toList())
-                    .containsExactly("role: USER\ntype: text\ntext:\n有哪些表\n");
+                    .containsExactly("session: session-m\nrole: USER\ntype: text\ntext:\n有哪些表\n");
         } finally {
             modeling.detachAppender(appender);
         }
+    }
+
+    @Test
+    void includesSessionHeaderOnlyWhenSessionIdIsPresent() {
+        Msg msg = textMsg("u2", MsgRole.USER, "查日活");
+
+        assertThat(DebugLoggingMiddleware.render("main-sess-1", msg))
+                .isEqualTo("session: main-sess-1\nrole: USER\ntype: text\ntext:\n查日活\n");
+        assertThat(DebugLoggingMiddleware.render("   ", msg))
+                .isEqualTo("role: USER\ntype: text\ntext:\n查日活\n");
+        assertThat(DebugLoggingMiddleware.render(null, msg))
+                .isEqualTo("role: USER\ntype: text\ntext:\n查日活\n");
     }
 
     private static Msg textMsg(String id, MsgRole role, String text) {

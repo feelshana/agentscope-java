@@ -134,7 +134,8 @@ public class DebugLoggingMiddleware implements MiddlewareBase {
                             if (reply != null
                                     && Objects.equals(reply.sessionId(), sessionId)
                                     && !reply.text().isEmpty()) {
-                                log.info(record(MsgRole.ASSISTANT, "text", reply.text()));
+                                log.info(
+                                        record(sessionId, MsgRole.ASSISTANT, "text", reply.text()));
                             }
                         });
     }
@@ -197,7 +198,7 @@ public class DebugLoggingMiddleware implements MiddlewareBase {
                         continue;
                     }
                 }
-                records.add(renderSafely(msg));
+                records.add(renderSafely(sessionId, msg));
             }
         }
         return records;
@@ -218,19 +219,25 @@ public class DebugLoggingMiddleware implements MiddlewareBase {
         return ids;
     }
 
-    private static String renderSafely(Msg msg) {
+    private static String renderSafely(String sessionId, Msg msg) {
         try {
-            return render(msg);
+            return render(sessionId, msg);
         } catch (Exception e) {
-            return record(msg.getRole(), "text", "[render error: " + e.getMessage() + "]");
+            return record(
+                    sessionId, msg.getRole(), "text", "[render error: " + e.getMessage() + "]");
         }
     }
 
     /** Renders one message as a sequence of {@code role / type / text} records. */
     static String render(Msg msg) {
+        return render(null, msg);
+    }
+
+    /** Renders one message with an optional {@code session} header line per block. */
+    static String render(String sessionId, Msg msg) {
         List<ContentBlock> blocks = msg.getContent();
         if (blocks == null || blocks.isEmpty()) {
-            return record(msg.getRole(), "text", "");
+            return record(sessionId, msg.getRole(), "text", "");
         }
         StringBuilder sb = new StringBuilder();
         for (ContentBlock block : blocks) {
@@ -240,13 +247,16 @@ public class DebugLoggingMiddleware implements MiddlewareBase {
             if (sb.length() > 0) {
                 sb.append('\n');
             }
-            sb.append(record(msg.getRole(), typeOf(block), textOf(block)));
+            sb.append(record(sessionId, msg.getRole(), typeOf(block), textOf(block)));
         }
         return sb.toString();
     }
 
-    private static String record(MsgRole role, String type, String text) {
-        return "role: "
+    private static String record(String sessionId, MsgRole role, String type, String text) {
+        String prefix =
+                (sessionId == null || sessionId.isBlank()) ? "" : "session: " + sessionId + "\n";
+        return prefix
+                + "role: "
                 + (role == null ? "UNKNOWN" : role.name())
                 + "\ntype: "
                 + type

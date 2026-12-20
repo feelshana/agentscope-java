@@ -161,12 +161,37 @@ set_image() {
     sed "s|^APP_IMAGE=.*|APP_IMAGE=$1|" "$base/compose.env" > "$base/compose.env.next"
     mv -- "$base/compose.env.next" "$base/compose.env"
 }
-printf '%s\n' "$current" > "$base/previous-image.txt"
+capture_failed_start() {
+    local batch="${DATAAGENT_RELEASE_BATCH:-}" dir id tmp
+    if [[ -z "$batch" ]]; then
+        # Standalone upgrades have no release record.
+        c logs --tail 150 app > "$base/logs/failed-deploy-$(date -u +%Y%m%d%H%M%S).log" 2>&1
+        return
+    fi
+    [[ "$batch" =~ ^(web-[a-f0-9]{32}|[0-9]{8}T[0-9]{6}\.[A-Za-z0-9]{6})$ ]] || return 1
+    dir="$base/logs/releases/$batch"
+    [[ "$(readlink -f -- "$dir")" == "$dir" && -f "$dir/.managed-v1" &&
+       ! -L "$dir/.managed-v1" && "$(cat "$dir/.managed-v1")" == "$dir" ]] || return 1
+    # Compose may have failed before replacing the old container. Never save its logs.
+    id="$(timeout 3 "${docker_cmd[@]}" ps -aq --filter "label=com.docker.compose.project=$project" \
+        --filter label=com.docker.compose.service=app --filter "ancestor=$candidate")" || return 1
+    [[ "$id" =~ ^[a-f0-9]{12,64}$ ]] || return 1
+    [[ "$(timeout 3 "${docker_cmd[@]}" inspect --format '{{.Image}}' "$id")" == "$candidate" ]] || return 1
+    tmp="$(mktemp "$dir/.startup.XXXXXX")" || return 1
+    if timeout 5 "${docker_cmd[@]}" logs --tail 150 "$id" > "$tmp" 2>&1 && [[ -s "$tmp" ]]; then
+        mv -T -- "$tmp" "$dir/startup-failed.log"
+    else
+        rm -f -- "$tmp"
+        return 1
+    fi
+}
 set_image "$candidate"
 if c up -d --no-deps --pull never --wait --wait-timeout 240 app && ready; then
+    printf '%s\n' "$current" > "$base/previous-image.next"
+    mv -T -- "$base/previous-image.next" "$base/previous-image.txt"
     echo '应用镜像更新通过；数据库/配置/文件没有回退'; exit 0
 fi
-c logs --tail 150 app > "$base/logs/failed-deploy-$(date -u +%Y%m%d%H%M%S).log" 2>&1 || true
+capture_failed_start || echo '未取得本次候选容器的启动日志，继续恢复原镜像' >&2
 set_image "$current"
 if c up -d --no-deps --pull never --wait --wait-timeout 240 app && ready; then
     fail '候选镜像启动失败，已恢复原镜像；请查看logs中的部署记录'

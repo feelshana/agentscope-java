@@ -144,7 +144,8 @@ public class SecurityConfig {
             String token = null;
             if (header != null && header.startsWith("Bearer ")) {
                 token = header.substring(7);
-            } else if (!exchange.getRequest().getPath().value().startsWith("/api/artifacts/")) {
+            } else if (!path.startsWith("/api/artifacts/")
+                    && !path.startsWith("/api/admin/deployment/")) {
                 // Legacy endpoints only; durable attachments require Authorization.
                 // Fallback: read token from query parameter (for <img src> etc.)
                 String qp = exchange.getRequest().getQueryParams().getFirst("token");

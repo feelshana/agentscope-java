@@ -482,3 +482,7 @@ Spring Boot 4 uses `spring.web.error.include-message=always` to retain actionabl
 Boot 4的JSON缓冲使用`spring.http.codecs.max-in-memory-size=50MB`，替代旧`spring.codec`名称；导入请求仍受5000条和字段长度校验。
 
 See the [test and CI guide](docs/guides/dataagent-ci.md#日常检查与完整检查) for focused daily checks and full pre-merge verification. Application startup and deployment commands remain unchanged.
+
+## 可选的正式环境版本发布
+
+[首次开通、空间检查与停用](docs/guides/66-web-release.md) · [设计及保留策略](docs/design/20261220-version-release-tech-spec.md)。默认关闭，原 SSH 日常发布仍可独立执行。

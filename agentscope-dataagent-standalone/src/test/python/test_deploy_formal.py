@@ -64,6 +64,9 @@ if a[0]=='run':
  action=a[indexes[0]+1];event(action)
  if action=='status':print('healthy');sys.exit(0)
  assert action=='upgrade'
+ batch=next(x.split('=',1)[1] for x in a if x.startswith('DATAAGENT_RELEASE_BATCH='))
+ release=r/'formal/logs/releases'/batch
+ assert (release/'.managed-v1').read_text().strip()==str(release)
  assert a[indexes[0]+2]=='dataagent/app:fixture-release'
  assert '--read-only' in a and '--group-add' in a and 'DATAAGENT_DOCKER_SUDO=false' in a
  if mode in ('preflight','recovered'):
@@ -102,7 +105,7 @@ class DeploymentTest(unittest.TestCase):
         self.module = self.repo / "agentscope-dataagent-standalone"
         self.scripts = self.module / "docker"
         self.scripts.mkdir(parents=True)
-        for name in ("deploy-formal.sh", "update-source.sh"):
+        for name in ("deploy-formal.sh", "update-source.sh", "release-retention.sh"):
             shutil.copyfile(SCRIPTS / name, self.scripts / name)
         executable(self.scripts / "build-from-source.sh", BUILD)
         (self.scripts / "formal-app.py").write_text("# Controller invocation is mocked, not reimplemented.\n")
@@ -295,6 +298,43 @@ exec /usr/bin/git "$@"
                 self.assertNotIn("upgrade", (self.root / "events").read_text())
                 self.assertEqual(json.loads((self.root / "state.json").read_text())["image"], OLD)
 
+    def test_failed_candidate_logs_belong_to_batch_and_never_block_recovery(self):
+        executable(self.bin / "docker", DOCKER.replace("if a[0]=='ps':", """
+if a[0]=='compose':
+ if 'ps' in a:print('c'*12)
+ if 'up' in a and new in cfg.read_text():sys.exit(1)
+ sys.exit(0)
+if a[:2]==['network','inspect']:print(r/'formal');sys.exit(0)
+if a[0]=='logs':
+ assert a[1:]==['--tail','150','c'*12]
+ print('candidate failure',flush=True)
+ print('    at example.Main',file=sys.stderr)
+ sys.exit(1 if mode=='unreadable' else 0)
+if a[0]=='inspect' and a[2]=='{{.Image}}':
+ print(old if mode=='old' else new);sys.exit(0)
+if a[0]=='ps':"""))
+        with (self.base / "compose.env").open("a") as f:
+            f.write(f"DB_NETWORK=fixture\nDB_DIR={self.base}\n")
+        for mode, batch in [("candidate", "web-" + "1"*32), ("candidate", "20260101T120000.Abc123"),
+                            ("old", "web-" + "2"*32), ("unreadable", "web-" + "3"*32)]:
+            with self.subTest(mode=mode, batch=batch):
+                run = self.base / "logs/releases" / batch
+                run.mkdir(parents=True)
+                (run / ".managed-v1").write_text(str(run) + "\n")
+                env = dict(self.env, DATAAGENT_REHEARSAL_APP_DIR=str(self.base),
+                           DATAAGENT_REHEARSAL_APP_PROJECT="dataagent66-formal-app",
+                           DATAAGENT_RELEASE_BATCH=batch, DATAAGENT_DOCKER_SUDO="false", FAILURE=mode)
+                result = subprocess.run(["bash", str(SCRIPTS / "rehearsal-app.sh"), "upgrade", NEW],
+                                        env=env, capture_output=True, text=True, timeout=20)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("已恢复原镜像", result.stderr)
+                self.assertIn("APP_IMAGE=" + OLD, (self.base / "compose.env").read_text())
+                log = run / "startup-failed.log"
+                if mode == "candidate":
+                    self.assertEqual(log.read_text(), "candidate failure\n    at example.Main\n")
+                else:
+                    self.assertFalse(log.exists())
+
     def test_controller_failures_report_old_health_or_failed_recovery(self):
         self.publish()
         for failure in ("preflight", "recovered", "recovery-failed"):
@@ -352,6 +392,10 @@ exec /usr/bin/git "$@"
         self.assertEqual(fields["source"], git(self.repo, "rev-parse", "HEAD"))
         self.assertEqual(fields["imageId"], NEW)
         self.assertTrue(Path(fields["record"]).is_file())
+        job = Path(fields["record"]).parent
+        for item in ("source", "source.tar", "control", "image"):
+            self.assertFalse((job / item).exists())
+        self.assertTrue((job / "build.log").exists())
         previous = result_file.read_bytes()
         self.assertNotEqual(self.run_real_builder(result_file).returncode, 0)
         self.assertEqual(result_file.read_bytes(), previous)
@@ -361,6 +405,7 @@ exec /usr/bin/git "$@"
         result_file = self.root / "build-result.env"
         self.assertNotEqual(self.run_real_builder(result_file, FAILURE="static-check").returncode, 0)
         self.assertFalse(result_file.exists())
+        self.assertTrue(next((self.root / "builds/jobs").iterdir()).joinpath("source.tar").exists())
 
 
 if __name__ == "__main__":

@@ -17,6 +17,7 @@ import EditTierGate from './components/EditTierGate';
 import ChatPage from './pages/ChatPage';
 import OntologyChatPage from './pages/OntologyChatPage';
 import WorkspacePage from './pages/WorkspacePage';
+const DeploymentPage = React.lazy(() => import('./pages/admin/DeploymentPage'));
 import MorePage from './pages/MorePage';
 import PublicKnowledgeBasesPage from './pages/PublicKnowledgeBasesPage';
 import KnowledgeBaseBrowsePage from './pages/KnowledgeBaseBrowsePage';
@@ -96,6 +97,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
 
           {/* Workspace browser (RUN-tier read-only allowed) */}
           <Route path="/workspace" element={<WorkspacePage />} />
+          <Route path="/more/deployment" element={<React.Suspense fallback={null}><DeploymentPage /></React.Suspense>} />
           <Route path="/more" element={<MorePage />} />
 
           {/* Configuration pages — EDIT tier only */}

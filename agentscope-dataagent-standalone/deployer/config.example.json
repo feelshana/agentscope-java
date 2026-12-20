@@ -1,0 +1,15 @@
+{
+  "Listen": "0.0.0.0:18090",
+  "SecretFile": "/data/dataagent/formal-app/.release/secret",
+  "State": "/home/DEPLOY_USER/dataagent-release/state",
+  "Repo": "/home/DEPLOY_USER/dataagent-release/source",
+  "Origin": "https://github.com/OWNER/REPO.git",
+  "Control": "/home/DEPLOY_USER/dataagent-release/worker.EXAMPLE",
+  "Base": "/data/dataagent/formal-app",
+  "Build": "/home/DEPLOY_USER/dataagent-build",
+  "DockerRoot": "/",
+  "MinFreeMiB": 10240,
+  "Users": ["developer1", "developer2"],
+  "Branches": ["develop-2.0", "feature/*", "fix/*", "hotfix/*", "release/*"],
+  "Write": true
+}

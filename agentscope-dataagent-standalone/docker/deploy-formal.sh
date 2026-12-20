@@ -18,6 +18,7 @@ write_status() {
     printf 'status=%s\nphase=%s\nsource=%s\nimage=%s\n' \
         "$1" "$phase" "${revision:-}" "${release_image:-}" > "$run_dir/status.next"
     mv -- "$run_dir/status.next" "$run_dir/status.env"
+    if [[ "$1" != RUNNING ]]; then touch "$run_dir/.finished" || true; fi
 }
 finish() {
     local result=$?
@@ -28,7 +29,11 @@ finish() {
     fi
 }
 source_ready() {
-    [[ "$(git symbolic-ref --short HEAD)" == develop-2.0 ]] || fail '当前不是develop-2.0，不自动切分支'
+    if [[ -n "$task" ]]; then
+        [[ "$(git rev-parse HEAD)" == "$DATAAGENT_WEB_SHA" ]] || fail '已确认源码发生变动'
+    else
+        [[ "$(git symbolic-ref --short HEAD)" == develop-2.0 ]] || fail '当前不是develop-2.0，不自动切分支'
+    fi
     [[ -z "$(git status --porcelain)" ]] || fail '源码有修改或未跟踪文件，不覆盖'
 }
 current_service() {
@@ -41,14 +46,20 @@ current_service() {
     running_health="$(d inspect --format '{{.State.Health.Status}}' "$container")"
 }
 health() {
-    curl --noproxy '*' --silent --show-error --fail --connect-timeout 5 --max-time 10 \
-        "http://$bind_ip:$port/actuator/health"
-    echo
+    local body
+    if [[ -n "$task" && -n "${DATAAGENT_WEB_HEALTH_HOST:-}" ]]; then
+        local bind_ip="$DATAAGENT_WEB_HEALTH_HOST"
+    fi
+    body="$(curl --noproxy '*' --silent --show-error --fail --connect-timeout 5 --max-time 10 \
+        "http://$bind_ip:$port/actuator/health")" || return 1
+    grep -Eq '"status"[[:space:]]*:[[:space:]]*"UP"' <<< "$body" || return 1
+    echo 'health=UP'
 }
 formal() {
     d run --rm --init --pull never --network host --read-only \
         --user "$(id -u):$(id -g)" --group-add "$socket_group" \
         --env HOME=/tmp --env DATAAGENT_DOCKER_SUDO=false \
+        --env "DATAAGENT_RELEASE_BATCH=${run_dir##*/}" \
         --env "DATAAGENT_FORMAL_APP_DIR=$base" --env PYTHONDONTWRITEBYTECODE=1 \
         --tmpfs /tmp:rw,nosuid,size=268435456,mode=1777 \
         --mount "type=bind,source=$module,target=$module,readonly" \
@@ -66,6 +77,14 @@ main() {
         return
     fi
     [[ $# == 0 || ( $# == 2 && "$1" == --continue ) ]] || fail '参数无效，使用--help'
+    task="${DATAAGENT_WEB_ID:-}"
+    action=DEPLOY
+    build_root="${DATAAGENT_BUILD_ROOT:-$HOME/dataagent-build}"
+    if [[ -n "$task" ]]; then
+        action="$DATAAGENT_WEB_ACTION"
+        [[ "$task" =~ ^[0-9a-f]{32}$ && "$action" =~ ^(DEPLOY|RESTART|ROLLBACK)$ &&
+           "$DATAAGENT_WEB_SHA" =~ ^[0-9a-f]{40}$ ]] || fail '无效网页任务'
+    fi
     base="${DATAAGENT_FORMAL_APP_DIR:-/data/dataagent/formal-app}"
     safe_path "$base" && [[ ! -L "$base" && -d "$base" ]] || fail '需要已有正式环境目录'
     base="$(cd -- "$base" && pwd -P)"
@@ -103,16 +122,32 @@ main() {
     else
         local here
         here="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-        repo="$(cd -- "$here/../.." && pwd -P)"
+        if [[ -n "$task" ]]; then
+            repo="${DATAAGENT_WEB_REPO:?}"
+            [[ "$here" == "${DATAAGENT_RELEASE_CONTROL:?}/docker" ]] || fail '发布控制目录不符'
+        else
+            repo="$(cd -- "$here/../.." && pwd -P)"
+        fi
         safe_path "$repo" || fail '源码路径无效'
         cd -- "$repo"
         [[ "$(git rev-parse --show-toplevel)" == "$repo" && -d "$repo/.git" ]] || fail '需要普通完整源码仓库'
         source_ready
-        exec 7>"$base/.deploy.lock"
+        if [[ -n "$task" ]]; then
+            [[ "$(readlink /proc/$$/fd/3)" == "$base/.deploy.lock" ]] || fail '发布程序未持锁'
+            exec 7>&3
+        else
+            exec 7>"$base/.deploy.lock"
+        fi
         flock -n 7 || fail '已有正式发布进行中'
         [[ ! -L "$base/logs" && ! -L "$base/logs/releases" ]] || fail '发布日志目录不能为符号链接'
         mkdir -p -- "$base/logs/releases"
-        run_dir="$(mktemp -d "$base/logs/releases/$(date -u +%Y%m%dT%H%M%S).XXXXXX")"
+        if [[ -n "$task" ]]; then
+            run_dir="$base/logs/releases/web-$task"
+            mkdir -- "$run_dir"
+        else
+            run_dir="$(mktemp -d "$base/logs/releases/$(date -u +%Y%m%dT%H%M%S).XXXXXX")"
+        fi
+        printf '%s\n' "$run_dir" > "$run_dir/.managed-v1"
         exec > >(redact | tee -a "$run_dir/deploy.log") 2>&1
     fi
     phase=environment
@@ -123,14 +158,46 @@ main() {
     echo "发布记录：$run_dir"
     cd -- "$repo"
     module="$repo/agentscope-dataagent-standalone"
+    if [[ -n "$task" ]]; then module="$DATAAGENT_RELEASE_CONTROL"; fi
     source_ready
     current_service
-    [[ "$running_health" == healthy && "$running_image" == "$(value APP_IMAGE "$config")" ]] || fail '现行镜像或健康状态异常，先核对现场'
+    [[ "$running_image" == "$(value APP_IMAGE "$config")" && ( "$running_health" == healthy || "$action" != DEPLOY ) ]] || fail '现行镜像或健康状态异常，先核对现场'
+    if [[ -f "$module/docker/release-retention.sh" ]]; then
+        source "$module/docker/release-retention.sh"
+        trim_batches "$base/logs/releases" release || echo '旧发布记录清理跳过'
+    fi
     old_image="$running_image"
     [[ -z "$expected_old" || "$old_image" == "$expected_old" ]] || fail '拉取期间现行服务发生变化，停止替换'
     config_fingerprint="$(sha256sum "$config")"
 
-    if [[ "$continuing" == false ]]; then
+    if [[ -n "$task" ]]; then
+        [[ "$old_image" == "$DATAAGENT_WEB_OLD" ]] || fail '现行镜像已变化'
+        exec 8>"$repo/.git/dataagent-source.lock"
+        flock -n 8 || fail '源码正在被其他任务更新'
+        revision="$DATAAGENT_WEB_SHA"
+        expected_old="$old_image"
+        printf 'repo=%s\nsource=%s\npreviousImage=%s\n' "$repo" "$revision" "$old_image" > "$run_dir/context.env"
+        if [[ "$action" == RESTART ]]; then
+            phase=restart
+            release_image="$old_image"
+            revision="$(d image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$old_image")"
+            write_status RUNNING
+            local before="$container" started
+            started="$(d inspect --format '{{.State.StartedAt}}' "$before")"
+            d restart --time 90 "$before"
+            for ((i=0; i<80; i++)); do
+                current_service
+                [[ "$container" == "$before" && "$running_image" == "$old_image" ]] || fail '重启期间容器被替换'
+                if [[ "$running_health" == healthy && "$(d inspect --format '{{.State.StartedAt}}' "$before")" != "$started" ]] && health; then
+                    phase=complete
+                    write_status SUCCESS
+                    return
+                fi
+                sleep 3
+            done
+            fail '应用重启后未确认健康'
+        fi
+    elif [[ "$continuing" == false ]]; then
         phase=source-update
         write_status RUNNING
         (
@@ -152,7 +219,7 @@ main() {
     fi
     [[ "$(git rev-parse HEAD)" == "$revision" ]] || fail '源码在发布过程中发生变化'
     [[ "$expected_old" =~ ^sha256:[a-f0-9]{64}$ ]] || fail '原运行镜像记录无效'
-    if [[ "$(d image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$old_image")" == "$revision" ]]; then
+    if [[ "$action" == DEPLOY && "$(d image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$old_image")" == "$revision" ]]; then
         phase=already-current
         health
         release_image="$old_image"
@@ -165,23 +232,39 @@ main() {
     docker_socket="${DATAAGENT_DOCKER_SOCKET:-/var/run/docker.sock}"
     safe_path "$docker_socket" && [[ -S "$docker_socket" ]] || fail 'Docker socket不可用'
     socket_group="$(stat -c %g "$docker_socket")"
-    phase=build
-    write_status RUNNING
-    DATAAGENT_BUILD_RESULT_FILE="$run_dir/build-result.env" bash "$module/docker/build-from-source.sh" "$revision"
-    phase=image-validation
-    local record="$run_dir/build-result.env" image_id
-    [[ -f "$record" && ! -L "$record" && "$(value source "$record")" == "$revision" ]] || fail '本次构建记录缺失或提交不符'
-    release_image="$(value image "$record")"
-    image_id="$(value imageId "$record")"
-    [[ "$release_image" =~ ^dataagent/app:[a-zA-Z0-9_.-]+$ && "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || fail '构建镜像格式无效'
-    [[ "$(d image inspect --format '{{.Id}}' "$release_image")" == "$image_id" ]] || fail '镜像ID与本次记录不符'
-    [[ "$(d image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$release_image")" == "$revision" ]] || fail '镜像源码版本不符'
-    [[ "$(d image inspect --format '{{.Os}}/{{.Architecture}} {{index .Config.Labels "dataagent.application"}}' "$release_image")" == 'linux/amd64 true' ]] || fail '候选不是本项目应用镜像'
-    source_ready
-    [[ "$(git rev-parse HEAD)" == "$revision" ]] || fail '构建后源码版本变化'
+    local image_id
+    if [[ "$action" == ROLLBACK ]]; then
+        release_image="$DATAAGENT_WEB_PREVIOUS"
+        [[ "$release_image" =~ ^sha256:[a-f0-9]{64}$ && "$release_image" != "$old_image" &&
+           "$(cat "$build_root/rollback-pair")" == "$old_image $release_image" &&
+           "$(cat "$base/previous-image.txt")" == "$release_image" ]] || fail '上一版本无法核实'
+        image_id="$release_image"
+        revision="$(d image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image_id")"
+        [[ "$revision" =~ ^[0-9a-f]{40}$ ]] || fail '回退版本无法核实'
+    else
+        phase=build
+        write_status RUNNING
+        if [[ -n "$task" ]]; then export DATAAGENT_BUILD_TIMEOUT=1800; fi
+        DATAAGENT_BUILD_RESULT_FILE="$run_dir/build-result.env" bash "$module/docker/build-from-source.sh" "$revision"
+        phase=image-validation
+        write_status RUNNING
+        local record="$run_dir/build-result.env"
+        [[ -f "$record" && ! -L "$record" && "$(value source "$record")" == "$revision" ]] || fail '本次构建记录缺失或提交不符'
+        release_image="$(value image "$record")"
+        image_id="$(value imageId "$record")"
+        [[ "$release_image" =~ ^dataagent/app:[a-zA-Z0-9_.-]+$ && "$image_id" =~ ^sha256:[a-f0-9]{64}$ ]] || fail '构建镜像格式无效'
+        [[ "$(d image inspect --format '{{.Id}}' "$release_image")" == "$image_id" ]] || fail '镜像ID与本次记录不符'
+        [[ "$(d image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$release_image")" == "$revision" ]] || fail '镜像源码版本不符'
+        [[ "$(d image inspect --format '{{.Os}}/{{.Architecture}} {{index .Config.Labels "dataagent.application"}}' "$release_image")" == 'linux/amd64 true' ]] || fail '候选不是本项目应用镜像'
+        source_ready
+        [[ "$(git rev-parse HEAD)" == "$revision" ]] || fail '构建后源码版本变化'
+        if declare -F register_candidate >/dev/null; then
+            register_candidate "$build_root" || echo '本次镜像未登记，自动清理将跳过'
+        fi
+    fi
     [[ "$(sha256sum "$config")" == "$config_fingerprint" ]] || fail '构建期间正式配置变化，停止替换'
     current_service
-    [[ "$running_image" == "$old_image" && "$running_health" == healthy && "$(value APP_IMAGE "$config")" == "$old_image" ]] || fail '构建期间现行服务变化，停止替换'
+    [[ "$running_image" == "$old_image" && ( "$running_health" == healthy || "$action" == ROLLBACK ) && "$(value APP_IMAGE "$config")" == "$old_image" ]] || fail '构建期间现行服务变化，停止替换'
     phase=upgrade
     write_status RUNNING
     if ! formal upgrade "$release_image"; then
@@ -194,12 +277,22 @@ main() {
         exit 1
     fi
     phase=verification
+    write_status RUNNING
     current_service
-    [[ "$running_image" == "$image_id" && "$running_health" == healthy && "$(value APP_IMAGE "$config")" == "$image_id" ]] || fail '最终运行镜像或健康不符'
+    [[ "$running_image" == "$image_id" && ( "$running_health" == healthy || "$action" == ROLLBACK ) && "$(value APP_IMAGE "$config")" == "$image_id" ]] || fail '最终运行镜像或健康不符'
     health
     formal status
+    if declare -F record_release >/dev/null; then
+        record_release "$build_root" || echo '回退记录或镜像清理未完成，请核对'
+    fi
     phase=complete
     write_status SUCCESS
+    # Optional provenance for the most recent verified CLI or web release.
+    (
+        tmp="$(mktemp "$build_root/current.XXXXXX")" || exit 1
+        printf '%s %s %s\n' "$image_id" "$revision" "${run_dir##*/}" > "$tmp" &&
+            mv -T -- "$tmp" "$build_root/current-release"
+    ) || echo '当前版本来源未登记'
     echo "发布成功：提交=$revision；镜像=$release_image；health=healthy；端口=$port"
     echo "记录：$run_dir；请从原BI入口确认本次改动及真实问数。"
 }

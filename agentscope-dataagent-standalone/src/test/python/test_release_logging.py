@@ -25,6 +25,7 @@ class ReleaseLoggingTest(unittest.TestCase):
             appender = root.find(f"appender[@name='{name}']")
             self.assertEqual(appender.findtext("file"), f"logs/{filename}.log")
             self.assertTrue(appender.findtext("rollingPolicy/fileNamePattern").startswith("logs/"))
+            self.assertIn("%d{yyyy-MM-dd HH:mm:ss.SSS}", appender.findtext("encoder/pattern"))
             route = root.find(f"logger[@name='{logger}']")
             self.assertEqual(route.attrib["additivity"], "false")
             self.assertEqual(route.find("appender-ref").attrib["ref"], name)
