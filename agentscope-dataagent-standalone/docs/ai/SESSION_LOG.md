@@ -1409,3 +1409,9 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 
 - `feature/metric-ontology`：`DataEaseDashboardsPage` 新建、首次搭建和继续搭建与分析主题共用 `openAuthenticatedTab`，保留历史会话参数。未改 BI 免登录。
 - 本地三个部署前缀各 271 项通过，TypeScript、Vite 构建通过。Chrome 在 /dify/dataagent/ 下使用模拟接口验证三个入口、弹窗拦截回退、BI 首页和分析主题，未连接线上。待 66 发布后复测新建与继续搭建。
+
+## 2026-12-21 WorkBuddy 接入调研、演示视频与关键链路文档盘点（Claude）
+- WorkBuddy 5.13.2 本机安装（官方包，装到 E 盘才能启动）；MCP Apps 卡片原型 `ask_data` 接真实平台，两组 6 问验证通过；不点名时未装技能会联网搜索，装技能后自动路由。
+- 演示视频按用户三轮意见定稿：2 分 12 秒、中文配音（微软在线语音，经用户要求）、不提线上与测试、不讲配置细节，只对比选与未选技能；文件在仓库根目录未入库。
+- 文档：新增 `docs/reference/workbuddy-integration-research.md`、`docs/reference/core-flows-guide.md`；原型入库 `docs/integration/workbuddy/`；八步评审补当前状态；ARCHITECTURE 14.7 补分组名同名规则；PROJECT_CONTEXT 补本机环境；CURRENT_TASK 旧段落移至 archive。
+- 文档与原型已提交；演示视频未入库。

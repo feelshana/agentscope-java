@@ -19,7 +19,7 @@
 | [docs/adr/README.md](docs/adr/README.md) | ADR 索引与"当前有效主线" | 做架构取舍时追加新 ADR（只增不改） |
 | [docs/specs/README.md](docs/specs/README.md) | spec 索引；顶层为进行中，`done/` 为历史 | 中大功能先写 spec，确认后再写代码 |
 | [docs/guides/](docs/guides/) | 部署、发布、并发与容量 | 运维与发布操作 |
-| [docs/reference/](docs/reference/) | Agent 定义、会话历史与附件等专题参考 | 查专题细节 |
+| [docs/reference/](docs/reference/) | 专题参考；新人先读[关键链路导读](docs/reference/core-flows-guide.md)（建模、口径、组合表、问数八步） | 换账号上手、查专题细节 |
 | [docs/ai/](docs/ai/) | 多 Agent 共享记忆（当前任务、决策、会话日志） | 每次开始/阶段完成时按 shared-memory 流程读写 |
 | [docs/test-reports/](docs/test-reports/) | 日期命名的验证与复盘报告 | 记录真实验收结果 |
 | `docs/migrations/`、`docs/fixtures/`、`docs/samples/` | SQL 迁移、验收脚本、样例业务资料 | 按需使用 |

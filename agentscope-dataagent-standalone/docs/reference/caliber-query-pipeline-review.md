@@ -1,6 +1,8 @@
 # 口径问数八步链路：现状、业界做法与决定
 
 > 2026-12-18 与用户逐步讨论的记录。结论落在 [spec170](../specs/170-answer-provenance.md) 与 [ADR0173](../adr/0173-fact-only-checks-and-platform-citations.md)。调研细节与来源见 [问题到查询入参调研](question-to-query-research.md) §10、§11。
+>
+> 当前状态（2026-12-21）：第 2 步“漏写检查”已由 [spec171](../specs/171-metric-ontology.md)（ADR0176）取消，平台不再扫描原话判断漏词；各步现状见 [关键链路导读 §4](core-flows-guide.md)。下表“决定”列保留 12-18 的讨论结论。
 
 ## 总原则
 

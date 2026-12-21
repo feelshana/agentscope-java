@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --fg:#1f2329; --muted:#8a8f99; --line:#e5e6eb; --accent:#2f6bff; }
+  body { margin:0; font:13px/1.7 -apple-system,"Microsoft YaHei",sans-serif; color:var(--fg); background:#fff; }
+  .card { padding:12px 16px 14px; }
+  .head { display:flex; align-items:center; gap:8px; font-weight:600; font-size:14px; }
+  .badge { font-size:11px; font-weight:400; color:var(--muted); }
+  details.steps { margin:6px 0 4px; border:1px solid var(--line); border-radius:6px; padding:4px 10px; }
+  details.steps summary { cursor:pointer; color:var(--muted); }
+  .step { padding:3px 0; border-top:1px dashed var(--line); }
+  .step:first-of-type { border-top:0; }
+  .step b { color:var(--accent); font-weight:500; margin-right:6px; }
+  .step code { display:block; font:11px/1.5 Consolas,monospace; color:var(--muted); white-space:pre-wrap; word-break:break-all; }
+  .md h1,.md h2,.md h3,.md h4 { font-size:14px; margin:12px 0 4px; }
+  .md p { margin:6px 0; }
+  .md ul,.md ol { margin:4px 0; padding-left:20px; }
+  .md table { border-collapse:collapse; margin:8px 0; font-size:12px; display:block; overflow-x:auto; }
+  .md th,.md td { border:1px solid var(--line); padding:3px 8px; white-space:nowrap; }
+  .md th { background:#f5f6f8; }
+  .md blockquote { margin:6px 0; padding:4px 10px; border-left:3px solid var(--line); color:#555; }
+  .md code { background:#f5f6f8; padding:0 3px; border-radius:3px; }
+  .chart { width:100%; height:300px; margin:8px 0; }
+  .md img { max-width:100%; }
+  .err { color:#c0392b; }
+  .diag { margin-top:8px; font:11px/1.5 Consolas,monospace; color:var(--muted); white-space:pre-wrap; }
+</style>
+<script src="http://127.0.0.1:18765/echarts.min.js"></script>
+</head>
+<body>
+<div class="card">
+  <div class="head"><span id="q">正在问数…</span><span class="badge" id="badge"></span></div>
+  <details class="steps" id="stepsBox" hidden><summary id="stepsSum"></summary><div id="steps"></div></details>
+  <div class="md" id="ans"></div>
+  <div class="diag" id="diag"></div>
+</div>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+  let seq = 0; const pending = {};
+  const post = (m) => window.parent.postMessage(m, '*');
+  const rpc = (method, params) => new Promise((res, rej) => {
+    const id = ++seq; pending[id] = { res, rej }; post({ jsonrpc:'2.0', id, method, params });
+    setTimeout(() => { if (pending[id]) { delete pending[id]; rej(new Error('timeout')); } }, 8000);
+  });
+  const notify = (method, params) => post({ jsonrpc:'2.0', method, params });
+  const size = () => notify('ui/notifications/size-changed', { width: document.body.scrollWidth, height: document.body.scrollHeight });
+  const diag = (s) => { $('diag').textContent += s + '\n'; size(); };
+
+  function inline(s) {
+    return esc(s)
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+      .replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (m, alt, url) =>
+        url.startsWith('chart://') ? `<div class="chart" data-chart="${url.slice(8)}"></div>`
+        : `<img alt="${alt}" src="${url.startsWith('/') ? 'http://127.0.0.1:18765/p' + url : url}">`)
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1');
+  }
+  function markdown(src) {
+    const lines = src.replace(/\r/g, '').split('\n'); let html = ''; let i = 0;
+    while (i < lines.length) {
+      const l = lines[i];
+      if (/^\s*\|/.test(l) && i + 1 < lines.length && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1])) {
+        const row = (x) => x.trim().replace(/^\||\|$/g, '').split('|').map(c => c.trim());
+        html += '<table><tr>' + row(l).map(c => `<th>${inline(c)}</th>`).join('') + '</tr>';
+        i += 2;
+        while (i < lines.length && /^\s*\|/.test(lines[i])) { html += '<tr>' + row(lines[i]).map(c => `<td>${inline(c)}</td>`).join('') + '</tr>'; i++; }
+        html += '</table>'; continue;
+      }
+      let m;
+      if ((m = /^(#{1,6})\s+(.*)/.exec(l))) { html += `<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`; i++; continue; }
+      if (/^\s*([-*]|\d+\.)\s+/.test(l)) {
+        const ordered = /^\s*\d+\./.test(l); html += ordered ? '<ol>' : '<ul>';
+        while (i < lines.length && /^\s*([-*]|\d+\.)\s+/.test(lines[i])) { html += `<li>${inline(lines[i].replace(/^\s*([-*]|\d+\.)\s+/, ''))}</li>`; i++; }
+        html += ordered ? '</ol>' : '</ul>'; continue;
+      }
+      if (/^>\s?/.test(l)) { html += `<blockquote>${inline(l.replace(/^>\s?/, ''))}</blockquote>`; i++; continue; }
+      if (/^\s*(---|\*\*\*)\s*$/.test(l)) { html += '<hr>'; i++; continue; }
+      if (!l.trim()) { i++; continue; }
+      html += `<p>${inline(l)}</p>`; i++;
+    }
+    return html;
+  }
+
+  function render(d) {
+    if (!d) return;
+    $('q').textContent = d.question || '';
+    $('badge').textContent = `总部经营分析 · ${d.steps?.length ?? 0} 步 · ${d.secs ?? '?'} 秒`;
+    if (d.steps?.length) {
+      $('stepsBox').hidden = false;
+      $('stepsSum').textContent = '问数过程：' + d.steps.map(s => s.label).join(' → ');
+      $('steps').innerHTML = d.steps.map((s, i) => `<div class="step"><b>${i + 1}. ${esc(s.label)}</b>${s.note ? esc(s.note) : ''}<code>入参 ${esc(s.input)}${s.result ? '\n结果 ' + esc(s.result) : ''}</code></div>`).join('');
+    }
+    $('ans').innerHTML = (d.error ? `<p class="err">平台报错：${esc(d.error)}</p>` : '') + markdown(d.answer || '');
+    document.querySelectorAll('[data-chart]').forEach(el => {
+      const opt = d.charts?.[el.dataset.chart];
+      if (!opt) { el.textContent = '（图表未取到）'; el.style.height = 'auto'; return; }
+      if (!window.echarts) { el.textContent = '（echarts 未加载）'; el.style.height = 'auto'; return; }
+      echarts.init(el).setOption(opt);
+    });
+    size();
+  }
+
+  window.addEventListener('message', (e) => {
+    const m = e.data; if (!m || m.jsonrpc !== '2.0') return;
+    if (m.id != null && !m.method) { const p = pending[m.id]; if (p) { delete pending[m.id]; m.error ? p.rej(new Error(m.error.message)) : p.res(m.result); } return; }
+    if (m.method === 'ui/notifications/tool-result') render(m.params?.structuredContent);
+    if (m.method === 'ui/notifications/tool-input') $('q').textContent = (m.params?.arguments?.question || '') + '（问数中…）';
+    if (m.id != null) post({ jsonrpc:'2.0', id: m.id, result: {} });
+  });
+  rpc('ui/initialize', { protocolVersion:'2026-01-26', appInfo:{ name:'askdata-proto', version:'0.2.0' }, appCapabilities:{} })
+    .then(() => notify('ui/notifications/initialized', {}))
+    .catch(e => diag('initialize 失败 ' + e.message));
+  new ResizeObserver(size).observe(document.body);
+  window.addEventListener('resize', () => document.querySelectorAll('[data-chart]').forEach(el => window.echarts?.getInstanceByDom(el)?.resize()));
+</script>
+</body>
+</html>
