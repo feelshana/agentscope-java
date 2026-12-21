@@ -25,3 +25,16 @@ dataagent:
     allowed-origins: ${DATAAGENT_CORS_ALLOWED_ORIGINS}
   wren:
     executable: ${DATAAGENT_WREN_EXECUTABLE}
+  # Dataset dashboards in the self-report editor (docs/guides/dataease-dashboard-release.md).
+  # base-url / sdar-url are called by this server through the dc.migu.cn nginx at 10.194.6.23.
+  # If the nginx certificate does not cover that IP, keep https://dc.migu.cn here and map
+  # "10.194.6.23 dc.migu.cn" in this host's /etc/hosts instead of disabling TLS checks.
+  dataease:
+    enabled: ${DATAAGENT_DATAEASE_ENABLED:true}
+    save-mode: selfreport
+    base-url: ${DATAAGENT_DATAEASE_BASE_URL:https://10.194.6.23/dataease}
+    sdar-url: ${DATAAGENT_DATAEASE_SDAR_URL:https://10.194.6.23/sdar}
+    # Links opened by users' browsers: must stay on the self-report domain.
+    public-url: ${DATAAGENT_DATAEASE_PUBLIC_URL:https://dc.migu.cn/dataease}
+    templates: dataease/defaults-selfreport-20261219.json
+    check-version: "2.10.15"

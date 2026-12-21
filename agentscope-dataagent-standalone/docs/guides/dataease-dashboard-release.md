@@ -12,19 +12,34 @@
 
 ## 2. 配置
 
-在外置的生产配置或运行环境变量中设置，不写入仓库：
+写在生产服务器的 `conf/application-prod.yml`（由发布包 `conf/application-prod.yml.example` 复制，样例已含 `dataagent.dataease` 一段）或运行环境变量中，不写入仓库。样例默认值即下表的生产取值，地址变化时用对应环境变量覆盖：
 
 | 变量 | 取值 | 说明 |
 |---|---|---|
 | `DATAAGENT_DATAEASE_ENABLED` | `true` | 打开功能；关闭时侧栏入口仍在，但接口不可用。 |
 | `DATAAGENT_DATAEASE_SAVE_MODE` | `selfreport` | 按自助报表编辑器的请求新建、修改并发布仪表盘。 |
-| `DATAAGENT_DATAEASE_BASE_URL` | 服务端可访问的 DataEase 地址 | 应用服务器调用 DataEase 接口用，可以是内网地址。 |
+| `DATAAGENT_DATAEASE_BASE_URL` | `https://10.194.6.23/dataease` | 应用服务器调用 DataEase 接口用，可以是内网地址，见下文“经 IP 访问”。 |
 | `DATAAGENT_DATAEASE_PUBLIC_URL` | `https://dc.migu.cn/dataease` | 页面里的查看、编辑链接；`BASE_URL` 是内网地址时必须配置，否则浏览器打不开。 |
-| `DATAAGENT_DATAEASE_SDAR_URL` | `https://dc.migu.cn/sdar` | 自助报表后端，用于取当前用户、可选数据集与管理权限；须是应用服务器能访问的地址。 |
+| `DATAAGENT_DATAEASE_SDAR_URL` | `https://10.194.6.23/sdar` | 自助报表后端，用于取当前用户、可选数据集与管理权限；须是应用服务器能访问的地址。 |
 | `DATAAGENT_DATAEASE_TEMPLATES` | `dataease/defaults-selfreport-20261219.json` | 从自助报表编辑器导出的图表模板，已打包在应用内。 |
 | `DATAAGENT_DATAEASE_CHECK_VERSION` | `2.10.15` | 与自助报表所用 DataEase 版本一致。 |
 | `DATAAGENT_DATAEASE_BI_SESSION_COOKIE` | `easyBiSession`（默认） | 自助报表登录 cookie 名，名称未变时不用设置。 |
 | `DATAAGENT_DATAEASE_DEV_BI_SESSION`、`DATAAGENT_DATAEASE_DEV_DE_TOKEN` | 留空 | 仅本地开发使用；生产设置会让所有人以同一身份访问自助报表。 |
+
+### 应用服务器经 IP 访问自助报表
+
+生产中应用服务器不经公网域名，直接访问 dc.migu.cn 前面的 nginx（`10.194.6.23`）：`BASE_URL` 为 `https://10.194.6.23/dataease`，`SDAR_URL` 为 `https://10.194.6.23/sdar`；`PUBLIC_URL` 仍为 `https://dc.migu.cn/dataease`，否则页面里的查看、编辑链接会指向 IP，浏览器带不上自助报表登录状态。
+
+nginx 证书通常只签给 dc.migu.cn，用 IP 访问时 Java 会拒绝证书（`No subject alternative names matching IP address`），且请求不带域名，按域名分站点的 nginx 会落到默认站点。上线前在应用服务器上不带 `-k` 核对：
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" https://10.194.6.23/dataease/de2api/dekey
+curl -s -o /dev/null -w "%{http_code}\n" https://10.194.6.23/sdar/
+```
+
+- 第一条返回 200、第二条不是 404 或连接失败：按上述 IP 配置即可。
+- 报证书错误：`BASE_URL`、`SDAR_URL` 改回 `https://dc.migu.cn/dataease`、`https://dc.migu.cn/sdar`，并在应用服务器 `/etc/hosts` 加一行 `10.194.6.23 dc.migu.cn`。请求仍直连这台 nginx，证书与域名一致，不用改代码。
+- 不要为此关闭证书校验。
 
 `selfreport` 模式不使用 DataEase 服务账号与固定操作人，`DATAAGENT_DATAEASE_USERNAME`、`PASSWORD`、`FOLDER_ID`、`OPERATOR_IDS` 不用设置。
 
