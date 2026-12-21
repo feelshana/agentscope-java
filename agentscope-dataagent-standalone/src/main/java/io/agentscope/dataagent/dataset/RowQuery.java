@@ -716,8 +716,14 @@ public final class RowQuery {
             if (m.label() != null) out.add(m.label());
             out.addAll(m.synonyms());
         }
-        // Caliber names that set conditions are among the wordings and left for the model.
-        for (CaliberList.Caliber c : list.calibers()) if (c.group() != null) out.add(c.group());
+        // Caliber names that set conditions are among the wordings and left for the model. A
+        // group named after a value of the table (group 咪咕视频 of the 咪咕视频小屏 calibers)
+        // is that value too: the user naming it asks for its rows.
+        Set<String> values = new LinkedHashSet<>();
+        catalog.names().keySet().forEach(n -> values.add(QuestionWords.normalize(n)));
+        for (CaliberList.Caliber c : list.calibers())
+            if (c.group() != null && !values.contains(QuestionWords.normalize(c.group())))
+                out.add(c.group());
         for (CaliberList.Scope x : list.scenario().scope()) out.add(CaliberCompiler.label(x));
         for (CaliberRows.Dimension d : dimensions) {
             out.add(d.label());
