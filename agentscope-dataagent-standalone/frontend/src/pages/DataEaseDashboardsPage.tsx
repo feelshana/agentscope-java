@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useHref } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
+import { openAuthenticatedTab } from '../utils/openAuthenticatedTab';
 import { DataEaseConversation, DataEaseStatus, dataEaseConversations, dataEaseStatus, dataEaseViewUrl } from '../api/dataease';
 import './DataEaseStudio.css';
 
@@ -16,7 +17,7 @@ const STEPS = [
 
 /** "数据集建仪表盘": the user's AI-built DataEase dashboards; building happens in the full-screen studio. */
 export default function DataEaseDashboardsPage() {
-  const studio = useHref('/dataease-studio');
+  const navigate = useNavigate();
   const [status, setStatus] = useState<DataEaseStatus | null>(null);
   const [items, setItems] = useState<DataEaseConversation[] | null>(null);
   const [error, setError] = useState('');
@@ -37,7 +38,10 @@ export default function DataEaseDashboardsPage() {
     return (items ?? []).filter(c => !q || `${c.dashboardName ?? ''} ${c.datasets.map(d => d.name).join(' ')}`.toLowerCase().includes(q));
   }, [items, query]);
   const blocked = status && (!status.enabled || !status.allowed);
-  const open = (c?: string) => `${studio}${c ? `?c=${encodeURIComponent(c)}` : ''}`;
+  const openStudio = (conversationId?: string) => {
+    const path = conversationId ? `/dataease-studio?c=${encodeURIComponent(conversationId)}` : '/dataease-studio';
+    if (!openAuthenticatedTab(path)) navigate(path);
+  };
 
   return (
     <div className="des-lib">
@@ -46,7 +50,7 @@ export default function DataEaseDashboardsPage() {
           <h1>数据集建仪表盘</h1>
           <p>选自助报表的数据集，用对话让 AI 搭建仪表盘；生成的仪表盘保存在自助报表里，可以继续对话调整或手动编辑。</p>
         </div>
-        {!blocked && <a className="des-btn des-btn-primary des-btn-lg" href={open()} target="_blank" rel="noreferrer">＋ 新建仪表盘</a>}
+        {!blocked && <button type="button" className="des-btn des-btn-primary des-btn-lg" onClick={() => openStudio()}>＋ 新建仪表盘</button>}
       </header>
       {blocked ? (
         <div className="des-lib-empty"><p>{!status!.enabled ? '未启用 DataEase 对接：请在服务端配置 dataagent.dataease.*。'
@@ -58,7 +62,7 @@ export default function DataEaseDashboardsPage() {
           <div className="des-lib-steps">
             {STEPS.map(s => <div key={s.n} className="des-lib-step"><i>{s.n}</i><b>{s.t}</b><span>{s.d}</span></div>)}
           </div>
-          <a className="des-btn des-btn-primary des-btn-lg" href={open()} target="_blank" rel="noreferrer">开始搭建第一个仪表盘</a>
+          <button type="button" className="des-btn des-btn-primary des-btn-lg" onClick={() => openStudio()}>开始搭建第一个仪表盘</button>
           {error && <p className="des-error-inline">{error}</p>}
         </div>
       ) : (
@@ -77,7 +81,7 @@ export default function DataEaseDashboardsPage() {
                   <span className="des-lib-meta">{c.directoryName ? `${c.directoryName} · ` : ''}{when(c.updatedAt)}</span>
                 </div>
                 <div className="des-lib-actions">
-                  <a className="des-btn des-btn-sm" href={open(c.conversationId)} target="_blank" rel="noreferrer">继续搭建</a>
+                  <button type="button" className="des-btn des-btn-sm" onClick={() => openStudio(c.conversationId)}>继续搭建</button>
                   {c.dashboardId && status?.editorRoot && <a className="des-btn des-btn-sm des-btn-ghost" href={dataEaseViewUrl(status.editorRoot, c.dashboardId)} target="_blank" rel="noreferrer">查看页 ↗</a>}
                   {c.editUrl && <a className="des-btn des-btn-sm des-btn-ghost" href={c.editUrl} target="_blank" rel="noreferrer">编辑 ↗</a>}
                 </div>

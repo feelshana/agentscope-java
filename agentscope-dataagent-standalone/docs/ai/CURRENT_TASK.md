@@ -1,7 +1,8 @@
-# 当前任务 · 取数受控、计算放开、评测闭环（spec171，ADR0176）
+# 当前任务 · 数据集仪表盘在新标签页保留登录状态
+2026-12-21，Codex，`feature/metric-ontology`。新建与继续搭建已复用分析主题的开页方式，BI 免登录未改。三个前缀的前端测试及本地 Chrome 模拟验收通过；待 66 发布后从 BI 复测。详见 SESSION_LOG。
 
+## 上一任务 · 取数受控、计算放开、评测闭环（spec171，ADR0176）
 2026-12-18，Claude，分支 `feature/metric-ontology`；P0/P1 72eff5e9、P2 afa8fb42，P3 随本次提交并推送。用户确认第四版设计后要求写代码，顺序 P0 评测 → P1 取数受控 → P2 计算放开（DuckDB `compute`、结果登记 q/c）→ P3 分析思路。
-
 - P0 已完成：`scripts/qa/eval.py`（run/score/compare，按数值与显示精度判“无出处数字”）、17 题步骤集 `docs/fixtures/caliber-qa-steps-zbjy.json`；基线 79 题 72 对（`logs/eval/baseline-rescored.json`，logs 不入库）。
 - P1 已完成：平台不再扫描原话判断漏词（删 `dropped`、`nearby`、缺口提示与“同样的问题出现 2 次”升级）；只核对条件值是精确维度值、mention 在原话里、日期；拒绝附本表原值；`grounding` 构造时记来源，账期去运算符；口径清单表误用 scope 时给出 `caliber:eq:口径名`。
 - 验证：相关后端 99 项通过；单元通道 1413 项 0 失败、32 个本机回环连接错误；79 题 72→72，被拒题 12→10，D1 修好；“咪咕游戏客户端社区化占比”一次被同一拒绝 10 次后答错，已改拒绝信息，单题重跑 3/3 正确（未触发拒绝路径）。B2（学生会员）仍错：漏用限定词由模型判断，按设计交给评测。
@@ -22,7 +23,6 @@
 ## 上一任务 · 问数由 agent 自己理解和选表（spec165、spec166，ADR0168）
 
 2026-12-17，Claude，`develop-2.0`。用户方向：理解、拆分、选表、对词交给 agent，平台给事实、核对、防错数。
-
 - 已实现：按表的“按原词取数”开关（口径页 `CaliberLookupCard`、`PUT /calibers/lookup`）；打开后视图保留全部行，不再按口径 `UNION ALL`；口径带换算或考核设置的表不能打开。线上外部数据源的名称目录日表只读前天、月表只读上个月，上传表和标了 `read: full` 的表读全表。
 - 已实现：全部表的资料进提示词，去掉平台提前认词的提示；`time_dimension` 写法直接接受；并列对象要求分开查；查询显示单位时只返回换算后的值（`CaliberQueryGate#valueWithUnit`）。
 - 测试知识库「总部经营分析_zbjy」已打开 7 张表，5 张考核月表仍按口径取数；主知识库未改。结果见 `docs/test-reports/20261217-spec166-agent-table-selection.md`。

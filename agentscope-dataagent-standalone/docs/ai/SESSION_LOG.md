@@ -1405,3 +1405,7 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 - 验证后在自助报表仪表盘配置列表删除该测试仪表盘，DataEase findById 返回“资源不存在或已经被删除”，其他仪表盘未受影响。
 - 发现并修复：被删除的仪表盘原先在页面显示 502 技术报错且下一次保存会去更新已删除的 id；现在返回 410 并在页面说明可重新生成，保存时改为新建。
 
+## 2026-12-21 20:10 +08:00 · Codex · 数据集仪表盘开页修复
+
+- `feature/metric-ontology`：`DataEaseDashboardsPage` 新建、首次搭建和继续搭建与分析主题共用 `openAuthenticatedTab`，保留历史会话参数。未改 BI 免登录。
+- 本地三个部署前缀各 271 项通过，TypeScript、Vite 构建通过。Chrome 在 /dify/dataagent/ 下使用模拟接口验证三个入口、弹窗拦截回退、BI 首页和分析主题，未连接线上。待 66 发布后复测新建与继续搭建。
