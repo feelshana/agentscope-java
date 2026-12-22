@@ -2,8 +2,8 @@
 # agentscope-dataagent 架构与流程详解
 
 > 本文档面向开发者与 AI 编码助手，基于当前代码实际实现梳理（非上游 agentscope 示例的原始版本）。
-> 核心流程：**通过 Wren 进行语义建模 + 问数**——数据集组即 wren project，表结构变化自动播种并发布
-> 基础 MDL；建模助手（modeling-agent）经对话完善关系/模型口径/明细视图/业务规则后发布；问数助手（data-agent）
+> 核心流程：**通过 Wren 进行语义建模 + 问数**——数据集组即 wren project，表结构变化只自动准备
+> 基础模型草稿；建模助手（modeling-agent）经对话完善关系/模型口径/明细视图/业务规则后发布；问数助手（data-agent）
 > 在已发布语义模型上按调用作用域注册官方 MCP 工具（如 `run_sql`、`recall_queries`），
 > 配合 `run_python` / `render_chart` 做结果分析与展示。知识图谱构建链路已停用（见第 6 章）。
 > 引用代码位置时使用「类名 + 方法名」锚点，不引用行号（行号会漂移，类名可由 SearchSymbol 定位）。
@@ -32,7 +32,7 @@
 ## 1. 项目定位与分层架构
 
 dataagent 为每位数据分析师提供专属的数据 Agent，核心流程是**通过 Wren 进行语义建模 + 问数**：
-上传 Excel/CSV 或关联外部数据库表即自动播种并发布基础语义模型（MDL，5.6）；建模助手
+上传 Excel/CSV 或关联外部数据库表即自动准备基础模型草稿（MDL，5.6），经人显式发布后才能问数；建模助手
 （modeling-agent）经对话完善关系/模型口径/明细视图/业务规则后发布（3.2）；问数助手（data-agent）
 在已发布语义模型上作答（3.1）。知识库（Knowledge Base）承载口径文档、表关系说明与语义术语；
 知识图谱构建已停用（第 6 章）。
@@ -50,7 +50,7 @@ dataagent 为每位数据分析师提供专属的数据 Agent，核心流程是*
 ├─────────────────────────────────────────────────────────────────────┤
 │  数据资产层（dataset/ 包）                                           │
 │  DatasetService(上传导入·外部表关联) / MdlSuggestionService(LLM关系建议)│
-│  MdlPublishService·MdlSeeder(MDL基线发布链) / SchemaGenerationService │
+│  MdlPublishService·MdlSeeder(MDL草稿与发布链) / SchemaGenerationService │
 ├─────────────────────────────────────────────────────────────────────┤
 │  Runtime 层（runtime/ 包，复用 agentscope-harness/core）             │
 │  DataAgentBootstrap / HarnessGateway(沙箱注入+并发门) /              │
@@ -239,7 +239,7 @@ SELECT/WITH 只读检查保留；LIMIT/OFFSET 遵循官方参数，strict_mode �
 
 ### 3.2 建模
 
-上传/关联数据 → 基础模型发布 → 可选文档与问题 → 官方建模技能 → 原生草稿编辑 → 官方校验/构建/查询检查 → 显式发布。
+上传/关联数据 → 基础模型草稿 → 可选文档与问题 → 官方建模技能 → 原生草稿编辑 → 官方校验/构建/查询检查 → 显式发布。
 `ModelingToolkitRegistrar#registerOfficialTools` 仅注册原生文件工具、受限 delete_file 和官方 wren_cli。
 `WrenProjectAccess#resolve` 将 ownerId 与唯一知识库绑定到草稿工程；业务文档在 `raw/docs/` 由 `BusinessDocumentService` 管理。
 `BusinessDocumentService#put` 在新增或替换前校验正文长度，超出单份上限时提示按数据表或章节拆分。`DraftReviewController#upload` 先提取 DOCX 正文，再做同一校验。
@@ -368,12 +368,12 @@ ExternalDataSource（用户配置的外部 JDBC 连接，可选采样）
 3. SchemaGenerationService#generateSchema：AI 生成表描述、列业务描述与简短中文显示名
    （结合 JDBC 注释、低基数列采样值）
 4. 元数据落 DatasetEntity（含 columnSchemaJson）→ registry.add(toDataSource)
-5. Controller 在单次上传或整批上传完成后调用 BaselineMdlService，一次性发布可查询基础 MDL
+5. Controller 在单次上传或整批上传完成后调用 BaselineMdlService，只准备基础模型草稿，不发布
 ```
 
 `DatasetService#rebuildRegistry`（@PostConstruct）：启动时从 JPA 重建内存 DataSourceRegistry，数据集跨重启存活。
 
-ADR 0078 / spec 067：`DatasetUploadProperties` 统一大小、文件数量、解析规模和并发策略，前端通过 `DatasetController#uploadPolicy` 读取；`DatasetUploadAdmission#acquire` 限制单进程在途文件、同库同名重复和上传编号复用。`DatasetUploadIntake` 将内容暂存磁盘，超限/取消清理；导入以有限在途批次写入，失败回滚物理表及元数据。浏览器 `uploadQueue` 调度文件，服务端满额 429，不构建持久等待队列。`DatasetController#uploadStatuses` 校验库管理权限，仅返回当前上传者的状态；数据导入成功与基础模型发布结果分别反馈，支持部分成功和发布待处理。
+ADR 0078 / spec 067：`DatasetUploadProperties` 统一大小、文件数量、解析规模和并发策略，前端通过 `DatasetController#uploadPolicy` 读取；`DatasetUploadAdmission#acquire` 限制单进程在途文件、同库同名重复和上传编号复用。`DatasetUploadIntake` 将内容暂存磁盘，超限/取消清理；导入以有限在途批次写入，失败回滚物理表及元数据。浏览器 `uploadQueue` 调度文件，服务端满额 429，不构建持久等待队列。`DatasetController#uploadStatuses` 校验库管理权限，仅返回当前上传者的状态；数据导入成功与基础模型草稿准备结果分别反馈，支持部分成功和草稿待处理。
 
 ### 5.3 外部数据源关联
 
@@ -401,43 +401,36 @@ ADR 0080/spec 068：关联不再执行 COUNT(*) 或逐列 DISTINCT。外部表 A
 
 ### 5.6 数据集组 → WrenAI 语义层发布流（M1/M2/M3 已实施）
 
-产品形态（ADR 0029）：**数据集组 == wren project**。表结构变化立即自动生成并发布基础 MDL；
-语义建模页、文档增强和对话建模在此基础上完善关系、View、术语与业务规则。
+产品形态（ADR 0029）：**数据集组 == wren project**。表结构变化只自动准备基础模型草稿，不改变线上版本，重新发布前拒绝问数（3.1）；
+语义建模页、业务文档和对话建模在草稿上完善关系、术语与业务规则，由人显式发布后才用于问数。
 
 ```
 上传 / 批量上传 / 外部表关联 / 删除数据集
-  → BaselineMdlService#publishAfterDatasetChange（每次业务操作只发布一次）
-  → MdlPublishService#doPublish（specs/019 M2，发布链 v2，与显式发布同一链条）：
-     MdlSeeder#reconcile 播种对账（新数据集播种模型文件、缺失列追加、删除清理，只增不改）
-     → 拷贝工作区到 staging（排除 .platform/、target/）
-     → wren context validate --strict → wren context build
-     → ref_sql 物化（staging target/mdl.json 改写为物理全限定名，specs/035/ADR 0043）
-     → 逐视图 dry-run（ADR 0032）→ 逐派生模型 dry-run（ADR 0042）
-     → 逐 cube `cube query --sql-only`（坏度量发布期拦截）
-     → 原子替换 published/ 与 mdl.json → version +1
-  → WrenQueryGateway#invalidate，下一次查询按新快照重新 spawn
-```
-工作区即真相（specs/019 拍板）：建模对话经 HITL 确认的文件变更即时生效于工作区；上述任一入口的
-发布都全量快照当前工作区，语义建模页的显式发布按钮走同一 doPublish 链条（BASELINE/SEMANTIC
-双模式与 DRAFT 草稿概念已随编译器退役）。
-```
+  → BaselineMdlService#publishAfterDatasetChange（方法名沿用旧称，实际不发布）
+  → MdlPublishService#prepareModeling：MdlSeeder#reconcile 播种对账
+     （新数据集播种模型文件、缺失列追加、删除清理），版本号与 published/ 不变
+  → WrenQueryGateway#invalidate；数据集全部删除时清除工程与发布产物，状态回到 NONE
 
-**发布串行化（per-group 互斥，2026-10-03）**：`MdlPublishService#publishBaseline` / `publish` 与
-`validate` 全程持有组级 `ReentrantLock`。原因：前端多文件上传走并发单文件请求
-（`Promise.allSettled`），每个上传各触发一次 baseline 发布，而所有发布共享同一 staging 目录与
-固定 `published.next`/`mdl.json.next` 路径——无锁时后到的 `deleteTree` 会删掉先到者
-正在校验的工程文件（实证错误：`wren_project.yml not found or empty`）。锁内后到的发布
-基于最新数据重新 assemble，最终快照必然包含全部表；锁对象不驱逐（驱逐会破坏互斥）。
+语义建模页显式发布（MdlPublicationController#mdlPublish，助手运行中拒绝）
+  → MdlPublishService#publish → doPublish：
+     播种对账与资产核查 → 连接选择与预检 → 拷贝工作区到 staging
+     → 口径清单与对象统计表声明的核查门禁（CaliberReviews#stage）
+     → wren context validate --strict → wren context build
+     → View、ref_sql dry-run → Cube `cube query --sql-only`
+     → 已确认问答 dry-plan 与 EXPLAIN → 名称目录（RowCatalogs#write）
+     → MdlPublicationStore#install 替换 published/ 与 mdl.json → version +1
+  → 发布事件使旧实例失效并准备检索，下一次查询按新快照重新 spawn
+```
+工作区即真相（specs/019 拍板）：文件变更即时进入工作区草稿，发布时快照当前工作区。
+
+**发布串行化（per-group 互斥，2026-10-03）**：`MdlPublishService#prepareModeling`、`publish` 与
+`validate` 全程持有组级 `ReentrantLock`。原因：并发上传会各自触发草稿准备，发布与校验又共用同一
+staging 目录及固定的 `published.next`/`mdl.json.next` 路径，无锁时会互相删除正在使用的工程文件
+（实证错误：`wren_project.yml not found or empty`）。锁对象不驱逐（驱逐会破坏互斥）。
 守卫：`MdlPublishServiceTest#concurrentBaselinePublishesAndValidateAreSerialisedPerGroup`。
 
-**发布合并（specs/015，2026-10-03）**：自动基线发布统一经 `BaselineMdlService#publishAfterDatasetChange`，
-入口取 `System.nanoTime()` 作为请求 tick（严格晚于本请求已提交的变更）；`MdlPublishService#publishBaseline(groupId, requestTick)`
-在组锁内比对 `assembledAtTicks`——某次成功发布的 assemble 晚于本请求 tick 开始，必然已读到本请求的变更，
-本次排队请求直接跳过，不再付出一轮 validate+build 子进程开销，并发上传风暴只触发必要次数的发布。
-失败不记录覆盖，下一个排队请求仍会补发；空组重置路径经 `recordBaselineCoverage` 记录覆盖。
-仅单实例有效（与文件型 staging 同一假设）；显式入口 `publishBaseline(groupId)` 永不合并。
-守卫：`MdlPublishServiceTest#coalescedBaselineSkipsWhenLaterPublishAlreadyObservedTheChange` 等 3 用例、
-`BaselineMdlServiceTest`（空组路径记录覆盖）。
+**自动基线发布（specs/015，已退出主流程）**：`MdlPublishService#publishBaseline` 及按请求 tick 合并
+发布的逻辑（`assembledAtTicks`）仍保留并有测试，但生产代码已无调用方；数据集变化只走上面的草稿准备。
 
 **实施进度（specs/010）**：**M1 已落地**——`MdlSuggestionService`（`refreshRelations` =
 LLM 建议合并去重 + `probeJoinType` 唯一性探测（规则边重建已随 ADR 0046 退役）；人审
@@ -523,8 +516,8 @@ DocEnhance 规则采纳双写（见 5.7）。守卫：`MdlSuggestionServiceTest`
   （模型/视图页签同读工作区）且 REST 写侧（视图 CRUD）同步镜像工作区文件，
   文件写先于 DB 落库，DB 与工作区不再分叉（ADR 0045）。
 - 发布链（`MdlPublishService#doPublish`）：工作区对账与资产核查 → 连接选择/预检 → staging → 官方validate/build → SQL资产计划检查 → 存量Cube的SQL转换检查 → 已确认问题dry-plan → 原子快照。工程校验失败保留旧发布版本；失效问题暂不进入问答示例，不阻断模型发布。无平台ref_sql物化步骤；基础建模不生成Cube，存量兼容分支仍保留。
-- 状态为 `NONE → INITIALIZING → PUBLISHED`；首版失败进入 `FAILED`。已有成功快照的重建失败进入
-  `DIRTY`（工作区与快照存在待发布差异），保留旧快照、版本和可查询能力。空知识库删除全部工件并回到 `NONE`。
+- 状态为 `NONE`、`DIRTY`（有待发布变更）、`PUBLISHED`、`FAILED`；`INITIALIZING` 只由已退出主流程的 `publishBaseline` 写入。
+  首次发布失败进入 `FAILED`；已有快照时发布失败仍为 `PUBLISHED`，记录错误并保留旧快照和版本。空知识库删除全部工件并回到 `NONE`。
 - 发布使用 `published.next` / `mdl.json.next` 预构建和原子替换；替换异常时恢复 previous 备份。
 - 实例热加载不可行，发布成功后必须 `WrenQueryGateway#invalidate`，下一次查询重新 spawn。
 - 业务规则与知识读取统一使用官方 get_instructions/list_knowledge；历史知识库不迁移，由上线前清理。

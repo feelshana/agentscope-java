@@ -1415,3 +1415,7 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 - 演示视频按用户三轮意见定稿：2 分 12 秒、中文配音（微软在线语音，经用户要求）、不提线上与测试、不讲配置细节，只对比选与未选技能；文件在仓库根目录未入库。
 - 文档：新增 `docs/reference/workbuddy-integration-research.md`、`docs/reference/core-flows-guide.md`；原型入库 `docs/integration/workbuddy/`；八步评审补当前状态；ARCHITECTURE 14.7 补分组名同名规则；PROJECT_CONTEXT 补本机环境；CURRENT_TASK 旧段落移至 archive。
 - 文档与原型已提交；演示视频未入库。
+
+## 2026-12-22 更正上传后自动发布的过时描述（Claude）
+- 只读核对问数与建模链路后，按代码改正 ARCHITECTURE 开头、第 1 章、3.2、5.2、5.6：数据集变化只准备草稿（`MdlPublishService#prepareModeling`），须人显式发布；`publishBaseline` 在生产代码已无调用方，文中注明。
+- 仅改文档，未改代码。
