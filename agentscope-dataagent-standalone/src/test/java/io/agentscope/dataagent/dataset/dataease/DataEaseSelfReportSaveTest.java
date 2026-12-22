@@ -637,7 +637,9 @@ class DataEaseSelfReportSaveTest {
         service.save(context, SPEC);
         assertThat(service.conversations("admin")).hasSize(1);
 
+        assertThat(service.status("admin")).containsEntry("projectId", "58");
         selfReport.org = "959";
+        assertThat(service.status("admin")).containsEntry("projectId", "959");
 
         assertThat(service.conversations("admin")).isEmpty();
         for (Runnable use :

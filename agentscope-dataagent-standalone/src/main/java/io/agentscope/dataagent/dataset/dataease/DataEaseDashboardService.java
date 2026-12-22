@@ -292,6 +292,7 @@ public class DataEaseDashboardService {
                 SelfReportClient.User user = selfReportUser(userId);
                 out.put("allowed", true);
                 out.put("user", user.name());
+                out.put("projectId", user.orgId());
             } catch (DatasetException e) {
                 out.put("allowed", false);
                 out.put("reason", e.getMessage());
@@ -311,12 +312,12 @@ public class DataEaseDashboardService {
      * user's project already use it. Metadata only; no data is read.
      */
     public Map<String, Object> summary(String userId, String datasetId) {
-        requireAllowed(userId);
+        SelfReportClient.User user = requireAllowed(userId);
         // Shown while picking only; binding re-checks the live list, so a revoked dataset still
         // fails there.
         DataEaseClient.Dataset dataset =
                 memo(
-                                "datasets:" + userId,
+                                "datasets:" + userId + ":" + (user == null ? "" : user.orgId()),
                                 java.time.Duration.ofMinutes(2),
                                 () -> availableDatasets(userId))
                         .stream()

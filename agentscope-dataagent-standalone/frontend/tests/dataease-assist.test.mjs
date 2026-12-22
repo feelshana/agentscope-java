@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { measureLabel, replay, scoped, starterQuestions, unscoped } from '../src/utils/dataeaseAssist.ts';
+import { measureLabel, replay, scoped, selfReportProjectName, starterQuestions, unscoped } from '../src/utils/dataeaseAssist.ts';
 
 test('measure names read the way people say them', () => {
   assert.equal(measureLabel('记录数*'), '记录数');
@@ -17,6 +17,15 @@ test('starter questions name dates and real categories, never a guessed measure'
     { name: 'B', dimensions: ['渠道'], measures: ['记录数*'], dateFields: [] },
   ]);
   assert.deepEqual(two, ['直接生成一版看板', 'A：每天的整体走势', 'A：各省份的对比排行', 'B：各渠道的对比排行', '把各数据集的核心指标放在一起对比']);
+});
+
+test('the project name follows the session project, not the one last opened in the page', () => {
+  const entries = [['lastProjectIdName', '大数据平台1'], ['mgwh/1/58/projectIdName', '大数据平台组'], ['mgwh/1/58/projectManager', '某人']];
+  assert.equal(selfReportProjectName('58', entries), '大数据平台组');
+  assert.equal(selfReportProjectName('963', entries), '大数据平台1');
+  assert.equal(selfReportProjectName('963', [['lastProjectIdName', '大数据平台组'], ...entries.slice(1)]), '项目 963');
+  assert.equal(selfReportProjectName('963', []), '项目 963');
+  assert.equal(selfReportProjectName('', entries), '');
 });
 
 test('a picked chart scopes the message and shows back without the prefix', () => {

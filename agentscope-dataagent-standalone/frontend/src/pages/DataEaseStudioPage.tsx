@@ -9,7 +9,7 @@ import {
   DataEaseSession, DataEaseStatus, DeRender, bindDataEaseSession, dataEaseConversations, dataEaseDatasetSummary,
   dataEaseDatasets, dataEaseDirectories, DataEaseDirectory, dataEaseSession, dataEaseStatus, dataEaseViewUrl, renderDataEaseDashboard, undoDataEaseDashboard,
 } from '../api/dataease';
-import { CHART_ONLY, INSTRUCTIONS, replay, scoped, starterQuestions, unscoped } from '../utils/dataeaseAssist';
+import { CHART_ONLY, INSTRUCTIONS, replay, scoped, selfReportProjectName, starterQuestions, unscoped } from '../utils/dataeaseAssist';
 import './DataEaseStudio.css';
 
 type Msg = { id: string; role: 'user' | 'assistant' | 'note' | 'error'; text: string; steps?: string[]; live?: boolean };
@@ -72,6 +72,14 @@ function starterIcon(q: string): 'trend' | 'rank' | 'pie' | 'grid' {
   if (q.includes('排行')) return 'rank';
   if (q.includes('占比') || q.includes('对比')) return 'pie';
   return 'grid';
+}
+
+function projectName(projectId?: string) {
+  try {
+    return selfReportProjectName(projectId, Object.entries(localStorage) as [string, string][]);
+  } catch {
+    return projectId ? `项目 ${projectId}` : '';
+  }
 }
 
 /** Full-screen workspace: pick datasets, let the assistant build a DataEase dashboard, refine it by chat. */
@@ -206,20 +214,38 @@ export default function DataEaseStudioPage() {
     }
   }, [draw, loadFacts, setParams]);
 
-  useEffect(() => {
+  // Everything on the picker belongs to the project the self-report session is in right now.
+  const loader = useRef<AbortController | null>(null);
+  const loadProject = useCallback(() => {
+    loader.current?.abort();
     const controller = new AbortController();
-    const c = params.get('c');
-    if (c) void open(c);
-    dataEaseStatus(controller.signal).then(s => {
+    loader.current = controller;
+    const { signal } = controller;
+    const fail = (e: unknown) => { if (!signal.aborted) setError(String((e as Error).message)); };
+    dataEaseStatus(signal).then(s => {
+      if (signal.aborted) return;
       setStatus(s);
       if (!s.enabled || !s.allowed) { setOpening(false); return; }
       loadHistory();
-      dataEaseDatasets(controller.signal).then(setDatasets).catch(e => { if (!controller.signal.aborted) setError(String((e as Error).message)); });
-      dataEaseDirectories(controller.signal).then(d => {
+      dataEaseDatasets(signal).then(list => { if (!signal.aborted) setDatasets(list); }).catch(fail);
+      dataEaseDirectories(signal).then(d => {
+        if (signal.aborted) return;
         setDirRequired(d.required); setDirs(d.directories); setDir(d.last ?? '');
-      }).catch(e => { if (!controller.signal.aborted) setError(String((e as Error).message)); });
-    }).catch(e => { if (!controller.signal.aborted) { setError(String((e as Error).message)); setOpening(false); } });
-    return () => controller.abort();
+      }).catch(fail);
+    }).catch(e => { if (!signal.aborted) { fail(e); setOpening(false); } });
+  }, [loadHistory]);
+
+  const refreshProject = () => {
+    setError(''); setChosen([]); setSummaries({}); setHistory([]);
+    setDatasets(null); setDirs(null); setDir('');
+    loadProject();
+  };
+
+  useEffect(() => {
+    const c = params.get('c');
+    if (c) void open(c);
+    loadProject();
+    return () => loader.current?.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -371,6 +397,7 @@ export default function DataEaseStudioPage() {
     );
   }
 
+  const project = status?.selfReport ? projectName(status.projectId) : '';
   const elapsed = Math.max(0, Math.round((now - started) / 1000));
   const phaseAt = PHASES.findIndex(p => p.key === phase);
   const title = page?.name || session?.dashboardName || (bound ? bound.map(d => d.name).join(' + ') : '新建仪表盘');
@@ -432,6 +459,13 @@ export default function DataEaseStudioPage() {
             </label>
             {error && !chosen.length && <div className="des-banner des-pick-banner" role="alert">{error}</div>}
           </div>
+          {status?.selfReport && (
+            <div className="des-project">
+              <span>当前项目</span><b title={project}>{project || '自助报表未返回'}</b>
+              <button type="button" className="des-btn des-btn-ghost des-btn-sm" onClick={refreshProject} disabled={busy}>刷新</button>
+              <small>数据集、保存目录和最近的仪表盘都来自这个项目；在自助报表右上角切换项目后，点“刷新”。</small>
+            </div>
+          )}
           {history.length > 0 && !query && (
             <section className="des-recent">
               <h2>继续最近的仪表盘</h2>
@@ -449,6 +483,10 @@ export default function DataEaseStudioPage() {
             <h2>数据集{query ? `（${visible.length}）` : ''}</h2>
             {datasets === null ? (
               <div className="des-pick-grid">{Array.from({ length: 12 }, (_, i) => <div key={i} className="des-ds is-ghost" />)}</div>
+            ) : datasets.length === 0 ? (
+              <div className="des-muted des-pad">{status?.selfReport
+                ? `${project ? `当前项目「${project}」` : '自助报表当前项目'}里没有你可用的数据集。如果之前能看到，请在自助报表右上角切回原来的项目，再点上方“刷新”。`
+                : '没有可用的数据集。'}</div>
             ) : visible.length === 0 ? (
               <div className="des-muted des-pad">没有匹配“{query}”的数据集。</div>
             ) : (

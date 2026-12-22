@@ -1419,3 +1419,8 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 ## 2026-12-22 更正上传后自动发布的过时描述（Claude）
 - 只读核对问数与建模链路后，按代码改正 ARCHITECTURE 开头、第 1 章、3.2、5.2、5.6：数据集变化只准备草稿（`MdlPublishService#prepareModeling`），须人显式发布；`publishBaseline` 在生产代码已无调用方，文中注明。
 - 仅改文档，未改代码。
+
+## 2026-12-22 数据集建仪表盘显示当前项目（Claude）
+- 用户反馈关掉自助报表页面后数据集为空。截图中最近的仪表盘同时消失，它只按 orgId 过滤，且页面未被判为未登录，推断是会话所在项目变了；触发原因（切到空项目或关页后项目被重置）未在线上确认。
+- `status` 增加 projectId；选择数据页显示项目名、“刷新”与空列表说明；字段摘要的数据集缓存按项目区分。
+- 验证：`DataEaseSelfReportSaveTest` 18 项、`dataease-assist` 5 项、TypeScript 与 Vite 构建通过；模拟接口下切换项目后刷新显示正确。未连线上，未跑全量。

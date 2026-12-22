@@ -73,3 +73,21 @@ export function replay(turns: StoredTurn[], toolNames: Record<string, string>): 
   }
   return lines;
 }
+
+/**
+ * Name of the self-report project the login session is in. The id comes from the server; the
+ * self-report page keeps names in localStorage as `mgwh/<n>/<projectId>/projectIdName`. Its
+ * `lastProjectIdName` is only the project last opened in that page, so it is used just when it
+ * is not known to belong to another id.
+ */
+export function selfReportProjectName(projectId: string | undefined, entries: [string, string][]): string {
+  if (!projectId) return '';
+  const names = entries.flatMap(([key, value]) => {
+    const id = /^mgwh\/[^/]+\/([^/]+)\/projectIdName$/.exec(key)?.[1];
+    return id && value ? [{ id, value }] : [];
+  });
+  const own = names.find(n => n.id === projectId);
+  if (own) return own.value;
+  const last = entries.find(([key]) => key === 'lastProjectIdName')?.[1];
+  return last && !names.some(n => n.value === last) ? last : `项目 ${projectId}`;
+}

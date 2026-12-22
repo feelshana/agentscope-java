@@ -103,6 +103,9 @@
 }
 .des-search:focus-within { border-color: var(--des-primary); box-shadow: 0 0 0 3px rgba(22, 100, 255, .12); }
 .des-search input { flex: 1; border: 0; outline: 0; font-size: 15px; background: transparent; color: var(--des-text); }
+.des-project { max-width: 1120px; margin: 24px auto 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--des-text-2); }
+.des-project b { color: var(--des-text); font-size: 14px; }
+.des-project small { color: var(--des-muted); font-size: 12px; }
 .des-recent, .des-pick-list { max-width: 1120px; margin: 28px auto 0; }
 .des-recent h2, .des-pick-list h2, .des-understand h2 { font-size: 15px; margin: 0 0 12px; font-weight: 600; }
 .des-recent-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
