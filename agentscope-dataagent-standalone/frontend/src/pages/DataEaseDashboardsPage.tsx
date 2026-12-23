@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { openAuthenticatedTab } from '../utils/openAuthenticatedTab';
 import { DataEaseConversation, DataEaseStatus, dataEaseConversations, dataEaseStatus, dataEaseViewUrl } from '../api/dataease';
+import DataEaseDeleteDialog from '../components/dataease/DataEaseDeleteDialog';
 import './DataEaseStudio.css';
 
 function when(ms: number) {
@@ -12,7 +13,7 @@ function when(ms: number) {
 const STEPS = [
   { n: '1', t: '选择数据', d: '从有权限的自助报表数据集中选 1～3 个' },
   { n: '2', t: 'AI 读懂数据', d: '识别维度、指标、日期，沿用已有看板口径' },
-  { n: '3', t: '生成可编辑的仪表盘', d: '保存发布到自助报表，可继续对话或手动调整' },
+  { n: '3', t: '生成仪表盘', d: '保存发布到自助报表，可继续对话调整' },
 ];
 
 /** "数据集建仪表盘": the user's AI-built DataEase dashboards; building happens in the full-screen studio. */
@@ -22,6 +23,7 @@ export default function DataEaseDashboardsPage() {
   const [items, setItems] = useState<DataEaseConversation[] | null>(null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
+  const [deleting, setDeleting] = useState<DataEaseConversation | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -48,7 +50,7 @@ export default function DataEaseDashboardsPage() {
       <header className="des-lib-head">
         <div>
           <h1>数据集建仪表盘</h1>
-          <p>选自助报表的数据集，用对话让 AI 搭建仪表盘；生成的仪表盘保存在自助报表里，可以继续对话调整或手动编辑。</p>
+          <p>选自助报表的数据集，用对话让 AI 搭建仪表盘；生成的仪表盘保存在自助报表里，可以继续对话调整。</p>
         </div>
         {!blocked && <button type="button" className="des-btn des-btn-primary des-btn-lg" onClick={() => openStudio()}>＋ 新建仪表盘</button>}
       </header>
@@ -83,13 +85,18 @@ export default function DataEaseDashboardsPage() {
                 <div className="des-lib-actions">
                   <button type="button" className="des-btn des-btn-sm" onClick={() => openStudio(c.conversationId)}>继续搭建</button>
                   {c.dashboardId && status?.editorRoot && <a className="des-btn des-btn-sm des-btn-ghost" href={dataEaseViewUrl(status.editorRoot, c.dashboardId)} target="_blank" rel="noreferrer">查看页 ↗</a>}
-                  {c.editUrl && <a className="des-btn des-btn-sm des-btn-ghost" href={c.editUrl} target="_blank" rel="noreferrer">编辑 ↗</a>}
+                  <button type="button" className="des-btn des-btn-sm des-btn-ghost des-btn-danger" aria-label={`删除${c.dashboardName || '尚未生成的仪表盘'}`} onClick={() => setDeleting(c)}>删除</button>
                 </div>
               </article>
             ))}
           </div>
         </>
       )}
+      {deleting && <DataEaseDeleteDialog conversation={deleting} onClose={() => setDeleting(null)} onDeleted={() => {
+        const id = deleting.conversationId;
+        setItems(list => (list ?? []).filter(c => c.conversationId !== id));
+        setDeleting(null);
+      }} />}
     </div>
   );
 }

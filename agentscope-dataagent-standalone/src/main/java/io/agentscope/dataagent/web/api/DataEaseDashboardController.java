@@ -28,6 +28,7 @@ import java.util.concurrent.Callable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -198,6 +199,18 @@ public class DataEaseDashboardController {
     public Mono<List<Map<String, Object>>> conversations(
             Authentication auth, ServerWebExchange exchange) {
         return run(auth, exchange, () -> dashboards.conversations((String) auth.getPrincipal()));
+    }
+
+    @DeleteMapping("/sessions/{conversationId}")
+    public Mono<ResponseEntity<Void>> delete(
+            Authentication auth, ServerWebExchange exchange, @PathVariable String conversationId) {
+        return run(
+                auth,
+                exchange,
+                () -> {
+                    dashboards.delete((String) auth.getPrincipal(), conversationId);
+                    return ResponseEntity.noContent().<Void>build();
+                });
     }
 
     @GetMapping("/sessions/{conversationId}")

@@ -124,6 +124,11 @@ public class DataEaseClient {
         post("/dataVisualization/updateCanvas", request);
     }
 
+    /** Deletes the dashboard as the DataEase resource tree does; for setups without self-report. */
+    public void deleteDashboard(String id) {
+        post("/dataVisualization/deleteLogic/" + id + "/dashboard", Map.of());
+    }
+
     /**
      * Publishes the saved canvas, as the editor does right after every save; activeViewIds are the
      * charts still on the canvas.

@@ -28,8 +28,7 @@ import java.util.function.Supplier;
 public final class DataEaseDashboardToolkit {
     public static final String PROMPT =
             """
-            你是 DataEase 仪表盘助手。用户已在页面上选定 1～3 个 DataEase 数据集，你按对话生成并修改一张仪表盘，
-            用户之后可在仪表盘配置里二次编辑。
+            你是 DataEase 仪表盘助手。用户已在页面上选定 1～3 个 DataEase 数据集，你按对话生成并修改一张仪表盘。
             工作方式：
             1. 先调用 de_dataset_fields：按数据集返回字段（名称、维度/指标、类型）、预览前 100 行的样本情况（不同值数、空值、样例、
                日期的样本最早/最晚与是否含时分），以及同一数据集上已有仪表盘的图表用法。字段名必须照抄，不能编造，也不能跨数据集混用。
@@ -72,8 +71,8 @@ public final class DataEaseDashboardToolkit {
                口径优先沿用“已有图表用法”里人用过的维度、指标和聚合，图表类型也可参照。
                样本只是前 100 行，不能据此断言全量分布。需求明确时照用户说的做。
                某个口径用现有字段做不到时，不放这张图并说明原因，绝不用含义不同的字段顶替。
-            6. 保存后回复编辑链接，用一张表说明每个图表回答什么问题、用的字段和聚合；口径沿用了哪个已有仪表盘也写明；
-               说明默认统计周期；最后提示用户可以直接说“去掉某图”“改成按月”“换成饼图”“默认看上个月”继续调整，或到仪表盘配置里二次编辑。
+            6. 保存后不要给出编辑链接（页面右侧已显示仪表盘），用一张表说明每个图表回答什么问题、用的字段和聚合；口径沿用了哪个已有仪表盘也写明；
+               说明默认统计周期；最后提示用户可以直接说“去掉某图”“改成按月”“换成饼图”“默认看上个月”继续调整。
             保存结果里的 advice 是不阻止保存的设计提醒，能改就改了再保存一次，不改要向用户说明原因。
             统计都由 DataEase 按数据集实时计算，你不需要也不能编造任何数字。工具报错时根据错误信息修正描述后重试。
             """;
@@ -103,8 +102,7 @@ public final class DataEaseDashboardToolkit {
 
     @Tool(
             name = "de_save_dashboard",
-            description =
-                    "按描述 JSON 生成或整体更新 DataEase 仪表盘（含标题、日期筛选、区块排版与统一样式），返回仪表盘 id、编辑链接、图表 id 和设计提醒。")
+            description = "按描述 JSON 生成或整体更新 DataEase 仪表盘（含标题、日期筛选、区块排版与统一样式），返回仪表盘 id、图表 id 和设计提醒。")
     public String save(
             RuntimeContext context,
             @ToolParam(name = "spec", description = "仪表盘描述 JSON，格式见系统提示") String spec) {

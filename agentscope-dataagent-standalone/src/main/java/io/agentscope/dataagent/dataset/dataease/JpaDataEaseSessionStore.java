@@ -56,6 +56,11 @@ public class JpaDataEaseSessionStore implements DataEaseSessionStore {
     }
 
     @Override
+    public void delete(String userId, String conversationId) {
+        repository.deleteById(key(userId, conversationId));
+    }
+
+    @Override
     public List<Entry> list(String userId, int limit) {
         return repository
                 .findByUserIdOrderByUpdatedAtDesc(userId, PageRequest.of(0, limit))

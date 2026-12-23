@@ -26,11 +26,20 @@ class DataEaseSelfReportSaveTest {
     private class FakeSelfReport extends SelfReportClient {
         final List<String> paths = new ArrayList<>();
         final List<String> sessions = new ArrayList<>();
+        final List<String> removed = new ArrayList<>();
         boolean manageDenied;
+        boolean deleteRefused;
         String org = "58";
 
         FakeSelfReport(DataEaseProperties properties) {
             super(properties, json);
+        }
+
+        @Override
+        public void deleteDashboard(SelfReportIdentity identity, String dashboardId) {
+            if (deleteRefused) throw new DatasetException("自助报表拒绝：已上线", 400);
+            removed.add(identity.biSession() + ":" + dashboardId);
+            client.deleted = true;
         }
 
         @Override
@@ -633,6 +642,50 @@ class DataEaseSelfReportSaveTest {
     }
 
     @Test
+    void deletingRemovesTheDashboardInSelfReportThenTheConversation() throws Exception {
+        String saved = json.writeValueAsString(service.save(context, SPEC));
+        service.save(context, SPEC);
+        assertThat(saved).contains("555").doesNotContain("resourceId", "editUrl");
+        assertThat(service.current(context)).doesNotContainKey("editUrl");
+        assertThat(service.undoable("admin", "c1")).isPositive();
+        service.remember("other", new SelfReportIdentity("bi-session-2", "de-token-2"));
+        service.delete("other", "c1");
+        assertThat(service.conversations("admin")).hasSize(1);
+        assertThat(selfReport.removed).isEmpty();
+
+        service.delete("admin", "c1");
+
+        assertThat(selfReport.removed).containsExactly("bi-session-1:555");
+        assertThat(selfReport.paths).contains("/rest/dashboard/checkManagePermission/555");
+
+        assertThat(service.conversations("admin")).isEmpty();
+        assertThat(service.session("admin", "c1")).isNull();
+        assertThat(service.undoable("admin", "c1")).isZero();
+        // A turn still running when the conversation was deleted must not bring it back.
+        assertThatThrownBy(() -> service.save(context, SPEC)).isInstanceOf(DatasetException.class);
+        assertThat(service.conversations("admin")).isEmpty();
+        service.delete("admin", "c1");
+        assertThat(selfReport.removed).hasSize(1);
+    }
+
+    @Test
+    void aRefusedDeleteKeepsTheConversationAndAnAlreadyDeletedDashboardOnlyLeavesTheList() {
+        service.save(context, SPEC);
+        selfReport.manageDenied = true;
+        assertThatThrownBy(() -> service.delete("admin", "c1")).hasMessageContaining("无权限");
+        selfReport.manageDenied = false;
+        selfReport.deleteRefused = true;
+        assertThatThrownBy(() -> service.delete("admin", "c1")).hasMessageContaining("已上线");
+        assertThat(service.conversations("admin")).hasSize(1);
+        assertThat(selfReport.removed).isEmpty();
+
+        client.deleted = true;
+        service.delete("admin", "c1");
+        assertThat(service.conversations("admin")).isEmpty();
+        assertThat(selfReport.removed).isEmpty();
+    }
+
+    @Test
     void conversationsOfAnotherSelfReportProjectAreHiddenAndCannotBeUsed() {
         service.save(context, SPEC);
         assertThat(service.conversations("admin")).hasSize(1);
@@ -648,6 +701,7 @@ class DataEaseSelfReportSaveTest {
                         () -> service.render("admin", "c1", null, null, false),
                         () -> service.save(context, SPEC),
                         () -> service.undo("admin", "c1"),
+                        () -> service.delete("admin", "c1"),
                         () -> service.bind("admin", "c1", "900")))
             assertThatThrownBy(use::run)
                     .isInstanceOf(DatasetException.class)

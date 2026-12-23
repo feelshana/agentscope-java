@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { deleteDataEaseConversation } from '../src/api/dataease.ts';
 import { measureLabel, replay, scoped, selfReportProjectName, starterQuestions, unscoped } from '../src/utils/dataeaseAssist.ts';
 
 test('measure names read the way people say them', () => {
@@ -43,4 +44,21 @@ test('stored turns replay as user words, steps and the final reply', () => {
   ], { de_save_dashboard: '保存仪表盘' });
   assert.deepEqual(lines.map(l => l.role), ['user', 'assistant', 'tool', 'assistant']);
   assert.equal(lines[3].text, '已生成');
+});
+
+test('deleting a listed dashboard calls the delete endpoint once and shows why it was refused', async t => {
+  const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+  for (const [name, value] of [['fetch', undefined], ['localStorage', storage], ['sessionStorage', storage], ['window', { location: new URL('http://localhost/dataease-dashboards') }]]) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    t.after(() => { if (previous) Object.defineProperty(globalThis, name, previous); else delete globalThis[name]; });
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+  }
+  const calls = [];
+  globalThis.fetch = async (url, init) => { calls.push([String(url), init?.method]); return new Response(null, { status: 204 }); };
+  await deleteDataEaseConversation('a/b');
+  assert.equal(calls.length, 1);
+  assert.match(calls[0][0], /api\/dataease\/sessions\/a%2Fb$/);
+  assert.equal(calls[0][1], 'DELETE');
+  globalThis.fetch = async () => new Response(JSON.stringify({ message: '这个仪表盘建在另一个项目里' }), { status: 409 });
+  await assert.rejects(deleteDataEaseConversation('c1'), /另一个项目/);
 });

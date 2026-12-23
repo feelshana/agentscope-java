@@ -15,6 +15,7 @@
  */
 package io.agentscope.dataagent.dataset.dataease;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -82,7 +83,7 @@ public class DataEaseDashboardService {
     public record Saved(
             String dashboardId,
             String dashboardName,
-            String editUrl,
+            @JsonIgnore String editUrl,
             List<String> chartIds,
             List<String> advice) {}
 
@@ -506,6 +507,43 @@ public class DataEaseDashboardService {
         return out;
     }
 
+    /**
+     * Deletes the conversation's dashboard, in self-report too, and then takes the conversation
+     * off the user's list. When self-report refuses, the conversation stays so it can be tried
+     * again; a dashboard already deleted there only leaves the list. Waits for a running save, so
+     * that save cannot put it back.
+     */
+    public void delete(String userId, String conversationId) {
+        String key = key(userId, conversationId);
+        synchronized (locks.computeIfAbsent(key, k -> new Object())) {
+            Session session = owned(userId, conversationId);
+            if (session == null) return;
+            String id = session.dashboardId();
+            if (id != null) {
+                asUser(
+                        userId,
+                        () -> {
+                            if (findIfPresent(id) != null) deleteDashboard(userId, id);
+                            return null;
+                        });
+                definitions.keySet().removeIf(k -> k.endsWith(":" + id));
+            }
+            sessions.delete(userId, conversationId);
+            history.remove(key);
+        }
+    }
+
+    private void deleteDashboard(String userId, String id) {
+        if (!client.properties().selfReport()) {
+            client.deleteDashboard(id);
+            return;
+        }
+        SelfReportIdentity identity = identities.get(userId);
+        // People may have taken this user's permission away in self-report meanwhile.
+        selfReport.requireManage(identity, id);
+        selfReport.deleteDashboard(identity, id);
+    }
+
     public Session session(String userId, String conversationId) {
         return owned(userId, conversationId);
     }
@@ -589,7 +627,6 @@ public class DataEaseDashboardService {
             return out;
         }
         out.put("dashboard", dv.path("name").asText(session.dashboardName()));
-        out.put("editUrl", session.editUrl());
         List<Map<String, Object>> charts = new ArrayList<>();
         JsonNode views = dv.path("canvasViewInfo");
         List<String> page = new ArrayList<>();

@@ -130,6 +130,18 @@ public class SelfReportClient {
                         + URLEncoder.encode(dashboardId, StandardCharsets.UTF_8));
     }
 
+    /**
+     * Deletes the dashboard the way the self-report dashboard list does (captured 2026-12-23): a
+     * POST without a body. Self-report removes its catalogue entry and the DataEase dashboard.
+     */
+    public void deleteDashboard(SelfReportIdentity identity, String dashboardId) {
+        send(
+                identity,
+                "/rest/dashboard/delete/" + URLEncoder.encode(dashboardId, StandardCharsets.UTF_8),
+                HttpRequest.BodyPublishers.noBody(),
+                "POST");
+    }
+
     JsonNode post(SelfReportIdentity identity, String path, Object body) {
         String payload;
         try {

@@ -19,6 +19,9 @@ public interface DataEaseSessionStore {
 
     void put(String userId, DataEaseDashboardService.Session session);
 
+    /** Forgets the user's conversation; nothing happens when there is none. */
+    void delete(String userId, String conversationId);
+
     /** The user's conversations, most recently changed first. */
     List<Entry> list(String userId, int limit);
 
@@ -39,6 +42,11 @@ public interface DataEaseSessionStore {
         @Override
         public void put(String userId, DataEaseDashboardService.Session session) {
             entries.put(key(userId, session.conversationId()), new Entry(session, Instant.now()));
+        }
+
+        @Override
+        public void delete(String userId, String conversationId) {
+            entries.remove(key(userId, conversationId));
         }
 
         @Override

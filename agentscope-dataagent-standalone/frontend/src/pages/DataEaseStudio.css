@@ -387,3 +387,4 @@
 .des-lib .des-btn-sm { height: 28px; padding: 0 10px; font-size: 12px; }
 .des-lib .des-btn-ghost { border-color: transparent; color: var(--des-text-2); }
 .des-lib .des-btn-ghost:hover { background: var(--des-fill); }
+.des-lib .des-btn-danger:hover { background: #fef2f2; color: #b91c1c; }

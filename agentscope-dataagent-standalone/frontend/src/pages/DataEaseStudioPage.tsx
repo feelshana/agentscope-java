@@ -24,7 +24,7 @@ const STEPS = ['选择数据', '理解数据', '生成仪表盘', '对话调整'
 const PHASES = [
   { key: 'read', label: '读懂数据', detail: '读取字段、样例和已有看板的口径' },
   { key: 'design', label: '设计页面', detail: '挑选指标、图表类型与布局' },
-  { key: 'save', label: '保存并发布', detail: '写入自助报表，之后可在仪表盘配置中继续编辑' },
+  { key: 'save', label: '保存并发布', detail: '写入自助报表，之后可继续对话调整' },
   { key: 'render', label: '读取数据', detail: '按默认时间范围查询每个图表' },
 ] as const;
 type Phase = typeof PHASES[number]['key'] | 'done';
@@ -426,7 +426,6 @@ export default function DataEaseStudioPage() {
             <button type="button" className="des-btn des-btn-ghost" onClick={() => void undo()} disabled={busy || !page?.undoable}
               title={page?.undoable ? `可撤销 ${page.undoable} 步` : '本次打开后还没有可撤销的修改'}><Icon name="undo" />撤销</button>
             {viewUrl && <a className="des-btn" href={viewUrl} target="_blank" rel="noreferrer"><Icon name="eye" />查看页</a>}
-            {session?.editUrl && <a className="des-btn des-btn-primary" href={session.editUrl} target="_blank" rel="noreferrer"><Icon name="edit" />去编辑</a>}
           </>}
         </div>
       </header>
@@ -452,7 +451,7 @@ export default function DataEaseStudioPage() {
         <main className="des-pick">
           <div className="des-pick-hero">
             <h1>选择要分析的数据</h1>
-            <p>从你有查看权限的数据集中选 1～{DATAEASE_MAX_DATASETS} 个。AI 会先读懂字段，再为你搭建一个可在「仪表盘配置」里继续编辑的仪表盘。</p>
+            <p>从你有查看权限的数据集中选 1～{DATAEASE_MAX_DATASETS} 个。AI 会先读懂字段，再为你搭建一个仪表盘，之后可以继续对话调整。</p>
             <label className="des-search">
               <Icon name="search" />
               <input value={query} onChange={e => setQuery(e.target.value)} placeholder={`在 ${datasets?.length ?? 0} 个数据集中搜索名称或目录`} aria-label="搜索数据集" autoFocus />

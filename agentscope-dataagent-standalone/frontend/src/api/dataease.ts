@@ -11,7 +11,6 @@ export interface DataEaseSession {
   datasets: DataEaseDatasetRef[];
   dashboardId: string | null;
   dashboardName: string | null;
-  editUrl: string | null;
   /** Self-report project and the directory a new dashboard is filed into. */
   orgId?: string | null;
   directoryId?: string | null;
@@ -101,13 +100,18 @@ export interface DataEaseConversation {
   datasets: DataEaseDatasetRef[];
   dashboardId: string | null;
   dashboardName: string | null;
-  editUrl: string | null;
   directoryName?: string | null;
   updatedAt: number;
 }
 
 export async function dataEaseConversations(signal?: AbortSignal): Promise<DataEaseConversation[]> {
   return read(await apiFetch('/api/dataease/sessions', { headers: headers(), signal }), '无法读取历史对话');
+}
+
+/** Deletes the conversation and its dashboard, in self-report too. */
+export async function deleteDataEaseConversation(conversationId: string): Promise<void> {
+  const res = await apiFetch(`/api/dataease/sessions/${encodeURIComponent(conversationId)}`, { method: 'DELETE', headers: headers() });
+  if (!res.ok) await read(res, '删除失败');
 }
 
 export interface DataEaseChart { id: string; type: string; title: string }
@@ -135,7 +139,7 @@ export interface DeBlock {
 export interface DeRange { from: string; to: string; unit: 'date' | 'month'; label: string }
 export interface DeRender {
   id: string; name: string; columns: number; background: string; range: DeRange | null;
-  blocks: DeBlock[]; editUrl: string | null; undoable: number;
+  blocks: DeBlock[]; undoable: number;
 }
 
 /** The conversation's dashboard as its view page shows it; with layoutOnly each chart comes back pending. */
