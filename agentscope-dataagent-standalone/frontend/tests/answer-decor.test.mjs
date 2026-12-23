@@ -54,3 +54,17 @@ test('a cited rate keeps its bar and a cited state its badge', () => {
   assert.match(html, /claw-status-met/);
   assert.match(html, /进行中·暂达标<\/span><sup class="da-cite">/);
 });
+
+// 2026-12-23: users copied 1224 cited by source 2 and pasted 12242.
+test('a citation mark is not part of the text a user copies', () => {
+  const text = '付费用户 1224[²](cite://2/0) 户，另有 87[?](cite://u/1) 户\n\n| 指标 | 数值 |\n|---|---|\n| 活跃 | 1224[²](cite://2/2) |';
+  for (const onCite of [() => {}, undefined]) {
+    const html = renderToStaticMarkup(React.createElement(Markdown, { children: text, onCite })).split('</style>')[1];
+    const copied = html.replace(/<[^>]*>/g, '');
+    assert.match(copied, /付费用户 1224 户，另有 87 户/);
+    assert.doesNotMatch(copied, /12242|87\?/);
+    assert.equal(html.match(/data-mark="2"/g).length, 2);
+    assert.equal(html.match(/data-mark="\?"/g).length, 1);
+    assert.match(html, /aria-label="来源 2，点击查看"/);
+  }
+});

@@ -153,7 +153,8 @@ const MD_STYLE = `
 .claw-rate-ok .claw-rate-fill { background: #10b981; }
 .claw-rate-low .claw-rate-fill { background: #f59e0b; }
 .claw-rate-text { font-weight: 600; }
-.claw-md .da-cite { font-size: 0.75em; font-weight: 600; line-height: 0; margin-left: 2px; vertical-align: super; }
+.claw-md .da-cite { font-size: 0.75em; font-weight: 600; line-height: 0; margin-left: 2px; vertical-align: super; -webkit-user-select: none; user-select: none; }
+.claw-md .da-cite [data-mark]::before { content: attr(data-mark); }
 .claw-md .da-cite button, .claw-md .da-cite span { border: none; background: none; padding: 0 1px; cursor: pointer; color: var(--da-primary); font: inherit; }
 .claw-md .da-cite button:hover { text-decoration: underline; }
 .claw-md .da-cite-unverified button, .claw-md .da-cite-unverified span { color: #b45309; }
@@ -225,11 +226,12 @@ const components: Components = {
       const unverified = cite[1] === 'u';
       const label = unverified ? '未核对：本轮查询结果里没有找到这个数' : `来源 ${cite[1]}，点击查看`;
       // Plain digits in a <sup>: superscript glyphs inside it would be shrunk twice and hard to read.
+      // CSS draws the mark from data-mark, so it is never text: copying 1224 cited by source 2 must not give 12242.
       const mark = unverified ? '?' : cite[1];
       return <sup className={`da-cite${unverified ? ' da-cite-unverified' : ''}`}>
         {onCite
-          ? <button type="button" title={label} aria-label={label} onClick={() => onCite(Number(cite[2]))}>{mark}</button>
-          : <span title={label}>{mark}</span>}
+          ? <button type="button" title={label} aria-label={label} data-mark={mark} onClick={() => onCite(Number(cite[2]))} />
+          : <span title={label} role="img" aria-label={label} data-mark={mark} />}
       </sup>;
     }
     if (readOnly) return <span title="历史只读内容">{children}</span>;
