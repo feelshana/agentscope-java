@@ -12,6 +12,9 @@ import { parseWrenResult, record } from './wrenToolPresentation';
 /** How one condition of a query came about, as the receipt's grounding says. */
 export interface SourceCondition { word?: string; column: string; value: string; source: string }
 
+/** spec172: one source table of a query and its related BI report, when one is configured. */
+export interface SourceTable { table: string; reportName?: string; reportId?: string; calibers: string[] }
+
 export interface AnswerSource {
   /** 1-based number shown as the superscript. */
   id: number;
@@ -31,6 +34,11 @@ export interface AnswerSource {
   args?: unknown;
   code?: string;
   output?: string;
+  /** The result table's name within the turn (q1, c1), which later calculations read. */
+  resultName?: string;
+  /** spec172: the source tables read, and assessment items filled in offline. */
+  tables?: SourceTable[];
+  offline?: string[];
   /** The tool result the source was read from. */
   raw?: string;
 }
@@ -49,6 +57,8 @@ export interface Citation {
   cell?: { row: number; column: number };
   /** The source values a conversion or derivation was made from. */
   from?: string;
+  /** The two cells a difference or ratio was derived from, possibly of two sources. */
+  basis?: { source: number; row: number }[];
 }
 
 interface ToolLike { name: string; input?: string; result?: string }
@@ -71,6 +81,58 @@ function conditions(grounding: unknown): SourceCondition[] {
   }));
 }
 
+function sourceTables(value: unknown): SourceTable[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter(record).flatMap(s => {
+    const name = str(s.table);
+    return name ? [{ table: name, reportName: str(s.reportName), reportId: str(s.reportId),
+      calibers: Array.isArray(s.calibers) ? s.calibers.map(String) : [] }] : [];
+  });
+}
+
+/** The same table read by several queries counts once, with the items of all of them. */
+function mergeTables(all: SourceTable[]): SourceTable[] {
+  const out = new Map<string, SourceTable>();
+  for (const t of all) {
+    const key = `${t.table}#${t.reportId ?? ''}`;
+    const known = out.get(key);
+    out.set(key, known ? { ...known, calibers: [...new Set([...known.calibers, ...t.calibers])] } : t);
+  }
+  return [...out.values()];
+}
+
+/**
+ * The source tables behind one number, or behind the whole source without one. An assessment row
+ * names its item, so its number has that item's table only; an offline item has none.
+ */
+export function tablesBehind(source: AnswerSource, citation?: Citation, sources: AnswerSource[] = [source]):
+  { tables: SourceTable[]; offline: string[] } {
+  if (!citation?.basis) return rowTables(source, citation?.cell?.row);
+  const read = citation.basis.flatMap(b => {
+    const from = sources.find(s => s.id === b.source);
+    return from ? [rowTables(from, b.row)] : [];
+  });
+  return { tables: mergeTables(read.flatMap(r => r.tables)), offline: [...new Set(read.flatMap(r => r.offline))] };
+}
+
+function rowTables(source: AnswerSource, row?: number): { tables: SourceTable[]; offline: string[] } {
+  const all = { tables: source.tables ?? [], offline: source.offline ?? [] };
+  const column = source.columns.findIndex(c => /(?:^|\.)caliber$/.test(c));
+  const item = row !== undefined && column >= 0 ? source.rows[row]?.[column] : undefined;
+  if (typeof item !== 'string') return all;
+  if (all.offline.includes(item)) return { tables: [], offline: [item] };
+  const tables = all.tables.filter(t => t.calibers.includes(item));
+  return tables.length > 0 ? { tables, offline: [] } : all;
+}
+
+/** The source tables of these sources, once each and with their reports, and how many items were filled in offline. */
+export function answerTables(sources: AnswerSource[]): { tables: SourceTable[]; offline: number } {
+  return {
+    tables: mergeTables(sources.flatMap(s => s.tables ?? [])),
+    offline: new Set(sources.flatMap(s => s.offline ?? [])).size,
+  };
+}
+
 /** Every query and script result of the turn, numbered in the order they ran. */
 export function answerSources(tools: ToolLike[]): AnswerSource[] {
   const out: AnswerSource[] = [];
@@ -91,9 +153,14 @@ export function answerSources(tools: ToolLike[]): AnswerSource[] {
       const body = newline < 0 ? '' : t.result.slice(newline + 1).split('\n')[0];
       try { data = body ? JSON.parse(body) : undefined; } catch { /* not a table */ }
       const purpose = record(receipt) ? str(receipt.purpose) : undefined;
+      const inputs = record(receipt) && Array.isArray(receipt.inputs) ? receipt.inputs : [];
+      const read = out.filter(s => s.resultName !== undefined && inputs.includes(s.resultName));
       out.push({
         id: out.length + 1, kind: 'compute', label: purpose ? `计算：${purpose}` : '计算（compute）', ...table(data),
         conditions: [], unused: [], code: record(receipt) ? str(receipt.sql) : undefined, raw: t.result,
+        resultName: record(receipt) ? str(receipt.name) : undefined,
+        tables: mergeTables(read.flatMap(s => s.tables ?? [])),
+        offline: [...new Set(read.flatMap(s => s.offline ?? []))],
       });
       continue;
     }
@@ -104,6 +171,8 @@ export function answerSources(tools: ToolLike[]): AnswerSource[] {
     const grounding = record(receipt.grounding) ? receipt.grounding : undefined;
     const caliber = record(receipt.caliber) ? receipt.caliber : undefined;
     const main = table(display.data);
+    const tables = sourceTables(receipt.sources);
+    const offline = Array.isArray(receipt.offline) ? receipt.offline.map(String) : [];
     const name = str(grounding?.table) ?? (record(receipt.args) ? str(receipt.args.cube) : undefined);
     out.push({
       id: out.length + 1, kind: 'query', label: name ?? (t.name === 'run_sql' ? 'SQL 查询' : '查询'), table: name,
@@ -111,6 +180,7 @@ export function answerSources(tools: ToolLike[]): AnswerSource[] {
       unused: Array.isArray(grounding?.unused) ? grounding.unused.map(String) : [],
       period: str(grounding?.period), periodBasis: str(grounding?.periodBasis), catalogPeriod: str(grounding?.catalogPeriod),
       caliber, args: receipt.args ?? (str(receipt.sql) ? { sql: receipt.sql } : undefined), raw: t.result,
+      resultName: /\*\*结果表（平台）：\*\* (q\d+)（/.exec(t.result)?.[1], tables, offline,
     });
     if (Array.isArray(receipt.companions))
       for (const c of receipt.companions.filter(record))
@@ -118,7 +188,7 @@ export function answerSources(tools: ToolLike[]): AnswerSource[] {
           id: out.length + 1, kind: 'companion', label: str(c.label) ?? '附带查询', table: name,
           ...table(c), conditions: [], unused: [], period: str(grounding?.period),
           periodBasis: str(grounding?.periodBasis), catalogPeriod: str(grounding?.catalogPeriod), caliber, args: c.args,
-          raw: t.result,
+          raw: t.result, tables, offline,
         });
   }
   return out;
@@ -210,7 +280,7 @@ export function citeNumbers(answer: string, sources: AnswerSource[], question = 
   for (const { at, n } of later) {
     const base = { start: n.index, end: n.end, text: n.text };
     const derived = derive(n.value, n.decimals, n.scale, pool, true) ?? derive(n.value, n.decimals, n.scale, cells.slice(0, MAX_DERIVED_CELLS));
-    if (derived) { out[at] = { ...base, kind: 'conversion', source: derived.source, from: derived.from }; continue; }
+    if (derived) { out[at] = { ...base, kind: 'conversion', source: derived.source, from: derived.from, basis: derived.basis }; continue; }
     const computed = printed.find(p => rounds(n.value, n.decimals, p.value) || rounds(n.value, n.decimals, p.value / n.scale));
     if (computed) out[at] = { ...base, kind: 'computation', source: computed.source.id };
   }
@@ -221,7 +291,7 @@ export function citeNumbers(answer: string, sources: AnswerSource[], question = 
  * A difference, ratio or share of two cells written at its own precision: of one source, or of
  * any two cells the answer itself writes (`written`), e.g. the same figure of two queried days.
  */
-function derive(value: number, decimals: number, scale: number, cells: Cell[], written = false): { source: number; from: string } | undefined {
+function derive(value: number, decimals: number, scale: number, cells: Cell[], written = false): { source: number; from: string; basis: { source: number; row: number }[] } | undefined {
   for (const a of cells)
     for (const b of cells) {
       if (a === b || (!written && a.source !== b.source)) continue;
@@ -229,7 +299,7 @@ function derive(value: number, decimals: number, scale: number, cells: Cell[], w
       if (b.value !== 0) candidates.push([a.value / b.value, `${a.value} ÷ ${b.value}`], [(a.value - b.value) / b.value, `(${a.value} − ${b.value}) ÷ ${b.value}`]);
       for (const [v, from] of candidates)
         if (rounds(value, decimals, v / scale) || (a.scale === b.scale && rounds(value, decimals, (v * a.scale) / scale)))
-          return { source: a.source.id, from };
+          return { source: a.source.id, from, basis: [a, b].map(c => ({ source: c.source.id, row: c.row })) };
     }
   return undefined;
 }

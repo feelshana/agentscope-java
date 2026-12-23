@@ -1244,6 +1244,36 @@ class WrenScopedMcpClientTest {
                 .doesNotContain("数据文件");
     }
 
+    /** spec172: the reports are read once per query; a repeated query keeps the same receipt. */
+    @Test
+    void receiptsNameTheReportsOfTheTablesRead() {
+        grant("alice", "a");
+        var args = Map.<String, Object>of("sql", "SELECT 7");
+        when(gateway.call("a", "run_sql", args))
+                .thenReturn(new WrenQueryGateway.WrenCallResult(true, "{\"rows\":[[7]]}"));
+        var reports = mock(io.agentscope.dataagent.dataset.RelatedReports.class);
+        org.mockito.Mockito.doAnswer(
+                        call -> {
+                            Map<String, Object> receipt = call.getArgument(0);
+                            receipt.put("sources", List.of(Map.of("table", "t", "reportId", "r1")));
+                            return null;
+                        })
+                .when(reports)
+                .describe(any(), any(), any(), any(), any(), any());
+        var client = client("alice", "a").withReports(reports);
+        for (int i = 0; i < 2; i++)
+            assertThat(
+                            ((McpSchema.TextContent)
+                                            client.callTool("run_sql", args)
+                                                    .block()
+                                                    .content()
+                                                    .get(0))
+                                    .text())
+                    .contains("\"reportId\":\"r1\"");
+        verify(reports, org.mockito.Mockito.times(1))
+                .describe(any(), any(), any(), any(), any(), any());
+    }
+
     @Test
     void queryRowsReachTheModelAsCompactArraysWithTheSameValues() {
         String official =

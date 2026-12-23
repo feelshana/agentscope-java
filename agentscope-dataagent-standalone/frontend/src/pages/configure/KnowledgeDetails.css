@@ -18,6 +18,9 @@
 .kd-tile { display:grid; place-items:center; width:44px; height:44px; border-radius:13px; background:var(--da-primary-soft); color:var(--da-primary); flex:none; }
 .kd-tile .da-icon { width:22px; height:22px; }
 .kd-description-form { margin-top:18px; max-width:800px; }
+.kd-report-form { display:grid; gap:10px; }
+.kd-report-form input { display:block; width:100%; margin-top:6px; }
+.kd-report-form p { margin:0; color:var(--da-text-2); font-size:12px; }
 .kd-description-form textarea { display:block; width:100%; margin:8px 0; }
 .kd-process { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) auto; align-items:center; gap:18px; padding:20px 22px; border-radius:20px; background:white; box-shadow:var(--kd-shadow); margin:0 0 22px; }
 .kd-step { display:flex; align-items:center; gap:10px; min-width:0; }

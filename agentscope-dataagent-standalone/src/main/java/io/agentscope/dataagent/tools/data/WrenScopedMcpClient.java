@@ -119,6 +119,14 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
         return this;
     }
 
+    private io.agentscope.dataagent.dataset.RelatedReports reports;
+
+    /** spec172: receipts also name the source tables read and their related BI reports. */
+    public WrenScopedMcpClient withReports(io.agentscope.dataagent.dataset.RelatedReports value) {
+        this.reports = value;
+        return this;
+    }
+
     private record SuccessfulQuery(Map<String, Object> receipt, String payload) {}
 
     private final Map<String, SuccessfulQuery> successfulQueries = new java.util.HashMap<>();
@@ -819,6 +827,14 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                             receipt.put("companions", companionReceipts);
                                         receipt.put("args", args);
                                     }
+                                    if (reports != null)
+                                        reports.describe(
+                                                receipt,
+                                                groupId,
+                                                projects.publishedRoot(groupId),
+                                                tool,
+                                                args,
+                                                compactRows(result.payload()));
                                     var executed = new SuccessfulQuery(receipt, payload);
                                     successfulQueries.put(cacheKey, executed);
                                     return queryResponse(

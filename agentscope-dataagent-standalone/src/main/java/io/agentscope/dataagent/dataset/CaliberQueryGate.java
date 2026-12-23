@@ -1275,7 +1275,7 @@ public final class CaliberQueryGate {
         return parts.isEmpty() ? null : String.join("，", parts);
     }
 
-    private static List<String> values(List<String> filters, String dimension) {
+    static List<String> values(List<String> filters, String dimension) {
         List<String> out = new ArrayList<>();
         for (String filter : filters) {
             String[] p = filter.split(":", 3);
@@ -1285,7 +1285,7 @@ public final class CaliberQueryGate {
         return out;
     }
 
-    private static List<String> rowValues(String payload, String column) {
+    static List<String> rowValues(String payload, String column) {
         List<String> out = new ArrayList<>();
         if (payload == null) return out;
         try {
@@ -1581,7 +1581,7 @@ public final class CaliberQueryGate {
         }
     }
 
-    private static Map<String, Object> read(Path file) {
+    static Map<String, Object> read(Path file) {
         try {
             return Files.isRegularFile(file)
                     ? CaliberList.map(YAML.readValue(file.toFile(), Object.class))

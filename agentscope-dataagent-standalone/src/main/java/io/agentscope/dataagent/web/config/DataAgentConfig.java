@@ -501,6 +501,7 @@ public class DataAgentConfig {
             io.agentscope.dataagent.dataset.WrenQueryAccess wrenQueryAccess,
             io.agentscope.dataagent.runtime.wren.WrenQueryGateway wrenQueryGateway,
             io.agentscope.dataagent.dataset.WrenPublishedProject wrenPublishedProject,
+            io.agentscope.dataagent.dataset.RelatedReports relatedReports,
             io.agentscope.dataagent.dataset.FactQueryWindowPolicy windowPolicy,
             io.agentscope.dataagent.web.persistence.jpa.DatasetRepository datasetRepository,
             org.springframework.beans.factory.ObjectProvider<
@@ -685,6 +686,7 @@ public class DataAgentConfig {
                                                         new io.agentscope.harness.agent.filesystem
                                                                 .sandbox.SandboxBackedFilesystem(),
                                                         artifactStore.getIfAvailable()))
+                                        .withReports(relatedReports)
                                         .withLayeredContext(queryLayeredContext));
                         b.middleware(
                                 new io.agentscope.dataagent.runtime.session

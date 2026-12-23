@@ -1,8 +1,10 @@
 import { useMemo, useState, type ComponentProps } from 'react';
 import AnswerContent from './AnswerContent';
 import { CaliberCard, caliberCards } from './CaliberCards';
+import RelatedReports, { ReportLine } from './RelatedReports';
+import { useReportUrlPrefix } from '../api/reports';
 import {
-  answerSources, citationKindLabel, citeNumbers, markQuestion, superscript, withCitations,
+  answerSources, citationKindLabel, citeNumbers, markQuestion, answerTables, superscript, tablesBehind, withCitations,
   type AnswerSource, type Citation,
 } from '../utils/answerSources';
 
@@ -28,12 +30,15 @@ export default function CitedAnswer({ tools, question, pending, children, ...res
   const text = useMemo(() => withCitations(children, citations), [children, citations]);
   const [open, setOpen] = useState<{ source?: AnswerSource; citation?: Citation } | null>(null);
   const cited = sources.filter(s => citations.some(c => c.source === s.id));
-  const listed = cited.length > 0 ? cited : sources.filter(s => s.kind === 'query' && s.caliber);
+  const listed = cited.length > 0 ? cited : sources.filter(s => s.kind === 'query' && (s.caliber || s.tables?.length));
+  const related = answerTables(listed);
+  const reportPrefix = useReportUrlPrefix(related.tables.some(t => t.reportId));
   return <>
     <AnswerContent {...rest} onCite={index => {
       const citation = citations[index];
       setOpen({ citation, source: sources.find(s => s.id === citation?.source) });
     }}>{text}</AnswerContent>
+    <RelatedReports {...related} prefix={reportPrefix} />
     {listed.length > 0 && (
       <details className="da-web-sources da-answer-sources">
         <summary>来源（{listed.length}）</summary>
@@ -49,7 +54,7 @@ export default function CitedAnswer({ tools, question, pending, children, ...res
         </ul>
       </details>
     )}
-    {open && <SourcePanel {...open} question={question} onClose={() => setOpen(null)} />}
+    {open && <SourcePanel {...open} question={question} sources={sources} reportPrefix={reportPrefix} onClose={() => setOpen(null)} />}
   </>;
 }
 
@@ -58,7 +63,12 @@ function summary(s: AnswerSource): string {
   const caliber = s.caliber && Array.isArray(s.caliber.calibers)
     ? s.caliber.calibers.map(c => (c && typeof c === 'object' && 'name' in c ? String((c as { name: unknown }).name) : '')).filter(Boolean).join('、')
     : '';
-  return [s.label, caliber, s.period ? `账期 ${s.period}` : ''].filter(Boolean).join(' · ');
+  // The Cube a query names is an intermediate of the platform; people know the source tables.
+  const read = (s.tables ?? []).map(t => t.table);
+  const from = read.length === 0 ? s.label
+    : [read.length > 2 ? `${read.slice(0, 2).join('、')} 等 ${read.length} 张原始表` : read.join('、'),
+      s.kind === 'companion' ? s.label : ''].filter(Boolean).join(' · ');
+  return [from, caliber, s.period ? `账期 ${s.period}` : ''].filter(Boolean).join(' · ');
 }
 
 const SECTION = { margin: '12px 0 4px', fontWeight: 600, fontSize: 13 } as const;
@@ -66,11 +76,12 @@ const MUTED = { color: 'var(--da-text-muted)' } as const;
 const MAX_ROWS = 50;
 
 /** The source of one number, or of one listed source, read-only. */
-function SourcePanel({ source, citation, question, onClose }: {
-  source?: AnswerSource; citation?: Citation; question?: string; onClose: () => void;
+function SourcePanel({ source, sources, citation, question, reportPrefix, onClose }: {
+  source?: AnswerSource; sources: AnswerSource[]; citation?: Citation; question?: string; reportPrefix: string; onClose: () => void;
 }) {
   const cards = source?.raw ? caliberCards([source.raw]) : [];
   const caliber = cards[0];
+  const behind = source ? tablesBehind(source, citation, sources) : { tables: [], offline: [] };
   return (
     <div role="dialog" aria-modal="true" aria-label="答案来源" className="da-source-panel"
       onKeyDown={e => { if (e.key === 'Escape') onClose(); }}
@@ -119,7 +130,11 @@ function SourcePanel({ source, citation, question, onClose }: {
           </>}
           <div style={SECTION}>出处</div>
           <div style={{ lineHeight: 1.8 }}>
-            {source.table && <div>表：{source.table}{source.kind === 'companion' ? `（${source.label}）` : ''}</div>}
+            {source.table && behind.tables.length === 0 && behind.offline.length === 0 && <div>表：{source.table}{source.kind === 'companion' ? `（${source.label}）` : ''}</div>}
+            {behind.tables.map(t => <div key={t.table}>
+              原始表：{t.table}<ReportLine table={t} prefix={reportPrefix} />
+            </div>)}
+            {behind.offline.length > 0 && <div>{behind.offline.join('、')}：线下填报，无原始表</div>}
             {source.period && <div>账期：{source.period}{source.periodBasis ? `（${source.periodBasis}）` : ''}</div>}
             {source.catalogPeriod && <div>名称核对依据：发布时采样期 {source.catalogPeriod}</div>}
             {caliber?.document && <div>业务文档：{caliber.document}</div>}

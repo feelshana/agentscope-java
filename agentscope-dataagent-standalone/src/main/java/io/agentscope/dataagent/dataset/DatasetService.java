@@ -1657,6 +1657,26 @@ public class DatasetService implements DatasetContextProvider {
                 : metadataDraftSync.update(ownerId, entity, description, List.of(), save);
     }
 
+    /**
+     * spec172: the BI report shown with answers read from this table; both blank clears it. It is
+     * not part of the model, so neither the draft nor the published version changes.
+     */
+    @Transactional
+    public DatasetEntity updateReport(
+            String userId, String datasetId, String reportName, String reportId) {
+        DatasetEntity entity = get(userId, datasetId);
+        String name = reportName == null ? "" : reportName.strip();
+        String id = reportId == null ? "" : reportId.strip();
+        if (name.isEmpty() != id.isEmpty())
+            throw new DatasetException("报表名称和报表 ID 需要同时填写，或同时清空", 400);
+        if (name.length() > 200 || name.chars().anyMatch(Character::isISOControl))
+            throw new DatasetException("报表名称不能超过 200 字，且不能包含换行", 400);
+        if (!id.isEmpty() && !id.matches("[A-Za-z0-9_-]{1,64}"))
+            throw new DatasetException("报表 ID 只能包含字母、数字、下划线和短横线，最长 64 位", 400);
+        entity.setReport(name.isEmpty() ? null : name, id.isEmpty() ? null : id);
+        return repository.save(entity);
+    }
+
     /** Updates column business descriptions and re-registers the source so the agent sees them. */
     @Transactional
     public DatasetEntity updateColumnDescriptions(

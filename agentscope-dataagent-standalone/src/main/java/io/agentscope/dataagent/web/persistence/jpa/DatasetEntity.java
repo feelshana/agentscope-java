@@ -97,6 +97,26 @@ public class DatasetEntity {
         sampleSummaryJson = value;
     }
 
+    /** spec172: the BI report people check this table against; both set or both null. */
+    @Column(name = "report_name", length = 200)
+    private String reportName;
+
+    @Column(name = "report_id", length = 64)
+    private String reportId;
+
+    public String getReportName() {
+        return reportName;
+    }
+
+    public String getReportId() {
+        return reportId;
+    }
+
+    public void setReport(String name, String id) {
+        reportName = name;
+        reportId = id;
+    }
+
     @Column(name = "source_file_name", length = 255)
     private String sourceFileName;
 

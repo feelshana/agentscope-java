@@ -114,6 +114,11 @@ dataagent:
     username: ${DATAAGENT_DEMO_USERNAME:demo_commerce_reader}
     password: ${DATAAGENT_DEMO_PASSWORD:}
 
+  # Related BI reports of source tables (spec172): the report id is appended to this address.
+  # Blank shows report names without a link.
+  report:
+    url-prefix: "${DATAAGENT_REPORT_URL_PREFIX:https://dc.migu.cn/sdar/#/reportView?id=}"
+
   # DataEase 2.10.x dashboard demo: chat builds native DataEase dashboards on existing DataEase
   # datasets through a DataEase service account; limited to platform administrators.
   dataease:

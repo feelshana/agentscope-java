@@ -3,7 +3,10 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../../components/Icon';
 import { COLUMN_GROUP_LABELS, columnGroupOf, datasetColumnLabel, DatasetFieldsTable, DatasetPreviewTable, type ColumnGroup } from '../../components/DatasetReadOnlyTables';
 import { readableColumnType } from '../../components/modeling/semanticSnapshot';
-import { type DatasetColumn, type GroupDetail, type Preview, deleteDataset, getPreview, updateColumns, updateDatasetDescription, refreshDatasetSample } from '../../api/datasets';
+import { type DatasetColumn, type GroupDetail, type Preview, deleteDataset, getPreview, updateColumns, updateDatasetDescription, updateDatasetReport, refreshDatasetSample } from '../../api/datasets';
+import { useReportUrlPrefix } from '../../api/reports';
+import { ReportLink } from '../../components/RelatedReports';
+import { reportIdFrom, validReportId } from '../../utils/reportLink';
 import { datasetSource } from './KnowledgeWorkspaceOverview';
 import { knowledgePath, modelingPath, type KnowledgeModelingHost } from './knowledgeWorkspaceRoutes';
 import '../../detail-surfaces.css';
@@ -35,6 +38,8 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
   const [selectedName, setSelectedName] = useState<string>();
   const [fieldDraft, setFieldDraft] = useState<string | null>(null);
   const [descriptionDraft, setDescriptionDraft] = useState<string | null>(null);
+  const [reportDraft, setReportDraft] = useState<{ name: string; id: string } | null>(null);
+  const reportPrefix = useReportUrlPrefix(!!dataset?.reportId);
   const [showDescriptions, setShowDescriptions] = useState(false);
   const [columnGroup, setColumnGroup] = useState<'all' | ColumnGroup>('all');
   const [showSystemId, setShowSystemId] = useState(false);
@@ -43,7 +48,8 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
   const previewScroll = useRef<HTMLDivElement>(null);
   const selected = dataset?.columns.find(column => column.name === selectedName) ?? dataset?.columns[0];
   const dirty = (fieldDraft !== null && fieldDraft !== (selected?.description ?? ''))
-    || (descriptionDraft !== null && descriptionDraft !== (dataset?.description ?? ''));
+    || (descriptionDraft !== null && descriptionDraft !== (dataset?.description ?? ''))
+    || (reportDraft !== null && (reportDraft.name !== (dataset?.reportName ?? '') || reportDraft.id !== (dataset?.reportId ?? '')));
   const abandon = useCallback(() => !dirty || window.confirm('有尚未保存的修改，放弃这些修改吗？'), [dirty]);
   const loadedId = dataset?.id;
   const root = knowledgePath(group.id);
@@ -111,12 +117,12 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
 
   function switchTab(next: Tab) {
     if (next === tab || busy || !abandon()) return;
-    setFieldDraft(null); setDescriptionDraft(null); setSearch(''); setError('');
+    setFieldDraft(null); setDescriptionDraft(null); setReportDraft(null); setSearch(''); setError('');
     setParams(next === 'preview' ? {} : { tab: next });
   }
   function selectField(column: DatasetColumn) {
     if (busy || column.name === selected?.name || !abandon()) return;
-    setSelectedName(column.name); setFieldDraft(null); setError('');
+    setSelectedName(column.name); setFieldDraft(null); setReportDraft(null); setError('');
   }
   function openModel() {
     if (busy || !abandon()) return;
@@ -128,6 +134,20 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
     try {
       await updateDatasetDescription(dataset.id, descriptionDraft);
       setDescriptionDraft(null); setMessage('数据集说明已保存。');
+      await onChanged();
+    } catch (e) { setError(messageOf(e)); }
+    finally { setBusy(false); }
+  }
+  async function saveReport() {
+    if (!canManage || !dataset || busy || !reportDraft) return;
+    const name = reportDraft.name.trim();
+    const id = reportIdFrom(reportDraft.id);
+    if (!name !== !id) { setError('报表名称和报表 ID 需要同时填写，或同时清空。'); return; }
+    if (id && !validReportId(id)) { setError('没有识别出报表 ID，请粘贴带 id= 的报表链接，或只填 ID。'); return; }
+    setBusy(true); setError('');
+    try {
+      await updateDatasetReport(dataset.id, name, id);
+      setReportDraft(null); setMessage(id ? '关联报表已保存，新的问数回答会带出它。' : '已清除关联报表。');
       await onChanged();
     } catch (e) { setError(messageOf(e)); }
     finally { setBusy(false); }
@@ -144,7 +164,7 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
   }
   async function refreshSample() {
     if (!canManage || !dataset || busy || !abandon()) return;
-    setBusy(true); setError(''); setFieldDraft(null); setDescriptionDraft(null);
+    setBusy(true); setError(''); setFieldDraft(null); setDescriptionDraft(null); setReportDraft(null);
     try {
       await refreshDatasetSample(dataset.id);
       await onChanged();
@@ -210,12 +230,27 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
         </div></div>
         {descriptionDraft === null ? <div className="kd-description"><p>{dataset.description || '暂无说明'}</p>
           {canManage && <button type="button" className="dw-text" disabled={busy} onClick={() => {
-            if (abandon()) { setFieldDraft(null); setDescriptionDraft(dataset.description ?? ''); setError(''); }
+            if (abandon()) { setFieldDraft(null); setReportDraft(null); setDescriptionDraft(dataset.description ?? ''); setError(''); }
           }}>{dataset.description ? '编辑说明' : '添加说明'}</button>}
         </div> : <form className="kd-description-form" onSubmit={event => { event.preventDefault(); void saveDescription(); }}>
           <label>业务说明<textarea className="da-input" autoFocus rows={3} maxLength={10000} disabled={busy} value={descriptionDraft} onChange={event => setDescriptionDraft(event.target.value)} /></label>
           <div className="kw-actions"><button type="button" className="da-btn" disabled={busy} onClick={() => { if (abandon()) setDescriptionDraft(null); }}>取消</button>
             <button className="da-btn da-btn-primary" disabled={busy}>保存修改</button></div>
+        </form>}
+        {reportDraft === null ? <div className="kd-description kd-report">
+          <p>关联报表：{dataset.reportId && dataset.reportName
+            ? <ReportLink name={dataset.reportName} id={dataset.reportId} prefix={reportPrefix} /> : '未配置'}</p>
+          {canManage && <button type="button" className="dw-text" disabled={busy} onClick={() => {
+            if (abandon()) { setFieldDraft(null); setDescriptionDraft(null); setReportDraft({ name: dataset.reportName ?? '', id: dataset.reportId ?? '' }); setError(''); }
+          }}>{dataset.reportId ? '修改报表' : '配置报表'}</button>}
+        </div> : <form className="kd-description-form kd-report-form" onSubmit={event => { event.preventDefault(); void saveReport(); }}>
+          <label>报表名称<input className="da-input" autoFocus maxLength={200} disabled={busy} value={reportDraft.name}
+            onChange={event => setReportDraft({ ...reportDraft, name: event.target.value })} /></label>
+          <label>报表 ID 或报表链接<input className="da-input" maxLength={2000} disabled={busy} value={reportDraft.id}
+            onChange={event => setReportDraft({ ...reportDraft, id: event.target.value })} /></label>
+          <p>问数用到这张表时，答案下方会显示这个报表。两项都清空即取消关联。</p>
+          <div className="kw-actions"><button type="button" className="da-btn" disabled={busy} onClick={() => { if (abandon()) setReportDraft(null); }}>取消</button>
+            <button className="da-btn da-btn-primary" disabled={busy}>保存报表</button></div>
         </form>}
       </div>
       {sampleAction}
@@ -301,7 +336,7 @@ export default function DatasetDetailPage({ detail, datasetId, leave, onChanged 
                   if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void saveField(); }
                 }}>
               {selected && <label htmlFor="kd-field-description">业务说明<textarea id="kd-field-description" className="da-input" rows={5}
-                maxLength={10000} value={fieldDraft ?? selected.description ?? ''} disabled={busy || descriptionDraft !== null}
+                maxLength={10000} value={fieldDraft ?? selected.description ?? ''} disabled={busy || descriptionDraft !== null || reportDraft !== null}
                 onChange={event => setFieldDraft(event.target.value)} /></label>}
               <div className="kw-actions"><button className="da-btn" type="button" disabled={busy || fieldDraft === null}
                 onClick={() => { if (abandon()) setFieldDraft(null); }}>取消</button>
