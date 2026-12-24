@@ -8,6 +8,7 @@ import io.agentscope.dataagent.dataset.DatasetGroupService;
 import io.agentscope.dataagent.dataset.DatasetScope;
 import io.agentscope.dataagent.dataset.ModelingTurnPurpose;
 import io.agentscope.dataagent.runtime.session.ConversationScopeRegistry;
+import io.agentscope.dataagent.runtime.session.WrenQueryToolRegistrar;
 import io.agentscope.dataagent.tools.data.ModelingToolkitRegistrar;
 import io.agentscope.dataagent.web.catalog.AgentCatalogService;
 import io.agentscope.dataagent.web.toolbus.ToolEventBus;
@@ -15,6 +16,7 @@ import io.agentscope.harness.agent.gateway.channel.InboundMessage;
 import io.agentscope.harness.agent.gateway.channel.Peer;
 import io.agentscope.harness.agent.gateway.channel.chatui.ChatUiChannel;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Prepares a turn and commits its scope only after the existing gateway admits it. */
 public final class ChatTurnPreparation {
@@ -72,6 +74,11 @@ public final class ChatTurnPreparation {
             ModelingTurnPurpose newModelingTurn) {
         List<String> authorized =
                 resolveGroupScope(userId, agentId, conversationId, groupIds, allGroups);
+        var countPending =
+                new AtomicBoolean(
+                        WrenQueryToolRegistrar.QUERY_AGENT_ID.equals(agentId)
+                                && authorized.size() == 1
+                                && msgs.stream().anyMatch(ChatTurnPreparation::isQuestion));
         var groupNames = new java.util.LinkedHashMap<String, String>();
         for (var group : datasetGroupService.queryGroups(userId, authorized))
             groupNames.put(group.getId(), group.getName());
@@ -106,6 +113,9 @@ public final class ChatTurnPreparation {
                                                             "turn:" + msg.getId(),
                                                             selection);
                                             onAccepted.accept(selection);
+                                            if (countPending.getAndSet(false))
+                                                datasetGroupService.recordAcceptedQuestion(
+                                                        authorized.get(0));
                                         }));
         if (requestId != null) {
             runtimeContextBuilder.put(ToolEventBus.REQUEST_ID_CONTEXT_KEY, requestId);
@@ -140,6 +150,12 @@ public final class ChatTurnPreparation {
                 .accountId(conversationId)
                 .runtimeContext(runtimeContext)
                 .build();
+    }
+
+    private static boolean isQuestion(Msg message) {
+        return message.getRole() == MsgRole.USER
+                && !message.getMetadata().containsKey(Msg.METADATA_CONFIRM_RESULTS)
+                && !message.getTextContent().isBlank();
     }
 
     public List<String> resolveGroupScope(

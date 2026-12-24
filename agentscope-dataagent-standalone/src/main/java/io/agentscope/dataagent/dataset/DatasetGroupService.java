@@ -234,6 +234,15 @@ public class DatasetGroupService {
         return datasetRepository.countByGroupId(groupId);
     }
 
+    /** Best-effort popularity signal for an already authorized turn. */
+    public void recordAcceptedQuestion(String groupId) {
+        try {
+            groupRepository.incrementChatCount(groupId);
+        } catch (RuntimeException ex) {
+            log.warn("Failed to count accepted question for group {}", groupId, ex);
+        }
+    }
+
     public void deleteGroup(String ownerId, String groupId) {
         deletionService.delete(
                 access.requireManageForDeletion(ownerId, groupId).getOwnerId(), groupId);

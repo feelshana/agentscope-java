@@ -150,6 +150,7 @@ CREATE TABLE `dataagent_dataset` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `dataagent_dataset_group` (
+  `chat_count` bigint NOT NULL DEFAULT 0 COMMENT '累计问数对话次数',
   `public_query` bit(1) NOT NULL DEFAULT b'0',
   `group_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
   `created_at` datetime(6) DEFAULT NULL,

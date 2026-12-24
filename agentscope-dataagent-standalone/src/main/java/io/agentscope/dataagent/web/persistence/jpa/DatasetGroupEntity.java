@@ -66,6 +66,18 @@ public class DatasetGroupEntity {
     @Column(name = "updated_at")
     private Instant updatedAt = Instant.now();
 
+    /** Only incrementChatCount writes this after insert, even when merging a stale draft. */
+    @Column(
+            name = "chat_count",
+            nullable = false,
+            updatable = false,
+            columnDefinition = "bigint default 0")
+    private long chatCount;
+
+    public long getChatCount() {
+        return chatCount;
+    }
+
     /** NONE | INITIALIZING | FAILED | DIRTY | PUBLISHED — MDL lifecycle state. */
     @Column(name = "mdl_state", length = 16)
     private String mdlState = "NONE";

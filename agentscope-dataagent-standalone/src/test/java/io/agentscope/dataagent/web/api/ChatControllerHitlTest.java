@@ -330,19 +330,92 @@ class ChatControllerHitlTest {
                         "req",
                         ignored -> {});
         verify(conversationScopes, never()).putSelection(anyString(), anyString(), any());
+        verify(groupService, never()).recordAcceptedQuestion(anyString());
         inbound.runtimeContext().get(io.agentscope.dataagent.dataset.ChatTurnScope.class).accept();
         verify(conversationScopes).putSelection(eq("alice"), eq("conv"), any());
         verify(conversationScopes).putSelection(eq("alice"), eq("turn:" + message.getId()), any());
+        var queued =
+                preparation.buildInbound(
+                        "alice",
+                        "data-agent",
+                        ChatController.shapeInboundMessages("追问"),
+                        "conv",
+                        List.of("g1"),
+                        false,
+                        "queued",
+                        ignored -> {});
         when(groupService.queryGroups("alice", List.of("g1")))
                 .thenThrow(new DatasetException("已撤权", 404));
         assertThatThrownBy(
                         () ->
-                                inbound.runtimeContext()
+                                queued.runtimeContext()
                                         .get(io.agentscope.dataagent.dataset.ChatTurnScope.class)
                                         .accept())
                 .isInstanceOf(DatasetException.class);
         verify(conversationScopes, org.mockito.Mockito.times(1))
                 .putSelection(eq("alice"), eq("conv"), any());
+        verify(groupService).recordAcceptedQuestion("g1");
+    }
+
+    @Test
+    void countsEachAcceptedQuestionOnceIncludingFollowUpsButNotPlainChatOrConfirmations() {
+        var preparation =
+                new io.agentscope.dataagent.web.chat.ChatTurnPreparation(
+                        conversationScopes, groupService, catalogService);
+        when(groupService.queryGroups("alice", List.of("g1")))
+                .thenReturn(List.of(new DatasetGroupEntity("g1", "alice", "KB", null)));
+        when(catalogService.resolveGatewayAgentId("alice", "data-agent")).thenReturn("data-agent");
+        var scope = io.agentscope.dataagent.dataset.ChatTurnScope.class;
+        for (String question : List.of("本月销量", "上个月呢")) {
+            var turn =
+                    preparation
+                            .buildInbound(
+                                    "alice",
+                                    "data-agent",
+                                    ChatController.shapeInboundMessages(question),
+                                    "conv",
+                                    List.of("g1"),
+                                    false,
+                                    null,
+                                    ignored -> {})
+                            .runtimeContext()
+                            .get(scope);
+            turn.accept();
+            turn.accept();
+        }
+        preparation
+                .buildInbound(
+                        "alice",
+                        "data-agent",
+                        ChatController.shapeInboundMessages("你好"),
+                        "plain",
+                        List.of(),
+                        false,
+                        null,
+                        ignored -> {})
+                .runtimeContext()
+                .get(scope)
+                .accept();
+        var confirmation =
+                Msg.builder()
+                        .role(MsgRole.USER)
+                        .textContent("[confirm]")
+                        .metadata(java.util.Map.of(Msg.METADATA_CONFIRM_RESULTS, List.of()))
+                        .build();
+        preparation
+                .buildInbound(
+                        "alice",
+                        "data-agent",
+                        List.of(confirmation),
+                        "conv",
+                        List.of("g1"),
+                        false,
+                        null,
+                        ignored -> {})
+                .runtimeContext()
+                .get(scope)
+                .accept();
+        verify(groupService, org.mockito.Mockito.times(2)).recordAcceptedQuestion("g1");
     }
 
     @Test
@@ -427,6 +500,7 @@ class ChatControllerHitlTest {
         verify(conversationScopes).putModelingTurn("alice", "conv", scoped);
         second.runtimeContext().get(io.agentscope.dataagent.dataset.ChatTurnScope.class).accept();
         verify(conversationScopes).putModelingTurn("alice", "conv", ordinary);
+        verify(groupService, never()).recordAcceptedQuestion(anyString());
     }
 
     @Test

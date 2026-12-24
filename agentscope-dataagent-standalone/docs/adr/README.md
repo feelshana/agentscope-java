@@ -8,6 +8,8 @@ ADR 记录"为什么这样做"。规则：
 
 ## 当前有效主线（按主题）
 
+[ADR0181 分析主题累计问数次数](0181-topic-chat-count.md)
+
 [ADR0180 仪表盘模型同步与草稿维护](0180-dashboard-maintenance.md)
 
 [ADR0179 独立发布容器](0179-release-container.md) · 正式发布接入及分支策略。

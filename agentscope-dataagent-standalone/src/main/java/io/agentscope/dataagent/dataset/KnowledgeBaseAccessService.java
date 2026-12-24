@@ -145,6 +145,8 @@ public class KnowledgeBaseAccessService {
         Sort ordering;
         if (chat || "updated".equals(sort)) ordering = Sort.by("updatedAt").descending();
         else if ("name".equals(sort)) ordering = Sort.by("name");
+        else if (listing == Listing.LIBRARY && "visits".equals(sort))
+            ordering = Sort.by("chatCount", "createdAt").descending();
         else ordering = Sort.by("createdAt").descending();
         if (admin
                 && chat

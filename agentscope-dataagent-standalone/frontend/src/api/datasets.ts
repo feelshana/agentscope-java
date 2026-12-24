@@ -42,6 +42,7 @@ export interface DatasetGroup {
   name: string;
   description: string | null;
   datasetCount: number;
+  chatCount?: number;
   /** 0 until the first publish. */
   publishedVersion?: number;
   hasDescription: boolean;

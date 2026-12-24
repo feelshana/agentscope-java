@@ -106,6 +106,7 @@ const STATUS_LABELS: Record<GroupStatus, string> = {
   data: '待添加数据',
 };
 const shortDate = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric' });
+const chatCountFormat = new Intl.NumberFormat('zh-CN');
 
 function groupStatus(group: DatasetGroup): GroupStatus {
   if (group.publishedVersion) return 'published';
@@ -324,7 +325,7 @@ export default function DatasetsPage() {
       <KnowledgeBreadcrumb items={[{ label: '返回对话', to: '/chat' }, { label: '分析主题' }]} />
       <div className="kw-scroll"><div className="kw-content">
         <div className="kw-pagehead">
-          <div className="kw-heading"><h1>分析主题</h1><p>管理业务数据，选择分析主题开始问数。</p></div>
+          <div className="kw-heading"><h1>分析主题</h1><p>面向统计结果表、少量明细表，适合单源、中小数据量场景，快速支撑Data Agent开展智能问数与自助分析。</p></div>
           <div className="kw-actions">
             <button className="da-btn" onClick={() => navigate('/configure/datasources')}><Icon name="database" size="sm" />数据源管理</button>
             <button className="da-btn da-btn-primary" onClick={openCreate} disabled={busy}><Icon name="plus" size="sm" />创建分析主题</button>
@@ -376,6 +377,7 @@ export default function DatasetsPage() {
               options={[
                 { value: 'date', label: '最近创建' },
                 { value: 'name', label: '名称排序' },
+                { value: 'visits', label: '访问量排序' },
               ]}
               onChange={next => { setSort(next); setPage(0); }}
             />
@@ -450,6 +452,11 @@ export default function DatasetsPage() {
               <span className="kb-meta-part" title={createdTitle}>
                 <i aria-hidden="true">·</i>
                 {created && g.createdAt ? <time dateTime={g.createdAt}>{shortDate.format(created)}</time> : createdTitle}
+              </span>
+              <span className="kb-meta-part" title="所有用户累计问数次数（含追问）">
+                <i aria-hidden="true">·</i>
+                <Icon name="chat" size="sm" />
+                <span>对话 {chatCountFormat.format(g.chatCount ?? 0)} 次</span>
               </span>
             </div>
             {g.deletionPending && <p className="kb-delete-status" role="status">删除待完成，后台正在重试清理。</p>}

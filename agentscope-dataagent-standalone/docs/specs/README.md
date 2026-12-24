@@ -8,6 +8,7 @@ spec 是一页纸的需求与验收标准，写代码之前先写（模板：[00
 
 ## 进行中
 
+- [174 分析主题访问量排序](174-topic-chat-count.md)
 - [173 仪表盘模型同步与草稿维护](173-dashboard-maintenance.md)
 - [172 正式环境版本发布](172-version-release.md) · 网页发布与 SSH 互斥，自动回收受管产物。
 

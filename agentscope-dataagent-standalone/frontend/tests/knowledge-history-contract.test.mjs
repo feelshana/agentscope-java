@@ -1,7 +1,7 @@
 import test, { afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { getHistoryOverview, historyUsers, exportHistory } from '../src/api/adminHistory.ts';
-import { updateColumns, getGroupDetail, getPreview } from '../src/api/datasets.ts';
+import { updateColumns, getGroupDetail, getPreview, listGroups } from '../src/api/datasets.ts';
 const names = ['window', 'sessionStorage', 'fetch'];
 const originals = new Map(names.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)]));
 afterEach(() => { for (const [name, descriptor] of originals) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else delete globalThis[name]; } });
@@ -10,6 +10,26 @@ function setup() {
   globalThis.sessionStorage = { getItem: () => 'local-credential' };
 }
 const query = { userId: 'user/甲', query: '冷启 & 100%', from: '2026-11-01', to: '2026-11-11', sort: 'questions', direction: 'asc', page: 2, pageSize: 10 };
+test('library keeps visit order, counts and filters across batches without per-topic calls', async () => {
+  setup();
+  const calls = [];
+  globalThis.fetch = async input => {
+    const params = new URL(input).searchParams;
+    calls.push(params);
+    const page = Number(params.get('page'));
+    const items = Array.from({ length: page === 0 ? 100 : 1 }, (_, i) => ({ id: String(page * 100 + i), chatCount: 100 - page * 100 - i }));
+    return Response.json({ items, total: 101, size: 100, page });
+  };
+  const groups = await listGroups(undefined, false, { listing: 'LIBRARY', search: '订单', sort: 'visits' });
+  assert.deepEqual(calls.map(p => p.get('page')), ['0', '1']);
+  for (const params of calls) {
+    assert.equal(params.get('sort'), 'visits');
+    assert.equal(params.get('listing'), 'LIBRARY');
+    assert.equal(params.get('search'), '订单');
+  }
+  assert.deepEqual(groups.map(g => g.chatCount), Array.from({ length: 101 }, (_, i) => 100 - i));
+});
+
 test('admin page and user totals keep the same filters, prefix, credential and cancellation', async () => {
   setup(); const calls = []; const signal = new AbortController().signal;
   globalThis.fetch = async (input, init) => { calls.push([new URL(input), init]); return Response.json({ items: [], totals: { sessions: 0, questions: 0, users: 0 } }); };

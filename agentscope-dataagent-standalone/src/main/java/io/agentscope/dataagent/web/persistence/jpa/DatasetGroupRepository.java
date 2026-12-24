@@ -50,6 +50,11 @@ public interface DatasetGroupRepository extends JpaRepository<DatasetGroupEntity
     java.util.Optional<DatasetGroupEntity> lockById(
             @org.springframework.data.repository.query.Param("id") String id);
 
+    @Modifying
+    @Transactional(timeout = 2)
+    @Query("update DatasetGroupEntity g set g.chatCount = g.chatCount + 1 where g.id = :id")
+    int incrementChatCount(@org.springframework.data.repository.query.Param("id") String id);
+
     /** Failure bookkeeping never merges stale metadata or modeling revisions. */
     @Modifying(flushAutomatically = true, clearAutomatically = true)
     @Transactional

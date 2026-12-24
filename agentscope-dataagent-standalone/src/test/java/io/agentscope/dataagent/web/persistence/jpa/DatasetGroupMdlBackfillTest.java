@@ -179,6 +179,74 @@ class DatasetGroupMdlBackfillTest {
     }
 
     @Test
+    void visitsSurviveMetadataEditsAndOrderOnlyVisibleTopicsBeforePaging() {
+        var popular = saveCandidate("popular", "reader", 1, 1, false);
+        popular.setUpdatedAt(Instant.ofEpochSecond(5));
+        saveCandidate("new", "reader", 4, 1, false);
+        saveCandidate("tie-b", "reader", 3, 1, false);
+        saveCandidate("tie-a", "reader", 3, 1, false);
+        saveCandidate("hidden", "other", 6, 1, false);
+        repository.flush();
+        entityManager.clear();
+        assertThat(popular.getChatCount()).isZero();
+        for (String id : List.of("popular", "popular", "hidden", "hidden"))
+            assertThat(repository.incrementChatCount(id)).isOne();
+        assertThat(repository.findById("popular").orElseThrow().getUpdatedAt())
+                .isEqualTo(Instant.ofEpochSecond(5));
+        entityManager.clear();
+        popular.setDescription("changed");
+        repository.saveAndFlush(popular);
+        entityManager.clear();
+        assertThat(repository.findById("popular").orElseThrow().getChatCount()).isEqualTo(2);
+
+        var users = mock(UserStore.class);
+        when(users.findById("reader"))
+                .thenReturn(
+                        Optional.of(
+                                new UserStore.UserRecord("reader", "reader", "", List.of("user"))));
+        var access =
+                new KnowledgeBaseAccessService(
+                        repository,
+                        grants,
+                        users,
+                        mock(KnowledgeBaseOperations.class),
+                        mock(IamGroupAuthorization.class));
+        var first = access.page("reader", 0, 2, "", "visits", false, false, Listing.LIBRARY, false);
+        assertThat(first.getTotalElements()).isEqualTo(4);
+        assertThat(first.getContent())
+                .extracting(DatasetGroupEntity::getId)
+                .containsExactly("popular", "new");
+        assertThat(
+                        access.page(
+                                        "reader",
+                                        1,
+                                        2,
+                                        "",
+                                        "visits",
+                                        false,
+                                        false,
+                                        Listing.LIBRARY,
+                                        false)
+                                .getContent())
+                .extracting(DatasetGroupEntity::getId)
+                .containsExactly("tie-a", "tie-b");
+        assertThat(
+                        access.page(
+                                        "reader",
+                                        0,
+                                        1,
+                                        "",
+                                        "date",
+                                        false,
+                                        false,
+                                        Listing.LIBRARY,
+                                        false)
+                                .getContent())
+                .extracting(DatasetGroupEntity::getId)
+                .containsExactly("new");
+    }
+
+    @Test
     void administratorDiscoveryFiltersExamplesAndAppliesPinBeforePaginationOnlyInChat() {
         saveCandidate("pin", "reader", 4, 1, true).setUpdatedAt(Instant.ofEpochSecond(1));
         var recent = saveCandidate("recent", "reader", 1, 1, true);

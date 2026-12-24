@@ -33,6 +33,13 @@ class DatasetGroupModeTest {
                     null);
 
     @Test
+    void countingFailureDoesNotInterruptChat() {
+        when(groups.incrementChatCount("g")).thenThrow(new IllegalStateException("busy"));
+        service.recordAcceptedQuestion("g");
+        verify(groups).incrementChatCount("g");
+    }
+
+    @Test
     void modeIsChosenAtCreationAndDefaultsToNormal() {
         when(groups.findByOwnerIdAndName(any(), any())).thenReturn(Optional.empty());
         when(groups.save(any())).thenAnswer(i -> i.getArgument(0));
