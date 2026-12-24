@@ -19,23 +19,26 @@ class ReleaseTest {
 
     @BeforeEach
     void setup() throws Exception {
-        config =
-                new Settings(
-                        "127.0.0.1:18090",
-                        root.resolve("secret"),
-                        root,
-                        root,
-                        "origin",
-                        root,
-                        root,
-                        root,
-                        root,
-                        Set.of("alice", "bob", "carol"),
-                        List.of(MAIN, "feature/*"),
-                        false,
-                        1);
+        config = settings(List.of(MAIN, "feature/*"));
         logs = new LogReader(config, new Host(config));
         questions = Files.createDirectory(root.resolve("logs")).resolve("LLM.log");
+    }
+
+    private Settings settings(List<String> branches) {
+        return new Settings(
+                "127.0.0.1:18090",
+                root.resolve("secret"),
+                root,
+                root,
+                ".",
+                root,
+                root,
+                root,
+                root,
+                Set.of("alice", "bob", "carol"),
+                branches,
+                false,
+                1);
     }
 
     @Test
@@ -139,6 +142,67 @@ class ReleaseTest {
         Files.delete(file);
         assertFalse(journal.latest().has("HasStartupLog"));
         assertThrows(ReleaseServer.Failure.class, () -> logs.read(request.put("id", "../" + ssh)));
+    }
+
+    @Test
+    void allRemoteBranchesStillRequireValidNamesAndExplicitPoliciesRemainRestricted() {
+        var all = settings(List.of("*"));
+        assertTrue(all.allows("main"));
+        assertTrue(all.allows("codex/architecture-phase1"));
+        assertTrue(all.allows("wangchao_dev"));
+        assertFalse(settings(List.of(MAIN)).allows("feature/metric-ontology"));
+        assertThrows(IllegalArgumentException.class, () -> settings(List.of(MAIN, "*")));
+        assertThrows(IllegalArgumentException.class, () -> settings(List.of()));
+        for (String bad :
+                List.of(
+                        "",
+                        "HEAD",
+                        "*",
+                        "--help",
+                        ".git",
+                        "a/b.lock",
+                        "a//b",
+                        "../main",
+                        "a..b",
+                        "a:b",
+                        "a;cmd",
+                        "a b",
+                        "a\nb")) {
+            assertFalse(all.allows(bad), bad);
+        }
+    }
+
+    @Test
+    void refreshingBranchesReflectsRemoteHeadsWithoutTagsOrExtraFetches() throws Exception {
+        var all = settings(List.of("*"));
+        var host = new Host(all);
+        host.git("init", "-b", MAIN);
+        host.git("remote", "add", "origin", ".");
+        host.git(
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.org",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "fixture");
+        host.git("tag", "test-tag");
+        host.git("branch", "codex/architecture-phase1");
+        var source = new Source(all, host);
+        assertEquals(
+                JSON.valueToTree(List.of(MAIN, "codex/architecture-phase1")),
+                source.branches().get("branches"));
+        host.git("branch", "feature/metric-ontology");
+        host.git("branch", "-D", "codex/architecture-phase1");
+        assertEquals(
+                JSON.valueToTree(List.of(MAIN, "feature/metric-ontology")),
+                source.branches().get("branches"));
+        assertEquals(
+                JSON.valueToTree(List.of(MAIN)),
+                new Source(settings(List.of(MAIN)), host).branches().get("branches"));
     }
 
     @Test

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { KnowledgeBreadcrumb } from '../../components/KnowledgeWorkspace';
 import Icon from '../../components/Icon';
+import ReleaseBranchPicker, { mainBranch } from './ReleaseBranchPicker';
 import {
   release,
   ReleaseError,
@@ -50,9 +51,9 @@ const when = (t?: string) =>
       })
     : '—';
 const short = (s?: string) => s?.slice(0, 8) || '未知';
-function elapsed(start: string, end?: string) {
-  if (!start || (end && end.startsWith('0001'))) return '—';
-  const secs = Math.max(0, Math.floor(((end ? Date.parse(end) : Date.now()) - Date.parse(start)) / 1000));
+function uptime(start: string) {
+  if (!start || start.startsWith('0001')) return '—';
+  const secs = Math.max(0, Math.floor((Date.now() - Date.parse(start)) / 1000));
   return secs >= 3600
     ? Math.floor(secs / 3600) + ' 小时 ' + Math.floor((secs % 3600) / 60) + ' 分'
     : Math.floor(secs / 60) + ' 分 ' + (secs % 60) + ' 秒';
@@ -384,7 +385,7 @@ export default function DeploymentPage() {
     [filter, setFilter] = useState('');
   const [state, setState] = useState<Status>(),
     [journal, setJournal] = useState<Journal>();
-  const [branch, setBranch] = useState('develop-2.0'),
+  const [branch, setBranch] = useState(mainBranch),
     [preview, setPreview] = useState<Preview>(),
     [checking, setChecking] = useState(false);
   const [detail, setDetail] = useState<Task>(),
@@ -426,11 +427,13 @@ export default function DeploymentPage() {
       .then(({ branches: values }) => {
         if (c.signal.aborted) return;
         setBranches(values);
-        setBranch((current) => values.includes(current) ? current : (values[0] ?? ''));
+        setBranch((current) => values.includes(current) ? current : '');
         if (!values.length) setBranchError('没有符合发布配置的远程分支');
       })
       .catch(() => {
-        if (!c.signal.aborted) setBranchError('获取分支失败，请检查 Git 网络或凭据后刷新分支');
+        if (c.signal.aborted) return;
+        setBranches([]);
+        setBranchError('获取分支失败，请检查 Git 网络或凭据后刷新分支');
       })
       .finally(() => { if (!c.signal.aborted) setListing(false); });
     return () => c.abort();
@@ -557,7 +560,7 @@ export default function DeploymentPage() {
   const locked = !state?.write || state.busy || active || !!offline || working || !app?.Image;
   const deploymentLocked = locked || checking || listing || app?.Health !== 'healthy';
   const latest = state?.latest;
-  const outdated = preview && (preview.Image !== app?.Image || Date.parse(preview.Expires) < Date.now());
+  const outdated = preview && (preview.Branch !== branch || preview.Image !== app?.Image || Date.parse(preview.Expires) < Date.now());
   const confirmation = (
     <form onSubmit={submit}>
       <label>
@@ -614,7 +617,7 @@ export default function DeploymentPage() {
                 </div>
                 <div className="rel-stat">
                   <small>运行时长</small>
-                  {elapsed(app!.Started)}
+                  {uptime(app!.Started)}
                 </div>
                 <div className="rel-stat">
                   <small>上次发布 · {state.current?.User || '未知'}</small>
@@ -631,7 +634,7 @@ export default function DeploymentPage() {
                   <section className="rel-panel rel-body rel-row" role="status">
                     <strong>
                       {latest.User} · {names[latest.Action]} · {phases[latest.Phase] || latest.Phase}　
-                      {results[latest.Result]}　{elapsed(latest.Start, active ? undefined : latest.End)}
+                      {results[latest.Result]}
                     </strong>
                     <button onClick={() => setDetail(latest)}>查看日志</button>
                   </section>
@@ -653,7 +656,7 @@ export default function DeploymentPage() {
                 ))}
               </nav>
               {tab === 0 && (
-                <section className="rel-panel">
+                <section className="rel-panel rel-update">
                   <header>
                     <div>
                       <h2>版本更新</h2>
@@ -662,20 +665,18 @@ export default function DeploymentPage() {
                       </small>
                     </div>
                     <div className="rel-tools">
-                      <input
-                        aria-label="发布分支"
-                        list="release-branches"
-                        placeholder={listing ? '正在获取分支…' : '输入或选择分支'}
-                        value={listing ? '' : branch}
-                        disabled={active || listing || working}
-                        onChange={(e) => {
+                      <ReleaseBranchPicker
+                        branches={branches}
+                        current={state.current?.Branch}
+                        value={branches.includes(branch) ? branch : ''}
+                        loading={listing}
+                        disabled={active || working}
+                        onChange={(next) => {
                           reset();
-                          setBranch(e.target.value);
+                          setError('');
+                          setBranch(next);
                         }}
                       />
-                      <datalist id="release-branches">
-                        {branches.map((b) => <option key={b} value={b} />)}
-                      </datalist>
                       <button disabled={listing || active || working} onClick={() => {
                         reset();
                         setListRevision((v) => v + 1);
@@ -790,7 +791,7 @@ export default function DeploymentPage() {
                     <table>
                       <thead>
                         <tr>
-                          {['时间', '操作', '分支 / 版本', '操作人', '耗时', '结果', '操作'].map((n) => (
+                          {['时间', '操作', '分支 / 版本', '操作人', '结果', '操作'].map((n) => (
                             <th key={n}>{n}</th>
                           ))}
                         </tr>
@@ -805,7 +806,6 @@ export default function DeploymentPage() {
                               {state.current?.ID === t.ID && <b>当前</b>}
                             </td>
                             <td>{t.User}</td>
-                            <td>{elapsed(t.Start, t.End)}</td>
                             <td>
                               <b data-ok={t.Result === 'SUCCESS'}>{results[t.Result]}</b>
                             </td>

@@ -8,6 +8,8 @@ ADR 记录"为什么这样做"。规则：
 
 ## 当前有效主线（按主题）
 
+[ADR0182 网页发布默认列出远端分支](0182-release-branches.md) · 取代 ADR0179 的默认分支范围。
+
 [ADR0181 分析主题累计问数次数](0181-topic-chat-count.md)
 
 [ADR0180 仪表盘模型同步与草稿维护](0180-dashboard-maintenance.md)

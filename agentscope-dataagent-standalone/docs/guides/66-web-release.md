@@ -45,6 +45,22 @@ bash "$HOME/dataagent-source/agentscope-java/agentscope-dataagent-standalone/doc
 )
 ```
 
+### 已安装的环境升级到全分支选择
+
+网页发布只更新业务应用。老发布器仅放行主线时，可以先用旧页面发布 `develop-2.0`。待发布任务完成，确认主应用健康后，在 66 用原部署账号执行以下命令。也可先升级发布器再通过原页面发布主线。执行期间不要发起其他发布。仅对推送人员受信任的仓库启用全分支。
+
+```bash
+(
+  set -eu
+  cd "$HOME/dataagent-source/agentscope-java/agentscope-dataagent-standalone"
+  DATAAGENT_SOURCE_BRANCH=develop-2.0 DATAAGENT_GIT_NETWORK=direct bash docker/update-source.sh
+  users="$(sed -n 's/^DATAAGENT_RELEASE_USERS=//p' /data/dataagent/formal-app/runtime.env)"
+  DATAAGENT_RELEASE_BRANCHES='*' bash docker/install-release.sh "$users"
+)
+```
+
+此操作复用已配置的登录名和内部密钥，只替换独立发布容器。若首次使用了自定义 `DATAAGENT_RELEASE_ORIGIN` 或构建镜像，升级时沿用原值。无需单独重启应用。两边更新后重新打开版本发布页，点击「刷新分支」，确认可搜索同事的分支。
+
 ## 3. 登录访问
 
 正常从 BI 登录，账号在配置名单（`DATAAGENT_RELEASE_USERS`）内的用户直接进入「更多 → 版本发布」即可查看状态、日志和执行发布，无需额外发布密码或浏览器登记。调整名单时重新执行 `install-release.sh '账号1,账号2'` 并重建应用容器生效。
@@ -53,7 +69,7 @@ bash "$HOME/dataagent-source/agentscope-java/agentscope-dataagent-standalone/doc
 
 首次安装或重装时，独立仓库拉取默认最多等 30 分钟，可通过 `DATAAGENT_INSTALL_FETCH_TIMEOUT` 指定秒数（至少 60）。日常网页刷新分支最多等 Git 30 秒，检查更新时后台拉取目标分支最多 10 分钟。对比完成后有 5 分钟确认，慢网拉取不占确认时间。
 
-- 分支列表允许搜索，通过「刷新分支」重新读取。默认范围为 `develop-2.0,feature/*,fix/*,hotfix/*,release/*`。安装时通过 `DATAAGENT_RELEASE_BRANCHES` 指定精确分支或末尾通配符。仅开放团队控制的分支，不能信任所有推送者时收窄到已审核分支。列表失败先查独立容器的 Git 网络与凭据，日志和恢复不依赖远端。
+- 点击分支选择器查看或搜索远程分支，运行分支和主线优先展示。「刷新分支」重新读取列表并清除上次检查。新安装默认 `DATAAGENT_RELEASE_BRANCHES='*'`，仅接受服务端校验通过的远程分支名。需要限制发布范围时安装时显式指定，例如 `DATAAGENT_RELEASE_BRANCHES='develop-2.0,feature/*'`。全量通配符必须单独使用。已有安装继续遵守原配置。列表失败先查独立容器的 Git 网络与凭据，日志和恢复不依赖远端。
 - 先检查变更和迁移 SQL，需要时由人单独执行 SQL。确认后发布检查时的完整提交。若目标分支尚无发布页面，部署成功后入口会消失，后续使用 SSH 回主线。
 - 构建失败保留原服务。替换失败会尝试恢复原镜像，结果核实后显示原版本是否健康。手动回退只换应用镜像，数据库、配置和文件保持原状。失联先等健康检查，持续失联用 SSH 看现状，不要盲目重复发布。
 - 新版本启动失败后，进入「版本发布 → 发布历史」，打开对应记录，在「日志来源」中选择「启动失败日志」。这里显示恢复旧版前采集的候选容器最后 150 行。仅在该批次留有文件时显示。预检、编译失败或未采集到日志时，先查同一记录的「发布日志」。此前未关联批次的历史文件仍在服务器上查阅。

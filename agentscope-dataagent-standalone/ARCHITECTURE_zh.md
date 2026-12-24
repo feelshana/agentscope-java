@@ -1191,4 +1191,4 @@ ${cwd}/shared/               ← 运行态共享层（SharedWorkspaceSeeder 物�
 
 ## 15. 正式环境发布
 
-[ADR0179](docs/adr/0179-release-container.md) 和 [spec175](docs/specs/175-version-release.md)。版本发布通过 DeploymentController 复核 JWT 对应账号是否在发布名单内。独立 Java 发布容器在应用专用网络接受带内部密钥的 HTTP 请求。分支动态加载，按确认提交和安装时控制脚本部署，与 SSH 共用正式锁。任务在应用替换期间继续，启动失败先按批次保存候选容器日志，再尝试恢复原镜像。日志原文分页，服务日志默认 500 行并支持时间范围。文件摘要有界，不新增业务表。见[手册](docs/guides/66-web-release.md)。
+[ADR0179](docs/adr/0179-release-container.md)、[ADR0182](docs/adr/0182-release-branches.md) 和 [spec175](docs/specs/175-version-release.md)。版本发布通过 DeploymentController 复核 JWT 对应账号是否在发布名单内。独立 Java 发布容器在应用专用网络接受带内部密钥的 HTTP 请求。Source#branches 按需查询远端，Settings#allows 校验分支名。安装默认开放全部合规分支，可按环境收窄。按确认提交和安装时控制脚本部署，与 SSH 共用正式锁。任务在应用替换期间继续，启动失败先按批次保存候选容器日志，再尝试恢复原镜像。日志原文分页，服务日志默认 500 行并支持时间范围。文件摘要有界，不新增业务表。见[手册](docs/guides/66-web-release.md)。
