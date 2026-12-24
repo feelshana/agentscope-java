@@ -32,12 +32,22 @@ public final class CaliberQueryGate {
 
     public record RegistrationGap(String dimension, String label, String value, boolean caliber) {}
 
-    public record DefaultPeriod(String grain, String from, String to) {
+    public record DefaultPeriod(String grain, String from, String to, boolean sampled) {
+        public DefaultPeriod(String grain, String from, String to) {
+            this(grain, from, to, false);
+        }
+
         public String notice() {
-            if (from.equals(to) && !"month".equals(grain)) return "未指定时间，平台已按表中最新一天（" + to + "）查询。";
+            String basis = sampled ? "（近期逐期查找未找到数据，按知识库发布时的采样期）" : "";
+            if (from.equals(to) && !"month".equals(grain))
+                return "未指定时间，平台已按表中最新一天（" + to + "）查询" + basis + "。";
             return "未指定时间，平台已默认按"
-                    + ("month".equals(grain) ? "上月（" + from : "最近 30 天（" + from + " 至 " + to)
-                    + "）查询。";
+                    + ("month".equals(grain)
+                            ? (from.equals(to) ? "上月（" + from : "最近月份（" + from + " 至 " + to)
+                            : "最近 30 天（" + from + " 至 " + to)
+                    + "）查询"
+                    + basis
+                    + "。";
         }
     }
 
@@ -46,17 +56,27 @@ public final class CaliberQueryGate {
 
     /**
      * A checked query. {@code notes} tell the model what the platform changed in this query (such
-     * as an alias read as its value) so the answer can say so.
+     * as an alias read as its value) so the answer can say so. {@code grounding}: where each condition came from (spec170).
      */
     public record PreparedQuery(
             Map<String, Object> args,
             DefaultPeriod defaultPeriod,
             String refusal,
             List<String> notes,
-            List<Companion> companions) {
+            List<Companion> companions,
+            Grounding grounding) {
         public PreparedQuery {
             notes = notes == null ? List.of() : List.copyOf(notes);
             companions = companions == null ? List.of() : List.copyOf(companions);
+        }
+
+        public PreparedQuery(
+                Map<String, Object> args,
+                DefaultPeriod defaultPeriod,
+                String refusal,
+                List<String> notes,
+                List<Companion> companions) {
+            this(args, defaultPeriod, refusal, notes, companions, null);
         }
 
         public PreparedQuery(
@@ -93,6 +113,109 @@ public final class CaliberQueryGate {
         return prepare(published, args, today, RowQuery.Asked.NOTHING, onRegistrationGap);
     }
 
+    /** A plan read on a table of named calibers: the official query, or why it cannot stand. */
+    record Scoped(Map<String, Object> args, String refusal) {}
+
+    /**
+     * spec171 (ADR0176): a table of named calibers takes the same scope as a lookup table. Each
+     * value must be one of its caliber names or their synonyms, exactly; it becomes the caliber
+     * filter the table needs. Keys that set no condition (analysis, assumptions, separate, an
+     * empty scope or groupBy) are dropped; the query itself is not rewritten.
+     */
+    static Scoped scoped(
+            Map<String, Object> args, CaliberList list, RowQuery.Asked asked, String dimension) {
+        Map<String, Object> out = new LinkedHashMap<>(PlanArgs.strip(args));
+        if (!CaliberList.texts(args.get(PlanArgs.GROUP_BY)).isEmpty())
+            return new Scoped(
+                    out,
+                    "这张表按口径取数，groupBy 不适用：要按口径分组时在 dimensions 写 "
+                            + dimension
+                            + "，其他分组也直接写 dimensions。");
+        Object raw = args.get(PlanArgs.SCOPE);
+        if (raw != null && !(raw instanceof List<?>))
+            return new Scoped(out, "scope 要写成数组，每项是 {mention: 用户原词, value: 口径名}。");
+        Map<String, String> byName = new LinkedHashMap<>();
+        for (CaliberList.Caliber c : list.calibers()) {
+            if (c.name() == null) continue;
+            byName.put(c.name(), c.name());
+            for (String w : c.synonyms()) byName.putIfAbsent(w, c.name());
+        }
+        List<String> chosen = new ArrayList<>();
+        List<String> missing = new ArrayList<>();
+        for (Object o : raw == null ? List.of() : (List<?>) raw) {
+            if (!(o instanceof Map<?, ?> m))
+                return new Scoped(out, "scope 的每一项写成 {mention: 用户原词, value: 口径名}，不要写成字符串。");
+            String value = CaliberList.text(m.get("value"));
+            String mention = CaliberList.text(m.get("mention"));
+            if (value == null || value.isBlank())
+                return new Scoped(out, "scope 的每一项都要写 value：本表的口径名，见本表说明。");
+            value = value.strip();
+            if (mention == null || mention.isBlank()) mention = value;
+            if (asked != null
+                    && asked.question() != null
+                    && !asked.now(mention)
+                    && !asked.before(mention))
+                return new Scoped(
+                        out, "「" + mention + "」不在用户的原话里。mention 照抄用户原话里的词，value 写它对应的口径名。");
+            List<String> alternatives =
+                    java.util.Arrays.stream(value.split("\\|")).map(String::strip).toList();
+            if (alternatives.size() > 1)
+                return new Scoped(
+                        out,
+                        "「"
+                                + mention
+                                + "」可能是 "
+                                + String.join("、", alternatives)
+                                + "，含义不同，请列给用户选择，用户选定后再查。");
+            String name = byName.get(value);
+            if (name == null) missing.add(value);
+            else if (!chosen.contains(name)) chosen.add(name);
+        }
+        if (!missing.isEmpty()) {
+            List<String> near =
+                    byName.values().stream()
+                            .distinct()
+                            .filter(
+                                    n ->
+                                            missing.stream()
+                                                    .anyMatch(
+                                                            w ->
+                                                                    w.length() >= 2
+                                                                            && (n.contains(w)
+                                                                                    || w.contains(
+                                                                                            n))))
+                            .limit(MAX_NAMED)
+                            .toList();
+            return new Scoped(
+                    out,
+                    "本表没有口径「"
+                            + String.join("」「", missing)
+                            + "」，value 要照抄本表的口径名。"
+                            + (near.isEmpty()
+                                    ? "口径名见本表说明，也可以用 find_names 查。"
+                                    : "本表相关的口径名：" + String.join("、", near) + "。")
+                            + "意思相同时写那个口径名并在 assumptions 说明；没有对应口径时如实告诉用户，不拿相近的数代替。");
+        }
+        if (chosen.isEmpty()) return new Scoped(out, null);
+        List<String> filters = new ArrayList<>();
+        for (String f : CaliberList.texts(out.get("filters")))
+            if (!f.startsWith(dimension + ":")) filters.add(f);
+        filters.add(
+                chosen.size() == 1
+                        ? dimension + ":eq:" + chosen.get(0)
+                        : dimension + ":in:" + String.join(",", chosen));
+        out.put("filters", filters);
+        if (chosen.size() > 1) {
+            List<String> dims = new ArrayList<>(CaliberList.texts(out.get("dimensions")));
+            if (!dims.contains(dimension)) dims.add(dimension);
+            out.put("dimensions", dims);
+        }
+        return new Scoped(out, null);
+    }
+
+    /** At most this many caliber names are listed in a refusal. */
+    private static final int MAX_NAMED = 10;
+
     /** spec165: {@code asked} lets a table answered by the user's words check them. */
     public static PreparedQuery prepare(
             Path published,
@@ -108,9 +231,31 @@ public final class CaliberQueryGate {
         Map<String, Object> props = meta == null ? null : CaliberList.map(meta.get("properties"));
         String listPath =
                 props == null ? null : CaliberList.text(props.get(CaliberCompiler.GENERATED_BY));
+        CaliberList planList = listPath == null ? null : list(published, listPath);
+        if (PlanArgs.planned(args) && (planList == null || planList.lookup() == null)) {
+            if (planList == null) {
+                // A cube of no caliber list takes only the official keys.
+                if (!CaliberList.texts(args.get(PlanArgs.SCOPE)).isEmpty()
+                        || !CaliberList.texts(args.get(PlanArgs.GROUP_BY)).isEmpty())
+                    return new PreparedQuery(
+                            PlanArgs.strip(args),
+                            null,
+                            "这个指标没有名称清单，不用 scope、groupBy：条件写 filters（维度名:eq:取值），分组写 dimensions。");
+                args = PlanArgs.strip(args);
+            } else {
+                String caliberColumn = CaliberList.text(props.get("non_additive_dimension"));
+                Scoped scoped =
+                        scoped(
+                                args,
+                                planList,
+                                asked,
+                                caliberColumn == null ? "caliber" : caliberColumn);
+                if (scoped.refusal() != null)
+                    return new PreparedQuery(scoped.args(), null, scoped.refusal());
+                args = scoped.args();
+            }
+        }
         if (listPath == null) return new PreparedQuery(args, null, null);
-        String elsewhere = RowQuery.belongsElsewhere(published, listPath, asked.question());
-        if (elsewhere != null) return new PreparedQuery(args, null, elsewhere);
         if (CaliberAssessment.OWNER.equals(listPath))
             return new PreparedQuery(args, null, assessment(cube, args));
         String dimension = CaliberList.text(props.get("non_additive_dimension"));
@@ -354,8 +499,9 @@ public final class CaliberQueryGate {
         return "指标 "
                 + cube
                 + " 每个考核口径一行，actual_value、target_value、completion_rate 要按口径读取：请在 dimensions 中加入"
-                + " caliber（可同时加入 item、item_role、main、unit、state 等），或用 caliber:eq:口径名 筛选单个口径。"
-                + "比较各主体时用 not_met_count、no_data_count、item_count 并按 owner 分组。";
+                + " caliber（可同时加入 item、item_role、main、unit、state 等），或用 caliber:eq:口径名"
+                + " 筛选单个口径。看各主体的达标状态分布时 dimensions 写 owner、state，measures 写 item_count，全部主体合计时"
+                + " dimensions 只写 state；只要未达标、无数据的合计时用 not_met_count、no_data_count 并按 owner 分组。";
     }
 
     /** spec159: whether a Cube is the knowledge base's generated assessment Cube. */
@@ -555,8 +701,9 @@ public final class CaliberQueryGate {
             return CaliberRows.dimensions(list, dict).stream()
                             .noneMatch(d -> dimensions.contains(d.name()))
                     ? null
-                    : "\n\n**分组结果说明（平台）：** 各组人数可能重叠，不能相加；总数以同时返回的“不拆分的总数”为准。"
-                            + "要继续找原因，选变化大的取值，把它写成 value:eq:名称，和原来的限定词一起写进 filters，再按下一级维度分组。";
+                    : "\n\n"
+                            + "**分组结果说明（平台）：** 各组人数可能重叠，不能相加；总数以同时返回的“不拆分的总数”为准。要继续找原因，选变化大的取值，在"
+                            + " scope 里加一项 {mention: 取值, value: 取值}，保留原来的各项，再按下一级维度 groupBy。";
         List<CaliberList.Scope> grouped = new ArrayList<>();
         for (CaliberList.Scope d : list.scenario().scope())
             if (dimensions.contains(d.name())) grouped.add(d);
@@ -901,7 +1048,7 @@ public final class CaliberQueryGate {
                     + "逐个列出；问月活等跨周期的数，读文档定义的那一"
                     + unit
                     + "（如月末）的值，文档没定义时先问用户，不要相加或平均；口径说明（caliber_info）写了考核方式（如近4个月月均）时，"
-                    + "按 period 分组查出各期后用 run_python 按考核方式取平均。";
+                    + "按 period 分组查出各期后用 compute 按考核方式取平均。";
         return null;
     }
 
@@ -952,8 +1099,8 @@ public final class CaliberQueryGate {
         }
         return "\n\n**口径结果说明（平台）：** 以上各行是不同口径、不同时间或不同范围预先算好的统计结果，"
                 + "口径之间可能重叠或包含，任何情况下都不能相加。用户要求合计、加起来、一共时，分别列出各行数值，"
-                + "说明这些人数不能相加（同一用户可能同时属于多个口径），不要给出合计，也不要用 run_python 相加。"
-                + "例外：口径说明写了考核方式（如近4个月月均）时，可以用 run_python 对同一口径的各期取平均，再与考核目标比较。";
+                + "说明这些人数不能相加（同一用户可能同时属于多个口径），不要给出合计，也不要用 compute 相加。"
+                + "例外：口径说明写了考核方式（如近4个月月均）时，可以用 compute 对同一口径的各期取平均，再与考核目标比较。";
     }
 
     /**
@@ -1128,7 +1275,7 @@ public final class CaliberQueryGate {
         return parts.isEmpty() ? null : String.join("，", parts);
     }
 
-    private static List<String> values(List<String> filters, String dimension) {
+    static List<String> values(List<String> filters, String dimension) {
         List<String> out = new ArrayList<>();
         for (String filter : filters) {
             String[] p = filter.split(":", 3);
@@ -1138,7 +1285,7 @@ public final class CaliberQueryGate {
         return out;
     }
 
-    private static List<String> rowValues(String payload, String column) {
+    static List<String> rowValues(String payload, String column) {
         List<String> out = new ArrayList<>();
         if (payload == null) return out;
         try {
@@ -1434,7 +1581,7 @@ public final class CaliberQueryGate {
         }
     }
 
-    private static Map<String, Object> read(Path file) {
+    static Map<String, Object> read(Path file) {
         try {
             return Files.isRegularFile(file)
                     ? CaliberList.map(YAML.readValue(file.toFile(), Object.class))

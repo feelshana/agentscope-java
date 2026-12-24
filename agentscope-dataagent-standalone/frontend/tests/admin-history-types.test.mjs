@@ -10,7 +10,9 @@ globalThis.window = { location: new URL('https://dataagent.test') };
 globalThis.sessionStorage = { getItem: () => 'fixture-token' };
 
 test('assistant categories and count wording keep query metrics distinct from other USER messages', () => {
-  assert.deepEqual(historyTypes.map(t => t.value), ['query', 'modeling', 'dashboard', 'all']);
+  assert.deepEqual(historyTypes.map(t => t.value), ['query', 'modeling', 'dashboard', 'dataease', 'all']);
+  assert.equal(historyAssistantLabel('dataease'), '数据集仪表盘');
+  assert.equal(historyCount('dataease').label, '对话轮次');
   assert.equal(historyCount('query').label, '提问数');
   assert.equal(historyCount('modeling').label, '对话轮次');
   assert.equal(historyCount('dashboard').cellUnit, '轮');

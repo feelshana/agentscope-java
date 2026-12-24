@@ -184,9 +184,9 @@ export default function DashboardLibrary() {
     } catch (e) { setFormError(dashboardErrorText(e)); setCreating(false); }
   };
   return <div className="dashboard-library kw-page workspace-overview">
-    <KnowledgeBreadcrumb items={[{ label: '返回对话', to: '/chat' }, { label: '仪表盘' }]} />
+    <KnowledgeBreadcrumb items={[{ label: '返回对话', to: '/chat' }, { label: '分析主题建仪表盘' }]} />
     <div className="kw-scroll"><div className="kw-content">
-    <header className="kw-pagehead"><div className="kw-heading"><h1>仪表盘</h1><p>查看业务看板，或新建看板开始对话创作。</p></div><div className="kw-actions"><button className="dashboard-secondary" aria-label="刷新看板列表" disabled={loading} onClick={() => void refresh()}><Icon name="refresh" size="sm" /></button><button className="dashboard-primary" onClick={open} disabled={loading}><Icon name="plus" size="sm" />新建看板</button></div></header>
+    <header className="kw-pagehead"><div className="kw-heading"><h1>分析主题建仪表盘</h1><p>基于分析主题对话生成业务看板；要用 DataEase 数据集生成，请到“数据集建仪表盘”。</p></div><div className="kw-actions"><button className="dashboard-secondary" aria-label="刷新看板列表" disabled={loading} onClick={() => void refresh()}><Icon name="refresh" size="sm" /></button><button className="dashboard-primary" onClick={open} disabled={loading}><Icon name="plus" size="sm" />新建看板</button></div></header>
     {error && <div className="dashboard-notice error" role="alert">{error}</div>}
     <div className="dashboard-library-toolbar">
       <label className="dashboard-search"><Icon name="search" size="sm" /><input type="search" aria-label="搜索看板" placeholder="搜索看板名称、描述或分析主题…" maxLength={160} value={query} onChange={e => setQuery(e.target.value)} /></label>

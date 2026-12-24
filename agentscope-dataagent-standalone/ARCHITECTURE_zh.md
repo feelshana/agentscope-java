@@ -2,8 +2,8 @@
 # agentscope-dataagent 架构与流程详解
 
 > 本文档面向开发者与 AI 编码助手，基于当前代码实际实现梳理（非上游 agentscope 示例的原始版本）。
-> 核心流程：**通过 Wren 进行语义建模 + 问数**——数据集组即 wren project，表结构变化自动播种并发布
-> 基础 MDL；建模助手（modeling-agent）经对话完善关系/模型口径/明细视图/业务规则后发布；问数助手（data-agent）
+> 核心流程：**通过 Wren 进行语义建模 + 问数**——数据集组即 wren project，表结构变化只自动准备
+> 基础模型草稿；建模助手（modeling-agent）经对话完善关系/模型口径/明细视图/业务规则后发布；问数助手（data-agent）
 > 在已发布语义模型上按调用作用域注册官方 MCP 工具（如 `run_sql`、`recall_queries`），
 > 配合 `run_python` / `render_chart` 做结果分析与展示。知识图谱构建链路已停用（见第 6 章）。
 > 引用代码位置时使用「类名 + 方法名」锚点，不引用行号（行号会漂移，类名可由 SearchSymbol 定位）。
@@ -32,7 +32,7 @@
 ## 1. 项目定位与分层架构
 
 dataagent 为每位数据分析师提供专属的数据 Agent，核心流程是**通过 Wren 进行语义建模 + 问数**：
-上传 Excel/CSV 或关联外部数据库表即自动播种并发布基础语义模型（MDL，5.6）；建模助手
+上传 Excel/CSV 或关联外部数据库表即自动准备基础模型草稿（MDL，5.6），经人显式发布后才能问数；建模助手
 （modeling-agent）经对话完善关系/模型口径/明细视图/业务规则后发布（3.2）；问数助手（data-agent）
 在已发布语义模型上作答（3.1）。知识库（Knowledge Base）承载口径文档、表关系说明与语义术语；
 知识图谱构建已停用（第 6 章）。
@@ -50,7 +50,7 @@ dataagent 为每位数据分析师提供专属的数据 Agent，核心流程是*
 ├─────────────────────────────────────────────────────────────────────┤
 │  数据资产层（dataset/ 包）                                           │
 │  DatasetService(上传导入·外部表关联) / MdlSuggestionService(LLM关系建议)│
-│  MdlPublishService·MdlSeeder(MDL基线发布链) / SchemaGenerationService │
+│  MdlPublishService·MdlSeeder(MDL草稿与发布链) / SchemaGenerationService │
 ├─────────────────────────────────────────────────────────────────────┤
 │  Runtime 层（runtime/ 包，复用 agentscope-harness/core）             │
 │  DataAgentBootstrap / HarnessGateway(沙箱注入+并发门) /              │
@@ -239,7 +239,7 @@ SELECT/WITH 只读检查保留；LIMIT/OFFSET 遵循官方参数，strict_mode �
 
 ### 3.2 建模
 
-上传/关联数据 → 基础模型发布 → 可选文档与问题 → 官方建模技能 → 原生草稿编辑 → 官方校验/构建/查询检查 → 显式发布。
+上传/关联数据 → 基础模型草稿 → 可选文档与问题 → 官方建模技能 → 原生草稿编辑 → 官方校验/构建/查询检查 → 显式发布。
 `ModelingToolkitRegistrar#registerOfficialTools` 仅注册原生文件工具、受限 delete_file 和官方 wren_cli。
 `WrenProjectAccess#resolve` 将 ownerId 与唯一知识库绑定到草稿工程；业务文档在 `raw/docs/` 由 `BusinessDocumentService` 管理。
 `BusinessDocumentService#put` 在新增或替换前校验正文长度，超出单份上限时提示按数据表或章节拆分。`DraftReviewController#upload` 先提取 DOCX 正文，再做同一校验。
@@ -274,7 +274,11 @@ run_sql/query_cube 成功结果由 `WrenScopedMcpClient#callTool` 经 `QueryData
 主问数的绘图选择由 `DataAgentConfig` 的问数规则指导模型。无数据时不画图，单值、少量结果和明细默认用文字或表格。有查询数据文件且适合出图时优先用 `run_python` 一次读 CSV 并生成 PNG，普通出图失败直接走备用路径。明确要求交互图，或 Python 无法出图且已有结果足够时，使用 `render_chart`。换绘图工具时复用已有查询结果。分析技能继续使用固定脚本，提示词要求每题最多调用 2 次 `run_python`。正文原样引用工具返回的图片或图表地址。`ChartBuilder#build(columns, rows, question, Spec)` 接受可选的图表类型、x/y/y2/series/labels，未指定时推断：日期列且≥3 行优先折线，ID 类数值列视为维度，无问题时标题取指标名。get_instructions、list_knowledge、
 recall_queries、describe_model 与 describe_cube 均由官方 MCP 提供，平台不再提供第二套知识读取或召回工具；口径问数知识库例外，见下段。
 
-口径问数知识库的分层上下文（spec168/ADR0171，仅问数助手，`dataagent.query.layered-context`）：`WrenQueryContextMiddleware#onSystemPrompt` 去掉通用的问数执行边界，只附已授权知识库、受限表日期规则（对象统计表的查询入口除外）和 `CaliberContext#catalog`（查法步骤、表目录、通用规则、考核规则、人写的 knowledge/rules），同一发布版本逐字节不变；不附官方 `wren_workflow`、`wren://mdl`。当前日期由 `WrenQueryContextMiddleware#onModelCall` 放在每次调用末尾。`WrenScopedMcpClient#listTools` 只给 `query_cube`、`run_sql` 与平台工具 `open_table`（`CaliberContext#table`：从发布快照生成的表说明，含 Cube 说明、指标、维度、按原词取数写法、业务叫法与名称清单或统计范围取值）、`find_names`（`CaliberContext#find`：在口径、业务叫法、名称目录与取值别名中按字面、包含、一字之差查候选）；两个平台工具每次调用都重新校验 QUERY 权限，不经过 Wren。`WrenScopedToolkitMiddleware#onModelCall` 在本轮第一次调用时由平台执行一次 `recall_queries`（`WrenScopedMcpClient#recalled`），有命中才放进调用末尾。
+口径问数知识库的分层上下文（spec168/ADR0171，仅问数助手，`dataagent.query.layered-context`）：`WrenQueryContextMiddleware#onSystemPrompt` 去掉通用的问数执行边界，只附已授权知识库、受限表日期规则（对象统计表的查询入口除外）和 `CaliberContext#catalog`（查法步骤、表目录、通用规则、考核规则、人写的 knowledge/rules），同一发布版本逐字节不变；不附官方 `wren_workflow`、`wren://mdl`。当前日期由 `WrenQueryContextMiddleware#onModelCall` 放在每次调用末尾。`WrenScopedMcpClient#listTools` 只给 `query_cube`、`run_sql` 与平台工具 `compute`（见下段）、`open_table`（`CaliberContext#table`：从发布快照生成的表说明，含 Cube 说明、指标、维度、按原词取数写法、业务叫法与名称清单或统计范围取值）、`find_names`（`CaliberContext#find`：在口径、业务叫法、名称目录与取值别名中按字面、包含、一字之差查候选）；两个平台工具每次调用都重新校验 QUERY 权限，不经过 Wren。`WrenScopedToolkitMiddleware#onModelCall` 在本轮第一次调用时由平台执行一次 `recall_queries`（`WrenScopedMcpClient#recalled`），有命中才放进调用末尾。
+
+取数受控、计算放开（spec171 P2，ADR0176，仅分层上下文）：一个 `WrenScopedMcpClient` 实例只服务一轮，内含 `ResultTables`；每次成功的 `query_cube`/`run_sql` 结果由 `ResultTables#parse` 读成表，经 `WrenScopedMcpClient#withCoordinates` 把本次查询固定的条件（`Grounding` 中非分组的列与原值）补成常量列，按顺序登记为 q1、q2……，回执后附 `ComputeTool#registered` 说明表名和列。平台工具 `compute`（`ComputeTool#call`）只接受一条 SELECT/WITH，按 SQL 中出现的表名取本轮结果表，由 `ComputeEngine#run` 在每次新建的内存 DuckDB 中装入后执行：先关闭外部访问与扩展自动加载、限制线程与内存并锁定配置，再装表；文件读取函数、写入、设置等语句在执行前由 `ComputeEngine#check` 拒绝；超时取消，结果保留上限与官方查询一致。结果登记为 c1、c2……，返回 `[COMPUTE_RECEIPT]`（SQL、输入表、行数）与结果表。`ComputeTool#reminders` 只提醒不阻断：对口径结果求和（去重人数不可相加）、聚合时未排除“全部”等汇总行、SQL 里抄写了数字。环比、占比、排名、跨表对比、归因拆解的变化排序都由模型用 `compute` 写 SQL，口径提示、`CaliberCompiler` 生成的规则和归因下钻规则不再指向 `run_python`（`run_python` 仍用于出图与分析技能）。 内嵌计算组件在本机加载失败时（原生库的 `LinkageError` 会被 Reactor 当作 JVM 致命错误吞掉、工具调用永不返回），`ComputeEngine#run` 把建立连接、装入结果和执行放在同一个工作线程上限时完成（启动 30 秒加执行 10 秒），加载报错或启动超时都转成拒绝并记住，此后不再列出 `compute`；分层知识库非分析轮的查询结果只给下载链接，不再提示用 `run_python` 读取数据文件（`QueryDataFiles#note`）。
+
+分析思路（spec171 P3，ADR0176，仅分层上下文）：业务人员在建模对话中描述的分析流程，由建模助手按原话整理写入 `knowledge/rules/playbooks.md`（每条“## 分析思路：标题”，含适用、步骤、每步“对到：”的表名与列名、结论要求）；`WrenProjectAccess#path` 只允许用户对话与答复轮写这个文件。`Playbooks#read` 解析发布快照，`CaliberContext#catalog` 只列标题与适用场景，`CaliberContext#humanRules` 不再附全文。`PlaybookCheck#check` 只核对事实：步骤里写的名称是哪张表（汇总指标表/对象统计表）、哪个指标或维度（模型列按 Cube 维度表达式或指标聚合的列对到成员），附表的限制（组合表可能拆不开、对象统计表只用 run_sql、必须写的日期列与范围、不可相加列、名称目录采样期），不按措辞猜对应，结果不阻止保存；`PlaybookController#list`（MANAGE）把草稿的分析思路与核对结果给业务规则页。问数时 `WrenScopedMcpClient` 在有分析思路时提供 `open_playbook`（全文 + 核对）与 `playbook_step`（`PlaybookRun#step`：完成的步骤须引用本轮结果表，跳过的步骤须写原因，乱序只提醒），`WrenScopedToolkitMiddleware` 在每次模型调用末尾附未记录的步骤（`PlaybookRun#reminder`）；页面从结果中的 `[PLAYBOOK_STEPS]` 显示步骤清单。`RowQuery` 拒绝“没有按某维度拆开的数据”时列出这个对象在本表能拆开的维度，供分析步骤换维度。
 `WrenQueryContextMiddleware#onSystemPrompt` 经 `WrenQueryGateway#workflowPrompt` 读取所选库 MCP 实例的官方 `wren_workflow` 提示，原文附在问数系统提示中；官方提示第 1 步要读取的 `wren://mdl` 资源（编译后 MDL JSON）经 `WrenQueryGateway#mdlResource` 读出，也附在其后，与 MCP 宿主附加资源的做法一致，只由 `WrenInstanceRegistry#unescapedJson` 把 `\uXXXX` 转义还原为中文，JSON 内容不变（建模页"模型"页签的"编译后的 MDL"经 `MdlPublishService#compiled` 只读展示同一份 `published/target/mdl.json`，草稿看 `workspace/target/mdl.json`）；提示要求每个会话首次查询某库前先调用官方 `get_instructions`（官方第 2 步），读取默认过滤与默认用表规则；`WrenInstanceRegistry` 自建与框架相同的 stdio 客户端以保留 SDK 的提示与资源读取能力，两者按实例缓存、重新发布后随实例重建，读取失败不阻断本轮。 附入提示词前，`CaliberCompiler#withoutGenerated` 略去平台生成的口径视图与考核视图（这些视图不允许 `run_sql`，其 SQL 占大部分篇幅）；只影响提示词，发布与执行使用的 MDL 不变。
 推荐问题（spec103）：`RecommendedQuestionService` 在发布后后台为每个知识库生成 1 个推荐问题，存于 `dataagent_dataset_group.recommended_question`。带日期的事实表由平台确定日期：上传表经 `TableProvisioner#dateRange`（时间列按 `TemporalCondition#sortable` 转换）取实际起止日期，外部表取"最近一个月"或更短的查询窗口；模型只选表和指标名，平台拼成"`日期` 每天的`指标`"；没有带日期事实表时退回 `QuestionSuggestionService`。`GET /api/dataset-groups/{id}/recommended-question`（需 QUERY）供问数页在新会话、单知识库、输入为空时回填，建模试问面板显示同一条。建模者可直接填写推荐问题（`RecommendedQuestionSetting`：口径页顶栏与问数优化"更多"菜单的"问数首页推荐设置"，任意分组可用），经 `POST .../modeling/questions/recommended` 保存为手动推荐，不要求先在问数优化中确认，口径问数知识库同样可用；清空或"恢复自动推荐"交回自动生成。
 分析技能（spec102/ADR0121）：`AnalysisSkills#materialize` 启动时把 `classpath:analysis-skills/` 复制为只读技能仓库挂到问数助手（白名单 usage + attribution/anomaly/forecast）。问数请求可带 `analysis`/`analysisParams`，`ChatController#analysisTurn` 校验后经 `ConversationScopeRegistry#putAnalysis` 写入本轮 `AnalysisTurn`；`AnalysisSkillMiddleware#onSystemPrompt` 按"待确认 / 已确认"注入本轮指令。待确认轮次助手调用 `propose_analysis`（`AnalysisToolkit`，页面渲染为参数确认卡），`WrenScopedMcpClient#callTool` 与 `RunPythonTool#runPython` 拒绝查询和计算；已确认轮次取数后由 `RunPythonTool` 安装固定脚本并在沙箱运行，回执 `queryType=ANALYSIS`，`AnswerQueryMemory` 不保存为样例。`GET /api/dataset-groups/{id}/analysis-capabilities`（`AnalysisController`，需 QUERY）按 `MdlCatalog#hasTimeColumn` 决定方法是否可用；"继续分析"按钮由前端 `analysisSuggestions` 按最后一次查询结果的固定规则计算。
@@ -366,12 +370,12 @@ ExternalDataSource（用户配置的外部 JDBC 连接，可选采样）
 3. SchemaGenerationService#generateSchema：AI 生成表描述、列业务描述与简短中文显示名
    （结合 JDBC 注释、低基数列采样值）
 4. 元数据落 DatasetEntity（含 columnSchemaJson）→ registry.add(toDataSource)
-5. Controller 在单次上传或整批上传完成后调用 BaselineMdlService，一次性发布可查询基础 MDL
+5. Controller 在单次上传或整批上传完成后调用 BaselineMdlService，只准备基础模型草稿，不发布
 ```
 
 `DatasetService#rebuildRegistry`（@PostConstruct）：启动时从 JPA 重建内存 DataSourceRegistry，数据集跨重启存活。
 
-ADR 0078 / spec 067：`DatasetUploadProperties` 统一大小、文件数量、解析规模和并发策略，前端通过 `DatasetController#uploadPolicy` 读取；`DatasetUploadAdmission#acquire` 限制单进程在途文件、同库同名重复和上传编号复用。`DatasetUploadIntake` 将内容暂存磁盘，超限/取消清理；导入以有限在途批次写入，失败回滚物理表及元数据。浏览器 `uploadQueue` 调度文件，服务端满额 429，不构建持久等待队列。`DatasetController#uploadStatuses` 校验库管理权限，仅返回当前上传者的状态；数据导入成功与基础模型发布结果分别反馈，支持部分成功和发布待处理。
+ADR 0078 / spec 067：`DatasetUploadProperties` 统一大小、文件数量、解析规模和并发策略，前端通过 `DatasetController#uploadPolicy` 读取；`DatasetUploadAdmission#acquire` 限制单进程在途文件、同库同名重复和上传编号复用。`DatasetUploadIntake` 将内容暂存磁盘，超限/取消清理；导入以有限在途批次写入，失败回滚物理表及元数据。浏览器 `uploadQueue` 调度文件，服务端满额 429，不构建持久等待队列。`DatasetController#uploadStatuses` 校验库管理权限，仅返回当前上传者的状态；数据导入成功与基础模型草稿准备结果分别反馈，支持部分成功和草稿待处理。
 
 ### 5.3 外部数据源关联
 
@@ -399,43 +403,36 @@ ADR 0080/spec 068：关联不再执行 COUNT(*) 或逐列 DISTINCT。外部表 A
 
 ### 5.6 数据集组 → WrenAI 语义层发布流（M1/M2/M3 已实施）
 
-产品形态（ADR 0029）：**数据集组 == wren project**。表结构变化立即自动生成并发布基础 MDL；
-语义建模页、文档增强和对话建模在此基础上完善关系、View、术语与业务规则。
+产品形态（ADR 0029）：**数据集组 == wren project**。表结构变化只自动准备基础模型草稿，不改变线上版本，重新发布前拒绝问数（3.1）；
+语义建模页、业务文档和对话建模在草稿上完善关系、术语与业务规则，由人显式发布后才用于问数。
 
 ```
 上传 / 批量上传 / 外部表关联 / 删除数据集
-  → BaselineMdlService#publishAfterDatasetChange（每次业务操作只发布一次）
-  → MdlPublishService#doPublish（specs/019 M2，发布链 v2，与显式发布同一链条）：
-     MdlSeeder#reconcile 播种对账（新数据集播种模型文件、缺失列追加、删除清理，只增不改）
-     → 拷贝工作区到 staging（排除 .platform/、target/）
-     → wren context validate --strict → wren context build
-     → ref_sql 物化（staging target/mdl.json 改写为物理全限定名，specs/035/ADR 0043）
-     → 逐视图 dry-run（ADR 0032）→ 逐派生模型 dry-run（ADR 0042）
-     → 逐 cube `cube query --sql-only`（坏度量发布期拦截）
-     → 原子替换 published/ 与 mdl.json → version +1
-  → WrenQueryGateway#invalidate，下一次查询按新快照重新 spawn
-```
-工作区即真相（specs/019 拍板）：建模对话经 HITL 确认的文件变更即时生效于工作区；上述任一入口的
-发布都全量快照当前工作区，语义建模页的显式发布按钮走同一 doPublish 链条（BASELINE/SEMANTIC
-双模式与 DRAFT 草稿概念已随编译器退役）。
-```
+  → BaselineMdlService#publishAfterDatasetChange（方法名沿用旧称，实际不发布）
+  → MdlPublishService#prepareModeling：MdlSeeder#reconcile 播种对账
+     （新数据集播种模型文件、缺失列追加、删除清理），版本号与 published/ 不变
+  → WrenQueryGateway#invalidate；数据集全部删除时清除工程与发布产物，状态回到 NONE
 
-**发布串行化（per-group 互斥，2026-10-03）**：`MdlPublishService#publishBaseline` / `publish` 与
-`validate` 全程持有组级 `ReentrantLock`。原因：前端多文件上传走并发单文件请求
-（`Promise.allSettled`），每个上传各触发一次 baseline 发布，而所有发布共享同一 staging 目录与
-固定 `published.next`/`mdl.json.next` 路径——无锁时后到的 `deleteTree` 会删掉先到者
-正在校验的工程文件（实证错误：`wren_project.yml not found or empty`）。锁内后到的发布
-基于最新数据重新 assemble，最终快照必然包含全部表；锁对象不驱逐（驱逐会破坏互斥）。
+语义建模页显式发布（MdlPublicationController#mdlPublish，助手运行中拒绝）
+  → MdlPublishService#publish → doPublish：
+     播种对账与资产核查 → 连接选择与预检 → 拷贝工作区到 staging
+     → 口径清单与对象统计表声明的核查门禁（CaliberReviews#stage）
+     → wren context validate --strict → wren context build
+     → View、ref_sql dry-run → Cube `cube query --sql-only`
+     → 已确认问答 dry-plan 与 EXPLAIN → 名称目录（RowCatalogs#write）
+     → MdlPublicationStore#install 替换 published/ 与 mdl.json → version +1
+  → 发布事件使旧实例失效并准备检索，下一次查询按新快照重新 spawn
+```
+工作区即真相（specs/019 拍板）：文件变更即时进入工作区草稿，发布时快照当前工作区。
+
+**发布串行化（per-group 互斥，2026-10-03）**：`MdlPublishService#prepareModeling`、`publish` 与
+`validate` 全程持有组级 `ReentrantLock`。原因：并发上传会各自触发草稿准备，发布与校验又共用同一
+staging 目录及固定的 `published.next`/`mdl.json.next` 路径，无锁时会互相删除正在使用的工程文件
+（实证错误：`wren_project.yml not found or empty`）。锁对象不驱逐（驱逐会破坏互斥）。
 守卫：`MdlPublishServiceTest#concurrentBaselinePublishesAndValidateAreSerialisedPerGroup`。
 
-**发布合并（specs/015，2026-10-03）**：自动基线发布统一经 `BaselineMdlService#publishAfterDatasetChange`，
-入口取 `System.nanoTime()` 作为请求 tick（严格晚于本请求已提交的变更）；`MdlPublishService#publishBaseline(groupId, requestTick)`
-在组锁内比对 `assembledAtTicks`——某次成功发布的 assemble 晚于本请求 tick 开始，必然已读到本请求的变更，
-本次排队请求直接跳过，不再付出一轮 validate+build 子进程开销，并发上传风暴只触发必要次数的发布。
-失败不记录覆盖，下一个排队请求仍会补发；空组重置路径经 `recordBaselineCoverage` 记录覆盖。
-仅单实例有效（与文件型 staging 同一假设）；显式入口 `publishBaseline(groupId)` 永不合并。
-守卫：`MdlPublishServiceTest#coalescedBaselineSkipsWhenLaterPublishAlreadyObservedTheChange` 等 3 用例、
-`BaselineMdlServiceTest`（空组路径记录覆盖）。
+**自动基线发布（specs/015，已退出主流程）**：`MdlPublishService#publishBaseline` 及按请求 tick 合并
+发布的逻辑（`assembledAtTicks`）仍保留并有测试，但生产代码已无调用方；数据集变化只走上面的草稿准备。
 
 **实施进度（specs/010）**：**M1 已落地**——`MdlSuggestionService`（`refreshRelations` =
 LLM 建议合并去重 + `probeJoinType` 唯一性探测（规则边重建已随 ADR 0046 退役）；人审
@@ -521,8 +518,8 @@ DocEnhance 规则采纳双写（见 5.7）。守卫：`MdlSuggestionServiceTest`
   （模型/视图页签同读工作区）且 REST 写侧（视图 CRUD）同步镜像工作区文件，
   文件写先于 DB 落库，DB 与工作区不再分叉（ADR 0045）。
 - 发布链（`MdlPublishService#doPublish`）：工作区对账与资产核查 → 连接选择/预检 → staging → 官方validate/build → SQL资产计划检查 → 存量Cube的SQL转换检查 → 已确认问题dry-plan → 原子快照。工程校验失败保留旧发布版本；失效问题暂不进入问答示例，不阻断模型发布。无平台ref_sql物化步骤；基础建模不生成Cube，存量兼容分支仍保留。
-- 状态为 `NONE → INITIALIZING → PUBLISHED`；首版失败进入 `FAILED`。已有成功快照的重建失败进入
-  `DIRTY`（工作区与快照存在待发布差异），保留旧快照、版本和可查询能力。空知识库删除全部工件并回到 `NONE`。
+- 状态为 `NONE`、`DIRTY`（有待发布变更）、`PUBLISHED`、`FAILED`；`INITIALIZING` 只由已退出主流程的 `publishBaseline` 写入。
+  首次发布失败进入 `FAILED`；已有快照时发布失败仍为 `PUBLISHED`，记录错误并保留旧快照和版本。空知识库删除全部工件并回到 `NONE`。
 - 发布使用 `published.next` / `mdl.json.next` 预构建和原子替换；替换异常时恢复 previous 备份。
 - 实例热加载不可行，发布成功后必须 `WrenQueryGateway#invalidate`，下一次查询重新 spawn。
 - 业务规则与知识读取统一使用官方 get_instructions/list_knowledge；历史知识库不迁移，由上线前清理。
@@ -674,7 +671,7 @@ system prompt（空记忆时为空标签）。排查助手"重复犯错"先看�
 - 展示：数据库 `session_history/session_message` 提供列表与消息分页；索引器从本地引擎日志补齐，列表不访问 Docker。
 - 共享数据源授权的用户存在/管理员判断依赖 `runtime.auth.UserIdentity` 只读契约，由 `UserStore#exists/isAdministrator` 映射现有用户存储；每次读取当前角色，不新增身份缓存、账号副本或权限来源。
 - 管理查阅（spec121、ADR0141）：`AdminConversationController` 默认分页展示全体用户的主会话，可按用户、标题和活动日期筛选。详情按轮返回已保存的提问、最终正文和当时知识库快照；spec136/ADR0148增加已有反馈及视觉回看。AdminHistoryPresentation仅投影图表/持久图片引用，图表接口校验同会话工具位置和图表owner，图片校验owner/session且仅允许图片类型；普通资源接口所有者边界不变。反馈一页批量只读，失败不阻断正文；不返回原始工具记录、不重新执行、不改变已读状态。管理员维护（spec122）经 `GlobalAdministratorController` 单独增减角色，`JpaUserStore` 在事务中保护最后一位管理员。带管理员声明的 API 凭证需通过当前数据库角色校验，撤权后旧凭证不再有管理员权限。
-- 管理历史分类（spec143）：`HistoryAssistant`优先按会话gateKey中的明确路由标识分类，缺路由时仅对旧公开agentId回退；内部UUID、未知/自定义助手归其他。`AdminHistoryOverviewController`与`AdminHistoryQueryService`的overview/users/export共用assistantType筛选，默认query，支持modeling/dashboard/all；USER计数用语随类型变化，全部用户去重，统计仍按会话最后活动而非单条消息时间筛选。
+- 管理历史分类（spec143）：`HistoryAssistant`优先按会话gateKey中的明确路由标识分类，缺路由时仅对旧公开agentId回退；内部UUID、未知/自定义助手归其他。`AdminHistoryOverviewController`与`AdminHistoryQueryService`的overview/users/export共用assistantType筛选，默认query，支持modeling/dashboard/dataease/all（dataease为数据集建仪表盘，标题取DataEase对话记录中的仪表盘名，未生成时取数据集名）；USER计数用语随类型变化，全部用户去重，统计仍按会话最后活动而非单条消息时间筛选。
 - `ConversationHistoryTitles`优先用会话选库快照中的知识库名，仅知识库所有者可回退当前名称；看板只读单个小型asset元数据。`SessionHistoryService#refresh`在现有有界后台索引中更新展示title；转录未变化或缺失也可更新标题，消息正文、原生上下文和活动时间不变。对象删除/缺失显示明确回退，管理列表请求不扫描文件。长用户源码默认折叠、始终纯文本；普通问数侧栏、授权、发布和会话保留策略不变。
 - 管理检索（spec125、ADR0143）：`SessionHistoryService#indexBatch` 按有界批次补齐 `session_message.message_role/user_text`；正常投影写入时同步更新，仅 USER 保存检索正文。条件更新保护并发改写与删除。`AdminHistoryQueryService#page/users/export` 在数据库统一筛选标题/用户正文、所属用户与会话活动日期，聚合 USER 计数、稳定排序和分页；列表和摘要使用同一只读快照。正文整理尚未完成时返回 indexing 提示。CSV 超限拒绝并要求缩小条件，导出不包含对话正文。新接口仍校验当前全局管理员角色，旧列表 API 保持兼容。
 - 续聊：引擎日志及工作区持久状态继续保留，数据库展示投影不替代引擎上下文。
@@ -885,6 +882,7 @@ spec 045 / ADR 0055：无已登记问题、无待确认原生 HITL 时，页面�
 | `spring.datasource.hikari.connection-timeout` / `leak-detection-threshold` | `30000` / `15000` ms | 连接获取等待上限和长持有告警阈值。环境变量 `DATAAGENT_DB_POOL_CONN_TIMEOUT_MS`、`DATAAGENT_DB_POOL_LEAK_MS`。66 的应用环境变量由 `runtime.env` 传入容器。 |
 | `dataagent.jwt.secret` | dev 占位 | 生产必须覆盖（≥32 字符）。JWT 签发起固定有效 24 小时，到期重新认证。 |
 | `dataagent.iam.jdbc-url` / `username` / `password` | 空 | 手动同步的 IAM 只读 MySQL 连接，由 `DATAAGENT_IAM_JDBC_URL`、`DATAAGENT_IAM_USERNAME`、`DATAAGENT_IAM_PASSWORD` 设置。 |
+| `dataagent.report.url-prefix` | `https://dc.migu.cn/sdar/#/reportView?id=` | 相关报表地址前缀，后接报表 ID（spec172）；环境变量 `DATAAGENT_REPORT_URL_PREFIX`，留空则只显示报表名称、不带链接。 |
 | `dataagent.workspace` | JVM cwd | 运行态工作目录 |
 | `dataagent.agent.name` | `data-agent` | 自动生成 `agentscope.json` 时的 agent 名；系统提示词默认用内置常量，覆盖用 `DATAAGENT_AGENT_SYS_PROMPT`（见 4.5） |
 | `dataagent.agent.subagents-enabled` | false | 子代理编排（harness `agent_spawn` / `agent_send` / `task_*`）。关闭可省下每轮固定约 6.2k 字符的 `## Subagents` 提示词段与相应工具 schema；**不影响网关、会话路由与聊天**（`buildSubagentEntries` 不读该开关），内置定义也不删（ADR 0009） |
@@ -901,6 +899,10 @@ spec 045 / ADR 0055：无已登记问题、无待确认原生 HITL 时，页面�
 | `dataagent.upload.max-file-size` / `max-selection-size` / `max-files` | `50MB` / `100MB` / `10` | 上传单文件、整批及数量上限 |
 | `dataagent.upload.max-rows` / `max-columns` / `max-cells` | `500000` / `100` / `10000000` | 解析规模上限 |
 | `dataagent.demo.enabled` / `samples-enabled` / `jdbc-url` / `username` / `password` | `false` / `true` / `jdbc:mysql://localhost:3306/demo_commerce_v1` / `demo_commerce_reader` / 空 | 示例文件随包，默认可用；显式设置的 `DATAAGENT_DEMO_ENABLED` 环境变量兼容控制文件开关，可用 `DATAAGENT_DEMO_SAMPLES_ENABLED` 覆盖。只读源需独立启用和密码。 |
+| `dataagent.dataease.enabled` / `base-url` / `public-url` / `username` / `password` / `folder-id` | `false` / `http://localhost:8100` / 空（同 base-url） / `admin` / 空 / `0` | DataEase 对话仪表盘演示（14.6a）；服务账号调用 DataEase，仅管理员可用。 |
+| `dataagent.dataease.templates` | `dataease/defaults-v2.10.15.json` | 图表模板，须从用户实际打开仪表盘的编辑器导出；自助报表二开编辑器用 `dataease/defaults-selfreport-20261219.json`。 |
+| `dataagent.dataease.save-mode` / `directory-id` / `operator-ids` / `check-version` | `standard` / 空 / 空 / `2.10.15` | `directory-id` 只供尚未选过目录的旧对话首次保存，新对话在页面按当前项目选目录。`selfreport` 按自助报表编辑器的请求保存：新建一次 saveCanvas 带自助报表目录与管理/查看用户，修改先 checkCanvasChange 再 updateCanvas（不带权限字段），最后发布。 |
+| `dataagent.dataease.sdar-url` / `bi-session-cookie` / `dev-bi-session` / `dev-de-token` | 空 / `easyBiSession` / 空 / 空 | 自助报表后端地址与登录 cookie。平台把用户的 cookie 转发给自助报表取当前用户、可选数据集与仪表盘管理权限，DataEase 调用用自助报表页面持有的令牌；`dev-*` 仅本地开发（非同域页面拿不到 cookie）经环境变量设置，不写入共享配置。 |
 | `dataagent.upload.concurrent-files` | `8` | 单进程在途文件准入，允许 1—32 |
 | `dataagent.chat.max-active` / `max-active-per-user` | `16` / `2` | 问数全局/每用户执行数 |
 | `dataagent.chat.max-waiting` / `max-waiting-per-user` | `16` / `1` | 全局/每用户等待数 |
@@ -1154,6 +1156,14 @@ ${cwd}/shared/               ← 运行态共享层（SharedWorkspaceSeeder 物�
 - 看板Agent默认申请32768输出tokens，可通过上述配置调整，不依赖上游可能为8192的默认值；`SwitchingModel`仍固定本轮服务与连接配置。框架`ReasoningContext#processChunk`识别工具输出的length截断，正常结束时`validateCompleteArguments`拒绝残缺JSON，停止该轮而不执行空参数或重复调用；中断保存仍允许记录非执行的部分上下文。`model.output`/`model.tool_arguments`记录结束原因、参数字符/分片/调用计数，`model.start`记录输出预算，不记录参数内容或凭证。
 - 看板进度消费工具调用和结果，失败不再显示为页面已更新；真实写入、校验与发布仍分别确认。`ChatCapacity#execute`的绝对执行期限先正常触发截止信号以取消原生模型订阅，再向HTTP报告超时；工具事件收尾计时也用正常截止信号关闭订阅，避免只报错但后台继续运行。
 
+### 14.6a DataEase 对话仪表盘演示（未写 spec，待确认方向）
+
+- 目的：在外部 DataEase 2.10.x 已建好的数据集上按对话生成原生仪表盘并发布，页面不提供跳到 DataEase 编辑器的入口（从那里回不到 BI 页签），调整都经对话；与 14.6 的 GenBI 看板互不依赖，不读知识库、不走 Wren。
+- `DataAgentConfig#builderBootstrap` 注册免沙箱 `dataease-dashboard-agent`，`DataEaseDashboardToolkitRegistrar#register` 清空默认工具，只装 `de_dataset_fields`、`de_current_dashboard`、`de_save_dashboard`；`ChatTurnPreparation` 放入 `DataEaseTurn` 并让该 Agent 的知识库范围恒为空。
+- `DataEaseClient` 按 DataEase 前端同样的方式登录（`/dekey` 解出 RSA 公钥加密账号密码，`X-DE-TOKEN`），读数据集树、`/chart/listByDQ` 图表字段，整份描述校验通过后才 `saveCanvas` 建空仪表盘，再 `updateCanvas` 写入（与编辑器保存一致）；`updateCanvas` 会对计算字段表达式做 base64 解码，而 `findById` 读回的是明文，故保留旧图表前由 `DataEaseCanvasBuilder#encodeCalcFields` 重新编码；同一文件夹内重名会被 DataEase 拒绝保存，名称由 `DataEaseDashboardService#uniqueName` 自动加序号。
+- `DataEaseCanvasBuilder#build` 把助手写的精简描述（图表类型、维度、指标与聚合、排序、条数、尺寸）展开成 componentData/canvasViewInfo；每类图表以 `dataease/defaults-v2.10.15.json` 为模板，该文件由 `scripts/dataease/export-defaults.mjs` 重放 DataEase 前端“新建浅色仪表盘并拖入图表”流程导出；没有源码的二开编辑器（自助报表）改用 `export-online-defaults.js` 在线上编辑器新建不保存、拖入各类图表后从编辑器内存导出，再经 `normalize-online-defaults.py` 归一，模板文件由 `dataagent.dataease.templates` 选择。二开模板带 `_dragId` 时按保留组件的最大值顺延编号。`save-mode=selfreport` 时 `DataEaseDashboardService#saveSelfReport` 照编辑器请求保存：新建是一次 `saveCanvas`（`parentIds` 目录、`manageOperators/viewOperators`、`assets`、`ttl/unit`、`subcategory`、`checkVersion`），二开后端据此在自助报表建档；修改先 `checkCanvasChange` 防覆盖他人编辑，`updateCanvas` 不带权限字段，保留人在基本信息里改过的权限；每次保存后 `updatePublishStatus` 发布。自助报表模式下 DataEase 端所有人共用管理员，权限只由自助报表判断：`DataEaseDashboardController#identity` 取同域 cookie `easyBiSession` 与页面带来的 `X-DE-TOKEN`（本地开发回退 `dev-*`），`DataEaseDashboardService#remember` 按平台用户只在内存保留最近一次；`SelfReportClient` 转发 cookie 调 `auth/operator/get`（当前用户，新建时作管理/查看人）、`dataease/model/listForSelectToBi`（可选数据集，绑定时校验）、`dashboard/checkManagePermission`（修改前复核）；DataEase 调用经 `DataEaseClient#as` 使用该令牌，过期时提示刷新自助报表。用户只说“生成一些图”时，`de_dataset_fields` 经 `DataEaseDashboardService#fields` 给出数据集的维度与指标、DataEase 预览前 100 行的样本情况（`DataEaseDatasetProfiler#fields`：不同值数、空值、样例、日期样本范围）和同数据集已有仪表盘的图表用法（`SelfReportClient#dashboardsUsing` 加 `DataEaseDatasetProfiler#usage`，最多读 3 个、已发布优先）；不对数据集做全量统计查询。模型按维度、指标与已有用法分区块生成初稿（指标卡、趋势与对比、明细），口径做不到时不放该图。字段名、维度/指标角色、数值聚合按编辑器规则校验；`keep` 原样保留人在 DataEase 中改过的图表，新图表排在其下方；生成的组件 `state` 为 `ready`，否则编辑器只显示占位图、不取数。整页由 `DataEaseDashboardDesigner` 排版与统一样式：标题卡（富文本）与右侧日期范围查询组件（VQuery，动态近 N 天/月、编辑器预设或固定区间，按日期字段 id 关联本数据集全部图表，可逐图排除），图表按区块（核心指标、趋势、对比与分布、明细，或助手自定 section）分行，每行铺满 72 列且等高，多于 3 个图表时加区块小标题；卡片白底圆角、指标卡大号数字、表格斑马纹、千分位、指标显示名（label）；设了 limit 未排序时按第一个指标降序。富文本与查询组件模板由 `scripts/dataease/add-layout-templates.py` 从同版本编辑器保存的看板中提取，开源模板没有时不生成标题和筛选；`de_current_dashboard` 把标题、筛选单列为 pageParts，不可 keep。一次对话可绑定 1～3 个数据集（`DataEaseDashboardService#bind`，有仪表盘后只能追加），`de_dataset_fields` 按数据集分别返回字段、样本与已有用法，图表须写 `dataset`；多数据集时指标卡同列“核心指标”，其余图表按数据集分区（区块名默认数据集名），表格放“明细”，日期筛选按各数据集自己的日期字段（`dateFilter.fields`）分别关联，没有日期字段的不关联。页面按“选数据 → 理解数据 → 生成并发布 → 对话修改”四步：选数据集时经 `DataEaseDashboardService#summary` 只读字段定义与自助报表看板列表（不读数据），生成后右侧嵌入 DataEase 查看页（`#/preview?dvId=…&dvType=dashboard`），编辑跳仪表盘配置。
+- 使用范围：`standard` 模式所有调用使用配置的 DataEase 服务账号，故仅平台管理员可用（`KnowledgeBaseAccessService#isAdmin`）；`selfreport` 模式下凡能取到自助报表当前用户的平台用户都可使用，数据集与仪表盘权限由自助报表判断；对话与数据集、仪表盘的绑定经 `DataEaseSessionStore`（`JpaDataEaseSessionStore`，表 `dataagent_dataease_conversation`，按用户隔离，并记下对话开始时的自助报表项目 orgId 与保存目录；目录按项目划分，选数据时经 `DataEaseDashboardService#directories`（`SelfReportClient#directories` 读当前项目目录树，预选本项目上次用的目录）选择，`#bind` 校验目录属于当前项目，首次保存放入该目录，已生成后不再改目录；`#owned` 拒绝打开、保存、撤销其他项目的对话（409），`#conversations` 只列当前项目的；项目以自助报表会话的 orgId 为准（`#status` 返回 projectId），创作页用 `selfReportProjectName` 从同域 localStorage 查项目名显示在选择数据页，并可点“刷新”重读；生产 validate 前先执行 `docs/migrations/20261220-dataease-conversation-mysql.sql`，上线配置见 `docs/guides/dataease-dashboard-release.md`）持久化，`GET /api/dataease/sessions` 列出本人历史对话，`DELETE /api/dataease/sessions/{conversationId}`（`DataEaseDashboardService#delete`）先复核管理权限并经 `SelfReportClient#deleteDashboard`（`POST /rest/dashboard/delete/{id}`，无请求体；`standard` 模式用 DataEase `deleteLogic`）删除仪表盘原件，再删本人的对话绑定与撤销快照；自助报表拒绝时保留对话，原件已被删除时只清对话，消息正文复用框架会话历史；`DataEaseDashboardService#undo` 用进程内最近 10 版快照撤销上一轮保存（重启后不可撤销），`#charts` 列出图表供页面选定“只改某个图表”。侧栏“数据集建仪表盘”（`DataEaseDashboardsPage`，与“分析主题建仪表盘” `/dashboards` 并列）是本人仪表盘列表，新建与继续共用分析主题的 `openAuthenticatedTab`，在断开 opener 前继承同源标签页的登录状态，弹窗被拦截时在当前页打开。继续搭建保留 `?c=` 会话参数。全屏创作在 `/dataease-studio`（`DataEaseStudioPage`，在应用外壳之外）进行：选数据 → 理解数据（字段与推荐分析，建议问题由 `utils/dataeaseAssist` 只按日期与分类字段生成，指标交给助手）→ 生成（进度按工具事件显示）→ 对话调整（点选图表只改它、指令中心、撤销）。生成后的仪表盘不再用 iframe（第三方 iframe 的存储被浏览器分区，拿不到 DataEase 登录），而由 `DataEaseDashboardRenderer` 按查看页同样的 `/chartData/getData` 请求与查询组件的默认日期范围取数：`GET /sessions/{id}/render?data=false` 先给布局，前端再逐图请求 `GET /sessions/{id}/charts/{viewId}/data`，由 `DeCanvas` 按 72 列网格用 ECharts 绘制；页面可临时改查看范围，不改保存的默认值。仪表盘定义缓存 2 分钟，保存与撤销即失效；用户在自助报表里删掉的仪表盘返回 410 并在页面说明，下一次保存改为新建（旧的撤销记录一并清除）；“查看页 / 去编辑”在新标签打开 DataEase。
+
 ### 14.7 口径清单（spec149、ADR0155）
 
 - 每张表的口径表与使用场景存于草稿 `calibers/<名称>.yml`，由 `CaliberList#parse` 解析；清单不写 `calibers` 时整表即一个统计（`CaliberList#wholeTable`，适用于只有汇总值与明细值、没有必须成组固定的列的表）：解析为一个无条件的隐含口径“整表”，门禁不要求按口径筛选、只检查范围与时间，验证问题不带口径名，口径页不可编辑该行，概览显示“不分口径”；`CaliberCompiler#compile` 按模型列生成 `views/<name>_caliber`（每口径一段 UNION ALL，标识符不加引号，因 Wren 0.18 会把视图中的双引号名转成字符串）与 `cubes/<name>_metrics`（维度 `caliber`/`caliber_system`/`caliber_rule`/`caliber_info`、账期维度 `period`、`properties.non_additive_dimension`；同表各口径单位可不同，`caliber` 取值逐个带单位，指标说明写明数值按口径单位存储、不再换算），生成文件带 `properties.generated_by`。同一列多个取值须写 `combine: sum`，否则编译拒绝，避免预统计行被静默相加。生成文件只在清单保存时由 `CaliberCompiler#sync` 重写；编译规则升级后，`MdlPublishService` 在启动时与校验/发布前调用 `CaliberCompiler#refresh` 重新生成，有变化则标记草稿待发布，不需要重新建模。模型中为文本类型的指标列在生成视图里转为数值（`CaliberCompiler#measureValue`：去空白、空串为 NULL、`DECIMAL(38, 6)`，合并口径对转换后的值求和），账期与条件列保持原值。考核目标不编译成派生口径：未写 `assess` 的旧清单中，目标按“考核目标：…；考核方式：…与目标比较；出处：…”写在口径 `note`（新起草改写 `assess`），cube 指标说明提示问数助手读 `caliber_info`、按考核方式一次查出各期并用 run_python 取平均和算完成率，期数不足时说明不足（写了 `assess` 的口径改由考核结果视图计算，见下方 spec159 条）；对话轮次新增或改动的口径必须有单位（`CaliberList#missingUnits`，原本无单位的口径不拦）。
@@ -1171,11 +1181,14 @@ ${cwd}/shared/               ← 运行态共享层（SharedWorkspaceSeeder 物�
 - 口径库的 Wren 规则（spec157，ADR0158）：硬约束（口径条件、合并方式、范围、账期、指标对应列、默认指标）只写清单；软知识（问题路由与选表补充、回答要求、说法与术语）在用户对话与答复轮写 `knowledge/rules/*.md`：路由与取数展示要求写 `general.md` 的 `## Canonical tables`，说法与术语写 `naming.md` 的 `## Naming conventions`，只用业务规则页能识别的标准小节（`knowledge/glossary/` 仍允许写入），基础建模与文档轮仍不写。`WrenProjectAccess` 放开上述路径，`calibers.md`（平台生成）与 `relationships.yml` 仍拒绝。`CaliberCompiler#conditionLines` 按清单的条件列、范围列、固定范围列与时间列检测“列 = 取值”“列 IN (…)”（含反引号写法）：`WrenProjectFilesystem#conditionGuard`（助手写入与编辑）和 `DraftItemService`（页面编辑）拒绝新增此类行；已有的由 `CaliberCompiler#ruleConditions` 在发布时作为错误阻断。`CaliberCompiler#ruleReferences` 对规则中反引号标出的名称与 口径「…」 对照清单和模型列，不存在时作提示。两者经 `CaliberService.Table` 的 `ruleConditions`、`ruleReferences`（整库级）供口径页发布检查显示一次；口径库不再把“疑似口径漏进规则”作为警告重复列出。选表规则通用规则写明人写规则同样适用、与索引不一致时先问；对应多张表时先问、不各查一遍并列作答；差值、增幅、环比、同比、占比、倍数等由 run_python 读取 query_cube 的数据文件计算（可多次 query_cube 取齐原值），不心算、不用 run_sql 代算，run_python 不可用时只列原值（`CaliberCompiler` 生成的 `calibers.md`，通用提示词中“基础统计在 SQL 中完成”对口径库让位于此）。业务规则页（`ruleText#isRuleFile`）不列出平台生成的 `calibers.md`，`DraftItemService` 拒绝页面修改它。口径库的业务规则页（`ruleText#sectionsFor`）只提供“问题路由”（`## Canonical tables`）与“术语”（`## Naming conventions`）两类，其他分类仅在已有规则时显示；页首以可折叠只读区展示平台生成的选表规则（选表总表与通用规则）；“移到”和新增菜单同样只给这两类。同表其他口径都写了某条件列而某口径没写时，`CaliberCompiler#conditionGaps` 经 `ruleWarnings` 提示（写“不限”即消除），不阻断；轮次规则要求新增口径时逐列写全、缺的先问，软知识不写进清单说明文字，用户已说清的问法直接写规则。轮次规则不再引导新写 `scenario.routes` 与范围说明、说法（已有字段照常编译），文档里“问到某说法查本表”照抄进 `use_for`。
 - 取值字典与取值理解（spec163 A3，ADR0164；来源按 A4 修订）：每份清单可有同名草稿 `dimensions/<名称>.yml`（`DimensionDictionary#parse`：按列登记用途 `role`（condition/off）、显示名 `label`、用户叫法 `words`、上级列 `parent`、探查设置 `probe`，按取值登记别名、说明、上级取值、隐藏与保留；`DimensionDictionary#conflicts` 拒绝别名重复、别名等于其他取值、一个叫法指两列）。只由口径页“维度”写入，`WrenProjectAccess#path` 对助手一律拒写。采样（spec164，ADR0167）：维度页每列一个“采样/重新采样”按钮（`POST /dimensions/sample` → `CaliberService#sampleColumn`，锁外读一列、锁内复核后替换该列取值、失败原因与采样日期），采样取值同时写入维度设置该列的 `sampled`/`sampled_on`（`DimensionDictionaryService#sample`，页面保存时保留），随发布上线；时间列与标为不使用的列不采样，不提供整表采样；每列超过 `VALUE_LIMIT` 个取值记为过多；读取失败或超时按列记录原因（`DatasetService#readFailure`），页面显示“采样失败：原因”，与“取值超过 500 个”“尚未采样”区分。层级：范围列设了上级列后，保存时 `DimensionDictionaryService#chainColumns` 连成从上到下的层级，变化的层级经 `CaliberService#hierarchyCombos`（`DatasetService#distinctCombos`，与采样同一天、只取层级列，条件为清单第一个口径、固定范围及层级外各范围维度的默认值（`CaliberService#defaultConditions`），上限 `CaliberService#COMBO_LIMIT`）读出组合，存入字典 `chains`，读取失败则不保存；`POST /dimensions/chains/sample` 重读全部层级。页面“层级”区以树展示组合，`DimensionDictionaryService#shape` 标出跨层同名、只有同名下级、多个上级；不再按取值登记上级取值。编译：`CaliberCompiler#scopeMember` 把叫法、可选取值及别名（隐藏值不列）、上级维度、汇总值写进 Cube 维度说明，范围可选取值为旧清单 `values` 与已登记别名取值的并集（`CaliberCompiler#scopeValues`；页面保存的范围没有 `values`，说明只列已登记别名的取值，门禁只校验别名）。门禁：`CaliberQueryGate#scope` 对别名拒绝并给出原值写法，按人设的上下级，取值属于相邻层级（如二级取值写在三级上）时拒绝并指出正确维度；空结果且同时按多个范围维度分组时，`CaliberQueryGate#emptyScopeNote` 提示只保留用户要求的分组；问数时 `calibers.md` 的“统计范围取值”（`CaliberCompiler#scopeValueLines`，去掉汇总值与隐藏值，单列超过 `CaliberCompiler#LISTED_VALUES` 个只列有别名的）给出各范围维度的原值，由模型把简称、别称、错字对到原值；Cube 维度说明同样列出；门禁以采样取值为准校验（`CaliberCompiler#scopeValues`），不在其中时拒绝并给出最接近的原值；已登记的别名由 `CaliberQueryGate#resolveAliases` 直接换成原值，并在结果后附“取值说明（平台）”。`CaliberQueryGate#relocate` 再把写在某级的取值移到组合表里它出现的最高一级（用户点名了上级时不移）；`CaliberQueryGate#completeScope` 在校验通过后补齐 filters：分组且未筛选的维度排除汇总值（`not_in`）；筛了下级明细值时，组合表中上级路径唯一则上级取具体值（`CaliberQueryGate#chainUppers`），否则上级排除汇总值并分组（逐级补到最上层）；已分组或取明细值的最低一级以下的层级取汇总值；其余未提到的范围维度补默认值。归因（用户决定，2026-12-12）：口径知识库不用“指标归因”技能（`ChatController#rejectCaliberAttribution` 拒绝，前端不提供该选项），改为逐级下钻：问数提示词（`DataAgentConfig#QUERY_EFFICIENCY_RULES`）要求问“为什么变化”时在同一轮内先查两期总数，再按各范围维度最上一级分组，每层两期结果先用 `run_python` 算出变化并排序，固定变化最大的取值逐级拆到最细一级，只有同名下级的取值（Cube 维度说明列出）不再往下拆；结果按范围维度分组时，`CaliberQueryGate#groupedScopeNote` 由 `WrenScopedMcpClient` 附在结果后，说明不含总数、各组不能相加、总数另查一次不分组的结果，并按人设的上下级给出下一级的拆分写法；`RunPythonTool` 计算环境不可用时提示只列原值、不心算。发布：`DimensionProbe#stageIssues` 在 `CaliberReviews#stage` 中删除无清单的孤立字典，字典解析、与清单矛盾或登记了模型没有的列为错误，口径条件、汇总值、默认值或已登记别名的取值不在最近 7 天数据中为错误（人勾选“保留”放行；清单与维度设置都与已发布版本相同的表降为警告，数据变化不阻断其他表发布）。
 - 口径与维度在页面配置（spec163 A4，ADR0165）：业务文档只提供表说明与指标，口径轮（`ModelingTurnRules#CALIBER`）只起草这些内容，新清单是整表清单；口径（名称、分组、条件、说法、含义、单位、可相加）与统计范围（`scenario.scope`、`scenario.fixed_scope`）只由人在“口径与维度”页配置，`WrenProjectFilesystem#caliberGuard` 用 `CaliberPageParts#agentViolation` 比较写入前后，任何轮次有变化即拒绝，有页面配置内容的清单助手不能删除；考核设置只能补在已有同名口径上。维度页（`DimensionDictionaryService#view/save`，`PUT /dimensions` 按列提交）列出全部候选列（`DimensionProbe#candidates`：清单与字典用到的列及模型其余列，排除度量与时间列），取值只来自采样（`CaliberService#values` 对 `DimensionProbe#profiled` 的列读取，标为不使用的列不读）；保存时统计范围写回清单 `scenario.scope`（新维度名 `<列名>_dim`，不写 `values`），其余写字典，编译并 `DimensionProbe#crossCheck` 通过后落盘，若表说明此前已核对则由 `CaliberService#stampReviewed` 记为保存人重新核对。口径页（`CaliberService#saveRows`，`POST /rows`）新建、改名、修改、删除与按取值批量新建口径，保存前整份编译并由 `CaliberService#rowProblems` 拒绝口径名或说法重复、条件完全相同且取同一指标列（`CaliberList#twinProblems`，发布检查同样阻断；表单可为口径选“指标列”写 `value.measure`，同一条件的时长、占比等口径以此区分）、与取值别名冲突，`CaliberSources#apply` 记为手工编辑，所存行由 `CaliberService#stampReviewed` 记为保存人已核对、仍需验证。两接口要求 MANAGE 并在工作区锁内复核。上级列只能选已采样的范围列，上级取值由层级组合表给出（见上方 spec164 采样与层级）。页面结构：`CaliberOverview` 按业务分组、每张表一行，只给一个状态（`caliberPresentation#tableStatus`）和下一步操作；进入表后 `CaliberStepper` 是统一页头，页签“表说明 | 维度 | 口径 | 验证”经 URL 切换（`CaliberReview`、`CaliberDimensions`、`CaliberRows`、`CaliberVerify`）。移出知识库的表（模型已删除）：其清单与明细声明保留在草稿，`CaliberCompiler#dormantModel` 识别后 `CaliberCompiler#sync` 删除其生成的 View/Cube 并给出警告，`CaliberReviews#stage` 经 `CaliberCompiler#dropDormant` 不发布它们，`CaliberCompiler#check` 与口径总览跳过；表加回后自动恢复。
-- 按用户原词取数（spec165 P1，ADR0168）：清单根键 `lookup`（`CaliberList.Lookup`：汇总值、默认值、业务叫法、读取方式）只由人经 `PUT /calibers/lookup`（`CaliberService#saveLookup`，MANAGE 校验、持锁后复核）开关，助手不能写，去掉即恢复按口径取数。打开后 `CaliberRows#view` 生成保留来源表全部行的单段视图，`CaliberRows#cube` 以真实列为维度，度量仍为“恰好一行才返回值”。发布时 `RowCatalogs#write` 读维度列与指标生成 `name-catalogs/<清单>.json`（`NameCatalog`，只存取值与存在的组合），并用 `RowCatalogs#check` 核对：漏登记维度、口径会取到另一行的阻止发布，多处同名给出提醒；上传表和写了 `read: full` 的表读全表；其余外部数据源的表由 `DatasetService#recentRows` 只读一期：日表读前天，月表读上个月，没有数据时依次往前（日表共试 7 天，月表共试 3 个月），都没有则不能发布。只读一期时，对不上名称的拒绝信息会写明按哪一期核对（`RowQuery#seen`）。开关在口径页“口径”页签（`CaliberLookupCard`），保存为草稿，验证并发布后生效。问数时 `WrenQueryContextMiddleware` 在系统提示的 MDL 之后附上名称清单（`CaliberRows#choices`：业务、统计对象、业务叫法、维度值与别名，不含层级；一组取值过多时不列）；同一段还逐表列出统计对象、查法、日表或月表、指标和常见问法，含未打开 `lookup` 的指标表、考核结果和对象统计表，由模型自己拆问题、选表、对词，平台不再逐句给提示（spec166）。Wren 标准的 `time_dimension` 由 `CaliberQueryGate#timeAsPeriod` 换算成 `period`。模型在 `filters` 写 `term:eq:原词`（业务叫法）、`value:eq:原词=维度值` 或 `none:eq:原词`，`RowChoices` 处理：原话文字能确定的以平台认词为准，模型只决定文字定不了的词；只凭意思选出的先问用户、不给数。`RowQuery#prepare` 用 `QuestionWords` 逐词核对本轮原话（追问可沿用上文，下钻可用本轮结果中出现的名称），在现有组合中取其他条件最少的一行并补齐全部维度条件；词没有依据、漏写、没有该组合，或唯一的行还受用户没提到的条件限制时，拒绝并说明可查什么；每段一个限定词的并列对象逐个查询；多处同名时逐处各查一次、不相加；分组时排除汇总值并同时返回不拆分的总数。模型把用户的词对应到字面不同的清单名称时，`RowChoices#resolve` 采用该名称，并由 `RowQuery#prepare` 在取值说明中要求回答写明对应关系（ADR0170）；模型给多个候选或词属于另一张表的叫法时仍先问用户。没说时间时用 `RowQuery#latestQuery` 实时取最新一期，走势取最近 30 天（月表 12 个月）。未打开的表仍按口径查询，但原话能被某张已打开的表完整解释、而所选表没有其中的词时，`RowQuery#belongsElsewhere` 拒绝并指出应查的表。附带查询经 `WrenQueryGateway#callAuthorized` 执行，每次复核撤权。
-- 一句话问几张表或几个对象（spec166）：选表由模型决定，平台只核对与所查表有关的部分。`RowQuery#foreign` 找出使用另一张表说法的分句，其中的词不再要求本表有依据；模型可用 `ignore:in:词` 声明口语词、用 `rest:in:词` 声明属于另一个查询的词，平台接受并在结果中要求说明哪些词没有参与取数；真正漏写的限定词仍拒绝。用户问“各多少”“分别”时，并列对象写在同一次查询里会被拒绝（取到的是同时满足它们的部分）；数据中没有任何一行同时满足的并列词按不同对象处理。模型多写的业务叫法若不改变取到的行（`RowChoices#sayAsAsked`）不拒绝。用户写了日期而查询没有 `period` 时拒绝；日期与纯数字不当作名称的简写。表内登记的产品名（业务叫法）是限定词，漏写或数据中没有时拒绝，不退回默认产品。用户说出维度名时（“播放类型是直播”“播放类型的那个”）由 `RowQuery#placed` 在同名的多处中取那一处。用户问的是未打开 `lookup` 的表的指标或考核（`RowQuery#indicator`）而误查本表时，拒绝并指回那张表。口径带 `value`、`assess` 等设置的指标表不能打开 `lookup`（`CaliberRows#problems`）。
+- 按用户原词取数（spec165 P1，ADR0168）：清单根键 `lookup`（`CaliberList.Lookup`：汇总值、默认值、业务叫法、读取方式）只由人经 `PUT /calibers/lookup`（`CaliberService#saveLookup`，MANAGE 校验、持锁后复核）开关，助手不能写，去掉即恢复按口径取数。打开后 `CaliberRows#view` 生成保留来源表全部行的单段视图，`CaliberRows#cube` 以真实列为维度，度量仍为“恰好一行才返回值”。发布时 `RowCatalogs#write` 读维度列与指标生成 `name-catalogs/<清单>.json`（`NameCatalog`，只存取值与存在的组合；与其余各列几乎完全交叉的一列——如省份——由 `NameCatalog#factorable` 识别后单独存储为取值集合，组合数至少减到四分之一时才拆，JSON 带 `version`，旧格式仍可读，定位结果与不拆时一致，spec170），并用 `RowCatalogs#check` 核对：漏登记维度、口径会取到另一行的阻止发布，多处同名给出提醒；上传表和写了 `read: full` 的表读全表；其余外部数据源的表由 `DatasetService#recentRows` 只读一期：日表读前天，月表读上个月，没有数据时依次往前（日表共试 7 天，月表共试 3 个月），都没有则不能发布。只读一期时，对不上名称的拒绝信息会写明按哪一期核对（`RowQuery#seen`）。开关在口径页“口径”页签（`CaliberLookupCard`），保存为草稿，验证并发布后生效。问数时 `WrenQueryContextMiddleware` 在系统提示的 MDL 之后附上名称清单（`CaliberRows#choices`：业务、统计对象、业务叫法、维度值与别名，不含层级；一组取值过多时不列）；同一段还逐表列出统计对象、查法、日表或月表、指标和常见问法，含未打开 `lookup` 的指标表、考核结果和对象统计表，由模型自己拆问题、选表、对词，平台不再逐句给提示（spec166）。Wren 标准的 `time_dimension` 由 `CaliberQueryGate#timeAsPeriod` 换算成 `period`。模型在 `filters` 写 `term:eq:原词`（业务叫法）、`value:eq:原词=维度值` 或 `none:eq:原词`（新写法见下方 scope），`RowChoices#resolve` 只核对事实：原词出自本轮原话（追问可沿用上文，下钻可用本轮结果中出现的名称）、原值是本表的业务叫法或名称目录中的名称；原值不存在时附最接近的本表名称，或由 `RowQuery#elsewhere` 指出它在哪张表的哪一列（未打开 `lookup` 的表按口径名指出）；模型给多个候选时先问用户；字面不同的对应采用并要求回答写明（ADR0170），记为“模型理解”。`RowQuery#prepare` 在现有组合中取其他条件最少的一行并补齐全部维度条件；没有该组合，或唯一的行还受用户没提到的条件限制时，拒绝并说明可查什么；多处同名时逐处各查一次、不相加；分组时排除汇总值并同时返回不拆分的总数。没说时间时由 `WrenScopedMcpClient#latest` 按 `RowQuery#latestProbes` 逐期点查（日表从前天、月表从上月往前，最多 7 天或 3 个月，找到即停，不按账期排序扫全表，本轮缓存），都没有数据时用名称目录的采样期并在说明中注明；走势取最近 30 天（月表 12 个月）。附带查询经 `WrenQueryGateway#callAuthorized` 执行，每次复核撤权。口径分组名默认视为“表统计的对象”，原话里的这个词不再加条件；但分组名与名称目录中的某个取值同名时（如分组名“咪咕视频”同时是产品取值），`RowQuery#own` 不把它当统计对象，仍按该取值筛选，纯体系名（如“全场景”）不受影响。
+- 原话核对（spec171，ADR0176，取代 spec170 的字面交代检查）：选表、对词与拆分对象由模型决定，平台不扫描原话理解用户。模型写的条件值必须是本表精确的维度值或业务叫法（`RowChoices#resolve`），否则拒绝并附本表较小维度的全部原值（`RowQuery#choices`），较大维度提示用 `find_names`；mention 必须出现在原话里；用户写了日期而查询没有 `period` 时拒绝（`QuestionCoverage#of` 只用于识别日期）。原话中模型没有用上的词由模型自己判断，只把它在 `ignore` 中声明的词记为“未使用”并要求回答开头说明；漏用的风险由评测（`scripts/qa/eval.py`）衡量。核对无状态：同一查询总得到同一结果，不再累计拒绝次数或升级为“请用户补充”。按口径取数的表（视图按口径 `UNION ALL`，带派生列 `caliber`）同样接受 `scope`：`value` 须为精确口径名或其同义词，由 `CaliberQueryGate#scoped` 写成 `caliber:eq:`（几个口径写 `caliber:in:` 并按口径分组）；`analysis`、`assumptions`、`separate`、空的 `scope`/`groupBy` 不影响取数，直接去掉，只有非空 `groupBy` 拒绝并点名；没有口径清单的 Cube 只接受官方参数。回执 `grounding` 在构造查询时记录每个维度的来源：用户原词、别名、模型理解、业务叫法带出、平台补全的上级、表默认值、汇总、按此分组；账期以日期书写（`Grounding#periodText`），不带运算符。
+- 结构化查询参数（spec169，ADR0172）：口径问数知识库的 `query_cube` 由 `WrenScopedMcpClient#withPlan` 在官方参数之外增加 `scope`（每项为用户原词 `mention`、本表原值 `value`、可省略的维度 `column`）、`groupBy`、`analysis`、`assumptions`、`separate`；`PlanArgs#read` 在 `RowQuery#prepare` 入口把它们翻译成上面的选择条件与分组后去掉，Wren 收不到这些键。原值、原词须出自原话、漏写名称、组合与口径门禁照旧核对；只属于一个维度的取值不必写维度，写了维度时由 `PlanArgs#pin` 核对该维度确有此值。原话中没写进参数的词按上一条“原话核对”拦一次；属于另一个对象时写进 `separate`；`assumptions` 要求回答开头写明，`analysis` 不参与筛选。旧的 `term/value/none/said/ignore/rest` 写法仍接受。`find_names` 的候选池含维度名并注明“按它拆开写 groupBy”；已发布 Cube 说明中的旧取数写法由 `CaliberContext#cubeText` 读取时换成指向“查询写法（scope）”。同一轮里同样的拒绝出现第二次时，`WrenScopedMcpClient#refused` 要求停止改写、先问用户；累计被拒 `MAX_REFUSED_QUERIES` 次后本轮不再执行 `query_cube`。
+- 答案溯源（spec170，ADR0173）：`RowQuery#prepare` 产出 `Grounding`（表、每个条件的原词、列、原值与来源类型——用户原词、别名、模型理解、平台补全的上级、表默认值——未使用的词、账期及依据、名称目录采样期），`WrenScopedMcpClient#queryResponse` 写入回执 `grounding`；附带查询（不拆分的总数、同名的其他位置）各自写进回执 `companions`（标签、参数、结果行），回执另带本次参数 `args`。口径表结果为空时说明“组合存在、该账期没有数据”，不建议 `check_query_dimension`。前端 `answerSources#citeNumbers` 把答案中的数字对到本轮查询单元格（按显示精度取整）、单位换算（含结果行自带的单位列，如考核结果 `unit`）或两格之差/比/占比、文本单元格中的数（如目标原文）、`compute` 结果表与 `run_python` 输出，分为查询、换算、计算、未核对四类，`CitedAnswer` 在数字后加角标（`Markdown` 渲染表格时先剔除角标再判断完成率进度条和达标状态徽章；角标由 CSS 画出、不是文字，复制数字时不会带上）并打开只读来源面板（数据行高亮、口径卡、原话中条件词与未使用词标注、条件来源、表/账期/采样期/文档/发布版本、折叠的技术详情），答案下方“来源（N）”替代原“本次取数口径”。不提供改条件重查，模型不写引用标记。
+- 相关报表（spec172）：`DatasetEntity` 的 `report_name`、`report_id` 由人在数据集详情页配置（`DatasetService#updateReport`，MANAGE，不标记草稿、不影响发布）。查询成功后 `RelatedReports#describe` 用 `QuerySources#of` 从已发布快照反查实际读取的原始表：指标 Cube 取其口径清单的 `model`，对象统计表入口取声明的 `model`，考核 Cube 按结果行或筛选中的口径名对到各自清单（没有口径名的计数按主体、考核项、角色、所属主指标筛选缩小范围，线下填报项没有表），连同当时的报表名称与 ID 写入回执 `sources`、`offline`；反查失败只记日志，不影响查询。前端 `answerTables` 在答案下方列出原始表及其相关报表（没配报表的只列表名），来源列表和面板也写原始表，不写中间 Cube 名；`tablesBehind` 按数字所在行定位来源面板中的原始表与报表，`compute` 结果按回执 `inputs` 追到原查询。链接为 `GET /api/report-link` 返回的地址前缀加报表 ID，在新标签页打开；报表权限由 BI 判断。普通知识库的自由 SQL 不带报表。
 - 考核结果（spec159 P1，ADR0159）：口径可选写 `where_by_period`（`CaliberList.PeriodWhere`，按账期分段的条件，各段按时间先后、不重叠、首尾相接，与 `where` 不重列）、`value`（`CaliberList.Value`：所取度量、存储形态 `monthly`/`ytd_cumulative`、展示单位、换算系数，系数可写分数如 `1/600000`）与 `assess`（`CaliberList.Assess`：主体、考核项、主指标/扣分项及其主指标、考核方式 avg/sum/latest/any_reach、考核窗口、目标、方向 `>=`/`<=`）；解析时由 `CaliberList#periods` 按账期格式校验，三者计入 `CaliberSources#hash`（未写时不计入，旧核查记录有效）。明细段：分段条件生成一个 `(账期 BETWEEN … AND 条件) OR …` 项（`CaliberCompiler#filters`，账期列保持原值），清单中有口径写 `value` 时视图增加 `caliber_value`（换算后、`DECIMAL(38, 6)`）与 `caliber_unit`，Cube 增加度量 `unit_value` 与维度 `value_unit`；没有新字段的清单编译结果与之前逐字一致。考核段：Wren 0.18 的视图不能引用视图，`CaliberAssessment#compile` 直接对各模型为每个考核口径生成一行（与明细段共用取数条件，范围列取默认值，内层按账期一行、外层按方式聚合：区间平均、各期相加、年内累计取窗口内最新一期、任一期取最好值），全知识库合并为 `views/assessment_view` 与 `cubes/assessment_results`（`generated_by: calibers`），输出完成值、目标、目标原文 `target_text`、方向、状态（已达标——含 `>=` 下累计已超目标而区间未结束、未达标、进行中·暂达标、进行中·暂未达标、无数据、平台无数据——表中从无该口径的行）、完成率（仅 `>=`）、实到/表内已到/应到账期数、最新账期与归组列 `main_group`（扣分项取其主指标、主指标取自身，问数按它把主指标与扣分项一起列出）；清单顶层可写 `offline`（`CaliberList.Offline`：不由平台统计的考核项，只有主体、考核项、角色、主指标与目标原文），`CaliberAssessment#offlineRow` 为其生成无取数的常量行，状态恒为平台无数据，与主指标同组列出，`CaliberDocumentCheck` 同样要求其各格能在文档中找到，并由 `CaliberDocumentCheck#offlineRows` 读出文档中带“口径名”“登记表”列的表格里登记为本表的行，未写进 `offline` 的拒绝写入；“按文档更新”核对无差异时口径轮也把清单原样写回一次，使 `CaliberSources` 记下最新文档版本，否则该表会一直显示“文档有更新”；视图列加 `a_` 前缀避免与 Cube 成员同名，不用 `||`。扣分项的 `main` 须是知识库内写了 `assess` 的主指标、考核口径名全库唯一，否则 `CaliberCompiler#sync`/`#check` 报错；`CaliberCompiler#writeAssessment` 在发布暂存中按实际发布的清单重写。问数：`CaliberCompiler#rules` 有考核口径时增加 `## 考核结果`（考核类问题先查考核 Cube、直接引用、平台算不出的数如实说明；原因与建议可依据同组指标和逐期走势推断，须注明是推断、需业务验证，ADR0166）；`CaliberQueryGate#check` 要求读完成值、目标、完成率时按 `caliber` 分组或筛选单个口径，计数度量可按任意列分组；`#checkResult` 不拒绝考核 Cube 的空值（即无数据），回执附 `CaliberQueryGate#assessmentNote` 代替“不能相加”说明；`#checkSql` 拒绝对 `assessment_view` 写 SQL。起草（P3）：业务文档按 `docs/samples/caliber-assessment/考核文档模板.md` 每行写一个考核口径，`ModelingTurnRules#CALIBER` 规定文档用词到枚举的固定对应（主指标→main、区间平均→avg、不低于→">=" 等），格子留空或用词不在对应里时不写 `value`/`assess` 并提问；确认轮与对话轮只改已有口径的 `value`/`assess`，不再把目标写进 `note`；`CaliberDocumentCheck` 把分段条件列计入已用条件列，并要求主体、考核项、主指标、展示单位、换算系数、考核区间、分段账期与取值、目标都能在文档中找到。验证试算（EXPLAIN 评估后执行，P2）与前端考核表格（P4）尚未实施。
 - 对象统计表（spec160，ADR0161；原称明细表，代码与声明目录仍用 detail）：口径知识库中由人在业务文档开头声明“对象统计表：`表名`”（旧写法“明细表：`表名`”同样识别；或“表类型：对象统计表”，`BusinessDocumentService#declaredDetails`）的表，不写口径清单，改写明细声明 `details/<名称>.yml`（`DetailDeclaration#parse`：模型、入口名、主题、固定条件、可用列、时间列与“最新”滞后天数、粒度、必须筛选的范围及默认值、不可相加列、问题路由）。口径轮按 `ModelingTurnRules#DETAIL` 起草（`WrenProjectFilesystem#detailGuard` 要求能编译、文档确有声明、该表没有口径清单），对话与答复轮只改已有声明。`CaliberCompiler#sync` 按声明生成带生成标记的入口视图 `views/<入口>/`（`DetailDeclaration#statement`：所列列 + 写死的固定条件，不能手改、不进资产核查），并把明细表写进 `knowledge/rules/calibers.md` 的“明细表”小节与问题路由。口径页把声明作为一项核查、验证（`CaliberService#verifyDetail` 对入口生成一条示例 SQL，草稿上 dry-plan 加 EXPLAIN，不读数据）；`CaliberReviews#stage` 暂扣或阻断未通过的声明，`CaliberReviews#coverage` 要求每张表有清单或声明、至少一张口径表、一张表不能两者都有。问数时 `WrenScopedMcpClient#callTool` 在口径知识库对 `run_sql` 调 `DetailQueryGate#check`：没有已发布明细表时沿用整库拒绝；否则只允许引用入口视图（原表、口径表、口径视图拒绝），并用 JSqlParser 检查时间列条件、范围列筛选或分组、不可相加列的 SUM/AVG 须按粒度分组或以等值条件固定，解析不了的一律拒绝。`DataSourceIntrospector#listTables` 同时列出视图，供 Doris 经 JDBC Catalog 挂载其他库、在同一库建带列注释的视图后在一个连接内选表；已在 Doris 2.1.11 本地验收（spec160 §16）。生成的口径、考核与明细视图 SQL 须同时兼容 MySQL 与 Doris：列名避开 Doris 保留字（考核视图用 `item_role`），不写会被 Wren 转成 `SIGNED` 的整数 CAST。
 
 ## 15. 正式环境发布
 
-[ADR0179](docs/adr/0179-release-container.md) 和 [spec172](docs/specs/172-version-release.md)。版本发布通过 DeploymentController 复核 JWT 对应账号是否在发布名单内。独立 Java 发布容器在应用专用网络接受带内部密钥的 HTTP 请求。分支动态加载，按确认提交和安装时控制脚本部署，与 SSH 共用正式锁。任务在应用替换期间继续，启动失败先按批次保存候选容器日志，再尝试恢复原镜像。日志原文分页，服务日志默认 500 行并支持时间范围。文件摘要有界，不新增业务表。见[手册](docs/guides/66-web-release.md)。
+[ADR0179](docs/adr/0179-release-container.md) 和 [spec175](docs/specs/175-version-release.md)。版本发布通过 DeploymentController 复核 JWT 对应账号是否在发布名单内。独立 Java 发布容器在应用专用网络接受带内部密钥的 HTTP 请求。分支动态加载，按确认提交和安装时控制脚本部署，与 SSH 共用正式锁。任务在应用替换期间继续，启动失败先按批次保存候选容器日志，再尝试恢复原镜像。日志原文分页，服务日志默认 500 行并支持时间范围。文件摘要有界，不新增业务表。见[手册](docs/guides/66-web-release.md)。

@@ -14,7 +14,7 @@
 
 ## 2026-12-20 · Codex · 发布失败排查与慢网适配
 
-按确认保留 BI 登录与发布账号名单。网页与 SSH 换版失败按批次采集候选容器末尾 150 行，历史及最新任务按文件提供入口。放宽分支查询、后台拉取与相应等待时限。更新 spec172、架构、技术方案和操作手册。发布器 11 项通过、Windows 跳过 1 项软链用例，主工程代理、架构和文档 14 项通过，前端三种路径各 250 项通过并构建。Linux 隔离环境 33 项通过，使用模拟 Docker 命令，覆盖恢复与日志采集失败。未提交，未连接 66，真实容器切换待现场验证。
+按确认保留 BI 登录与发布账号名单。网页与 SSH 换版失败按批次采集候选容器末尾 150 行，历史及最新任务按文件提供入口。放宽分支查询、后台拉取与相应等待时限。更新 spec175、架构、技术方案和操作手册。发布器 11 项通过、Windows 跳过 1 项软链用例，主工程代理、架构和文档 14 项通过，前端三种路径各 250 项通过并构建。Linux 隔离环境 33 项通过，使用模拟 Docker 命令，覆盖恢复与日志采集失败。未提交，未连接 66，真实容器切换待现场验证。
 
 ## 2026-12-20 · 66 发布容器改造
 
@@ -1357,3 +1357,126 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 - 新增 `scripts/qa/` 题集生成与运行脚本、62 题题集。真实模型：旧 60/62、新 61/62，输入总字数降 85%，详见测试报告。
 - 验证：相关后端 130 项 + 49 项、DocsConsistencyTest 通过。未提交。
 
+## 2026-12-18 spec169 问数入参改为结构化参数（ADR0172）
+- 用户要求不用词典把问题转成查询入参；调研开源与商业项目后写 spec169、ADR0172 与实施计划，用户确认按最小路径实施。
+- 已实现：`query_cube` 增加 scope/groupBy/analysis/assumptions/separate，`PlanArgs` 翻译为原有选择条件；新写法下未用作条件的词只提示，紧贴统计对象的词须说明，另一张表的词仍拒绝（本表维度名除外）；`find_names` 含维度名；表卡片、Cube 说明、系统提示改教 scope；重试上限；漏写 cube 中文提示。
+- 验证：相关后端 173 项仅 1 项失败（他人未提交的 RowQuery 改动所致）；62 题 60/62（2 题非本改动引起）；11 道原失败题见 docs/test-reports/20261218-spec169-structured-query-args.md。未提交。
+
+## 2026-12-18 名称目录讲解、核对层调研与 spec170 草稿
+- cube/measures 补说明并设为必填后，62 题 61/62，漏写 cube 降为 0；测试报告已更新。
+- 讲解并实测名称目录的存储与定位；压测省份展开 32 倍：定位仍为毫秒级，单目录常驻约 123 MB，`names()` 每次查数调用约 2N+1 次，建议缓存。
+- 调研选表、漏写检查与答案溯源（Snowflake、Databricks、OpenAI、Palantir、Stardog、QuickSight、ThoughtSpot、SuperSonic、GraphRAG、auto-ontology、qOntology），写入调研文档 §10、§11；写 spec170 草稿（角标溯源 + 前四步核对收缩）。未改代码，未提交。
+
+## 2026-12-18 spec170 实现（第 1～7 步）
+- 写评审文档 `docs/reference/caliber-query-pipeline-review.md`、ADR0173，spec170 改为进行中。
+- 后端：`QuestionCoverage` 字面交代检查与拦一次放行、`RowChoices` 只核事实、`Grounding` 条件来源回执、逐期点查默认账期、名称目录省份单独存储（v2）；删除选表复核等词典式理解，相关测试按新规则改写。
+- 前端：`answerSources` 数字对照、`CitedAnswer` 角标与只读来源面板。
+- 验证：后端相关 120 项、单元通道 1413 项（32 个回环连接环境错误）、前端测试与构建通过；32 省规模实测与 62 题回归见 `docs/test-reports/20261218-spec170-answer-provenance.md`。未提交。
+
+## 2026-12-18 spec171 P0/P1：评测基线与取数只核事实
+- 设计四版定稿（取数受控、计算放开、评测闭环、分析思路），新分支 `feature/metric-ontology`；ADR0176 取代 0175。
+- P0：`scripts/qa/eval.py` 与 17 题步骤集；基线 79 题 72 对。修评分器：科学计数、千分位、万/亿/% 按精度比对，误报 55→1。
+- P1：用户确认“只保证模型的条件值是精确维度值”；删原话扫描（dropped、nearby、缺口提示）与拒绝升级，`grounding` 构造时记来源、账期去运算符，拒绝附原值，scope 误用时给出 caliber 写法。
+- 验证：相关 99 项、单元通道 1413 项（32 回环环境错误）；79 题 72→72、被拒题 12→10；单题重跑 3/3。
+
+## 2026-12-18 spec171 P2：计算放开（compute + DuckDB）
+- 新增 `ResultTables`（每轮 q/c 结果表）、`ComputeEngine`（内嵌 DuckDB 1.1.3，MIT；关外部访问与扩展、单线程、256MB、10 秒、1 万行）、`ComputeTool`（schema、回执 `[COMPUTE_RECEIPT]`、提醒）；`WrenScopedMcpClient` 分层模式登记查询结果并提供 `compute`。
+- 模型文本由 `run_python` 改指 `compute`：`CaliberContext` 规则 5、`CaliberQueryGate` 口径结果说明、`CaliberCompiler` 生成规则、`DataAgentConfig` 归因下钻。
+- 验证：ComputeToolTest 等相关类通过；单元通道 1420 项，失败均为本机回环连接或偶发（单独重跑通过）；真实模型 6 题 6/6，每题都用 compute（环比、占比、峰值、排名、跨表、贡献）。
+- P2 后 79 题全量对比（`logs/eval/p2-full.json`）：72→75，被拒查询 19→6，无出处数字 1（8.5143 万户写成约 85,143，换算非编造），中位 13.7 秒；4 题用到 compute。
+
+## 2026-12-18 spec171 P3：分析思路
+- 后端：`Playbooks`（解析）、`PlaybookCheck`（事实核对）、`PlaybookRun`（open_playbook/playbook_step 与末尾提醒）、`PlaybookController`、写入门禁、建模提示；`RowQuery` 拆不开时列出可拆维度。
+- 前端：聊天页 `PlaybookChecklist`（回答前列步骤并打勾）、业务规则页“分析思路”核对、工具中文名。
+- 真实流程：建模对话按用户原话写入思路 → 发布 v20 → 问数。验收题 4 步全记录，E2 由错变对；第 4 步首次因对象统计表日期列写错被拒，核对里补写日期列后通过。
+- 验证：相关后端 191 项（2 个回环环境错误）、前端 playbook-steps 与 tsc、浏览器两处页面。
+
+## 2026-12-19 DataEase 对话仪表盘 demo（Claude，未提交）
+- 用户要求：同步 DataEase v2.10.15 源码到 E 盘（`E:\dataease-2.10.15`），在 DataEase 已建数据集上对话生成仪表盘配置，写入 DataEase 后人工二次配置；先自定方案跑 demo，确认后再写 spec。
+- 方案：平台新增 `dataease-dashboard-agent`（三个工具），助手写精简描述，`DataEaseCanvasBuilder` 展开成原生 componentData/canvasViewInfo，经 DataEase REST（RSA 登录、listByDQ、saveCanvas+updateCanvas）存为草稿；模板由 `scripts/dataease/export-defaults.mjs` 从 DataEase 前端源码导出。详见 ARCHITECTURE 14.6a。
+- 本机 Docker 为 Windows 容器模式，拉不了 DataEase 镜像；已从镜像仓库只取 app.jar/xpack 层到 `E:\dataease-runtime`，配置 `E:\dataease-runtime\config\application.yml`（本机 MySQL dataease 库），运行目录 `E:\opt\dataease2.0`，JDK 21。启动 DataEase 被自动模式拦截，待用户放行。
+- 验证：DataEaseCanvasBuilderTest、DataEaseClientTest 5 项，ArchitectureDependencyTest 7 项，DocsConsistencyTest 5 项通过；DataAgentConfigTest 仅 1 个本机回环错误；前端 tsc、`npm run build` 通过。未做：端到端（DataEase 未启动）。
+- 端到端（用户放行后）：DataEase 从 `.claude/launch.json` 的 `dataease` 配置启动（需 `-Djdk.net.unixdomain.tmpdir`，否则 Tomcat 回环失败）。用内置【官方示例】茶饮订单明细对话生成 6 个图表，编辑器中全部出数；编辑器改柱状图为前 5 并保存，再对话“趋势改面积图、加冷/热条形图、其他不变”，保留图表 id 与前 5 不变。过程中修复：组件 `state` 须为 `ready` 才取数；keep 写回时计算字段须重新 base64 编码（否则 updateCanvas 400，助手退回整张重建、冲掉人工改动）；同名仪表盘自动加序号；先校验再建，失败不留空仪表盘；`记录数*` 只允许 count；DataEase 错误信息透传给助手。DataEaseCanvasBuilderTest、DataEaseClientTest 6 项通过。
+
+### 2026-12-19 自助报表二开编辑器图表模板导出（Claude）
+
+- 在线上自助报表 DataEase 编辑器新建空白仪表盘（未保存）拖入 9 类图表，从编辑器内存导出默认配置，归一为 `dataease/defaults-selfreport-20261219.json`；比开源多 `aiInterpretationCfg`、阈值 `indicatorThreshold/trendEnable`、`namePosition`、组件 `_dragId` 等。
+- 新增配置 `dataagent.dataease.templates` 选择模板；`DataEaseCanvasBuilder` 按保留组件顺延 `_dragId`；脚本 `scripts/dataease/export-online-defaults.js`、`normalize-online-defaults.py`。
+- 验证：DataEaseCanvasBuilderTest(6)、DataEaseClientTest、DocsConsistencyTest 通过；未在线上保存验证二次编辑。
+- 往返验证（同日）：线上编辑器保存本地生成的 10 张图，重新打开配置不变、人工修改只影响被改图，自助报表同步建档；测试仪表盘已删除。报告 `docs/test-reports/20261219-selfreport-dashboard-roundtrip.md`。
+- 抓编辑器保存请求（同日）：新建为一次 saveCanvas 带目录与权限再发布；修改为 checkCanvasChange、nameCheck、updateCanvas（不带权限）、发布。实现 `save-mode=selfreport`（`DataEaseDashboardService#saveSelfReport`），`DataEaseClient` 改为懒建 HttpClient；`DataEaseSelfReportSaveTest` 3 例通过。测试仪表盘已删除。
+- 抓自助报表身份与权限接口（同日，只读）：operator/get、model/listForSelectToBi、dashboard/checkView/ManagePermission；cookie 即可鉴权，DataEase 端共用 admin。待接入平台。
+- 接入自助报表用户身份（同日）：`SelfReportClient` 转发 easyBiSession cookie 取当前用户、可选数据集、仪表盘管理权限；DataEase 调用借用页面 `user.token`；本地开发用 `dev-bi-session`/`dev-de-token` 环境变量。新增 `DataEaseDashboardControllerIdentityTest`，`DataEaseSelfReportSaveTest` 扩到 6 例。未在线上实测。
+- 按数据集特点出图（同日）：不做全量统计（用户要求，会超）；`de_dataset_fields` 改为返回维度指标、预览 100 行样本情况与同数据集已有仪表盘用法（`DataEaseDatasetProfiler`、`SelfReportClient#dashboardsUsing`）；提示改为模糊需求直接按区块出初稿、不顶替口径；指标卡允许文本指标 count_distinct，维度计数提示 `_copy`。DataEase 相关测试 28 例通过。
+- 线上联调与还原评测（同日）：模糊需求出 7 图且口径沿用已有看板；按普通说法还原「大数据平台看板_使用情况」同数据集 4/4 图一致，其余为多数据集、筛选组件、富文本未覆盖。新增日期 granularity（day/month/year）与字段“默认分组”。4 张测试看板已删除。
+
+## 2026-12-19 自助报表 AI 仪表盘：日期筛选与样式（Claude）
+- 用户决定：不做草稿（保存即发布）、不给 AI 看板打标、样本回退为 DataEase 预览前 100 行（明细取 500 行会整表排序）、模糊需求直接生成。
+- 实现：`DataEaseDashboardDesigner`（标题卡+VQuery 日期范围、区块小标题、铺满等高行、统一卡片与图表样式）、Top N 自动降序、指标显示名、近似字段提示与设计提醒；富文本/查询组件模板取自参考看板「大数据平台看板_使用情况」。
+- 验证：DataEase 相关 36 个测试通过；未做线上保存验证（需用户同意后在自助报表保存并删除测试看板）。
+- 下一步：一次对话多个数据集（按数据集分区、筛选按各自日期字段关联）。
+
+## 2026-12-19 自助报表 AI 仪表盘：多数据集（Claude）
+- 一次对话绑定 1～3 个数据集；字段工具按数据集返回；图表写 dataset；页面“核心指标 → 各数据集区块 → 明细”；日期筛选按各自日期字段关联。
+- 前端数据集选择改为可搜索多选（最多 3 个）。
+- 验证：DataEase 相关 39 个测试 + ArchitectureDependencyTest 通过，前端 tsc 与 build 通过；线上未验证。
+- 线上验证（同日晚）：双数据集看板保存、编辑器打开、日期筛选分别关联均正常；修复富文本 dataFrom=template 导致的“获取数据异常”；两张测试看板已删除。详见 test-reports/20261219-selfreport-dashboard-roundtrip.md。
+
+## 2026-12-20 两类建仪表盘入口、对话记录与小Q式优化（Claude）
+- 侧栏：“分析主题建仪表盘”（/dashboards）与“数据集建仪表盘”（/dataease-dashboards）并列，“更多”中移除演示入口。
+- 对话记录：DataEase 对话绑定持久化到 `dataagent_dataease_conversation`，页面“历史对话”可重新打开（恢复数据集、仪表盘与消息）。
+- 参考 Quick BI 小Q（只看了公开文档，未登录产品）：按字段生成建议问题；撤销上一步（进程内 10 版快照）；“修改范围”选定单个图表；指令中心分组指令。
+- 验证：DataEase 相关后端测试、ArchitectureDependencyTest、前端 dataease-assist 测试、tsc、build 通过；本地页面已核对入口、选数据集、建议问题与历史对话；线上生成、撤销未实测（需保存到自助报表，待用户同意）。
+
+## 2026-12-20 数据集建仪表盘改为全屏创作页，生成结果在本页绘制（Claude）
+- 原因：右侧 iframe 显示 dc.migu.cn 查看页时，浏览器对第三方 iframe 分区存储，拿不到 DataEase 令牌，只能显示“登录过期”（同域生产环境不受影响，本地开发必现）。
+- 后端：`DataEaseDashboardRenderer` 按查看页的 getData 请求（含查询组件默认日期、计算字段 originName base64）取每个图表数据；布局与逐图接口；仪表盘定义缓存 2 分钟、保存与撤销失效；数据集列表与“已有看板数”在选数据页缓存（绑定时仍实时校验）。
+- 前端：侧栏页改为“我的仪表盘”列表；新标签全屏页 `/dataease-studio`：选数据、理解数据与推荐分析、生成进度、72 列网格 ECharts 绘制（指标卡/面积/条形/环图/表格）、点选图表只改它、时间范围临时切换、撤销、查看页/去编辑。
+- 线上只读核对：用用户自己生成的「分析云页面使用情况（3）」打开，布局与 8 个图表与 DataEase 数据一致（30 天访问 73.16 万，近 7 天 19.08 万）；未做保存类操作。DataEase 自身 findById 约 4 秒、每图 getData 约 3 秒，是剩余耗时来源。
+- 未验证：生成进度面板与撤销需要真实保存，未在线上触发。
+
+## 2026-12-20 数据集建仪表盘真实生成验收（Claude，经用户同意）
+- 在全屏页选「分析云页面点击实时」，对话生成「AI测试_可删除」：进度面板依次走完读懂数据、设计页面、保存并发布、读取数据，约 1 分钟后布局与 8 个图表逐个出现，数据与已有看板一致。
+- 点选「模块点击 Top 10」用快捷操作“只看前 5”：只改了这一张，其余 7 张与日期筛选保持；撤销后恢复为 Top 10（撤销接口约 15 秒，补了“正在恢复上一版并重新发布”的进度提示）。
+- 验证后在自助报表仪表盘配置列表删除该测试仪表盘，DataEase findById 返回“资源不存在或已经被删除”，其他仪表盘未受影响。
+- 发现并修复：被删除的仪表盘原先在页面显示 502 技术报错且下一次保存会去更新已删除的 id；现在返回 410 并在页面说明可重新生成，保存时改为新建。
+
+## 2026-12-21 20:10 +08:00 · Codex · 数据集仪表盘开页修复
+
+- `feature/metric-ontology`：`DataEaseDashboardsPage` 新建、首次搭建和继续搭建与分析主题共用 `openAuthenticatedTab`，保留历史会话参数。未改 BI 免登录。
+- 本地三个部署前缀各 271 项通过，TypeScript、Vite 构建通过。Chrome 在 /dify/dataagent/ 下使用模拟接口验证三个入口、弹窗拦截回退、BI 首页和分析主题，未连接线上。待 66 发布后复测新建与继续搭建。
+
+## 2026-12-21 WorkBuddy 接入调研、演示视频与关键链路文档盘点（Claude）
+- WorkBuddy 5.13.2 本机安装（官方包，装到 E 盘才能启动）；MCP Apps 卡片原型 `ask_data` 接真实平台，两组 6 问验证通过；不点名时未装技能会联网搜索，装技能后自动路由。
+- 演示视频按用户三轮意见定稿：2 分 12 秒、中文配音（微软在线语音，经用户要求）、不提线上与测试、不讲配置细节，只对比选与未选技能；文件在仓库根目录未入库。
+- 文档：新增 `docs/reference/workbuddy-integration-research.md`、`docs/reference/core-flows-guide.md`；原型入库 `docs/integration/workbuddy/`；八步评审补当前状态；ARCHITECTURE 14.7 补分组名同名规则；PROJECT_CONTEXT 补本机环境；CURRENT_TASK 旧段落移至 archive。
+- 文档与原型已提交；演示视频未入库。
+
+## 2026-12-22 更正上传后自动发布的过时描述（Claude）
+- 只读核对问数与建模链路后，按代码改正 ARCHITECTURE 开头、第 1 章、3.2、5.2、5.6：数据集变化只准备草稿（`MdlPublishService#prepareModeling`），须人显式发布；`publishBaseline` 在生产代码已无调用方，文中注明。
+- 仅改文档，未改代码。
+
+## 2026-12-22 数据集建仪表盘显示当前项目（Claude）
+- 用户反馈关掉自助报表页面后数据集为空。截图中最近的仪表盘同时消失，它只按 orgId 过滤，且页面未被判为未登录，推断是会话所在项目变了；触发原因（切到空项目或关页后项目被重置）未在线上确认。
+- `status` 增加 projectId；选择数据页显示项目名、“刷新”与空列表说明；字段摘要的数据集缓存按项目区分。
+- 验证：`DataEaseSelfReportSaveTest` 18 项、`dataease-assist` 5 项、TypeScript 与 Vite 构建通过；模拟接口下切换项目后刷新显示正确。未连线上，未跑全量。
+
+## 2026-12-23 答案角标不再被复制（Claude）
+- 业务反馈：数值 1224 带角标 2，选中复制后成了 12242。`Markdown` 的角标改由 CSS 从 `data-mark` 画出，并设为不可选中；点击查看来源与无障碍名称不变。“复制回答”按钮用原始答案，本来就不带角标。
+- 验证：前端三个前缀各 273 项、TypeScript 通过；浏览器渲染真实组件，双击、全选只得到数字，点角标仍能打开。待发布后由业务复测。
+
+## 2026-12-23 数据集建仪表盘去掉编辑入口、列表增加删除（Claude）
+- 用户反馈：到 DataEase 编辑页后返回不到 BI 页签。去掉列表“编辑”与创作页“去编辑”，助手也不再给编辑链接；“查看页”保留。
+- 列表增加“删除”：确认后`DELETE /api/dataease/sessions/{id}` 先复核管理权限、删自助报表里的原件，再删本人的对话绑定；自助报表拒绝时保留。删除接口 `POST /sdar/rest/dashboard/delete/{id}`（无请求体）由用户抓包提供。
+- 验证：前端三个前缀各 274 项、TypeScript 与 Vite 构建、相关后端 38 项通过；浏览器用模拟接口走通删除失败与重试成功。未连线上，真实删除待发布后用测试仪表盘复测。
+
+## 2026-12-23 答案带出相关报表：分析与 spec172 草稿（Claude）
+- 用户要求给每张原始表配报表名称和 ID，答案带出报表并可点击。链接为 `https://dc.migu.cn/sdar/#/reportView?id=报表ID`。
+- 核对本机两个「总部经营分析」发布版本：普通指标 Cube 与明细入口各读一张表；考核 85 行中 68 行可按口径名对到 5 张表，17 行线下填报。线上未核对。
+- 用户决定先不管新表，确认 spec172 后要求写代码，已在本地实现（ARCHITECTURE 14.7“相关报表”）。平台库须先执行 `0172` 增量 SQL。
+- 验证：前端三个前缀各 281 项、TypeScript 与 Vite 构建、相关后端测试通过；用本机两个真实发布版本核对，13 张表与考核 5 张来源表全部对上。用户已在本机用真实问数看到考核答案带出原始表与报表，并据此改为原始表逐行列出、报表单独换行可点击，修复取报表地址未带登录凭证；未连线上；报表页登录与无权限提示待发布后确认。
+
+## 2026-12-24 20:20 +08:00 · Codex · 架构分支合并检查点
+
+在 `codex/architecture-phase1` 将主线 301e0856 合入 7ca84203，合并索引与任务记录，版本发布文档改用 spec175。核对共改的业务代码及 SQL，重新构建静态资源并核对可执行 JAR 中的 22 个文件。仅本地合并，不推送或部署。
+本次隔离目录 Java 17 执行 `mvn -B -ntp clean verify -Dfrontend.npm.install.arguments=ci` 通过，前端三个前缀各 285 项，后端 1580 项中通过 1556、条件跳过 24、失败及错误 0，报告检查通过。独立发布器 clean verify 通过 11 项、跳过 1 项软链用例，CI 的 Python 用例 21 项通过。未连接 66 或业务库，真实模型、Wren、MySQL、Docker 和 BI 联调待单独验收。若发布此分支，先核对平台库增量，见 CURRENT_TASK。

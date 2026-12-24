@@ -5,13 +5,13 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
- * spec165: what the model chose from the listed wordings and names, one filter per word of the
- * user. What the text itself settles is settled by the platform whichever way the model wrote it:
- * a configured wording, a name, a table's own subject word. Only a word the text does not settle
- * takes the model's choice: a listed name it chose by meaning (意甲 for 意大利甲级联赛) is used, and
- * the answer has to say which name stood for the user's word. Only a choice the model left open,
+ * spec165, narrowed by spec170 (ADR0173): what the model chose for each word of the user, one
+ * filter per word. The platform checks facts only: the word is in the user's text and the chosen
+ * value is a configured wording or a name of this table. How the model matched a word to a value
+ * is its own reading, recorded as such for the answer's sources; a choice the model left open,
  * several names for one word, is put to the user.
  */
 final class RowChoices {
@@ -25,6 +25,8 @@ final class RowChoices {
     private final List<Choice> choices = new ArrayList<>();
     private final List<String> words = new ArrayList<>();
     private final Map<String, List<NameCatalog.Pin>> meanings = new LinkedHashMap<>();
+    private final Map<String, String> chosen = new LinkedHashMap<>();
+    private final Map<String, Grounding.Source> sources = new LinkedHashMap<>();
     private final Map<String, String> mapped = new LinkedHashMap<>();
 
     /** Takes a choice filter; false when the filter is something else. */
@@ -47,16 +49,27 @@ final class RowChoices {
         return true;
     }
 
-    /** The user's words that now have a meaning. */
+    /** The user's words that now have a meaning, in the order written. */
     List<String> words() {
         return List.copyOf(words);
     }
 
+    /** The conditions each word stands for; empty when it only names what is counted. */
     Map<String, List<NameCatalog.Pin>> meanings() {
         return meanings;
     }
 
-    /** The user's words the model read as a listed name the text does not settle, to that name. */
+    /** The value each word was read as. */
+    Map<String, String> chosen() {
+        return chosen;
+    }
+
+    /** Who matched each word to its value. */
+    Map<String, Grounding.Source> sources() {
+        return sources;
+    }
+
+    /** The words the model matched to a value written differently, to that value. */
     Map<String, String> mapped() {
         return mapped;
     }
@@ -64,132 +77,80 @@ final class RowChoices {
     static final String ABSENT = "本表的业务叫法和维度值里都没有";
 
     /**
-     * Listed wordings the user did not say, read as the words they did say when the row is the
-     * same: 全场景 added to a question about the whole, or 甲视频大屏 for 大屏. {@code same} gives
-     * the user's words, or null when the wording would change the row.
+     * Checks every choice against facts; the text to return to the model when one does not
+     * stand, or null. {@code elsewhere} names the other table and column holding a value, or
+     * null.
      */
-    void sayAsAsked(
+    String resolve(
             QuestionWords vocabulary,
+            NameCatalog catalog,
             RowQuery.Asked asked,
-            java.util.function.Function<List<NameCatalog.Pin>, List<String>> same) {
-        choices.removeIf(
-                c -> {
-                    if (asked.now(c.word()) || asked.before(c.word())) return false;
-                    List<NameCatalog.Pin> pins = vocabulary.configured(c.word());
-                    List<String> said = pins == null ? null : same.apply(pins);
-                    if (said != null) said.forEach(w -> add(w, null));
-                    return said != null;
-                });
-    }
-
-    /** Checks every choice; the text to return to the model when one does not stand, or null. */
-    String resolve(QuestionWords vocabulary, NameCatalog catalog, RowQuery.Asked asked) {
+            Function<String, String> elsewhere,
+            boolean dated,
+            java.util.function.Predicate<String> counted) {
         Map<String, String> names = new LinkedHashMap<>();
         catalog.names().keySet().forEach(n -> names.put(QuestionWords.normalize(n), n));
-        List<QuestionWords.Token> written = new ArrayList<>();
-        if (asked.question() != null) written.addAll(vocabulary.read(asked.question()).tokens());
         List<String> missing = new ArrayList<>();
+        List<String> hints = new ArrayList<>();
         for (Choice c : choices) {
-            List<String> settled = settled(vocabulary, written, c.word());
             boolean said =
                     asked.question() == null || asked.now(c.word()) || asked.before(c.word());
-            if (!said && (settled == null || settled.equals(List.of(c.word()))))
-                return "「" + c.word() + "」不在用户的原话里。等号左边写用户说过的词，右边写它对应的清单名称，例如 value:eq:用户的词=清单名称。";
-            if (settled != null) {
-                // "播放类型=直播" says where 直播 is: the name must not be lost with the label.
-                if (settled.isEmpty() && c.names().size() == 1) {
-                    String name = c.names().get(0);
-                    boolean known =
-                            vocabulary.configured(name) != null
-                                    || names.containsKey(QuestionWords.normalize(name));
-                    if (known
-                            && !QuestionWords.normalize(name)
-                                    .equals(QuestionWords.normalize(c.word()))) {
-                        if (asked.question() != null && !asked.now(name) && !asked.before(name))
-                            return ask(c.word(), List.of(name));
-                        add(name, null);
-                        continue;
-                    }
-                }
-                settled.forEach(w -> add(w, null));
+            if (!said) return "「" + c.word() + "」不在用户的原话里。mention 照抄用户原话里的词，value 写它对应的本表原值。";
+            // A date written as a choice is the period's, which the query carries.
+            if (dated
+                    && QuestionWords.dates(c.word())
+                            .equals(List.of(QuestionWords.normalize(c.word())))) continue;
+            // A word of what the table counts (付费用户) sets no condition however it is written.
+            List<NameCatalog.Pin> own = vocabulary.configured(c.word());
+            if (own != null ? own.isEmpty() : counted.test(c.word())) {
+                add(c.word(), c.word(), List.of(), Grounding.Source.USER);
                 continue;
             }
-            if (NONE.equals(c.kind())) {
-                missing.add(c.word());
-                continue;
-            }
-            if (c.names().size() > 1) return ask(c.word(), c.names());
-            String chosen = c.names().get(0);
-            List<NameCatalog.Pin> pins = vocabulary.configured(chosen);
+            if (c.names().size() > 1 && !NONE.equals(c.kind())) return ask(c.word(), c.names());
+            // "none" says the model found no name: the word itself is looked up as written.
+            String value = NONE.equals(c.kind()) ? c.word() : c.names().get(0);
+            List<NameCatalog.Pin> pins = vocabulary.configured(value);
             if (pins == null) {
-                String name = names.get(QuestionWords.normalize(chosen));
+                String name = names.get(QuestionWords.normalize(value));
                 if (name == null) {
                     missing.add(c.word());
+                    String where = elsewhere.apply(value);
+                    List<String> near = vocabulary.near(value, 5);
+                    if (where != null) hints.add(where);
+                    else if (!near.isEmpty())
+                        hints.add("「" + value + "」相近的本表名称：" + String.join("、", near) + "。");
                     continue;
                 }
+                value = name;
                 pins = List.of(new NameCatalog.Pin(null, name));
             }
-            boolean confirmed = asked.question() != null && !asked.now(c.word());
-            if (!confirmed && !writes(c.word(), chosen, vocabulary, names)) {
-                // Another table's own wording means that table's thing: not read as a name here.
-                if (vocabulary.read(c.word()).tokens().stream()
-                        .anyMatch(t -> t.role() == QuestionWords.Role.ELSEWHERE))
-                    return ask(c.word(), List.of(chosen));
-                mapped.put(c.word(), chosen);
+            Grounding.Source source;
+            if (QuestionWords.normalize(c.word()).equals(QuestionWords.normalize(value)))
+                source = Grounding.Source.USER;
+            else if (pins.equals(vocabulary.configured(c.word()))) source = Grounding.Source.ALIAS;
+            else {
+                source = Grounding.Source.MODEL;
+                mapped.put(c.word(), value);
             }
-            add(c.word(), pins);
+            add(c.word(), value, pins, source);
         }
         if (missing.isEmpty()) return null;
         return ABSENT
                 + "「"
                 + String.join("」「", missing)
-                + "」，平台不给数。清单里有和它意思相同的名称（全称与简称、错字、别的说法）时，直接写成"
-                + " value:eq:原词=清单名称 再查，不必先问用户，回答写明对应关系。只是相关、同类或它所属的大类不算意思相同："
+                + "」，平台不给数。"
+                + String.join("", hints)
+                + "清单里有和它意思相同的名称（全称与简称、错字、别的说法）时，value 直接写那个名称"
+                + "再查（可以先用 find_names 查候选），不必先问用户，在 assumptions 里写明对应关系。只是相关、同类或它所属的大类不算意思相同："
                 + "这时如实告诉用户没有按这个说法统计的数据，可以列出相关名称供他选，不要用它们查数，也不要改查别的表凑数。";
     }
 
-    private void add(String word, List<NameCatalog.Pin> pins) {
+    private void add(
+            String word, String value, List<NameCatalog.Pin> pins, Grounding.Source source) {
         if (!words.contains(word)) words.add(word);
-        if (pins != null) meanings.put(word, pins);
-    }
-
-    /**
-     * The words the text itself settles for a choice: the longer wording of the question it is
-     * part of (足球 of 足球会员), or what it reads as. Empty when it only names the table's
-     * subject; null when the text does not settle it.
-     */
-    private static List<String> settled(
-            QuestionWords vocabulary, List<QuestionWords.Token> written, String word) {
-        String w = QuestionWords.normalize(word);
-        QuestionWords.Reading own = vocabulary.read(word);
-        for (QuestionWords.Token t : written)
-            if (t.word() != null
-                    && (t.text().contains(w)
-                            || own.complete()
-                                    && !own.conditions().isEmpty()
-                                    && own.conditions().equals(t.word().conditions())))
-                return t.role() == QuestionWords.Role.CONDITION ? List.of(t.text()) : List.of();
-        // 话费付费 of "话费付费用户" runs into the next word: take the words it covers.
-        for (int from = 0; from < written.size(); from++) {
-            StringBuilder text = new StringBuilder();
-            List<String> covered = new ArrayList<>();
-            for (int i = from; i < written.size(); i++) {
-                QuestionWords.Token t = written.get(i);
-                if (t.role() == QuestionWords.Role.UNKNOWN
-                        || t.role() == QuestionWords.Role.ELSEWHERE) break;
-                text.append(t.text());
-                if (t.role() == QuestionWords.Role.CONDITION) covered.add(t.text());
-                if (text.length() >= w.length()) {
-                    if (text.toString().startsWith(w)) return covered;
-                    break;
-                }
-            }
-        }
-        // Another table's word says nothing here: it is not the same as having no condition.
-        if (!own.complete()
-                || own.tokens().stream().anyMatch(t -> t.role() == QuestionWords.Role.ELSEWHERE))
-            return null;
-        return own.conditionTokens().stream().map(QuestionWords.Token::text).toList();
+        meanings.put(word, pins);
+        chosen.put(word, value);
+        sources.put(word, source);
     }
 
     private static String ask(String word, List<String> names) {
@@ -203,32 +164,5 @@ final class RowChoices {
                 + String.join("、", names)
                 + (names.size() > 1 ? "中的哪一个" : "")
                 + "吗？”，本轮不要给出数字，也不要改用别的写法再查；用户确认后再按同样的写法查询。";
-    }
-
-    /**
-     * Whether the word is the chosen name itself as people shorten it: the whole name, its only
-     * start or bracketed part, or its characters in order, and no other name reads the same way.
-     */
-    private static boolean writes(
-            String word, String chosen, QuestionWords vocabulary, Map<String, String> names) {
-        String w = QuestionWords.normalize(word).replace("的", "");
-        String n = QuestionWords.normalize(chosen);
-        if (w.equals(n)) return true;
-        if (w.length() < 2 || !shortens(vocabulary, w, n)) return false;
-        for (String other : names.keySet())
-            if (!other.equals(n) && (other.equals(w) || shortens(vocabulary, w, other)))
-                return false;
-        for (String other : vocabulary.configuredWords())
-            if (!other.equals(n)
-                    && shortens(vocabulary, w, other)
-                    && !java.util.Objects.equals(
-                            vocabulary.configured(other), vocabulary.configured(n))) return false;
-        return true;
-    }
-
-    private static boolean shortens(QuestionWords vocabulary, String w, String name) {
-        return name.startsWith(w)
-                || name.contains("(" + w + ")")
-                || !vocabulary.namesSubject(w) && QuestionWords.abbreviates(w, name);
     }
 }

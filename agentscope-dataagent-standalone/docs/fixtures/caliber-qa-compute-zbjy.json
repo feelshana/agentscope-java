@@ -1,0 +1,57 @@
+[
+ {
+  "id": "P2-1 环比",
+  "q": "12月5日咪咕视频APP日活环比是多少",
+  "kind": "numbers",
+  "expect": [
+   650420,
+   5.89
+  ],
+  "cube": "hhweb_user_active_scene_index_2022_d_metrics"
+ },
+ {
+  "id": "P2-2 占比",
+  "q": "12月5日咪咕视频APP线上酬金类渠道的日活占全部日活的比例是多少",
+  "kind": "numbers",
+  "expect": [
+   51.84
+  ],
+  "cube": "hhweb_user_active_scene_index_2022_d_metrics"
+ },
+ {
+  "id": "P2-3 峰值",
+  "q": "12月1日到12月6日，咪咕视频APP哪天的播放用户数最高，是多少",
+  "kind": "numbers",
+  "expect": [
+   10563855
+  ],
+  "cube": "hhweb_video_scene_play_sport_d_metrics"
+ },
+ {
+  "id": "P2-4 排名",
+  "q": "12月5日咪咕视频APP各一级渠道里，日活比前一天涨得最多的是哪个渠道，涨了多少",
+  "kind": "numbers",
+  "expect": [
+   711339
+  ],
+  "cube": "hhweb_user_active_scene_index_2022_d_metrics"
+ },
+ {
+  "id": "P2-5 跨表",
+  "q": "12月5日咪咕视频APP的播放用户数占日活的比例是多少",
+  "kind": "numbers",
+  "expect": [
+   79.88
+  ],
+  "cube": "hhweb_user_active_scene_index_2022_d_metrics"
+ },
+ {
+  "id": "P2-6 贡献",
+  "q": "12月6日咪咕视频APP播放用户比前一天增加的人数里，体育内容带来了多少",
+  "kind": "numbers",
+  "expect": [
+   1109356
+  ],
+  "cube": "hhweb_video_scene_play_sport_d_metrics"
+ }
+]

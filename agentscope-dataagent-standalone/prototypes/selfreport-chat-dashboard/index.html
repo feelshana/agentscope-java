@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>原型 · 自助报表 对话新建仪表盘</title>
+<style>
+  :root { --blue:#1e6fff; --blue-l:#e8f0ff; --bd:#e4e8f0; --tx:#1f2329; --tx2:#646a73; --tx3:#8f959e; --bg:#f3f6fb; --green:#20a162; --orange:#f39b2b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:13px/1.5 "PingFang SC","Microsoft YaHei",sans-serif; color:var(--tx); background:#dfe6f2; }
+  .switcher { position:sticky; top:0; z-index:50; display:flex; gap:6px; align-items:center; padding:8px 14px; background:#1f2329; color:#fff; }
+  .switcher b { margin-right:8px; font-weight:600; }
+  .switcher button { border:0; padding:5px 12px; border-radius:4px; background:#3a3f47; color:#dfe3ea; cursor:pointer; font:inherit; }
+  .switcher button.on { background:var(--blue); color:#fff; }
+  .switcher .note { margin-left:auto; color:#9aa3b2; font-size:12px; }
+  .app { display:flex; height:calc(100vh - 41px); min-height:720px; }
+  .side { width:140px; background:linear-gradient(#f5f8ff,#eef3fc); border-right:1px solid var(--bd); padding-top:6px; }
+  .brand { display:flex; align-items:center; gap:6px; height:42px; padding:0 12px; font-weight:700; font-size:15px; }
+  .brand i { width:18px; height:18px; border-radius:4px; background:linear-gradient(135deg,#3d8bff,#1e4bd8); display:inline-block; }
+  .side a { display:block; padding:12px 16px; color:var(--tx); text-decoration:none; }
+  .side a.on { background:var(--blue); color:#fff; }
+  .main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  .topbar { height:42px; display:flex; align-items:center; justify-content:flex-end; gap:14px; padding:0 18px; background:#f0f5ff; color:var(--tx2); }
+  .chip { padding:2px 10px; border-radius:4px; background:#dfe9ff; color:var(--blue); font-size:12px; }
+  .frame { flex:1; margin:0 8px 8px; background:#fff; border-radius:6px; display:flex; flex-direction:column; min-height:0; }
+  .menu { display:flex; gap:26px; padding:10px 20px 0; }
+  .menu span.on { color:var(--blue); font-weight:600; }
+  .tabs { display:flex; gap:2px; padding:8px 12px 0; border-bottom:1px solid var(--bd); }
+  .tabs span { padding:4px 12px; border:1px solid var(--bd); border-bottom:0; border-radius:4px 4px 0 0; color:var(--tx2); background:#f7f9fc; font-size:12px; }
+  .tabs span.on { color:var(--blue); background:#fff; }
+  .head { display:flex; align-items:center; gap:8px; padding:12px 18px; }
+  .head h3 { margin:0 auto 0 0; font-size:15px; border-left:3px solid var(--blue); padding-left:8px; }
+  .inp { height:30px; border:1px solid var(--bd); border-radius:4px; padding:0 10px; color:var(--tx3); display:inline-flex; align-items:center; min-width:120px; background:#fff; }
+  .btn { height:30px; padding:0 14px; border-radius:4px; border:1px solid var(--bd); background:#fff; display:inline-flex; align-items:center; gap:4px; cursor:pointer; font:inherit; color:var(--tx); white-space:nowrap; }
+  .btn.pri { background:var(--blue); border-color:var(--blue); color:#fff; }
+  .btn.ghost { color:var(--blue); border-color:#b9d0ff; background:var(--blue-l); }
+  .body { flex:1; display:flex; min-height:0; }
+  .tree { width:170px; border-right:1px solid var(--bd); padding:10px 14px; color:var(--tx2); }
+  .tree div { padding:4px 0; }
+  .tree .sel { color:var(--blue); background:var(--blue-l); padding:2px 6px; border-radius:3px; display:inline-block; }
+  table { width:100%; border-collapse:collapse; }
+  th { background:#f2f5fa; text-align:left; font-weight:500; color:var(--tx2); padding:10px 8px; }
+  td { padding:11px 8px; border-bottom:1px solid #eef1f6; }
+  .tag { font-size:11px; padding:1px 6px; border-radius:3px; border:1px solid; }
+  .tag.on { color:var(--green); border-color:#a7dfc2; background:#effaf4; }
+  .tag.off { color:var(--orange); border-color:#f7d3a0; background:#fff7ec; }
+  .ops { display:flex; gap:6px; }
+  .ops i { width:20px; height:20px; border-radius:50%; border:1px solid #8fb1ff; display:inline-block; }
+  .ops i.ai { border:0; width:auto; height:20px; padding:0 6px; border-radius:10px; background:linear-gradient(90deg,#5b8cff,#8f5bff); color:#fff; font-style:normal; font-size:11px; line-height:20px; }
+  .drop { position:absolute; right:0; top:34px; z-index:30; width:178px; background:#fff; border:1px solid var(--bd); border-radius:6px; box-shadow:0 6px 20px rgba(0,0,0,.12); padding:4px 0; }
+  .drop div { padding:7px 14px; }
+  .drop div.new { color:var(--blue); background:var(--blue-l); font-weight:600; display:flex; justify-content:space-between; }
+  .badge { font-size:10px; padding:0 6px; border-radius:8px; background:linear-gradient(90deg,#5b8cff,#8f5bff); color:#fff; font-weight:500; }
+  .callout { position:absolute; width:250px; white-space:normal; background:#fffbe6; border:1px solid #ffe58f; color:#8a6d00; padding:6px 10px; border-radius:4px; font-size:12px; max-width:240px; box-shadow:0 2px 8px rgba(0,0,0,.08); z-index:6; }
+  .rel { position:relative; }
+  /* chat page */
+  .chatpage { display:flex; flex:1; min-height:0; }
+  .ds { width:250px; border-right:1px solid var(--bd); display:flex; flex-direction:column; }
+  .ds .sec { padding:12px 14px; border-bottom:1px solid var(--bd); }
+  .ds label { color:var(--tx2); font-size:12px; display:block; margin-bottom:6px; }
+  .select { border:1px solid var(--blue); border-radius:4px; padding:6px 10px; display:flex; justify-content:space-between; }
+  .dslist { margin-top:6px; border:1px solid var(--bd); border-radius:4px; }
+  .dslist div { padding:6px 10px; display:flex; justify-content:space-between; }
+  .dslist div.cur { background:var(--blue-l); color:var(--blue); }
+  .muted { color:var(--tx3); font-size:12px; }
+  .fields { padding:10px 14px; overflow:auto; flex:1; }
+  .fields h5 { margin:8px 0 4px; color:var(--tx2); font-weight:500; }
+  .f { padding:3px 0; display:flex; gap:6px; align-items:center; }
+  .f em { font-style:normal; font-size:11px; width:16px; text-align:center; border-radius:3px; }
+  .f em.d { color:#1e6fff; background:#e8f0ff; } .f em.q { color:#20a162; background:#e7f7ef; }
+  .chat { width:400px; border-right:1px solid var(--bd); display:flex; flex-direction:column; background:#fafbfd; }
+  .chat .ttl { padding:12px 14px; border-bottom:1px solid var(--bd); display:flex; justify-content:space-between; align-items:center; background:#fff; }
+  .msgs { flex:1; overflow:auto; padding:14px; display:flex; flex-direction:column; gap:10px; }
+  .u { align-self:flex-end; max-width:85%; background:var(--blue); color:#fff; padding:8px 12px; border-radius:10px 10px 2px 10px; }
+  .a { align-self:flex-start; max-width:92%; background:#fff; border:1px solid var(--bd); padding:10px 12px; border-radius:10px 10px 10px 2px; }
+  .step { color:var(--tx3); font-size:12px; }
+  .step::before { content:"✓ "; color:var(--green); }
+  .a table td,.a table th { padding:4px 6px; font-size:12px; }
+  .keep { color:var(--green); } .chg { color:var(--blue); } .add { color:#8f5bff; }
+  .composer { padding:10px; border-top:1px solid var(--bd); background:#fff; }
+  .composer .box { border:1px solid var(--bd); border-radius:6px; padding:8px; min-height:58px; color:var(--tx3); }
+  .composer .row { display:flex; justify-content:space-between; align-items:center; margin-top:8px; }
+  .sugs { display:flex; gap:6px; flex-wrap:wrap; }
+  .sugs span { font-size:12px; padding:2px 8px; border-radius:10px; background:#f1f3f7; color:var(--tx2); }
+  .preview { flex:1; display:flex; flex-direction:column; min-width:0; background:#f3f5f9; }
+  .pbar { display:flex; align-items:center; gap:8px; padding:9px 14px; background:#fff; border-bottom:1px solid var(--bd); }
+  .pbar b { margin-right:auto; }
+  .draft { font-size:11px; color:var(--orange); border:1px solid #f7d3a0; background:#fff7ec; padding:0 6px; border-radius:3px; margin-left:6px; font-weight:400; }
+  .canvas { flex:1; overflow:auto; padding:10px; display:grid; grid-template-columns:repeat(4,1fr); gap:10px; align-content:start; }
+  .card { background:#fff; border-radius:4px; padding:10px 12px; border:1px solid #eceff4; position:relative; }
+  .card h6 { margin:0 0 6px; font-size:12px; }
+  .card.kept::after { content:"保留·含人工修改"; position:absolute; right:8px; top:8px; font-size:10px; color:var(--green); background:#e7f7ef; padding:0 5px; border-radius:3px; }
+  .card.changed::after { content:"本轮修改"; position:absolute; right:8px; top:8px; font-size:10px; color:var(--blue); background:var(--blue-l); padding:0 5px; border-radius:3px; }
+  .card.added::after { content:"本轮新增"; position:absolute; right:8px; top:8px; font-size:10px; color:#8f5bff; background:#f1eaff; padding:0 5px; border-radius:3px; }
+  .kpi { font-size:26px; color:var(--blue); font-weight:600; text-align:center; padding:6px 0 0; }
+  .kpi small { display:block; font-size:12px; color:var(--tx3); font-weight:400; }
+  .span2 { grid-column:span 2; } .span4 { grid-column:span 4; }
+  svg { width:100%; display:block; }
+  .mini td,.mini th { padding:5px 6px; font-size:12px; }
+  /* modal */
+  .mask { position:absolute; inset:0; background:rgba(0,0,0,.45); display:flex; align-items:center; justify-content:center; z-index:20; }
+  .modal { width:720px; background:#fff; border-radius:6px; }
+  .modal .mh { padding:14px 18px; border-bottom:1px solid var(--bd); font-weight:600; display:flex; justify-content:space-between; }
+  .modal .mb { padding:16px 22px; display:grid; grid-template-columns:120px 1fr; gap:12px 10px; align-items:start; }
+  .modal .mb .k { text-align:right; color:var(--tx2); padding-top:5px; }
+  .modal .mb .k.req::before { content:"* "; color:#f54a45; }
+  .modal .v { border:1px solid var(--bd); border-radius:4px; padding:5px 10px; min-height:30px; }
+  .pill { display:inline-block; background:var(--blue-l); color:var(--blue); border-radius:3px; padding:0 6px; margin-right:4px; font-size:12px; }
+  .modal .mf { padding:12px 18px; border-top:1px solid var(--bd); display:flex; justify-content:flex-end; gap:8px; }
+  .hint { grid-column:2; color:var(--tx3); font-size:12px; margin-top:-6px; }
+  .screen { display:none; flex:1; min-height:0; flex-direction:column; }
+  .screen.on { display:flex; }
+</style>
+</head>
+<body>
+<div class="switcher">
+  <b>原型页</b>
+  <button data-s="s1" class="on">① 入口：仪表盘配置</button>
+  <button data-s="s2">② 入口：数据集配置</button>
+  <button data-s="s3">③ 对话新建</button>
+  <button data-s="s4">④ 保存</button>
+  <button data-s="s5">⑤ 对话修改</button>
+  <span class="note">基于红海数据中台 › 自助报表现有界面；数据为示例</span>
+</div>
+
+<div class="app">
+  <div class="side">
+    <div class="brand"><i></i>红海数据中台</div>
+    <a>指标监控</a><a>采集工具</a><a>ETL管理</a><a>任务调度</a><a class="on">自助报表</a><a>即时查询</a><a>数据开发</a><a>数据接口</a><a>数据管理</a><a>项目设置</a>
+  </div>
+  <div class="main">
+    <div class="topbar"><span class="chip">大数据平台组 ▾</span><span>王超 ▾</span></div>
+    <div class="frame">
+
+      <!-- ① 仪表盘配置 -->
+      <section class="screen on" id="s1">
+        <div class="menu"><span>报表</span><span class="on">仪表盘</span><span>数据准备</span><span>自助取数</span><span>系统管理</span></div>
+        <div class="tabs"><span>工作台</span><span>仪表盘</span><span>报表集</span><span class="on">仪表盘配置</span><span>数据集配置</span></div>
+        <div class="head">
+          <h3>仪表盘列表</h3>
+          <span class="inp">仪表盘类型 ▾</span><span class="inp">仪表盘名称</span><span class="inp">数据集名称 ▾</span>
+          <span class="btn">重置</span>
+          <span class="rel"><span class="btn pri">新建仪表盘/首页看板 ▴</span>
+            <div class="drop">
+              <div>空白新建</div><div>使用模板新建</div><div>首页看板新建</div>
+              <div class="new">对话新建 <span class="badge">AI</span></div>
+            </div>
+            <div class="callout" style="right:190px;top:40px">新增入口：选有权限的数据集，用对话生成仪表盘草稿</div>
+          </span>
+        </div>
+        <div class="body">
+          <div class="tree"><div>☐ 我创建的</div><div><span class="sel">▾ (62)全部目录</span></div><div>　(42)默认目录</div><div>　(5)公共文件夹</div><div>　(8)ceshi123</div></div>
+          <div style="flex:1;padding:0 14px;overflow:auto">
+            <table>
+              <tr><th>仪表盘名称</th><th>数据源名称</th><th>依赖数据模型数</th><th>创建人</th><th>创建时间</th><th>状态</th><th>操作</th></tr>
+              <tr><td><b>仪表盘访问情况概览</b> <span class="badge">AI 生成</span></td><td>BI从库</td><td>1</td><td>王超</td><td>2026-12-19</td><td><span class="tag off">待上线</span></td>
+                <td class="rel"><div class="ops"><i></i><i></i><i></i><i class="ai">对话修改</i><i></i></div>
+                  <div class="callout" style="right:200px;top:44px">新增行操作：对已有仪表盘继续对话修改，人工改过的图表默认保留</div></td></tr>
+              <tr><td>新建仪表盘指标卡_副本</td><td>BI从库</td><td>1</td><td>王耀东</td><td>2026-11-04</td><td><span class="tag off">待上线</span></td><td><div class="ops"><i></i><i></i><i></i><i class="ai">对话修改</i><i></i></div></td></tr>
+              <tr><td>首页看板模板1028</td><td>FxyDoris</td><td>1</td><td>赵芹</td><td>2026-10-28</td><td><span class="tag off">待上线</span></td><td><div class="ops"><i></i><i></i><i></i><i class="ai">对话修改</i><i></i></div></td></tr>
+              <tr><td>仪表盘访问量柱状图</td><td>BI从库</td><td>1</td><td>刘毓萱</td><td>2026-08-27</td><td><span class="tag on">已上线</span></td><td><div class="ops"><i></i><i></i><i></i><i class="ai">对话修改</i><i></i></div></td></tr>
+              <tr><td>新建首页看板_演示</td><td>FxyDoris</td><td>1</td><td>邓婷婷</td><td>2026-07-30</td><td><span class="tag on">已上线</span></td><td><div class="ops"><i></i><i></i><i></i><i class="ai">对话修改</i><i></i></div></td></tr>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ② 数据集配置 -->
+      <section class="screen" id="s2">
+        <div class="menu"><span>报表</span><span>仪表盘</span><span class="on">数据准备</span><span>自助取数</span><span>系统管理</span></div>
+        <div class="tabs"><span>工作台</span><span>仪表盘</span><span>报表集</span><span>仪表盘配置</span><span class="on">数据集配置</span></div>
+        <div class="head">
+          <h3>数据集列表</h3>
+          <span class="rel"><span class="btn pri">＋ 创建报表/仪表盘 ▴</span>
+            <div class="drop" style="left:0;right:auto">
+              <div>创建报表</div><div>创建仪表盘</div>
+              <div class="new">对话创建仪表盘 <span class="badge">AI</span></div>
+              <div>创建可视化分析</div><div>创建数据大屏</div>
+            </div>
+          </span>
+          <span class="inp">数据源名称 ▾</span><span class="btn">重置</span><span class="btn">新建数据集</span>
+        </div>
+        <div class="body">
+          <div class="tree"><div><span class="sel">▾ (108)全部目录</span></div><div>　(28)咪咕音乐apex</div><div>　(66)默认目录</div><div>　(4)ChatBI</div><div>　(8)HH_test</div></div>
+          <div style="flex:1;padding:0 14px;overflow:auto">
+            <table>
+              <tr><th>数据集名称</th><th>数据源名称</th><th>创建人</th><th>关联图表数</th><th>创建时间</th><th>操作</th></tr>
+              <tr><td>仪表盘访问明细</td><td>BI从库</td><td>刘毓萱</td><td>3</td><td>2026-08-20</td>
+                <td class="rel"><div class="ops"><i></i><i></i><i></i><i></i><i class="ai">对话建仪表盘</i><i></i></div>
+                  <div class="callout" style="right:0;top:40px">从数据集发起：直接带入该数据集进入对话页（仅对有查看权限的人显示）</div></td></tr>
+              <tr><td>租户_报表_相关信息</td><td>BI从库</td><td>张境浩</td><td>0</td><td>2026-12-02</td><td><div class="ops"><i></i><i></i><i></i><i></i><i class="ai">对话建仪表盘</i><i></i></div></td></tr>
+              <tr><td>咪咕音乐二级经分_报表_仪表盘_详细信息</td><td>BI从库</td><td>张境浩</td><td>0</td><td>2026-11-03</td><td><div class="ops"><i></i><i></i><i></i><i></i><i class="ai">对话建仪表盘</i><i></i></div></td></tr>
+              <tr><td>音乐二级经分工作流近7日成功执行的记录平均耗时</td><td>第二套调度</td><td>冯录亮</td><td>0</td><td>2026-10-28</td><td><div class="ops"><i></i><i></i><i></i><i></i><i class="ai">对话建仪表盘</i><i></i></div></td></tr>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- ③ 对话新建 / ⑤ 对话修改 share layout -->
+      <section class="screen" id="s3">
+        <div class="tabs"><span>工作台</span><span>仪表盘配置</span><span>数据集配置</span><span class="on">对话新建仪表盘 ×</span></div>
+        <div class="chatpage">
+          <div class="ds">
+            <div class="sec">
+              <label>① 选择数据集（仅显示你有查看权限的）</label>
+              <div class="select"><span>仪表盘访问明细</span><span>▴</span></div>
+              <div class="dslist">
+                <div class="muted" style="display:block">🔍 搜索数据集</div>
+                <div class="cur"><span>仪表盘访问明细</span><span>BI从库</span></div>
+                <div><span>租户_报表_相关信息</span><span class="muted">BI从库</span></div>
+                <div><span>已上线仪表盘明细</span><span class="muted">BI从库</span></div>
+                <div><span>自助取数任务查询</span><span class="muted">BI从库</span></div>
+              </div>
+              <div class="muted" style="margin-top:6px">权限来自自助报表数据集权限；生成和保存时再校验一次</div>
+            </div>
+            <div class="sec" style="display:flex;gap:6px">
+              <span class="btn" style="flex:1;justify-content:center;border-color:var(--blue);color:var(--blue)">普通仪表盘</span>
+              <span class="btn" style="flex:1;justify-content:center">首页看板</span>
+            </div>
+            <div class="fields">
+              <h5>维度</h5>
+              <div class="f"><em class="d">T</em>仪表盘名称</div><div class="f"><em class="d">T</em>所属目录</div><div class="f"><em class="d">T</em>访问人</div><div class="f"><em class="d">T</em>访问部门</div><div class="f"><em class="d">📅</em>访问日期</div>
+              <h5>指标</h5>
+              <div class="f"><em class="q">#</em>访问次数</div><div class="f"><em class="q">#</em>加载耗时(秒)</div><div class="f"><em class="q">#</em>记录数*</div>
+            </div>
+          </div>
+
+          <div class="chat">
+            <div class="ttl"><b>② 描述你想要的仪表盘</b><span class="muted">新对话</span></div>
+            <div class="msgs">
+              <div class="u">做一个仪表盘访问情况概览：顶部放总访问次数、平均加载耗时两张指标卡；下面放各目录访问次数柱状图（降序取前10）、按访问日期的访问趋势、各部门访问占比，再来一张按仪表盘汇总访问次数和平均耗时的表。</div>
+              <div class="a">
+                <div class="step">读取数据集字段（8 个）</div>
+                <div class="step">生成仪表盘草稿并写入</div>
+                <div style="margin-top:6px">已生成草稿「仪表盘访问情况概览」，共 6 个组件：</div>
+                <table>
+                  <tr><th>组件</th><th>类型</th><th>字段</th></tr>
+                  <tr><td>总访问次数</td><td>指标卡</td><td>访问次数 求和</td></tr>
+                  <tr><td>平均加载耗时</td><td>指标卡</td><td>加载耗时 平均</td></tr>
+                  <tr><td>各目录访问次数</td><td>柱状图</td><td>所属目录 / 访问次数，降序前10</td></tr>
+                  <tr><td>访问趋势</td><td>折线图</td><td>访问日期 / 访问次数</td></tr>
+                  <tr><td>各部门访问占比</td><td>饼图</td><td>访问部门 / 访问次数</td></tr>
+                  <tr><td>仪表盘访问汇总</td><td>汇总表</td><td>仪表盘名称 / 访问次数、平均耗时</td></tr>
+                </table>
+                <div style="margin-top:6px">数值由数据集实时计算。可以继续让我调整，或点右上角「保存」。</div>
+              </div>
+            </div>
+            <div class="composer">
+              <div class="sugs"><span>把趋势改成面积图</span><span>加一个按访问人的排行</span><span>只看近30天</span></div>
+              <div class="box" style="margin-top:8px">描述想要的仪表盘，或要修改的地方…</div>
+              <div class="row"><span class="muted">Enter 发送 · Shift+Enter 换行</span><span class="btn pri">发送</span></div>
+            </div>
+          </div>
+
+          <div class="preview">
+            <div class="pbar"><b>仪表盘访问情况概览<span class="draft">草稿·未保存</span></b>
+              <span class="btn">刷新预览</span><span class="btn ghost">详细配置 ↗</span><span class="btn pri">保存</span></div>
+            <div class="canvas">
+              <div class="card span2"><h6>总访问次数</h6><div class="kpi">12,486<small>访问次数</small></div></div>
+              <div class="card span2"><h6>平均加载耗时</h6><div class="kpi">2.37<small>秒</small></div></div>
+              <div class="card span2"><h6>各目录访问次数</h6>
+                <svg viewBox="0 0 300 130"><g fill="#3d7bff"><rect x="14" y="12" width="22" height="100"/><rect x="48" y="30" width="22" height="82"/><rect x="82" y="44" width="22" height="68"/><rect x="116" y="58" width="22" height="54"/><rect x="150" y="70" width="22" height="42"/><rect x="184" y="80" width="22" height="32"/><rect x="218" y="88" width="22" height="24"/><rect x="252" y="96" width="22" height="16"/></g><line x1="8" y1="112" x2="292" y2="112" stroke="#dde2ea"/><g font-size="8" fill="#8f959e"><text x="12" y="124">默认目录</text><text x="46" y="124">音乐apex</text><text x="82" y="124">公共</text><text x="114" y="124">ChatBI</text><text x="148" y="124">HH_test</text><text x="184" y="124">ceshi</text></g></svg></div>
+              <div class="card span2"><h6>访问趋势</h6>
+                <svg viewBox="0 0 300 130"><polyline fill="none" stroke="#3d7bff" stroke-width="2" points="10,90 40,70 70,82 100,50 130,60 160,30 190,55 220,40 250,64 290,36"/><line x1="8" y1="112" x2="292" y2="112" stroke="#dde2ea"/><g font-size="8" fill="#8f959e"><text x="8" y="124">12-01</text><text x="90" y="124">12-07</text><text x="170" y="124">12-13</text><text x="260" y="124">12-19</text></g></svg></div>
+              <div class="card span2"><h6>各部门访问占比</h6>
+                <svg viewBox="0 0 300 130"><g transform="translate(90,65)"><circle r="50" fill="#3d7bff"/><path d="M0,0 L0,-50 A50,50 0 0,1 47,-17 Z" fill="#7fe0c4"/><path d="M0,0 L47,-17 A50,50 0 0,1 30,40 Z" fill="#f7b955"/><path d="M0,0 L30,40 A50,50 0 0,1 -35,36 Z" fill="#9b7bff"/></g><g font-size="9" fill="#646a73"><text x="170" y="40">■ 大数据平台组 38%</text><text x="170" y="58">■ 音乐业务部 21%</text><text x="170" y="76">■ 视频业务部 19%</text><text x="170" y="94">■ 其他 22%</text></g></svg></div>
+              <div class="card span2"><h6>仪表盘访问汇总</h6>
+                <table class="mini"><tr><th>仪表盘名称</th><th>访问次数</th><th>平均耗时</th></tr><tr><td>新建首页看板_演示</td><td>2,931</td><td>1.92</td></tr><tr><td>仪表盘访问量柱状图</td><td>1,408</td><td>2.15</td></tr><tr><td>chatBI性能指标</td><td>976</td><td>3.40</td></tr><tr><td>世界杯重点报表出数时间</td><td>612</td><td>2.08</td></tr></table></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ④ 保存 -->
+      <section class="screen rel" id="s4">
+        <div class="tabs"><span>工作台</span><span>仪表盘配置</span><span>数据集配置</span><span class="on">对话新建仪表盘 ×</span></div>
+        <div class="chatpage" style="filter:blur(1px)"><div class="ds"></div><div class="chat"></div><div class="preview"></div></div>
+        <div class="mask">
+          <div class="modal">
+            <div class="mh"><span>保存仪表盘 · 基本信息</span><span>×</span></div>
+            <div class="mb">
+              <div class="k req">仪表盘名称</div><div class="v">仪表盘访问情况概览</div>
+              <div class="hint">默认取对话里的标题；同目录重名时自动加序号</div>
+              <div class="k req">仪表盘目录</div><div class="v"><span class="pill">默认目录 ×</span></div>
+              <div class="k">需求提出人</div><div class="v muted">请选择</div>
+              <div class="k">仪表盘描述</div><div class="v" style="min-height:56px">由对话生成，数据集：仪表盘访问明细。顶部两张指标卡，含目录排行、访问趋势、部门占比与汇总表。</div>
+              <div class="k">管理权限</div><div class="v"><span class="pill">王超 ×</span></div>
+              <div class="k">查看权限</div><div class="v"><span class="pill">王超 ×</span> <span class="muted">可加人/群组</span></div>
+              <div class="k">是否对外展示</div><div>◉ 是　○ 否</div>
+              <div class="k">开启数据缓存</div><div>○ 是　◉ 否</div>
+              <div class="k">保存后</div><div>◉ 留在对话页继续修改　○ 进入详细配置（DataEase 编辑器）</div>
+            </div>
+            <div class="mf"><span class="muted" style="margin-right:auto;align-self:center">与「空白新建」相同：保存后状态为待上线，上线流程不变</span><span class="btn">取消</span><span class="btn pri">确定</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ⑤ 对话修改 -->
+      <section class="screen" id="s5">
+        <div class="tabs"><span>工作台</span><span>仪表盘配置</span><span>数据集配置</span><span class="on">对话修改：仪表盘访问情况概览 ×</span></div>
+        <div class="chatpage">
+          <div class="ds">
+            <div class="sec"><label>数据集（已绑定，不可更换）</label><div class="select" style="border-color:var(--bd)"><span>仪表盘访问明细</span><span class="muted">🔒</span></div></div>
+            <div class="sec"><label>仪表盘</label><div>仪表盘访问情况概览</div><div class="muted">待上线 · 最后人工修改 12-19 15:20</div></div>
+            <div class="fields"><h5>维度</h5><div class="f"><em class="d">T</em>仪表盘名称</div><div class="f"><em class="d">T</em>所属目录</div><div class="f"><em class="d">T</em>访问人</div><div class="f"><em class="d">T</em>访问部门</div><div class="f"><em class="d">📅</em>访问日期</div><h5>指标</h5><div class="f"><em class="q">#</em>访问次数</div><div class="f"><em class="q">#</em>加载耗时(秒)</div><div class="f"><em class="q">#</em>记录数*</div></div>
+          </div>
+          <div class="chat">
+            <div class="ttl"><b>继续修改</b><span class="muted">历史对话已恢复</span></div>
+            <div class="msgs">
+              <div class="u">访问趋势改成面积图，再加一个访问人访问次数排行（横向条形图，前10），其他不动。</div>
+              <div class="a">
+                <div class="step">读取当前仪表盘（含编辑器里的人工修改）</div>
+                <div class="step">更新草稿</div>
+                <div style="margin-top:6px">已更新：</div>
+                <div class="chg">● 访问趋势：折线图 → 面积图</div>
+                <div class="add">● 新增：访问人访问次数排行（横向条形图，前10）</div>
+                <div class="keep">● 其余 5 个组件原样保留，包括你在编辑器里把「各目录访问次数」改成的前 5 条和配色</div>
+                <div class="muted" style="margin-top:6px">变更未上线；仪表盘已上线时会提示另存草稿后再发布。</div>
+              </div>
+            </div>
+            <div class="composer"><div class="box">描述要修改的地方…</div><div class="row"><span class="muted"></span><span class="btn pri">发送</span></div></div>
+          </div>
+          <div class="preview">
+            <div class="pbar"><b>仪表盘访问情况概览<span class="draft">有未保存修改</span></b><span class="btn">撤销本轮</span><span class="btn ghost">详细配置 ↗</span><span class="btn pri">保存</span></div>
+            <div class="canvas">
+              <div class="card span2 kept"><h6>总访问次数</h6><div class="kpi">12,486<small>访问次数</small></div></div>
+              <div class="card span2 kept"><h6>平均加载耗时</h6><div class="kpi">2.37<small>秒</small></div></div>
+              <div class="card span2 kept"><h6>各目录访问次数</h6>
+                <svg viewBox="0 0 300 130"><g fill="#20a8a0"><rect x="20" y="12" width="36" height="100"/><rect x="76" y="30" width="36" height="82"/><rect x="132" y="44" width="36" height="68"/><rect x="188" y="58" width="36" height="54"/><rect x="244" y="70" width="36" height="42"/></g><line x1="8" y1="112" x2="292" y2="112" stroke="#dde2ea"/></svg></div>
+              <div class="card span2 changed"><h6>访问趋势</h6>
+                <svg viewBox="0 0 300 130"><polygon fill="#cfe0ff" points="10,112 10,90 40,70 70,82 100,50 130,60 160,30 190,55 220,40 250,64 290,36 290,112"/><polyline fill="none" stroke="#3d7bff" stroke-width="2" points="10,90 40,70 70,82 100,50 130,60 160,30 190,55 220,40 250,64 290,36"/></svg></div>
+              <div class="card span2 kept"><h6>各部门访问占比</h6>
+                <svg viewBox="0 0 300 130"><g transform="translate(90,65)"><circle r="50" fill="#3d7bff"/><path d="M0,0 L0,-50 A50,50 0 0,1 47,-17 Z" fill="#7fe0c4"/><path d="M0,0 L47,-17 A50,50 0 0,1 30,40 Z" fill="#f7b955"/><path d="M0,0 L30,40 A50,50 0 0,1 -35,36 Z" fill="#9b7bff"/></g></svg></div>
+              <div class="card span2 added"><h6>访问人访问次数排行</h6>
+                <svg viewBox="0 0 300 130"><g fill="#3d7bff"><rect x="60" y="8" width="220" height="12"/><rect x="60" y="28" width="180" height="12"/><rect x="60" y="48" width="150" height="12"/><rect x="60" y="68" width="120" height="12"/><rect x="60" y="88" width="90" height="12"/><rect x="60" y="108" width="70" height="12"/></g><g font-size="9" fill="#646a73"><text x="8" y="18">访问人A</text><text x="8" y="38">访问人B</text><text x="8" y="58">访问人C</text><text x="8" y="78">访问人D</text><text x="8" y="98">访问人E</text><text x="8" y="118">访问人F</text></g></svg></div>
+              <div class="card span4 kept"><h6>仪表盘访问汇总</h6>
+                <table class="mini"><tr><th>仪表盘名称</th><th>访问次数</th><th>平均耗时</th></tr><tr><td>新建首页看板_演示</td><td>2,931</td><td>1.92</td></tr><tr><td>仪表盘访问量柱状图</td><td>1,408</td><td>2.15</td></tr></table></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </div>
+  </div>
+</div>
+<script>
+  document.querySelectorAll('.switcher button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.switcher button').forEach(x => x.classList.toggle('on', x === b));
+    document.querySelectorAll('.screen').forEach(s => s.classList.toggle('on', s.id === b.dataset.s));
+  });
+</script>
+</body>
+</html>

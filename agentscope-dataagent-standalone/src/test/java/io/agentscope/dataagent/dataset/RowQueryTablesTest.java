@@ -202,7 +202,8 @@ class RowQueryTablesTest {
 
         String card = CaliberContext.table(published, "member_metrics");
         assertThat(card)
-                .contains("# member_metrics", "value:eq:原词=名称", "## 名称清单", "大屏")
+                .contains("# member_metrics", "## 查询写法（scope）", "## 名称清单", "大屏")
+                .doesNotContain("filters 中各写一条")
                 .doesNotContain("CASE WHEN", "用户的话对应到哪些数据");
         assertThat(card.length()).isLessThan(CARD_BUDGET);
         // Any of the table's names reaches the same card; an unknown name reaches none.
@@ -255,23 +256,30 @@ class RowQueryTablesTest {
     void namesThatNeverMeetAreTwoObjects() {
         String q = "甲视频和乙音乐活跃用户各有多少";
         for (String name : List.of("甲视频", "乙音乐")) {
+            // spec171: the other object is reported as unused; the model asks it separately.
             var one = ask("active", q, "value:eq:" + name);
             assertThat(filters(one)).contains("product_dim:eq:" + name);
-            assertThat(one.notes()).anyMatch(n -> n.contains("另外的对象"));
+            assertThat(String.join("", one.notes())).doesNotContain("没有对应到");
         }
-        // 直播 and 体育 have a row together, so leaving one out still has to be said.
-        assertThat(ask("play_d", "直播和体育播放用户有多少", "value:eq:体育").refusal()).contains("「直播」");
+        // spec171: leaving 直播 out is the model's reading; the row read is what it wrote.
+        assertThat(filters(ask("play_d", "直播和体育播放用户有多少", "value:eq:体育")))
+                .contains("topic_dim:eq:体育", "kind_dim:eq:全部");
     }
 
     @Test
     void aQuestionAboutTwoTablesIsAskedOfEach() {
         String q = "大屏活跃用户有多少，大屏会员有多少";
-        assertThat(filters(ask("active", q, "value:eq:大屏"))).contains("pid1_dim:eq:大屏");
-        assertThat(filters(ask("member", q, "value:eq:大屏"))).contains("screen_dim:eq:大屏");
-        // The other table's stretch may name what this one also has.
-        assertThat(filters(ask("active", "活跃用户有多少，大屏会员有多少"))).contains("product_dim:eq:甲视频");
-        // In one stretch the other table's word still limits this one's object.
-        assertThat(ask("active", "大屏会员活跃用户有多少", "value:eq:大屏").refusal()).isNotNull();
+        // spec170: the other table's stretch has to be accounted for, as another query.
+        // spec171 (ADR0176): the platform does not read the question word by word.
+        assertThat(ask("active", q, "value:eq:大屏").refusal()).isNull();
+        assertThat(filters(ask("active", q, "value:eq:大屏", "rest:in:大屏会员")))
+                .contains("pid1_dim:eq:大屏");
+        assertThat(filters(ask("member", q, "value:eq:大屏", "rest:in:大屏活跃用户")))
+                .contains("screen_dim:eq:大屏");
+        assertThat(filters(ask("active", "活跃用户有多少，大屏会员有多少", "rest:in:大屏会员")))
+                .contains("product_dim:eq:甲视频");
+        // spec171: the other table's word is the model's to read; the query stands.
+        assertThat(ask("active", "大屏会员活跃用户有多少", "value:eq:大屏").refusal()).isNull();
     }
 
     @Test
@@ -283,17 +291,19 @@ class RowQueryTablesTest {
 
     @Test
     void wordsOfSpeechAreTheModelsToJudge() {
-        assertThat(ask("active", "咱家大屏活跃用户有多少", "value:eq:大屏").refusal())
-                .contains("「咱家」", "ignore:in:");
+        var said = ask("active", "咱家大屏活跃用户有多少", "value:eq:大屏");
+        assertThat(said.refusal()).isNull();
+        assertThat(String.join("", said.notes())).doesNotContain("咱家");
         var q = ask("active", "咱家大屏活跃用户有多少", "value:eq:大屏", "ignore:in:咱家");
         assertThat(filters(q)).contains("pid1_dim:eq:大屏");
-        assertThat(String.join("", q.notes())).contains("「咱家」没有参与取数");
+        assertThat(String.join("", q.notes())).contains("「咱家」", "未使用");
     }
 
     @Test
-    void aWordingThatChangesNothingMayBeAdded() {
+    void aWordTheUserDidNotSayIsRefused() {
+        // spec170: a mention is checked against the user's text only, not read for its meaning.
         assertThat(ask("active", "活跃用户有多少", "term:eq:甲视频大屏").refusal()).contains("不在用户的原话里");
-        assertThat(filters(ask("active", "大屏活跃用户有多少", "term:eq:甲视频大屏"))).contains("pid1_dim:eq:大屏");
+        assertThat(ask("active", "大屏活跃用户有多少", "term:eq:甲视频大屏").refusal()).contains("不在用户的原话里");
     }
 
     @Test
@@ -301,9 +311,8 @@ class RowQueryTablesTest {
         assertThat(filters(ask("active", "活跃用户有多少"))).contains("product_dim:eq:甲视频");
         assertThat(filters(ask("active", "乙音乐活跃用户有多少", "value:eq:乙音乐")))
                 .contains("product_dim:eq:乙音乐");
-        // Left out by the model, or not in the data at all: no number of the default product.
-        assertThat(ask("active", "乙音乐活跃用户有多少").refusal()).contains("「乙音乐」");
-        assertThat(ask("active", "丙悦看活跃用户有多少").refusal()).contains("「丙悦");
+        // A value the model writes is checked exactly; what it leaves out is its own reading.
+        assertThat(ask("active", "丙悦看活跃用户有多少", "value:eq:丙悦看").refusal()).contains("「丙悦看」");
     }
 
     @Test
@@ -334,31 +343,37 @@ class RowQueryTablesTest {
 
     @Test
     void aNameInsideASubjectWordLimitsTheData() {
-        assertThat(ask("play_m", "体育用户有多少").refusal()).contains("「体育」");
+        assertThat(filters(ask("play_m", "体育用户有多少", "value:eq:体育"))).contains("topic_dim:eq:体育");
         assertThat(filters(ask("best_m", "高质量直播播放用户", "value:eq:直播"))).contains("kind_dim:eq:直播");
     }
 
     @Test
-    void theColumnTheUserNamesTellsTwoPlacesApart() {
+    void theColumnTheModelNamesTellsTwoPlacesApart() {
         assertThat(ask("play_m", "直播播放用户有多少", "value:eq:直播").companions()).hasSize(1);
-        assertThat(filters(ask("play_m", "播放类型是直播的播放用户", "value:eq:直播")))
-                .contains("kind_dim:eq:直播", "topic_dim:eq:全部");
-        for (String f : List.of("value:eq:直播", "value:eq:播放类型=直播")) {
-            var after =
-                    CaliberQueryGate.prepare(
-                            published,
-                            Map.of(
-                                    "cube", "play_m_metrics",
-                                    "measures", List.of("users"),
-                                    "filters", List.of(f)),
-                            LocalDate.of(2026, 12, 7),
-                            new RowQuery.Asked("播放类型的那个", List.of("直播播放用户有多少"), Set.of()),
-                            (a, b) -> {});
-            assertThat(filters(after)).as(f).contains("kind_dim:eq:直播", "topic_dim:eq:全部");
-            assertThat(after.companions()).isEmpty();
+        // spec170: the platform does not read the question for the column; the model writes it.
+        assertThat(ask("play_m", "播放类型是直播的播放用户", "value:eq:直播").companions()).hasSize(1);
+        for (String question : List.of("播放类型是直播的播放用户", "直播播放用户有多少")) {
+            var placed = placed(question, "直播", "kind");
+            assertThat(filters(placed)).contains("kind_dim:eq:直播", "topic_dim:eq:全部");
+            assertThat(placed.companions()).isEmpty();
         }
-        // A name the user never wrote is not slipped in behind a label.
-        assertThat(ask("play_m", "播放类型有哪些播放用户", "value:eq:播放类型=直播").refusal()).contains("先问用户");
+        assertThat(placed("直播播放用户有多少", "直播", "channel").refusal()).contains("本表没有维度", "channel");
+    }
+
+    private CaliberQueryGate.PreparedQuery placed(String question, String value, String column) {
+        Map<String, Object> item = new java.util.HashMap<>();
+        item.put("mention", value);
+        item.put("value", value);
+        item.put("column", column);
+        return CaliberQueryGate.prepare(
+                published,
+                Map.of(
+                        "cube", "play_m_metrics",
+                        "measures", List.of("users"),
+                        "scope", List.of(item)),
+                LocalDate.of(2026, 12, 7),
+                new RowQuery.Asked(question, List.of(), Set.of()),
+                (a, b) -> {});
     }
 
     @Test

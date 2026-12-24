@@ -114,6 +114,35 @@ dataagent:
     username: ${DATAAGENT_DEMO_USERNAME:demo_commerce_reader}
     password: ${DATAAGENT_DEMO_PASSWORD:}
 
+  # Related BI reports of source tables (spec172): the report id is appended to this address.
+  # Blank shows report names without a link.
+  report:
+    url-prefix: "${DATAAGENT_REPORT_URL_PREFIX:https://dc.migu.cn/sdar/#/reportView?id=}"
+
+  # DataEase 2.10.x dashboard demo: chat builds native DataEase dashboards on existing DataEase
+  # datasets through a DataEase service account; limited to platform administrators.
+  dataease:
+    enabled: ${DATAAGENT_DATAEASE_ENABLED:false}
+    base-url: ${DATAAGENT_DATAEASE_BASE_URL:http://localhost:8100}
+    public-url: ${DATAAGENT_DATAEASE_PUBLIC_URL:}
+    username: ${DATAAGENT_DATAEASE_USERNAME:admin}
+    password: ${DATAAGENT_DATAEASE_PASSWORD:}
+    folder-id: ${DATAAGENT_DATAEASE_FOLDER_ID:0}
+    # Chart templates exported from the target editor (selfreport: dataease/defaults-selfreport-20261219.json)
+    templates: ${DATAAGENT_DATAEASE_TEMPLATES:dataease/defaults-v2.10.15.json}
+    # standard | selfreport (self-report editor: saveCanvas also files directory and permissions)
+    save-mode: ${DATAAGENT_DATAEASE_SAVE_MODE:standard}
+    # Fallback only for conversations started before the page let people pick a directory per project
+    directory-id: ${DATAAGENT_DATAEASE_DIRECTORY_ID:}
+    operator-ids: ${DATAAGENT_DATAEASE_OPERATOR_IDS:}
+    check-version: ${DATAAGENT_DATAEASE_CHECK_VERSION:2.10.15}
+    # selfreport: self-report backend root (e.g. https://dc.migu.cn/sdar) and its login cookie
+    sdar-url: ${DATAAGENT_DATAEASE_SDAR_URL:}
+    bi-session-cookie: ${DATAAGENT_DATAEASE_BI_SESSION_COOKIE:easyBiSession}
+    # Local development only (page outside the self-report domain gets no cookie); env only
+    dev-bi-session: ${DATAAGENT_DATAEASE_DEV_BI_SESSION:}
+    dev-de-token: ${DATAAGENT_DATAEASE_DEV_DE_TOKEN:}
+
   # JWT signing secret (>= 32 chars). MUST be overridden in production.
   jwt:
     secret: ${DATAAGENT_JWT_SECRET:dataagent-dev-secret-for-local-only-do-not-use-in-prod-2026}

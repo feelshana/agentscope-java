@@ -6,9 +6,10 @@ import EngineeringDialog, { EngineeringVersions } from './EngineeringDialog';
 import type { EngineeringVersion } from './EngineeringDialog';
 import EngineeringDirectory from './EngineeringDirectory';
 import EngineeringRules from './EngineeringRules';
+import PlaybookPanel from './PlaybookPanel';
 import ReadableCode from '../ReadableCode';
 
-const tabs = [['rules', '业务规则'], ['mdl', '编译 MDL'], ['examples', '问答示例']] as const;
+const tabs = [['rules', '业务规则'], ['playbooks', '分析思路'], ['mdl', '编译 MDL'], ['examples', '问答示例']] as const;
 type Tab = typeof tabs[number][0];
 
 export default function SemanticContextPanel({ groupId, question, preview, reviews, onClose }: {
@@ -27,6 +28,7 @@ export default function SemanticContextPanel({ groupId, question, preview, revie
     </div><EngineeringVersions version={version} publishedVersion={preview?.mdlVersion} onChange={setVersion} /></>}
     footer={<span>展示该版本的分析主题上下文。{tab === 'mdl' && version === 'draft' && '编译 MDL 来自草稿最近一次成功构建。'}</span>}>
     <div className="eng-tab-view" hidden={tab !== 'rules'}><EngineeringRules preview={preview} version={version} /></div>
+    {tab === 'playbooks' && <div className="eng-tab-view"><PlaybookPanel groupId={groupId} /></div>}
     {openedMdl && <div className="eng-tab-view" hidden={tab !== 'mdl'}><CompiledMdlPanel groupId={groupId} version={version} /></div>}
     {tab === 'examples' && (!example ? <p className="am-empty">当前版本没有已确认的问答示例。</p> : <div className="eng-browser">
       <EngineeringDirectory paths={[...labels.keys()]} labels={labels} current={example.question.id} onSelect={setSelected} />

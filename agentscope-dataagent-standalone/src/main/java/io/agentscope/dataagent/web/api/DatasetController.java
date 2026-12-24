@@ -153,7 +153,9 @@ public class DatasetController {
             String createdAt,
             String origin,
             String externalDataSourceId,
-            io.agentscope.dataagent.dataset.DatasetSampling.Summary sampling) {}
+            io.agentscope.dataagent.dataset.DatasetSampling.Summary sampling,
+            String reportName,
+            String reportId) {}
 
     public record PreviewVO(List<ColumnVO> columns, List<List<String>> rows) {}
 
@@ -505,6 +507,9 @@ public class DatasetController {
 
     public record DescriptionUpdate(String description) {}
 
+    /** spec172: the related BI report of one table. */
+    public record ReportUpdate(String reportName, String reportId) {}
+
     @PostMapping("/{id}/sample-refresh")
     public Mono<DatasetVO> refreshSample(@PathVariable String id, Authentication auth) {
         String userId = (String) auth.getPrincipal();
@@ -522,6 +527,22 @@ public class DatasetController {
                                 toVO(
                                         datasetService.updateDescription(
                                                 userId, id, update.description())))
+                .subscribeOn(Schedulers.boundedElastic())
+                .onErrorMap(this::toStatus);
+    }
+
+    @PutMapping("/{id}/report")
+    public Mono<DatasetVO> updateReport(
+            @PathVariable String id, @RequestBody ReportUpdate update, Authentication auth) {
+        String userId = (String) auth.getPrincipal();
+        return Mono.fromCallable(
+                        () ->
+                                toVO(
+                                        datasetService.updateReport(
+                                                userId,
+                                                id,
+                                                update.reportName(),
+                                                update.reportId())))
                 .subscribeOn(Schedulers.boundedElastic())
                 .onErrorMap(this::toStatus);
     }
@@ -571,7 +592,9 @@ public class DatasetController {
                 entity.getOrigin(),
                 entity.getExternalDataSourceId(),
                 io.agentscope.dataagent.dataset.DatasetSampling.decode(
-                        entity.getSampleSummaryJson()));
+                        entity.getSampleSummaryJson()),
+                entity.getReportName(),
+                entity.getReportId());
     }
 
     private static ColumnVO toColumnVO(ColumnSchema c) {

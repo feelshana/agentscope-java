@@ -17,6 +17,8 @@
 
 分析主题访问量排序（ADR0181）在新版启动前，在已有平台库执行一次 [0181 增量迁移](0181-topic-chat-count-mysql.sql)。已有主题从零累计。使用最新完整 DDL 建库时已包含该字段，无需重复执行。
 
+数据集建仪表盘（ARCHITECTURE 14.6a）在部署应用前，在平台库执行 [20261220 迁移](20261220-dataease-conversation-mysql.sql)：只新建对话记录表 `dataagent_dataease_conversation`，不改已有表、不搬数据，可重复执行。核对末行为当前平台库、1、11 后再启动应用；缺这张表时 validate 启动失败。配置与同域要求见[上线指引](../guides/dataease-dashboard-release.md)。
+
 历史会话与个人收藏（spec167/ADR0169）在部署应用前，先在平台库同一连接执行 [0169 增量迁移](0169-session-history-saved-queries-mysql.sql)。为 session_history 补四个可空列和置顶索引，新增 saved_query。首次建库也在基础表创建后执行。核对字段、索引以及末行的 1、4、13 后再启动应用。脚本只补缺失对象，已有同名对象定义不同需单独核实。
 
 分析云群组授权（spec161/ADR0162）先在平台库执行 [0162 增量迁移](0162-iam-group-access-mysql.sql)。整份迁移在同一连接内执行，群组授权表的主题 ID 沿用现有分析主题表的字符集和排序规则。迁移可以重跑以修正已建授权表的排序规则。首批群组和成员 SQL 私下交付，在同一事务中导入。配置 IAM 只读连接后，全局管理员可在「成员与权限」手动同步。
@@ -74,3 +76,7 @@
 已有平台库在升级前检查 `session_message` 的 `message_role`、`user_text` 及 `ix_message_role`、`ix_message_projection` 索引，仅补缺少项，见 [0143](0143-history-message-projection-mysql.sql)。空库执行更新后的完整 DDL，不叠加迁移。该变更不涉及上传数据集物理库。
 
 66 使用 `ddl-auto=validate`，须先完成上述平台库迁移再重启新版本。启动后现有历史索引任务分批整理旧 payload；整理完成前历史页明确提示计数和正文检索尚未完整。旧消息和会话上下文保留，导出最大 5000 条，超限须缩小筛选范围。
+
+## 2026-12-23 数据集关联报表（spec172）
+
+已有平台库在部署前执行一次 [0172](0172-dataset-related-report-mysql.sql)，给 `dataagent_dataset` 增加 `report_name`、`report_id` 两个可空列；空库的完整 DDL 已包含，不再叠加。不涉及上传数据集物理库。

@@ -33,10 +33,15 @@ class ConversationHistoryTitlesTest {
     @TempDir Path home;
     final DatasetGroupRepository groups = mock(DatasetGroupRepository.class);
     final ConversationScopeRegistry scopes = new ConversationScopeRegistry();
+    final io.agentscope.dataagent.web.persistence.jpa.DataEaseConversationRepository dataEase =
+            mock(io.agentscope.dataagent.web.persistence.jpa.DataEaseConversationRepository.class);
 
     ConversationHistoryTitles titles() {
         return new ConversationHistoryTitles(
-                groups, scopes, new WrenProperties("wren", home.toString(), "test", "mysql", 10));
+                groups,
+                scopes,
+                new WrenProperties("wren", home.toString(), "test", "mysql", 10),
+                dataEase);
     }
 
     SessionEntry entry(String route, String conversation) {
@@ -67,6 +72,28 @@ class ConversationHistoryTitlesTest {
         assertThat(HistoryAssistant.resolve(null, "data-agent")).isEqualTo(HistoryAssistant.QUERY);
         assertThat(HistoryAssistant.resolve(null, "opaque-framework-id"))
                 .isEqualTo(HistoryAssistant.OTHER);
+    }
+
+    @Test
+    void dataEaseConversationsAreTheirOwnTypeTitledByDashboardThenDatasets() {
+        assertThat(HistoryAssistant.resolve("chatui|x:agentId=dataease-dashboard-agent", "x"))
+                .isEqualTo(HistoryAssistant.DATAEASE);
+        assertThat(HistoryAssistant.validFilter("dataease")).isTrue();
+        var row =
+                new io.agentscope.dataagent.web.persistence.jpa.DataEaseConversationEntity(
+                        "user:c1", "user", "c1");
+        row.update(
+                "[{\"id\":\"1\",\"name\":\"分析云页面点击实时\"},{\"id\":\"2\",\"name\":\"问答详情\"}]",
+                null,
+                null,
+                null);
+        when(dataEase.findById("user:c1")).thenReturn(Optional.of(row));
+        assertThat(titles().title(entry("dataease-dashboard-agent", "c1")))
+                .isEqualTo("分析云页面点击实时、问答详情 · 数据集仪表盘对话");
+        row.update("[]", "9", "页面使用情况", "u");
+        assertThat(titles().title(entry("dataease-dashboard-agent", "c1")))
+                .isEqualTo("页面使用情况 · 数据集仪表盘对话");
+        assertThat(titles().title(entry("dataease-dashboard-agent", "unknown"))).isNull();
     }
 
     @Test

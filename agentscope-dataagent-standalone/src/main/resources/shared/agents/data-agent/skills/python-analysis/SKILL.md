@@ -238,6 +238,7 @@ ax.plot(x, intercept + slope * x, 'r--', label=f'趋势线 (R²={r_value**2:.3f}
 - ❌ 调用 `plt.show()`——沙箱没有显示设备；用 `plt.savefig()` + `plt.close()`。
 - ❌ 把产物保存到 `outputs/` 之外的目录——工具只收集 `outputs/` 下的文件。
 - ❌ 图表标题/坐标轴/图例/注释使用英文——所有可见文字必须用中文，如 `ax.set_title('活跃用户趋势')` 而非 `ax.set_title('Active User Trend')`。
+- ❌ 极值、数据标签画到绘图区外压住标题或日期——标注用 `textcoords='offset points'` 朝绘图区内偏移（最高点标在点下方或侧边、最低点标在上方），标题第一行写指标，范围与账期写第二行；平台保存前会扩大坐标范围把越界标注收回，但不要依赖它。
 - ❌ 字体设置为 `SimHei` 等本机字体——沙箱镜像内置的是 Noto CJK，中文标注用 `Noto Sans CJK SC`。
 - ❌ 图上不写字——有参考线/标签/达成率诉求还用 `render_chart`，那是本技能的场景。
 - ❌ 只贴图不解读——每张图后必须附结论，考核场景必须给出达成率。

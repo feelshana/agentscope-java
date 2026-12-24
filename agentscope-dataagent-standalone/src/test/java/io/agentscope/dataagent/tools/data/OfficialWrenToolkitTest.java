@@ -390,6 +390,14 @@ class OfficialWrenToolkitTest {
                                 io.agentscope.dataagent.dataset.ModelingTurnPurpose.AUTO));
         assertThat(files.write(alice, "knowledge/rules/general.md", "# 规则\n").error())
                 .contains("本轮不写业务规则与术语");
+        // spec171 P3: no assistant turn of its own writes an analysis playbook.
+        assertThat(
+                        files.write(
+                                        alice,
+                                        "knowledge/rules/playbooks.md",
+                                        "## 分析思路：活跃变化\n步骤：\n1. 按省份拆\n")
+                                .error())
+                .contains("分析思路只按用户");
         assertThat(files.write(alice, "relationships.yml", "relationships: []\n").error())
                 .contains("表间关系");
         // Trial questions stay writable.
@@ -493,6 +501,18 @@ class OfficialWrenToolkitTest {
                                 .isSuccess())
                 .isTrue();
         assertThat(files.write(chat, "knowledge/glossary/terms.md", "- 入端：会员订购\n").isSuccess())
+                .isTrue();
+        // The user's own analysis flow is written in their chat.
+        assertThat(
+                        files.write(
+                                        chat,
+                                        "knowledge/rules/playbooks.md",
+                                        "## 分析思路：会员变化\n"
+                                                + "适用：问会员为什么变化\n"
+                                                + "步骤：\n"
+                                                + "1. 按省份拆\n"
+                                                + "   对到：`members` 的 `province`\n")
+                                .isSuccess())
                 .isTrue();
         // Conditions on the lists' columns are refused, also with backticks or IN.
         for (String rule :

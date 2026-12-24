@@ -50,7 +50,7 @@ public final class CaliberContext {
             2. 选中表后调用 open_table 读这张表的说明（同一会话里已经读过的表不用再读），按说明写 query_cube；对象统计表按说明对它的查询入口写 run_sql。
             3. 说明里没有列出、或你拿不准的名称，可以用 find_names 查这张表里有哪些相近的名称；也可以直接按说明的写法查询，由平台核对。
             4. 平台在执行时检查口径、范围、时间和不可相加，写错时报错会给出正确写法，照着改一次；平台说没有这个组合或要求先问用户时，照实告诉用户，不换条件凑数。
-            5. 答案中的数字只来自本轮查询返回的值；需要再计算的用 run_python 读取查询的数据文件计算。
+            5. 答案中的数字只来自本轮查询和计算的结果：每次查询结果登记为 q1、q2……，差值、环比、同比、占比、排名、跨表对比等用 compute 对这些结果表写 SQL（结果登记为 c1、c2……），不心算、不手算。几步分析时先取数、再计算，每一步都引用对应的结果表。
             """;
 
     // ------------------------------------------------------------------ catalog
@@ -104,6 +104,7 @@ public final class CaliberContext {
         if (assessed) out.append(CaliberCompiler.assessmentRules().replaceFirst("\n## ", "\n# "));
         String human = humanRules(published);
         if (!human.isEmpty()) out.append("\n# 人写的业务规则\n\n").append(human);
+        out.append(Playbooks.catalog(Playbooks.read(published)));
         return out.toString();
     }
 
@@ -115,7 +116,10 @@ public final class CaliberContext {
         try (Stream<Path> files = Files.list(dir)) {
             for (Path f : files.sorted().toList()) {
                 String name = f.getFileName().toString();
-                if (!name.endsWith(".md") || name.equals("calibers.md")) continue;
+                // spec171 P3: playbooks are listed by title and opened on demand.
+                if (!name.endsWith(".md")
+                        || name.equals("calibers.md")
+                        || Playbooks.FILE.endsWith("/" + name)) continue;
                 String text = Files.readString(f).strip();
                 if (meaningful(text)) out.append(text).append("\n\n");
             }
@@ -201,6 +205,11 @@ public final class CaliberContext {
         return out.toString();
     }
 
+    /** spec169: the filter syntax published before scope; read as a pointer to the new one. */
+    private static final java.util.regex.Pattern OLD_WRITING =
+            java.util.regex.Pattern.compile(
+                    "取数写法：用户的每个限定词.*?放进 dimensions。", java.util.regex.Pattern.DOTALL);
+
     /** The Cube's description and members as plain lines, without SQL expressions. */
     @SuppressWarnings("unchecked")
     static String cubeText(Path published, String path) {
@@ -215,7 +224,13 @@ public final class CaliberContext {
         StringBuilder out = new StringBuilder();
         String description = description(cube);
         if (description != null)
-            out.append(description.replace("清单见系统提示“用户的话对应到哪些数据”。", "清单见本说明的“业务叫法”和“名称清单”。"))
+            out.append(
+                            OLD_WRITING
+                                    .matcher(
+                                            description.replace(
+                                                    "清单见系统提示“用户的话对应到哪些数据”。",
+                                                    "清单见本说明的“业务叫法”和“名称清单”。"))
+                                    .replaceAll("取数写法见本说明的“查询写法（scope）”。"))
                     .append('\n');
         members(out, "指标（measures）", (List<Map<String, Object>>) cube.get("measures"));
         members(out, "维度（dimensions）", (List<Map<String, Object>>) cube.get("dimensions"));
@@ -270,24 +285,38 @@ public final class CaliberContext {
                 new StringBuilder(
                         """
 
-                        ## 按用户的原词查（filters 写法）
+                        ## 查询写法（scope）
 
-                        用 query_cube 时只说明用户的词是什么意思，具体取哪一行由平台确定，不写列名：
-                        - 是“业务叫法”里的：%s
-                        - 是“名称清单”里的：value:eq:原词=名称%s；可能是几个之一时写 value:eq:原词=名称1|名称2
-                        - 清单里没有对应的：none:eq:原词
-                        - 只是口语或展示要求、不限定数据的：ignore:in:词；属于同一句话里另一个问题的：rest:in:词
-                        原词照抄用户说的完整的词；业务和统计对象只用来选表，不写进 filters。一次查询对应一个对象，写上限定它的全部词。
-                        用户的词和清单名称字面不同、意思相同（如全称与简称、错字）时，你判断对应哪个名称，写 value:eq:原词=清单名称，回答写明“原词按清单名称统计”；两个名称都可能是同一个意思时写 value:eq:原词=名称A|名称B，平台会请用户选。只是相关、同类或所属大类的名称不算对应，按清单里没有处理。
+                        用 query_cube 时，先理解用户问的是什么，再把限定统计范围的词逐个对应到本表的原值，写进 scope；具体取哪一行由平台确定，不写列条件：
+                        - scope 每项写 {mention: 用户原词, value: 本表原值}。原值来自下面的“业务叫法”或“名称清单”%s；清单没列全时用 find_names 查。
+                        - 用户的词和原值字面不同、意思相同（全称与简称、错字、口语叫法）时，由你判断对应哪个原值，并在 assumptions 里写明（如“话费付费按话费支付统计”）；可能是几个之一时 value 写 名称A|名称B，平台会请用户选。只是相关、同类或所属大类的不算对应，如实告诉用户没有这个取值。
+                        - 同一个名称在几个维度里都有时，加 column 写明维度；只在一个维度里时省略 column。
+                        - 按维度拆开看（如“按渠道”“各省”）写 groupBy；同一维度有多级、没说哪一级时用最上一级。看走势时 groupBy 写 period。
+                        - 趋势、峰值、对比、占比、原因这类分析要求写进 analysis，不写进 scope；语气词和展示要求什么都不用写。
+                        - 业务和统计对象只用来选表，不写进 scope。用户没有限定对象时 scope 留空。一次查询对应一个对象；并列比较几个对象时每个对象各查一次，其他对象的词写进 separate。
+                        - 没说时间时不写 period，平台取最新一期；说了时间写 filters 里的 period 条件。
                         某个组合有没有数据以查询结果为准，不要没查就回答“没有”；平台查到几处含义不同的数时都列给用户，平台要求先问用户时不给数字。
                         """
                                 .formatted(
-                                        term == null
-                                                ? "term:eq:原词"
-                                                : "term:eq:原词（如 term:eq:" + term + "）",
-                                        value == null
+                                        term == null && value == null
                                                 ? ""
-                                                : "（原词就是名称时可省略等号，如 value:eq:" + value + "）"));
+                                                : "（如 "
+                                                        + (term == null
+                                                                ? ""
+                                                                : "{mention: "
+                                                                        + term
+                                                                        + ", value: "
+                                                                        + term
+                                                                        + "}")
+                                                        + (term != null && value != null ? "、" : "")
+                                                        + (value == null
+                                                                ? ""
+                                                                : "{mention: "
+                                                                        + value
+                                                                        + ", value: "
+                                                                        + value
+                                                                        + "}")
+                                                        + "）"));
         if (!terms.isEmpty())
             out.append("\n## 业务叫法（人配置的，优先）\n").append(String.join("｜", terms)).append('\n');
         if (!groups.isEmpty()) out.append("\n## 名称清单\n");
@@ -364,6 +393,11 @@ public final class CaliberContext {
         return name.strip().matches("[0-9]+");
     }
 
+    /** spec169: the plan properties a caliber knowledge base adds to {@code query_cube}. */
+    public static Map<String, Object> planProperties() {
+        return PlanArgs.schema();
+    }
+
     // ------------------------------------------------------------------ find names
 
     /** A name of the table close to a word, where it sits and how close it is. */
@@ -414,6 +448,13 @@ public final class CaliberContext {
             Map<String, String> labels = new LinkedHashMap<>();
             for (CaliberRows.Dimension d : CaliberRows.dimensions(list, dict))
                 labels.put(d.column(), d.label());
+            // spec169: "渠道" names a dimension, not a value: it splits, it does not filter.
+            Map<String, java.util.Set<String>> families = new LinkedHashMap<>();
+            for (CaliberRows.Dimension d : CaliberRows.dimensions(list, dict))
+                families.computeIfAbsent(
+                                d.label().replaceAll("[一二三四五六七八九]级$", ""),
+                                k -> new LinkedHashSet<>())
+                        .add(d.label());
             loaded.catalog()
                     .names()
                     .forEach(
@@ -439,6 +480,13 @@ public final class CaliberContext {
                                                                                 + "」的别名"));
                                 }
                             });
+            families.forEach(
+                    (family, members) -> {
+                        String levels = String.join("、", members);
+                        for (String w : members) out.putIfAbsent(w, "维度名，按它拆开时写进 groupBy，不是取值");
+                        out.putIfAbsent(
+                                family, "维度名（" + levels + "），按它拆开时写进 groupBy，没说哪一级时用最上一级；不是取值");
+                    });
         }
         for (CaliberList.Scope d : list.scenario().scope())
             for (String v : CaliberCompiler.describedValues(d, dict)) {

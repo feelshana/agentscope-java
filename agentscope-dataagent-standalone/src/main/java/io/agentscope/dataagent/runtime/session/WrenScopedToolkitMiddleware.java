@@ -53,6 +53,15 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
         return this;
     }
 
+    private io.agentscope.dataagent.dataset.RelatedReports reports;
+
+    /** spec172: query receipts name the source tables and their related BI reports. */
+    public WrenScopedToolkitMiddleware withReports(
+            io.agentscope.dataagent.dataset.RelatedReports value) {
+        this.reports = value;
+        return this;
+    }
+
     /** spec096: official query results also hand their rows to {@code run_python} as a CSV. */
     public WrenScopedToolkitMiddleware withDataFiles(
             io.agentscope.dataagent.tools.data.QueryDataFiles files) {
@@ -210,6 +219,12 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
                     (searchHint == null ? "" : searchHint + "\n\n")
                             + "# 相似的已确认问答（平台按本轮问题召回，只作选表和写法参考，数字以本轮查询为准）\n"
                             + recalled.text();
+        // spec171 P3: steps of an opened playbook not yet recorded stay in front of the model.
+        String steps =
+                scoped == null || scoped.client() == null
+                        ? null
+                        : scoped.client().playbookReminder();
+        if (steps != null) searchHint = (searchHint == null ? "" : searchHint + "\n\n") + steps;
         if (searchHint != null) {
             messages = new java.util.ArrayList<>(messages);
             messages.add(Msg.builder().role(MsgRole.SYSTEM).textContent(searchHint).build());
@@ -247,6 +262,7 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
                                 mdlCatalog,
                                 windowPolicy)
                         .withDataFiles(dataFiles)
+                        .withReports(reports)
                         .withLayeredContext(layeredContext);
         // Only the official tools: the shared tools stay on the agent's own toolkit.
         Toolkit toolkit = new Toolkit();

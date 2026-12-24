@@ -5,6 +5,7 @@ public enum HistoryAssistant {
     QUERY("query", "问数助手", "data-agent"),
     MODELING("modeling", "建模助手", "modeling-agent"),
     DASHBOARD("dashboard", "仪表盘助手", "dashboard-agent"),
+    DATAEASE("dataease", "数据集仪表盘助手", "dataease-dashboard-agent"),
     OTHER("other", "其他助手", null);
 
     public final String code;
@@ -30,7 +31,8 @@ public enum HistoryAssistant {
         return "all".equals(value)
                 || QUERY.code.equals(value)
                 || MODELING.code.equals(value)
-                || DASHBOARD.code.equals(value);
+                || DASHBOARD.code.equals(value)
+                || DATAEASE.code.equals(value);
     }
 
     public static String label(String code) {

@@ -102,7 +102,7 @@ class RowQueryTest {
         assertThat(c.errors()).isEmpty();
         assertThat(c.view()).doesNotContain("UNION", "WHERE", "黄金").contains("caliber_period");
         assertThat(c.cube())
-                .contains("screen_dim", "channel_dim", "term:eq:", "value:eq:")
+                .contains("screen_dim", "channel_dim", "scope", "groupBy")
                 .doesNotContain("caliber_name");
         // Without lookup the list compiles to its calibers, so the switch can be undone.
         assertThat(CaliberCompiler.compile(published, LIST, YAML).view()).contains("UNION ALL");
@@ -145,33 +145,42 @@ class RowQueryTest {
 
     @Test
     void wordsWithoutABasisGetNoNumber() {
-        assertThat(ask("大屏自费用户有多少", said("大屏")).refusal()).contains("「自费」", "不给数", "端内渠道");
-        assertThat(ask("大屏自费用户有多少", said("大屏,自费")).refusal()).contains("「自费」");
+        // spec171: a word the table has no value for is the model's to judge; the number comes
+        // with the fact that nothing in the query reads it.
+        assertThat(hinted(ask("大屏自费用户有多少", said("大屏")))).doesNotContain("自费");
+        // Writing it as a condition is a fact the table refutes: no number.
+        assertThat(ask("大屏自费用户有多少", said("大屏,自费")).refusal()).contains("「自费」", "没有依据");
         // The model may judge that a word limits nothing; the answer then has to own up to it.
         var ignored = ask("大屏自费用户有多少", args(List.of("said:in:大屏", "ignore:in:自费"), List.of()));
         assertThat(ignored.refusal()).isNull();
-        assertThat(String.join("", ignored.notes())).contains("「自费」没有参与取数", "必须说明");
+        assertThat(String.join("", ignored.notes())).contains("「自费」", "未使用");
         // Nor can it be exchanged for one the table knows.
         assertThat(ask("大屏用户有多少", said("大屏,自主付费")).refusal()).contains("不在用户的原话里");
-        assertThat(ask("个人会员有多少", args(List.of(), List.of())).refusal()).contains("「个人」");
+        assertThat(hinted(ask("个人会员有多少", args(List.of(), List.of())))).doesNotContain("个人");
     }
 
     @Test
     void aWordLeftOutIsAskedFor() {
-        assertThat(ask("大屏自主付费用户有多少", said("大屏")).refusal()).contains("「自主付费」", "没有写进");
-        // A word of the same phrase cannot be put off to another query.
+        // spec170: the stretch is reported as the name it runs into, 自主 of 自主付费.
+        // spec171: a value of this table the query leaves at its summary counts another scope.
+        // spec171 (ADR0176): the platform does not read the question word by word.
+        assertThat(ask("大屏自主付费用户有多少", said("大屏")).refusal()).isNull();
+        // What the model puts off to another query is its own judgement (ADR0173).
         assertThat(
                         ask("大屏自主付费用户有多少", args(List.of("said:in:大屏", "rest:in:自主付费"), List.of()))
                                 .refusal())
-                .contains("「自主付费」");
-        // Two objects of one column are two queries.
+                .isNull();
+        // spec171: 小屏 left out is the model's reading; only its own "ignore" is said as unused.
         var both = ask("大屏和小屏会员一共多少", said("大屏"));
         assertThat(both.refusal()).isNull();
-        assertThat(String.join("", both.notes())).contains("「小屏」是另外的对象", "不相加");
+        assertThat(String.join("", both.notes())).doesNotContain("小屏");
+        var declared = ask("大屏和小屏会员一共多少", args(List.of("said:in:大屏", "ignore:in:小屏"), List.of()));
+        assertThat(String.join("", declared.notes())).contains("「小屏」", "未使用");
+        // Stateless: the same query meets the same answer.
+        assertThat(ask("大屏和小屏会员一共多少", said("大屏")).notes()).isEqualTo(both.notes());
         var other =
                 ask("黄金会员有多少，省侧渠道有多少", args(List.of("said:in:黄金会员", "rest:in:省侧渠道"), List.of()));
         assertThat(other.refusal()).isNull();
-        assertThat(String.join("", other.notes())).contains("「省侧渠道」是另外的对象");
     }
 
     @Test
@@ -203,7 +212,9 @@ class RowQueryTest {
         assertThat(ask("大屏会员按渠道类型看", args(List.of("said:in:大屏"), List.of("channel_dim"))).refusal())
                 .isNull();
         assertThat(ask("黄金会员按渠道看", args(List.of("said:in:黄金会员"), List.of("channel_dim"))).refusal())
-                .contains("没有把「黄金会员」按渠道拆开的数据");
+                .contains("没有把「黄金会员」按渠道拆开的数据", "去掉分组可以查总数")
+                // spec171 P3: the refusal says what the object can be split by instead.
+                .containsAnyOf("它在本表里能按", "不能按任何维度拆开");
         assertThat(
                         ask(
                                         "大屏会员有多少",
@@ -269,18 +280,29 @@ class RowQueryTest {
 
     @Test
     void newDaysAfterAReleaseAreTheLatestPeriod() {
-        var probe = RowQuery.latestQuery(published, said("大屏"), true);
-        assertThat(CaliberList.texts(probe.get("filters")))
+        var probes =
+                RowQuery.latestProbes(
+                        published, said("大屏"), true, java.time.LocalDate.of(2026, 12, 11));
+        assertThat(probes).hasSize(RowQuery.PROBED_DAYS);
+        assertThat(CaliberList.texts(probes.get(0).get("filters")))
+                .startsWith("period:eq:20261209")
                 .contains("screen_dim:eq:全部", "channel_dim:eq:全部");
-        assertThat(probe)
-                .containsEntry("limit", 1)
-                .containsEntry("order_by", List.of("period:desc"));
+        assertThat(CaliberList.texts(probes.get(6).get("filters")))
+                .startsWith("period:eq:20261203");
+        assertThat(probes.get(0)).containsEntry("limit", 1).doesNotContainKey("order_by");
         assertThat(
-                        RowQuery.latestQuery(
-                                published, args(List.of("period:eq:20261204"), List.of()), true))
-                .isNull();
+                        RowQuery.latestProbes(
+                                published,
+                                args(List.of("period:eq:20261204"), List.of()),
+                                true,
+                                java.time.LocalDate.of(2026, 12, 11)))
+                .isEmpty();
         var q = prepare(said("大屏"), new RowQuery.Asked("大屏会员有多少", List.of(), Set.of(), "20261210"));
         assertThat(filters(q)).contains("period:eq:20261210");
+        assertThat(q.defaultPeriod().sampled()).isFalse();
+        var sampled = prepare(said("大屏"), new RowQuery.Asked("大屏会员有多少", List.of(), Set.of()));
+        assertThat(sampled.defaultPeriod().sampled()).isTrue();
+        assertThat(sampled.defaultPeriod().notice()).contains("采样期");
     }
 
     @Test
@@ -308,8 +330,8 @@ class RowQueryTest {
                   - {name: 大屏规模, where: {item: 大屏}}
                 """);
         assertThat(CaliberCompiler.sync(published)).isEmpty();
-        assertThat(kpi("省侧渠道付费用户有多少", "音乐付费规模").refusal()).contains("「省侧渠道」", "vip_metrics");
-        // The choice of table stands when it knows the words or the other cannot explain them all.
+        // spec170 (ADR0173): the model chooses the table; another table is not read for it.
+        assertThat(kpi("省侧渠道付费用户有多少", "音乐付费规模").refusal()).isNull();
         assertThat(kpi("大屏用户有多少", "大屏规模").refusal()).isNull();
         assertThat(kpi("音乐付费规模是多少", "音乐付费规模").refusal()).isNull();
         assertThat(kpi("省侧渠道会员数和音乐付费规模", "音乐付费规模").refusal()).isNull();
@@ -332,21 +354,92 @@ class RowQueryTest {
                 .isEqualTo(filters(ask("省侧会员有多少", said("省侧"))));
         assertThat(filters(choose("大屏自主付费用户有多少", "value:eq:大屏", "term:eq:自主付费")))
                 .contains("screen_dim:eq:大屏", "channel_dim:eq:端内渠道");
-        assertThat(choose("大屏自主付费用户有多少", "value:eq:大屏").refusal()).contains("「自主付费」", "term:eq:原词");
+        assertThat(choose("大屏自主付费用户有多少", "value:eq:大屏").refusal()).isNull();
     }
 
+    /** spec170: the model's choice is used as written and said; only facts are checked. */
     @Test
-    void whatTheTextSettlesIsNotTheModelsChoice() {
-        // A configured wording and a written-out name stand, however the model wrote them.
-        for (String f :
-                List.of("value:eq:自主付费=省侧渠道", "term:eq:自主付费=黄金会员", "none:eq:自主付费", "term:eq:自主付费"))
+    void theModelsChoiceIsUsedAndSaid() {
+        for (String f : List.of("none:eq:自主付费", "term:eq:自主付费"))
             assertThat(filters(choose("自主付费用户有多少", f))).contains("channel_dim:eq:端内渠道");
-        assertThat(filters(choose("大屏用户有多少", "value:eq:大屏=小屏"))).contains("screen_dim:eq:大屏");
-        for (String f : List.of("value:eq:省侧", "value:eq:省侧渠道", "none:eq:省侧"))
-            assertThat(filters(choose("省侧会员有多少", f))).contains("channel_dim:eq:省侧渠道");
+        var mapped = choose("大屏用户有多少", "value:eq:大屏=小屏");
+        assertThat(filters(mapped)).contains("screen_dim:eq:小屏");
+        assertThat(String.join("", mapped.notes())).contains("「大屏」按清单名称「小屏」取数");
+        assertThat(filters(choose("省侧会员有多少", "value:eq:省侧=省侧渠道"))).contains("channel_dim:eq:省侧渠道");
+        // A value that is no name of the table is refused with the names near it.
+        assertThat(choose("省侧会员有多少", "value:eq:省侧").refusal()).contains("「省侧」", "省侧渠道");
         // Part of a configured wording means the whole wording.
         assertThat(filters(choose("黄金会员有多少", "value:eq:黄金")))
                 .contains("c2_dim:eq:黄金", "c1_dim:eq:标准");
+    }
+
+    /** spec171: the five defects of the 17-question run of 2026-12-16, one assertion each. */
+    @Test
+    void theFiveDefectsOfTheStepsRunStayFixed() {
+        // 1. Values the query groups by are what it lists: neither gaps nor unused.
+        var grouped = ask("大屏会员端内渠道和省侧渠道各多少", args(List.of("said:in:大屏"), List.of("channel_dim")));
+        assertThat(grouped.refusal()).isNull();
+        assertThat(String.join("", grouped.notes())).doesNotContain("未使用", "没有对应到", "不在本表");
+        assertThat(grouped.grounding().conditions())
+                .extracting(Grounding.Condition::source)
+                .contains(Grounding.Source.GROUPED.label());
+        // 2. A value a wording brings with it is not the user's word; untouched dimensions are
+        // the summary.
+        var gold = ask("黄金会员有多少", said("黄金会员"));
+        assertThat(gold.grounding().conditions())
+                .extracting(Grounding.Condition::value, Grounding.Condition::source)
+                .contains(
+                        org.assertj.core.groups.Tuple.tuple("标准", Grounding.Source.WORDING.label()))
+                .doesNotContain(
+                        org.assertj.core.groups.Tuple.tuple("标准", Grounding.Source.USER.label()));
+        assertThat(gold.grounding().conditions())
+                .extracting(Grounding.Condition::source)
+                .contains(Grounding.Source.SUMMARY.label());
+        // 3. The period reads as a date, never as a filter operator.
+        var dated =
+                ask("12月5日黄金会员有多少", args(List.of("value:eq:黄金", "period:eq:20261205"), List.of()));
+        assertThat(dated.grounding().period()).isEqualTo("20261205");
+        assertThat(Grounding.periodText(List.of("period:in:20261204,20261205")))
+                .isEqualTo("20261204、20261205");
+        assertThat(Grounding.periodText(List.of("period:gte:20261201", "period:lte:20261205")))
+                .isEqualTo("20261201至20261205");
+        // 4. Words of speech around the subject never stop the query.
+        assertThat(ask("大屏会员数比较高吗", said("大屏")).refusal()).isNull();
+        // 5. Stateless: the same refused query gets the same answer, without escalation.
+        var absent = plan(List.of(item("超屏", "超屏", null)), List.of());
+        var once = ask("超屏会员有多少", absent).refusal();
+        assertThat(once).isNotNull();
+        assertThat(ask("超屏会员有多少", absent).refusal()).isEqualTo(once).doesNotContain("同样的问题已经出现");
+    }
+
+    /** spec170: each condition says where it came from, for the answer's sources. */
+    @Test
+    void everyConditionRecordsItsSource() {
+        var gold = choose("黄金会员有多少", "value:eq:黄金");
+        assertThat(gold.grounding().conditions())
+                .extracting(Grounding.Condition::value, Grounding.Condition::source)
+                .contains(
+                        org.assertj.core.groups.Tuple.tuple("黄金", "用户原词"),
+                        org.assertj.core.groups.Tuple.tuple("标准", "平台补全的上级"));
+        assertThat(gold.grounding().periodBasis()).isEqualTo(Grounding.PERIOD_SAMPLED);
+        assertThat(gold.grounding().table()).isEqualTo("vip_metrics");
+        var read = choose("省侧会员有多少", "value:eq:省侧=省侧渠道");
+        assertThat(read.grounding().conditions())
+                .extracting(Grounding.Condition::word, Grounding.Condition::source)
+                .contains(org.assertj.core.groups.Tuple.tuple("省侧", "模型理解"));
+        var dated =
+                ask("12月5日黄金会员有多少", args(List.of("value:eq:黄金", "period:eq:20261205"), List.of()));
+        assertThat(dated.grounding().period()).isEqualTo("20261205");
+        assertThat(dated.grounding().periodBasis()).isEqualTo(Grounding.PERIOD_ASKED);
+        var latest =
+                prepare(
+                        args(List.of("value:eq:黄金"), List.of()),
+                        new RowQuery.Asked("黄金会员有多少", List.of(), Set.of(), "20261210"));
+        assertThat(latest.grounding().period()).isEqualTo("20261210");
+        assertThat(latest.grounding().periodBasis()).isEqualTo(Grounding.PERIOD_DEFAULT);
+        // Only what the model itself declares unused is recorded as unused.
+        var unused = ask("台球会员有多少", args(List.of("ignore:in:台球"), List.of()));
+        assertThat(unused.grounding().unused()).containsExactly("台球");
     }
 
     @Test
@@ -354,7 +447,8 @@ class RowQueryTest {
         for (String f : List.of("none:eq:付费用户", "term:eq:付费用户"))
             assertThat(filters(choose("大屏付费用户有多少", "value:eq:大屏", f)))
                     .isEqualTo(filters(choose("大屏付费用户有多少", "value:eq:大屏")));
-        assertThat(filters(choose("大屏付费用户有多少", "value:eq:大屏付费"))).contains("screen_dim:eq:大屏");
+        // A value the table does not have is refused, with the names near it.
+        assertThat(choose("大屏付费用户有多少", "value:eq:大屏付费").refusal()).contains("「大屏付费」", "不给数");
     }
 
     @Test
@@ -381,9 +475,17 @@ class RowQueryTest {
                   - {name: 电视端, where: {item: 电视}}
                 """);
         assertThat(CaliberCompiler.sync(published)).isEmpty();
-        for (String f : List.of("term:eq:电视端会员", "value:eq:电视端=大屏", "none:eq:电视端"))
+        for (String f : List.of("term:eq:电视端会员", "none:eq:电视端"))
             assertThat(choose("电视端会员有多少", f).refusal()).as(f).isNotNull();
-        assertThat(ask("电视端会员有多少", args(List.of(), List.of())).refusal()).contains("「电视端」");
+        assertThat(choose("电视端会员有多少", "none:eq:电视端").refusal()).contains("kpi_metrics 的口径");
+        // spec170: the model's reading of another table's word as a value here is its own; it is
+        // used and has to be said.
+        var read = choose("电视端会员有多少", "value:eq:电视端=大屏");
+        assertThat(read.refusal()).isNull();
+        assertThat(String.join("", read.notes())).contains("「电视端」按清单名称「大屏」取数");
+        // spec171: words the model does not use are its own reading; the query stands.
+        assertThat(hinted(ask("电视端会员有多少", args(List.of(), List.of())))).doesNotContain("电视端");
+        assertThat(ask("电视端会员有多少", plan(List.of(), List.of())).refusal()).isNull();
     }
 
     @Test
@@ -399,14 +501,17 @@ class RowQueryTest {
     @Test
     void objectsListedSideBySideAreAskedOneByOne() {
         String q = "大屏会员和省侧会员各有多少";
-        assertThat(filters(choose(q, "value:eq:大屏"))).contains("screen_dim:eq:大屏");
-        assertThat(filters(choose(q, "value:eq:省侧"))).contains("channel_dim:eq:省侧渠道");
-        // Both in one query would read what they share.
-        assertThat(choose(q, "value:eq:大屏", "value:eq:省侧").refusal()).contains("单独查一次");
-        assertThat(choose("大屏省侧会员有多少", "value:eq:大屏", "value:eq:省侧").refusal()).isNull();
-        // 大屏 may limit both, so leaving it out still has to be said.
-        assertThat(choose("大屏自主付费会员和黄金会员各有多少", "term:eq:黄金会员").refusal()).contains("rest:in:");
-        assertThat(choose("大屏和省侧会员有多少", "value:eq:大屏").refusal()).contains("「省侧」");
+        // Each object is its own query; the other one is reported as not used.
+        assertThat(choose(q, "value:eq:大屏").refusal()).isNull();
+        assertThat(filters(ask(q, args(List.of("value:eq:大屏"), List.of()))))
+                .contains("screen_dim:eq:大屏");
+        assertThat(filters(choose(q, "value:eq:省侧=省侧渠道", "rest:in:大屏")))
+                .contains("channel_dim:eq:省侧渠道");
+        // spec170: writing both in one query is the model's reading; it is not judged again.
+        assertThat(choose("大屏省侧会员有多少", "value:eq:大屏", "value:eq:省侧=省侧渠道").refusal()).isNull();
+        // spec171: what the model leaves out is its reading, not checked against the question.
+        assertThat(choose("大屏自主付费会员和黄金会员各有多少", "term:eq:黄金会员").refusal()).isNull();
+        assertThat(choose("大屏和省侧会员有多少", "value:eq:大屏").refusal()).isNull();
     }
 
     @Test
@@ -455,14 +560,14 @@ class RowQueryTest {
                 .doesNotContain("省侧渠道");
         assertThat(CaliberContext.table(published, "vip_metrics"))
                 .contains("## 业务叫法（人配置的，优先）\n黄金会员｜自主付费（也叫端内）")
-                .contains("省侧渠道｜公域渠道", "足球", "value:eq:原词=名称")
+                .contains("省侧渠道｜公域渠道", "足球", "{mention: 用户原词, value: 本表原值}")
                 .doesNotContain("全部｜", "全部会员", " > ");
     }
 
     @Test
     void columnConditionsAreNotAccepted() {
         assertThat(ask("大屏会员", args(List.of("screen_dim:eq:大屏"), List.of())).refusal())
-                .contains("不接受列条件", "value:eq:");
+                .contains("不接受列条件", "scope");
         assertThat(
                         ask("大屏会员", args(List.of("said:in:大屏", "period:eq:2026-12-05"), List.of()))
                                 .refusal())
@@ -537,6 +642,104 @@ class RowQueryTest {
                 .isNotEqualTo(CaliberReviews.scenarioHash(list));
     }
 
+    // ------------------------------------------------------------------ spec169 plan
+
+    @Test
+    void aPlanReadsLikeTheWordsItNames() {
+        var q =
+                ask(
+                        "大屏自主付费用户有多少",
+                        plan(
+                                List.of(item("大屏", "大屏", null), item("自主付费", "自主付费", null)),
+                                List.of()));
+        assertThat(q.refusal()).isNull();
+        assertThat(filters(q)).isEqualTo(filters(ask("大屏自主付费用户有多少", said("大屏,自主付费"))));
+        assertThat(q.args()).doesNotContainKeys("scope", "groupBy", "analysis", "assumptions");
+    }
+
+    /** The screenshot case: analysis words limit nothing and need no basis in the table. */
+    @Test
+    void analysisWordsOfAPlanAreNotReadAsConditions() {
+        Map<String, Object> args = plan(List.of(item("大屏", "大屏", null)), List.of("period"));
+        args.put("analysis", "峰值后下降的原因");
+        var q = ask("大屏会员达到峰值又下降的原因分析", args);
+        assertThat(q.refusal()).isNull();
+        assertThat(filters(q)).contains("screen_dim:eq:大屏");
+        assertThat(CaliberList.texts(q.args().get("dimensions"))).contains("period");
+        assertThat(String.join("", q.notes())).contains("峰值", "只说明要做什么分析");
+    }
+
+    @Test
+    void theModelsReadingOfAWordIsUsedAndShown() {
+        Map<String, Object> args = plan(List.of(item("小屏幕", "小屏", null)), List.of());
+        args.put("assumptions", "小屏幕按小屏统计");
+        var q = ask("小屏幕会员有多少", args);
+        assertThat(q.refusal()).isNull();
+        assertThat(filters(q)).contains("screen_dim:eq:小屏", "channel_dim:eq:全部");
+        assertThat(String.join("", q.notes())).contains("小屏幕按小屏统计", "回答开头");
+    }
+
+    @Test
+    void aPlanIsCheckedAgainstTheTable() {
+        // A value the table does not have.
+        assertThat(ask("超屏会员有多少", plan(List.of(item("超屏", "超屏", null)), List.of())).refusal())
+                .contains(RowChoices.ABSENT);
+        // A mention the user did not say.
+        assertThat(ask("会员有多少", plan(List.of(item("大屏", "大屏", null)), List.of())).refusal())
+                .contains("不在用户的原话里");
+        // A value placed in a dimension that does not hold it.
+        assertThat(ask("大屏会员有多少", plan(List.of(item("大屏", "大屏", "channel")), List.of())).refusal())
+                .contains("不在维度");
+        assertThat(ask("大屏会员有多少", plan(List.of(item("大屏", "大屏", "screen")), List.of())).refusal())
+                .isNull();
+        assertThat(ask("会员有多少", plan(List.of(), List.of("颜色"))).refusal()).contains("不是本表的维度");
+        // A known name of the question left out of the plan is still caught.
+        assertThat(ask("大屏黄金会员有多少", plan(List.of(item("大屏", "大屏", null)), List.of())).refusal())
+                .isNull();
+        // A value that is not exact is refused with the table's exact values.
+        assertThat(ask("超屏会员有多少", plan(List.of(item("超屏", "超屏", null)), List.of())).refusal())
+                .contains("本表可选的值有", "大屏、小屏");
+    }
+
+    /** 台球会员: a word in front of the subject is put to the model once, never silently dropped. */
+    @Test
+    void aWordLimitingTheSubjectMustBeAccountedFor() {
+        assertThat(hinted(ask("台球会员有多少", plan(List.of(), List.of())))).doesNotContain("台球");
+        Map<String, Object> said = plan(List.of(), List.of());
+        said.put("analysis", "台球只是语气");
+        assertThat(ask("台球会员有多少", said).refusal()).isNull();
+        // Analysis words elsewhere in the question are not asked about.
+        assertThat(ask("会员最近达到峰值了吗", plan(List.of(), List.of())).refusal()).isNull();
+    }
+
+    @Test
+    void aPlanGroupsByTheDimensionsChineseName() {
+        var q = ask("会员按渠道看", plan(List.of(), List.of("渠道")));
+        assertThat(q.refusal()).isNull();
+        assertThat(CaliberList.texts(q.args().get("dimensions"))).contains("channel_dim");
+    }
+
+    @Test
+    void namesAndDimensionsAreFoundTogether() {
+        assertThat(CaliberContext.find(published, "vip_metrics", List.of("渠道", "端内渠道")))
+                .contains("「渠道」：", "维度名", "groupBy", "端内渠道（");
+    }
+
+    private static Map<String, Object> plan(List<Map<String, Object>> scope, List<String> groupBy) {
+        Map<String, Object> out = args(List.of(), List.of());
+        out.put("scope", scope);
+        if (!groupBy.isEmpty()) out.put("groupBy", groupBy);
+        return out;
+    }
+
+    private static Map<String, Object> item(String mention, String value, String column) {
+        Map<String, Object> out = new HashMap<>();
+        out.put("mention", mention);
+        out.put("value", value);
+        if (column != null) out.put("column", column);
+        return out;
+    }
+
     private CaliberQueryGate.PreparedQuery ask(String question, Map<String, Object> args) {
         return prepare(args, new RowQuery.Asked(question, List.of(), Set.of()));
     }
@@ -567,5 +770,11 @@ class RowQueryTest {
         Path file = published.resolve(path);
         Files.createDirectories(file.getParent());
         Files.writeString(file, text, StandardCharsets.UTF_8);
+    }
+
+    /** spec171: a query that stands, with the platform's hint about the user's words. */
+    private static String hinted(CaliberQueryGate.PreparedQuery q) {
+        assertThat(q.refusal()).isNull();
+        return String.join("", q.notes());
     }
 }

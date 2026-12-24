@@ -59,6 +59,8 @@ public final class RunPythonTool {
      * then monkey-patches plt.savefig to force CJK fonts before every render.
      * This intercepts savefig calls regardless of when the agent's code invokes them,
      * guaranteeing Chinese labels render correctly even if the agent sets non-CJK fonts.
+     * Before saving it also widens the data range of axes whose point labels stick out of the
+     * plot area, so labels of extremes do not run into the title or the tick labels.
      */
     private static final String MATPLOTLIB_PREAMBLE =
             """
@@ -95,6 +97,55 @@ public final class RunPythonTool {
                 _ensure_cjk_fonts()
                 return _orig_savefig(*args, **kwargs)
             _plt.savefig = _patched_savefig
+
+            def _fit_annotations(fig, _pad=6):
+                # Labels of points (annotate, or text in data coordinates) that stick out of the plot area run
+                # into the title or the tick labels; widen the data range so they sit inside, at most doubling it.
+                try:
+                    from matplotlib.text import Annotation as _Ann
+                    start = {ax: (ax.get_xlim(), ax.get_ylim()) for ax in fig.axes}
+                    def _follows_data(ax, t):
+                        if isinstance(t, _Ann):
+                            return t.xycoords == 'data'
+                        return t.get_transform() == ax.transData
+                    for _ in range(4):
+                        fig.canvas.draw()
+                        r = fig.canvas.get_renderer()
+                        moved = False
+                        for ax in fig.axes:
+                            texts = [t for t in ax.texts if t.get_visible() and t.get_text().strip() and _follows_data(ax, t)]
+                            box = ax.get_window_extent(r)
+                            if not texts or box.height <= 0 or box.width <= 0:
+                                continue
+                            boxes = [t.get_window_extent(r) for t in texts]
+                            (x0, x1), (y0, y1) = start[ax]
+                            for axis, lo_px, hi_px, scale, get, put, span in (
+                                    ('y', box.y0, box.y1, ax.get_yscale(), ax.get_ylim, ax.set_ylim, abs(y1 - y0)),
+                                    ('x', box.x0, box.x1, ax.get_xscale(), ax.get_xlim, ax.set_xlim, abs(x1 - x0))):
+                                if scale != 'linear':
+                                    continue
+                                over_hi = max((b.y1 if axis == 'y' else b.x1) for b in boxes) - (hi_px - _pad)
+                                over_lo = (lo_px + _pad) - min((b.y0 if axis == 'y' else b.x0) for b in boxes)
+                                if over_hi <= 0 and over_lo <= 0:
+                                    continue
+                                lo, hi = get()
+                                if abs(hi - lo) >= 2 * span:
+                                    continue
+                                per = (hi - lo) / (hi_px - lo_px)
+                                put(lo - max(over_lo, 0) * per * 1.3, hi + max(over_hi, 0) * per * 1.3)
+                                moved = True
+                        if not moved:
+                            return
+                except Exception:
+                    pass
+
+            # plt.savefig ends in Figure.savefig, so patching it covers both ways of saving.
+            import matplotlib.figure as _mfig
+            _orig_fig_savefig = _mfig.Figure.savefig
+            def _fitted_savefig(self, *args, **kwargs):
+                _fit_annotations(self)
+                return _orig_fig_savefig(self, *args, **kwargs)
+            _mfig.Figure.savefig = _fitted_savefig
             """;
 
     /** File extensions recognized as displayable artifacts. */

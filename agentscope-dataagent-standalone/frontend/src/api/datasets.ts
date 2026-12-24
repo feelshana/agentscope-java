@@ -18,6 +18,8 @@ export interface Dataset {
   rowCount: number | null;
   sampling?: { status: string; sampledAt: string; sampledRows: number; rowLimit: number } | null;
   description: string | null;
+  reportName?: string | null;
+  reportId?: string | null;
   sourceFileName: string | null;
   fileArtifactId: string | null;
   columns: DatasetColumn[];
@@ -375,6 +377,17 @@ export async function updateColumns(
     body: JSON.stringify(updates),
   });
   if (!res.ok) throw new Error(await errorMessage(res, `Failed to update columns: ${res.status}`));
+  return res.json();
+}
+
+/** spec172: the BI report shown with answers read from this table; both blank clears it. */
+export async function updateDatasetReport(id: string, reportName: string, reportId: string): Promise<Dataset> {
+  const res = await apiFetch(`/api/datasets/${encodeURIComponent(id)}/report`, {
+    method: 'PUT',
+    headers: jsonHeaders(),
+    body: JSON.stringify({ reportName, reportId }),
+  });
+  if (!res.ok) throw new Error(await errorMessage(res, `保存关联报表失败：${res.status}`));
   return res.json();
 }
 

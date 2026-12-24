@@ -20,6 +20,15 @@
 - 平台与数据集 MySQL 在本机；MySQL 连接池空闲连接为正常现象。
 - Docker Desktop 曾因 Mihomo TUN 模式出现后台到 VM `192.168.65.7:2375` 的 `no route to host`，导致 `run_python` 沙箱不可用；需在 Mihomo 排除 `192.168.65.0/24` 或关闭 TUN 后重启 Docker Desktop。
 
+## 当前开发机环境（2026-12-21，分支 `feature/metric-ontology` 所在 Windows 机器）
+
+- MySQL 8.4：`E:\mysql\server`，配置 `E:\mysql\my.ini`，端口 3306；服务未自启，需先 `E:\mysql\server\bin\mysqld.exe --defaults-file=E:\mysql\my.ini`。
+- Wren：wrenai 0.18，虚拟环境 `E:\wren-venv`。
+- 模型网关密钥只在被 git 忽略的 `src/main/resources/application-dev.yml`，换机器需自行配置，不要写进文档。
+- 启动：`java -Djdk.net.unixdomain.tmpdir=E:/tmp/uds -Dfile.encoding=UTF-8 -jar target/agentscope-dataagent-2.0.3-SNAPSHOT-exec.jar --spring.profiles.active=dev --spring.config.additional-location=optional:file:src/main/resources/`（`.claude/launch.json` 同内容，但被 git 忽略）。
+- 本机 Doris：`E:\doris`（WSL `Ubuntu-22.04`）。口径测试业务文档在 `E:\总部经营分析新`，测试知识库「总部经营分析_zbjy」。
+- 单元通道约 32 个错误是本机 JDK HttpClient 回环连接不可用，与代码无关。
+
 ## 日志与排查入口
 
 | 文件 | 用途 |

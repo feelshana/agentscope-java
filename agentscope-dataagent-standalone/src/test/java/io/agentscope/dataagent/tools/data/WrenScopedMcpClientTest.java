@@ -196,6 +196,19 @@ class WrenScopedMcpClientTest {
                 .call(eq("a"), eq("query_cube"), anyMap());
         String text = text(client.callTool("query_cube", footballQuery()).block());
         assertThat(text).contains("[[6]]", "[[2]]", "第 2 处", "不相加", "20261209");
+        // spec170: the receipt says where the conditions came from, and the other place has its
+        // own rows a number can point at.
+        var receipt =
+                new com.fasterxml.jackson.databind.ObjectMapper()
+                        .readTree(
+                                text.lines()
+                                        .findFirst()
+                                        .orElseThrow()
+                                        .substring("[WREN_QUERY_RECEIPT]".length()));
+        assertThat(receipt.path("grounding").path("table").asText()).isEqualTo("vip_metrics");
+        assertThat(receipt.path("grounding").path("conditions").toString()).contains("足球", "用户原词");
+        assertThat(receipt.path("companions").get(0).path("label").asText()).contains("第 2 处");
+        assertThat(receipt.path("companions").get(0).path("rows").toString()).isEqualTo("[[2]]");
         verify(gateway, org.mockito.Mockito.times(3))
                 .callAuthorized(eq("a"), eq("query_cube"), anyMap(), any());
     }
@@ -226,6 +239,13 @@ class WrenScopedMcpClientTest {
                 "filters", List.of("said:in:足球"));
     }
 
+    private static Map<String, Object> screenQuery() {
+        return Map.of(
+                "cube", "vip_metrics",
+                "measures", List.of("members"),
+                "filters", List.of());
+    }
+
     private WrenScopedMcpClient lookupClient(Path published, String question) throws Exception {
         grant("alice", "a");
         io.agentscope.dataagent.dataset.LookupFixture.publish(published);
@@ -254,7 +274,39 @@ class WrenScopedMcpClientTest {
                 "a",
                 access,
                 gateway,
-                projects);
+                projects,
+                null,
+                Clock.fixed(Instant.parse("2026-12-11T04:00:00Z"), ZoneId.of("Asia/Shanghai")));
+    }
+
+    /** spec170: the newest day is probed from the day before yesterday back, never sorted. */
+    @Test
+    void theLatestDayIsProbedBackwardsAndStopsAtTheFirstWithData(@TempDir Path published)
+            throws Exception {
+        var client = lookupClient(published, "会员有多少");
+        java.util.List<Map<String, Object>> probes = new java.util.ArrayList<>();
+        doAnswer(
+                        invocation -> {
+                            Map<String, Object> args = invocation.getArgument(2);
+                            boolean probe = args.get("limit") != null;
+                            if (probe) probes.add(args);
+                            boolean hit = !probe || args.toString().contains("period:eq:20261207");
+                            return new WrenQueryGateway.WrenCallResult(
+                                    true,
+                                    hit
+                                            ? "{\"columns\":[\"period\",\"members\"],\"rows\":[[\"20261207\",3]]}"
+                                            : "{\"columns\":[\"period\",\"members\"],\"rows\":[]}");
+                        })
+                .when(gateway)
+                .call(eq("a"), eq("query_cube"), anyMap());
+        String text = text(client.callTool("query_cube", screenQuery()).block());
+        assertThat(probes)
+                .extracting(io.agentscope.dataagent.dataset.RowQuery::probedPeriod)
+                .containsExactly("20261209", "20261208", "20261207");
+        assertThat(probes).allSatisfy(p -> assertThat(p).doesNotContainKey("order_by"));
+        assertThat(text).contains("20261207");
+        client.callTool("query_cube", screenQuery()).block();
+        assertThat(probes).hasSize(3);
     }
 
     @Test
@@ -457,7 +509,8 @@ class WrenScopedMcpClientTest {
         var client = client("alice", "a").withLayeredContext(true);
 
         assertThat(client.listTools().block().stream().map(McpSchema.Tool::name))
-                .containsExactlyInAnyOrder("run_sql", "query_cube", "open_table", "find_names");
+                .containsExactlyInAnyOrder(
+                        "run_sql", "query_cube", "open_table", "find_names", "compute");
         String card =
                 text(client.callTool("open_table", Map.of("table", "active_metrics")).block());
         assertThat(card).contains("# active_metrics", "咪咕视频APP");
@@ -569,6 +622,32 @@ class WrenScopedMcpClientTest {
         entity.setMdlVersion(1);
         when(groups.queryGroups(user, List.of(group))).thenReturn(List.of(entity));
         doReturn(List.of(sqlTool)).when(gateway).listTools(group);
+    }
+
+    /** spec169: query_cube takes the structured plan; the official properties stay as they are. */
+    @Test
+    void theCaliberQueryTakesTheStructuredPlan() {
+        var cube =
+                new McpSchema.Tool(
+                        "query_cube",
+                        null,
+                        "官方 Cube 查询",
+                        new McpSchema.JsonSchema(
+                                "object",
+                                Map.of("cube", Map.of("type", "string")),
+                                List.of("cube"),
+                                false,
+                                null,
+                                null),
+                        null,
+                        null,
+                        null);
+        var planned = WrenScopedMcpClient.withPlan(cube);
+        assertThat(planned.inputSchema().properties())
+                .containsKeys("cube", "scope", "groupBy", "analysis", "assumptions", "separate");
+        assertThat(planned.inputSchema().required()).containsExactly("cube", "measures");
+        assertThat(planned.inputSchema().properties().get("cube").toString()).contains("必填");
+        assertThat(WrenScopedMcpClient.withPlan(sqlTool)).isSameAs(sqlTool);
     }
 
     @Test
@@ -1163,6 +1242,36 @@ class WrenScopedMcpClientTest {
                                         client.callTool("run_sql", failed).block().content().get(0))
                                 .text())
                 .doesNotContain("数据文件");
+    }
+
+    /** spec172: the reports are read once per query; a repeated query keeps the same receipt. */
+    @Test
+    void receiptsNameTheReportsOfTheTablesRead() {
+        grant("alice", "a");
+        var args = Map.<String, Object>of("sql", "SELECT 7");
+        when(gateway.call("a", "run_sql", args))
+                .thenReturn(new WrenQueryGateway.WrenCallResult(true, "{\"rows\":[[7]]}"));
+        var reports = mock(io.agentscope.dataagent.dataset.RelatedReports.class);
+        org.mockito.Mockito.doAnswer(
+                        call -> {
+                            Map<String, Object> receipt = call.getArgument(0);
+                            receipt.put("sources", List.of(Map.of("table", "t", "reportId", "r1")));
+                            return null;
+                        })
+                .when(reports)
+                .describe(any(), any(), any(), any(), any(), any());
+        var client = client("alice", "a").withReports(reports);
+        for (int i = 0; i < 2; i++)
+            assertThat(
+                            ((McpSchema.TextContent)
+                                            client.callTool("run_sql", args)
+                                                    .block()
+                                                    .content()
+                                                    .get(0))
+                                    .text())
+                    .contains("\"reportId\":\"r1\"");
+        verify(reports, org.mockito.Mockito.times(1))
+                .describe(any(), any(), any(), any(), any(), any());
     }
 
     @Test

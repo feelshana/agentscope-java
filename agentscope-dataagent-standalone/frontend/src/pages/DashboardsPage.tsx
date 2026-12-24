@@ -352,7 +352,7 @@ function DashboardWorkbench({ id }: { id: string }) {
   return <div style={{ '--dashboard-chat-width': `${chatWidth}px` } as React.CSSProperties} className={`dashboard-workbench${published ? ' viewing' : ''}${collapsed ? ' conversation-collapsed' : ''}${expanded ? ' preview-expanded' : ''} mobile-${mobilePanel}`}>
     <header className="dashboard-workbench-header dashboard-compact-header"><div className="dashboard-header-frame">
       <div className="dashboard-header-main"><ShellNavigationToggle />
-        <nav className="dashboard-breadcrumb" aria-label="看板导航"><Link to="/dashboards" aria-label="返回仪表盘列表">仪表盘</Link><Icon name="chevron" size="sm" /><div className="dashboard-header-title"><div className="dashboard-title-line"><h1 title={dashboard.title} aria-current="page">{dashboard.title}</h1><span className={`dashboard-badge ${status.kind}`}>{status.label}</span></div></div></nav>
+        <nav className="dashboard-breadcrumb" aria-label="看板导航"><Link to="/dashboards" aria-label="返回仪表盘列表">分析主题建仪表盘</Link><Icon name="chevron" size="sm" /><div className="dashboard-header-title"><div className="dashboard-title-line"><h1 title={dashboard.title} aria-current="page">{dashboard.title}</h1><span className={`dashboard-badge ${status.kind}`}>{status.label}</span></div></div></nav>
         <span className="dashboard-sr-only" role="status">{saving}</span>
       </div>
       <div className="dashboard-header-actions">

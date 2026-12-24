@@ -18,6 +18,8 @@ ADR 记录"为什么这样做"。规则：
 
 [ADR0177 正式环境版本发布](0177-version-release.md) · 网页发布与 SSH 互斥，自动回收受管产物。
 
+[ADR0173](0173-fact-only-checks-and-platform-citations.md) 口径问数的平台核对只核事实（表名、原词出自原话、原值存在、能定位现有一行、口径账期门禁），原话未交代的片段只拦一次，不再用名称词典理解原话；答案数字由平台对到来源并加角标，只读溯源；名称目录交叉列单独存储；不说日期时日表前天、月表上月起逐期点查。
+
 [ADR0171](0171-layered-query-context-for-caliber-kb.md) 口径问数知识库的问数上下文：系统提示只放规则与表目录（同一发布版本逐字节不变），表说明用 open_table、名称用 find_names 按需读取，日期等易变内容放在每次调用末尾，召回由平台做；不再注入 wren://mdl 与 get_instructions。
 
 [ADR0170](0170-trust-model-choice-of-listed-name.md) 用户的词与清单名称字面不同时，按模型选的名称取数，回答写明对应关系；模型给多个候选、词属于另一张表时仍先问用户。
@@ -256,7 +258,12 @@ ADR 记录"为什么这样做"。规则：
 | [0165](0165-caliber-and-dimensions-configured-on-page.md) | 口径与维度只在口径页由人配置，取值只来自采样 | 已接受，2026-12-12，实施 spec163 A4；部分被 ADR0167 取代 | 部分取代 ADR0164、ADR0158、ADR0156 |
 | [0166](0166-caliber-assessment-cause-inference.md) | 考核指标原因与建议允许推断并注明 | 已接受，2026-12-13 | 部分取代 ADR0159 |
 | [0167](0167-dimension-sampling-by-column-and-hierarchy-combinations.md) | 维度逐列单日采样，上下级取值来自层级组合表 | 已接受，2026-12-13，实施 spec164；部分被 ADR0168 取代 | 部分取代 ADR0164、ADR0165 |
-| [0168](0168-question-words-located-in-existing-rows.md) | 汇总表问数按用户原话定位现有的一行 | 已接受，2026-12-15，实施 spec165；部分被 ADR0170 取代 | 部分取代 ADR0163、ADR0165、ADR0167 |
+| [0168](0168-question-words-located-in-existing-rows.md) | 汇总表问数按用户原话定位现有的一行 | 已接受，2026-12-15，实施 spec165；部分被 ADR0170、ADR0172 取代 | 部分取代 ADR0163、ADR0165、ADR0167 |
 | [0169](0169-session-saved-queries.md) | 个人常用查询独立保存 | 已接受，2026-12-15 | spec167 |
 | [0170](0170-trust-model-choice-of-listed-name.md) | 用户的词与清单名称字面不同时采用模型的对应并写明 | 已接受，2026-12-17 | 部分取代 ADR0168 |
 | [0171](0171-layered-query-context-for-caliber-kb.md) | 口径问数知识库的问数上下文改为稳定前缀、目录常驻、细节按需 | 已接受，2026-12-17；实施 spec168 | 部分取代 ADR0158 |
+| [0172](0172-model-plan-grounded-query.md) | 问数入参由模型出结构化计划、检索给候选、平台核对落地 | 已接受，2026-12-18；实施 spec169；部分被 ADR0173 取代 | 部分取代 ADR0168 |
+| [0173](0173-fact-only-checks-and-platform-citations.md) | 问数核对只核事实，答案来源由平台标注 | 已接受，2026-12-18；实施 spec170 | 部分取代 ADR0172 |
+| [0174](0174-platform-analysis-operators.md) | 同比、环比、占比、归因由平台算子组合受控查询完成 | 已被 ADR0175 取代（提议未实施） | — |
+| [0175](0175-metric-ontology-architecture.md) | 口径问数改为指标本体驱动：模型给意图与计划，本体核对、编译、计算并溯源 | 已被 ADR0176 取代（提议未实施） | 取代 ADR0174 |
+| [0176](0176-free-query-with-fact-checks-and-evals.md) | 自由问数采用“语义层 + 事实检查 + 评测闭环”，不自造封闭步骤语言 | 提议，2026-12-18；spec171 | 取代 ADR0175 |

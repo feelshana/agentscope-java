@@ -138,6 +138,8 @@ CREATE TABLE `dataagent_dataset` (
   `name` varchar(191) COLLATE utf8mb4_unicode_ci NOT NULL,
   `origin` varchar(16) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `owner_id` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `report_id` varchar(64) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `report_name` varchar(200) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `row_count` bigint DEFAULT NULL,
   `sample_summary_json` longtext COLLATE utf8mb4_unicode_ci,
   `schema_name` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,

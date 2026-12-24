@@ -51,6 +51,15 @@ public final class QueryDataFiles {
      * re-run of the same query overwrites the same file instead of accumulating copies.
      */
     public String note(RuntimeContext rc, String payload) {
+        return note(rc, payload, true);
+    }
+
+    /**
+     * spec171 P2: a layered knowledge base computes with {@code compute}, so outside an analysis
+     * turn the line only offers the download and does not point the model at {@code run_python};
+     * naming both made the model call them side by side.
+     */
+    public String note(RuntimeContext rc, String payload, boolean python) {
         if (sandboxFilesystem == null || rc == null || rc.getSessionId() == null) {
             return "";
         }
@@ -97,9 +106,9 @@ public final class QueryDataFiles {
                     + rows.size()
                     + " 行 × "
                     + cols.size()
-                    + " 列；run_python 中 pd.read_csv('data/"
-                    + fileName
-                    + "') 读取）\n"
+                    + (python
+                            ? " 列；run_python 中 pd.read_csv('data/" + fileName + "') 读取）\n"
+                            : " 列，供下载）\n")
                     + downloadNote;
         } catch (Exception e) {
             log.warn(

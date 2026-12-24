@@ -242,6 +242,45 @@ class DatasetServiceMdlDirtyTest {
 
     // ------------------------------------------------------------------ markMdlDirty semantics
 
+    /** spec172: a table's BI report is no model change and needs MANAGE of its knowledge base. */
+    @Test
+    void aRelatedReportIsSavedWithoutTouchingThePublishedVersion() {
+        DatasetGroupEntity group = registerGroup("g1", "PUBLISHED");
+        var entity = dataset("d1", "g1");
+        when(repository.findById("d1")).thenReturn(Optional.of(entity));
+        when(repository.save(entity)).thenReturn(entity);
+
+        service.updateReport("owner", "d1", " 会员日报 ", " 98622ba2f92b11f1 ");
+        assertEquals("会员日报", entity.getReportName());
+        assertEquals("98622ba2f92b11f1", entity.getReportId());
+        assertEquals("PUBLISHED", group.getMdlState());
+        verify(groupRepository, never()).requireModeling(anyString());
+
+        for (String[] bad :
+                new String[][] {
+                    {"会员日报", ""}, {"", "a1"}, {"会员日报", "a1&x=1"}, {"会员\n日报", "a1"}, {"日报", "a/b"}
+                })
+            assertEquals(
+                    400,
+                    org.junit.jupiter.api.Assertions.assertThrows(
+                                    DatasetException.class,
+                                    () -> service.updateReport("owner", "d1", bad[0], bad[1]))
+                            .status());
+        assertEquals("98622ba2f92b11f1", entity.getReportId());
+
+        service.updateReport("owner", "d1", "", null);
+        assertEquals(null, entity.getReportName());
+        assertEquals(null, entity.getReportId());
+
+        var access = mock(KnowledgeBaseAccessService.class);
+        when(access.requireManage("stranger", "g1"))
+                .thenThrow(new DatasetException("数据集不存在或未授权", 404));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "access", access);
+        org.junit.jupiter.api.Assertions.assertThrows(
+                DatasetException.class, () -> service.updateReport("stranger", "d1", "x", "y"));
+        assertEquals(null, entity.getReportId());
+    }
+
     @Test
     void markMdlDirtyFlipsPublishedGroupToDirty() {
         DatasetGroupEntity g = registerGroup("g1", "PUBLISHED");

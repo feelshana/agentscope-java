@@ -13,6 +13,7 @@ import type { SemanticSnapshot } from './semanticSnapshot';
 import type { MarkTone } from './SemanticWorkbench';
 import './ModelingWorkbenchTheme.css';
 import './RulesWorkspace.css';
+import PlaybookPanel from './PlaybookPanel';
 
 const starters: { section: RuleSection; icon: IconName; example: string }[] = [
   { section: SECTIONS[0], icon: 'filter', example: filterText({ scope: '全国', condition: "只取 province_name = '全国'", exception: '' }) },
@@ -239,6 +240,10 @@ export default function RulesWorkspace({ groupId, rules, models, selected, isDra
         {ready && generatedRules && <details className="rw-generated">
           <summary><Icon name="file" size="sm" /><strong>选表规则</strong><span>平台按口径清单自动生成，只读；问数时最先读到。要改选表信息，请到「口径」页修改清单</span></summary>
           <div className="rw-generated-body"><Markdown readOnly>{generatedRulesText(generatedRules)}</Markdown></div>
+        </details>}
+        {ready && <details className="rw-generated">
+          <summary><Icon name="list" size="sm" /><strong>分析思路</strong><span>在建模对话中描述分析流程后由助手整理；平台核对每一步对到的表、指标和维度，发布后问数按步骤执行</span></summary>
+          <div className="rw-generated-body"><PlaybookPanel groupId={groupId} /></div>
         </details>}
         {moveMessage && <p className="rw-move-result" role="status"><Icon name="check" size="sm" />{moveMessage}</p>}
         {!ready ? <p className="rw-no-results" role="status">正在读取业务规则…</p> : empty ? <>

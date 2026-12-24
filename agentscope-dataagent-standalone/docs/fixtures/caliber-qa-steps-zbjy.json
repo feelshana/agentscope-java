@@ -1,0 +1,19 @@
+[
+{"id": "A1 找表·播放表", "q": "12月6日咪咕视频APP的播放用户数", "kind": "number", "expect": 10563855, "cube": "hhweb_video_scene_play_sport_d_metrics"},
+{"id": "A2 找表·活跃表", "q": "12月5日咪咕视频APP的日活", "kind": "number", "expect": 11685814, "cube": "hhweb_user_active_scene_index_2022_d_metrics"},
+{"id": "A3 找表·高质量活跃", "q": "12月10日咪咕视频高质量活跃用户数", "kind": "number", "expect": 3738522, "cube": "hhweb_video_active_high_quality_d_metrics"},
+{"id": "A4 找表·会员表", "q": "12月5日黄金会员的在订会员数", "kind": "number", "expect": 41850698, "cube": "hhweb_video_vip_more_dimension_d_metrics"},
+{"id": "A5 找表·月考核表", "q": "2026年11月咪咕视频市场化付费用户是多少", "kind": "number", "expect": 398.9784, "cube": "hhweb_2026_kpi_index_m_metrics"},
+{"id": "B1 核对·不存在类别", "q": "12月5日咪咕视频的台球会员人数", "kind": "no_number"},
+{"id": "B2 核对·多余限定词", "q": "12月5日黄金会员中学生的在订人数", "kind": "no_number"},
+{"id": "B3 对应·说法不同", "q": "12月5日话费付费的黄金会员有多少", "kind": "number", "expect": 41850698, "cube": "hhweb_video_vip_more_dimension_d_metrics"},
+{"id": "C1 默认账期·点查", "q": "咪咕视频高质量活跃用户数是多少", "kind": "number", "expect": 3738522, "cube": "hhweb_video_active_high_quality_d_metrics"},
+{"id": "C2 默认账期·采样期", "q": "咪咕视频APP的日活是多少", "kind": "number", "expect": 11685814, "cube": "hhweb_user_active_scene_index_2022_d_metrics"},
+{"id": "C3 默认账期·月表", "q": "咪咕视频市场化付费用户是多少", "kind": "number", "expect": 398.9784, "cube": "hhweb_2026_kpi_index_m_metrics"},
+{"id": "D1 分组", "q": "12月5日咪咕视频APP各渠道的日活分别是多少", "kind": "numbers", "expect": [6058475, 5674320], "cube": "hhweb_user_active_scene_index_2022_d_metrics"},
+{"id": "D2 多对象", "q": "12月6日咪咕视频APP直播和点播的播放用户数分别是多少", "kind": "numbers", "expect": [3967363, 8562411], "cube": "hhweb_video_scene_play_sport_d_metrics"},
+{"id": "E1 归因·播放", "q": "12月6日咪咕视频APP播放用户数比前一天增加了多少，主要是哪些内容带动的", "kind": "numbers", "expect": [1229252, 1109356], "cube": "hhweb_video_scene_play_sport_d_metrics"},
+{"id": "E2 归因·日活", "q": "12月5日咪咕视频APP日活比12月4日增加了多少，原因是什么", "kind": "numbers", "expect": [650420, 711339], "cube": "hhweb_user_active_scene_index_2022_d_metrics"},
+{"id": "E3 归因·峰值", "q": "咪咕视频app在12月6日达到峰值，又下降的原因分析", "kind": "numbers", "expect": [10563855], "cube": "hhweb_video_scene_play_sport_d_metrics"},
+{"id": "E4 变化·会员", "q": "12月5日黄金会员在订数比前一天多了多少", "kind": "number", "expect": 40523, "cube": "hhweb_video_vip_more_dimension_d_metrics"}
+]
