@@ -1,16 +1,15 @@
-# 当前任务 · 66 版本发布
-2026-12-20 · Codex · `codex/architecture-phase1`。spec172、ADR0179。复用 BI 登录和发布账号白名单，独立 Java 发布容器通过内部密钥通信。已增加网页及 SSH 批次的启动失败日志，放宽网页 Git 超时。验证见 SESSION_LOG。按用户要求仅本地提交，暂不推送或部署。待用户登录 66 后再指导首次安装和实际切换验收。
+# 当前任务 · 上期报告更新方案评审
+2026-12-24 · Codex · `codex/architecture-phase1`。已写[方案](../design/20261224-report-refresh-tech-spec.md)与[离线交互稿](../design/20261224-report-refresh-ui.html)，验证见 SESSION_LOG。仅模拟，未改应用、未提交部署。待同事确认及真实脱敏 PPTX，再统一 spec 162 与验证范围。
+
+**待续 · 66 版本发布**（2026-12-20，spec172、ADR0179）。复用 BI 登录和发布账号白名单，独立 Java 发布容器通过内部密钥通信。已增加网页及 SSH 批次的启动失败日志，放宽网页 Git 超时。验证见 SESSION_LOG。按用户要求仅本地提交，暂不推送或部署。待用户登录 66 后再指导首次安装和实际切换验收。
 
 ## 原任务 · 口径问数知识库的分层问数上下文（spec168，ADR0171）
-
 2026-12-17，Claude，`develop-2.0`，未提交。用户确认 spec168 后实施：参照 Codex / Claude Code，把口径库的问数上下文改为稳定前缀 + 按需读取。
-
 - 已实现：系统提示只放规则、表目录和人写规则（`CaliberContext#catalog`，同版本逐字节不变，约 1 万字，原 9.5 万字）；表说明 `open_table`、名称检索 `find_names` 为平台工具，每次调用复核 QUERY；当前日期放调用末尾；召回由平台在本轮首次调用做一次；口径库不再给 `wren://mdl`、官方流程和 get_instructions。只对问数助手生效，`dataagent.query.layered-context` 可关。
 - 回归（`docs/test-reports/20261217-spec168-layered-context-regression.md`）：62 题，期望值直查 MySQL。旧上下文 60/62，新 61/62；每次调用输入中位 8.5 万→2 万字，耗时中位 14.0→11.3 秒。新上下文修好意甲、省测两题；“咪咕视频有多少人”从先问变成按全场景日活作答并写明，待用户定是否算错。
 - 未做：查询回执精简（前端和点赞依赖）；官方 usage 技能清单仍由 harness 挂载（约 2.6 千字）；线上知识库实测。
 
 ## 上一任务 · 问数由 agent 自己理解和选表（spec165、spec166，ADR0168）
-
 2026-12-17，Claude，`develop-2.0`。用户方向：理解、拆分、选表、对词交给 agent，平台给事实、核对、防错数。
 
 - 已实现：按表的“按原词取数”开关（口径页 `CaliberLookupCard`、`PUT /calibers/lookup`）；打开后视图保留全部行，不再按口径 `UNION ALL`；口径带换算或考核设置的表不能打开。线上外部数据源的名称目录日表只读前天、月表只读上个月，上传表和标了 `read: full` 的表读全表。

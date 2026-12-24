@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>智能分析 · 经营报告更新｜交互评审稿</title>
+<style>
+/* finesse · register=product · A=existing-tint · B=650/400 · C=split-workspace · D=CSS · E=paper · SOUL=4 SPECTACLE=2 DENSITY=6 */
+:root{color-scheme:light;--bg:#f4f5f9;--canvas:#f7f8fc;--surface:#fff;--surface-2:#f8f9fc;--surface-3:#edeff5;--ink:#222638;--ink-2:#495167;--ink-3:#69738a;--ink-4:#8991a4;--hair:#e3e6ef;--hair-2:#d7dbe7;--tint:#5b48cf;--tint-soft:#efedff;--tint-line:#d8d1fc;--tint-solid:#5f4bc8;--ok:#087958;--ok-soft:#e5f6ee;--warn:#89500d;--warn-soft:#fff6e6;--bad:#be3e45;--bad-soft:#fff0f1;--mono:Consolas,Menlo,monospace;--paper:#fff;--console:#181e30;--console-text:#dce2f6;--console-meta:#98a6c5;--console-ok:#7adebc;--console-bad:#ff9f9d;--shadow-1:0 1px 2px #242b4b05,0 3px 12px #242b4b03;--shadow-2:0 5px 10px #1b24420c,0 14px 42px #1b244212}
+:root.dark{color-scheme:dark;--bg:#161821;--canvas:#1b1d28;--surface:#212431;--surface-2:#272b3a;--surface-3:#303547;--ink:#eef0fa;--ink-2:#c8cede;--ink-3:#a4aec7;--ink-4:#8e99b4;--hair:#373c50;--hair-2:#464d65;--tint:#b6abff;--tint-soft:#343054;--tint-line:#534b85;--tint-solid:#6a58e0;--ok:#70dab6;--ok-soft:#193c38;--bad:#ff999e;--bad-soft:#432832;--warn:#efc480;--warn-soft:#3b3128;--console:#11131d}
+:root{--navy:#142847;--muted:#586d85;--water:#047f81;--sea:#27c5bb;--lake:#ddf6f2;--fog:#eff4f9;--grid:#dce5ee;--coral:#bf4a34;--ppt:#c84a20;--spring:cubic-bezier(.32,1.12,.42,1)}
+*{box-sizing:border-box}html,body{margin:0;overflow-x:clip}body,button,select,textarea,input{font:13px/1.6 -apple-system,"SF Pro Text","PingFang SC","Microsoft YaHei",sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}
+body{background:var(--bg)}button,select,input,textarea{background:var(--surface);border:.5px solid var(--hair-2);border-radius:8px}button,select{padding:0 12px;cursor:pointer;white-space:nowrap;min-height:34px;display:inline-flex;align-items:center;justify-content:center;gap:7px;transition:background .18s,box-shadow .18s,opacity .18s}button:not(:disabled):hover,select:hover{background:var(--surface-3)}button:active:not(:disabled){transform:translateY(1px)}button:disabled{opacity:.48;cursor:not-allowed}button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--tint);outline-offset:2px}button svg,header svg,.icon{width:17px;height:17px;flex:none}button.primary{background:var(--tint-solid);color:var(--paper);border-color:transparent;font-weight:600}button.primary:hover:not(:disabled){background:var(--tint-solid);box-shadow:inset 0 0 0 40px #0002}button.bare{background:transparent;border-color:transparent;color:var(--ink-2);padding:0 8px}button.link{color:var(--tint);background:none;border:0;padding:0 5px}button.on,.tabs button.on{background:var(--tint-soft);box-shadow:inset 0 0 0 .5px var(--tint-line);color:var(--ink);font-weight:600}button.big{min-height:41px;padding:0 20px}h1,h2,h3,p{margin:0}h1{font-size:19px;line-height:1.45;letter-spacing:-.5px}h2{font-size:16px;letter-spacing:-.25px}h3{font-size:14px}small,.small{font-size:11.5px;color:var(--ink-3)}.muted{color:var(--ink-2)}.row,header,.nav,.steps,.actions,.file,.line,.top{display:flex;align-items:center;gap:10px}.between{justify-content:space-between}.grow{flex:1;min-width:0}.ellipsis{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.stack{display:grid;gap:14px}.wrap{flex-wrap:wrap}.full{width:100%}.rule{border-top:.5px solid var(--hair);margin:12px 0}.badge{display:inline-flex;align-items:center;gap:5px;font-weight:550;padding:3px 8px;font-size:11.5px;border-radius:5px;background:var(--surface-3);white-space:nowrap}.warn{color:var(--warn);background:var(--warn-soft)}.good{color:var(--ok);background:var(--ok-soft)}.green{color:var(--ok)}.purple{color:var(--tint)}
+header{height:64px;padding:0 2.1vw;background:var(--surface);border-bottom:.5px solid var(--hair);gap:16px}header strong{font-size:17px;letter-spacing:-.45px}.logo{width:26px;height:32px}.divider{height:20px;border-left:.5px solid var(--hair-2)}.avatar{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--tint-soft);color:var(--tint);font-weight:650}.nav{gap:6px}.top{margin:0 auto;justify-content:space-between;min-height:78px;gap:12px}.steps{gap:9px;color:var(--ink-3);font-size:12px}.step{display:flex;gap:7px;align-items:center;white-space:nowrap}.step i,.num{width:21px;height:21px;border:.5px solid var(--hair-2);border-radius:50%;display:grid;place-items:center;font:600 11px/1 var(--mono);font-style:normal;background:var(--surface)}.step.active{font-weight:650;color:var(--ink)}.step.active i{background:var(--tint-solid);color:var(--paper);border:0}.step.past i{background:var(--tint-soft);color:var(--tint);border:0}.steps b{width:24px;border-top:.5px solid var(--hair-2)}
+main{width:min(96%,1640px);margin:auto}.workspace{display:grid;grid-template-columns:clamp(354px,29vw,425px) minmax(0,1fr);gap:18px;height:calc(100dvh - 164px);min-height:600px;max-height:1020px}.panel{display:flex;flex-direction:column;background:var(--surface);border:.5px solid var(--hair);border-radius:14px;box-shadow:var(--shadow-1);overflow:hidden;min-width:0}.panelhead,.actions{padding:16px 19px;flex:none}.panelhead{border-bottom:.5px solid var(--hair)}.actions{border-top:.5px solid var(--hair);justify-content:space-between}.actions .primary{flex:1}.body{padding:17px 19px;overflow:auto;flex:1;scrollbar-width: thin}.file{min-width:0}.docicon{display:grid;place-items:center;color:var(--paper);background:var(--ppt);border-radius:7px;height:36px;width:31px;font:700 18px/1 system-ui;position:relative;flex:none}.docicon:after{content:"";position:absolute;right:0;top:0;border:5px solid transparent;border-top-color:var(--surface);border-right-color:var(--surface)}.settings{display:flex;justify-content:space-between;gap:8px;margin:16px 0;align-items:center;font-size:12px}.settings select{min-height:30px;padding:0 5px;font-size:12px}.outline{display:grid;gap:4px;margin:10px 0}.item{display:flex;width:100%;justify-content:flex-start;text-align:left;white-space:normal;min-height:53px;padding:8px 10px;gap:12px;border:0;border-radius:9px;background:transparent}.item small{font-weight:400;display:block}.item .n{font:12px var(--mono);color:var(--ink-3)}.item svg{width:16px;color:var(--ink-3)}.item .amber svg{color:var(--warn)}.item .green svg{color:var(--ok)}.notice{padding:12px 14px;border-radius:10px;font-size:12px;line-height:1.7}.notice select{width:100%;margin-top:9px;font-size:12px}.hint{background:var(--surface-2);color:var(--ink-2)}.summary{font-size:12px;color:var(--ink-2);margin:8px 0}.preview{background:var(--canvas)}.preview .panelhead{background:var(--surface);padding:13px 18px;gap:8px;flex-wrap:wrap}.tabs{display:inline-flex;align-items:center;gap:3px;border-radius:9px;background:var(--surface-2);padding:3px;border:.5px solid var(--hair)}.tabs button{border:0;background:none;padding:0 12px;min-height:29px;color:var(--ink-2);font-size:12px}.stage{flex:1;min-height:0;display:grid;place-items:center;container-type:size;padding:18px 4%}.sheet{width:min(100cqw,177.77cqh);aspect-ratio:16/9;box-shadow:0 3px 9px #1428470c,0 12px 35px #14284712;overflow:hidden;border-radius:5px;outline:.5px solid var(--hair);position:relative}.sheet>svg,.thumb>svg,.printsheet>svg{display:block;width:100%;height:100%}.sheet [data-action]{cursor:pointer}.sheet [data-action]:hover{fill:var(--sea);opacity:.17}.summary{overflow-wrap:anywhere}.actions button:focus-visible{outline-offset:0}.stamp{position:absolute;right:14px;bottom:12%;font-weight:650;border-radius:6px;padding:5px 12px}.thumbs{display:flex;justify-content:center;gap:clamp(6px,1.1vw,18px);padding:4px 16px 14px}.thumb{display:block;border:0;background:transparent;width:min(16%,122px);padding:0;min-height:0;color:var(--ink-3);font-size:11px}.thumb>svg{aspect-ratio:16/9;height:auto;border-radius:5px;box-shadow:0 0 0 .5px var(--hair-2);margin-bottom:5px}.thumb.current>svg{outline:2px solid var(--tint);outline-offset:2px}.thumb.current{font-weight:650;color:var(--tint)}.under{display:flex;align-items:center;justify-content:center;gap:11px;margin-bottom:12px}.under button{min-height:30px}.under span{min-width:102px;text-align:center;font-size:12px}.iconbtn{width:34px;padding:0}.mobile{display:none}
+.intro{min-height:calc(100dvh - 110px);display:grid;align-content:center;max-width:850px;margin:0 auto;gap:18px;padding:40px 0 120px}.intro h1{font-size:clamp(23px,2.4vw,33px);letter-spacing:-.9px}.composer{border:.5px solid var(--tint-line);border-radius:18px;background:var(--surface);padding:22px;box-shadow:var(--shadow-2);position:relative}.composer textarea{padding:8px 0;font-size:15px;width:100%;resize:vertical;border:0;outline:none;min-height:93px}.composer textarea:focus{box-shadow:0 1px var(--tint-line)}.drop{display:grid;place-items:center;gap:8px;border:1px dashed var(--tint-line);background:var(--surface-2);padding:22px 8px;border-radius:12px;text-align:center}.drop.over{background:var(--tint-soft)}.menu{position:absolute;top:calc(100% + 6px);left:0;width:206px;background:var(--surface);padding:6px;box-shadow:var(--shadow-2);border:.5px solid var(--hair);border-radius:12px;z-index:1}.menu button{justify-content:flex-start;width:100%;height:38px}.menu .rule{margin:5px}.tfile{padding:15px;border-radius:12px;background:var(--surface-2)}.intro .line{gap:8px}.intro .line>*{min-width:0}.intro .line select{max-width:100%}.runitem{display:flex;gap:12px;align-items:start;padding:15px 0;border-bottom:.5px solid var(--hair)}.runitem small{display:block;margin-top:5px}.runitem .num{flex:none}.progress{background:var(--surface-3);height:6px;border-radius:8px;overflow:hidden;margin:12px 0}.progress div{background:var(--tint-solid);height:100%;transition:width .35s}.spin{width:18px;height:18px;border:2px solid var(--tint-line);border-top-color:var(--tint);border-radius:50%;animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+dialog{width:min(94%,530px);padding:21px;border:.5px solid var(--hair);background:var(--surface);color:var(--ink);border-radius:16px;box-shadow:var(--shadow-2);max-height:90dvh;overflow:auto}dialog::backdrop{background:#12183259}dialog.wide{width:min(96vw,146vh,1440px)}dialog .sheet{width:100%;margin:10px 0}.modalbody{margin-top:14px}dialog table{width:100%;border-collapse:collapse;font-size:12px}th,td{text-align:left;padding:9px 5px;border-bottom:.5px solid var(--hair)}th{background:var(--surface-2);font-weight:600}td:not(:first-child),th:not(:first-child){text-align:right}dialog p{line-height:1.8}#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--console);color:var(--paper);padding:10px 18px;border-radius:10px;box-shadow:var(--shadow-2);z-index:4;width:max-content;max-width:90vw}#print{display:none}.controls{display:flex;gap:8px;flex-wrap:wrap}.controls button{flex:1}.value{font-weight:650;font-size:20px;letter-spacing:-.4px}.tick{display:flex;align-items:center;gap:8px;cursor:pointer}.tick input{accent-color:var(--tint);width:16px;height:16px}
+@media(max-height:830px) and (min-width:941px){header{height:52px}.top{min-height:60px}.workspace{height:calc(100dvh - 124px);min-height:518px}.panelhead,.actions,.body{padding:11px 14px}.item{min-height:40px;padding:3px 9px}.summary{margin:4px 0}.body>.settings{margin-top:3px}.settings{margin:10px 0}.outline{margin:6px 0;gap:2px}.notice{padding:9px 12px}.thumb{width:min(14%,95px)}.stage{padding:12px 3%}.under{margin-bottom:8px}.preview .panelhead{padding:9px 13px}}
+@media(max-width:940px){.hide,.steps b{display:none}.top{min-height:65px}.steps{gap:7px}.mobile{display:inline-flex}.workspace{grid-template-columns:minmax(0,1fr);height:auto;min-height:0;max-height:none;padding-bottom:12px}.workspace:not(.view) .preview,.workspace.view .plan{display:none}.stage{container-type:normal;padding:14px}.sheet{width:100%}.preview .panelhead{padding:11px}.panel{min-height:0}.body{overflow:visible}.actions{position:sticky;bottom:0;background:var(--surface)}main{width:min(96%,740px)}header{gap:7px;height:54px}.nav{gap:1px}.intro{padding-bottom:50px}.intro .line{flex-wrap:wrap}}
+@media(max-width:620px){.menu{left:-86px}.steps,.compact,.divider,.avatar{display:none}header{padding:0 10px}header strong{font-size:15px}.nav button{min-height:35px;padding:0 7px}.panelhead,.body,.actions,.composer{padding:13px}.top h1{font-size:16px}.top{min-height:58px}.preview .panelhead{gap:5px}.preview .panelhead .row{gap:3px}.tabs button{padding:0 8px}.thumbs{gap:8px;padding:6px}.intro{align-content:start;min-height:0;padding-top:42px}.intro .line button,.intro .line select{font-size:12px;min-height:38px}.stage{padding:10px}.nav .bare{padding:0 5px}h2{font-size:15px}.big{font-size:12px}.actions button.big{padding:0 12px}.settings{flex-wrap:wrap}.intro .file{flex-wrap:wrap}.intro .file .grow{min-width:130px}.intro .drop .row{flex-wrap:wrap;justify-content:center}.under{gap:6px}.stamp{font-size:10px;bottom:5px;right:5px}.mobile{padding:0 8px}.nav .badge{font-size:10px}.modalbody{font-size:12px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@page{size:landscape;margin:0}
+@media print{body{background:var(--paper)}body>*:not(#print){display:none!important}#print{display:block}.printsheet{break-after:page;height:99vh;display:grid;place-items:center}.printsheet:last-child{break-after:auto}.printsheet svg{height:auto;max-height:98vh}}
+</style></head>
+<body><div id="root"></div><dialog id="dialog" aria-labelledby="dt"></dialog><div id="toast" role="status" hidden></div><div id="print"></div>
+<script>
+'use strict';
+const $=s=>document.querySelector(s),root=$('#root'),dialog=$('#dialog'), brand=`<svg class="logo" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 48" fill="none">
+  <defs>
+    <linearGradient id="upper" x1="8" y1="4" x2="35" y2="25" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8868FF"/><stop offset=".5" stop-color="#6447E8"/><stop offset="1" stop-color="#4534B8"/>
+    </linearGradient>
+    <linearGradient id="lower" x1="34" y1="24" x2="9" y2="44" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4A3DC4"/><stop offset=".48" stop-color="#647DE8"/><stop offset="1" stop-color="#69C9EA"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="3" y1="20" x2="16" y2="29" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#8868FF"/><stop offset="1" stop-color="#5841CE"/>
+    </linearGradient>
+  </defs>
+  <path d="M10 2.8a1.4 1.4 0 0 0-2 1.3v10.1c0 1 .6 1.9 1.5 2.3L29 25.2l7-4.3v-5.3a6 6 0 0 0-3.6-5.5L10 2.8Z" fill="url(#upper)"/>
+  <path d="m36 20.9-26.5 12A2.5 2.5 0 0 0 8 35.2v9a1.4 1.4 0 0 0 2 1.3l22.4-10A6 6 0 0 0 36 30V20.9Z" fill="url(#lower)"/>
+  <path d="m4.5 21.2 7.8-3.5 3.7 1.7v8.3c0 1-.6 1.9-1.5 2.3l-9.6 4.3A1.4 1.4 0 0 1 3 33v-9.5c0-1 .6-1.9 1.5-2.3Z" fill="url(#fold)"/>
+</svg>
+`;
+const icons={add:'M12 4v16M4 12h16',left:'m15 5-7 7 7 7',right:'m9 5 7 7-7 7',check:'m5 12 4 4L20 5',close:'m6 6 12 12M6 18 18 6',down:'m6 9 6 6 6-6',sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',help:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 4 3q-1 .5-1 2m0 3v.1',expand:'M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5',chart:'M4 4v16h16M9 15v-4m5 4V6m5 9V9',book:'M3 4h7a2 2 0 0 1 2 2v14a3 3 0 0 0-3-2H3z M21 4h-7a2 2 0 0 0-2 2v14a3 3 0 0 1 3-2h6z',ppt:'M3 4h18v13H3zM12 17v4m-4 0h8M7 13l4-4 2 2 4-4',save:'M6 3h12v18l-6-4-6 4z',upload:'M4 16v4h16v-4M12 16V3m-5 5 5-5 5 5',download:'M4 16v4h16v-4M12 3v12m-5-5 5 5 5-5',back:'M4 5v6h6M4 11a8 8 0 1 1 2 7',alert:'M12 4 2 20h20zM12 10v4m0 3v.1',edit:'m5 15 12-12 4 4L9 19l-6 2zM15 5l4 4',eye:'M2 12Q12-3 22 12 12 27 2 12M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',db:'M3 6a9 3 0 1 1 18 0 9 3 0 1 1-18 0v12a9 3 0 1 0 18 0V6M3 12a9 3 0 1 0 18 0'};
+function ic(n){return '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+icons[n]+'"/></svg>'}
+const esc=s=>String(s).replace(/[&<>"']/g,a=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[a]));
+const b=(act,label,icon='',cl='',off=false)=>`<button class="${cl}" data-action="${act}" ${off?'disabled':''}>${icon?ic(icon):''}${label}</button>`;
+const ib=(act,name,i,cl='bare iconbtn',off=false)=>`<button data-action="${act}" class="${cl}" aria-label="${name}" title="${name}" ${off?'disabled':''}>${ic(i)}</button>`;
+const sample='咪咕音乐月度经营分析 · 11月.pptx',ask='重点分析付费用户的环比变化，找出变化较大的省份。';
+const titles=['报告封面','经营概览','付费用户趋势','分省变化','分析与建议'];
+let s,saved=null,timer,toastTimer;
+function reset(mode='plan'){clearInterval(timer);s={mode,file:sample,month:1,page:1,origin:true,scope:'',ask,short:false,missing:false,view:false,step:0,menu:false};draw()}
+function toast(t){clearTimeout(toastTimer);$('#toast').hidden=false;$('#toast').textContent=t;toastTimer=setTimeout(()=>$('#toast').hidden=true,3000)}
+function modal(title,content,wide=false){dialog.className=wide?'wide':'';dialog.innerHTML=`<div class="row between"><h2 id="dt">${title}</h2>${ib('close','关闭','close')}</div><div class="modalbody">${content}</div>`;if(!dialog.open)dialog.showModal()}
+const period=i=>['2026年11月','2026年12月','2027年1月'][i],month=i=>['11月','12月','1月'][i];
+const paid=[96,100,98,101],income=[1920,2040,1960,2070],series=[89,91,93,95,96,100,98,101],provs=['浙江','广东','江苏','四川','山东'];
+const pct=(a,v)=>((a>v?'+':'')+((a-v)/v*100).toFixed(1)+'%').replace('-','−');
+function values(i){let curr=paid[i+1],rev=income[i+1],prev=paid[i],base=income[i],trend=series.slice(i,i+6),labels=trend.map((_,j)=>(5+i+j)%12+1+'月'),region=(s.scope==='常驻省'&&i?[[0,0,0,0,0],[-.8,-.5,-.3,.2,.4],[1.1,.6,.3,.2,-.1]]:[[1.2,.9,.6,.4,-.1],[-1.2,-.6,-.2,.1,.3],[1.2,.8,.5,.4,-.2]])[i],move=curr>prev?'增长':'下降',dir=curr>prev?'增加':'减少';return {curr,rev,prev,base,trend,labels,region,move,dir}}
+
+function slide(page,i,interactive=false){
+const {curr,rev,prev,base,trend,labels,region,move,dir}=values(i),area=i===0?'原稿未注明':s.scope,bad=i>0&&s.mode==='partial',short=i>0&&s.short;
+const box=(x,y,w,h,c,r=0)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="var(--${c})"/>`;
+const tx=(x,y,t,z=19,c='navy',w=400,a='start')=>`<text x="${x}" y="${y}" font-size="${z}" font-weight="${w}" text-anchor="${a}" fill="var(--${c})">${t}</text>`;
+const ln=(x,y,X,Y,c='grid',d=1)=>`<path d="M${x} ${y} L${X} ${Y}" stroke="var(--${c})" stroke-width="${d}" fill="none"/>`;
+const diff=v=>(v>0?'+':'')+v.toFixed(1).replace('-','−');
+let lead=['','付费用户'+move+' '+Math.abs((curr-prev)/prev*100).toFixed(1)+'%','近六个月付费用户趋势','重点省份付费用户变化','本月观察与后续建议'][page];
+let body=box(0,0,960,540,page?'paper':'navy');
+if(!page){
+for(let j=0;j<28;j++){let x=480+j*19,l=110+Math.cos(j*.32)*67;body+=`<path d="M${x} 540 Q${x+32} ${365-l} ${x+100} ${300-l} T${x+245} -50" fill="none" stroke="var(--sea)" opacity="${.17+j/45}" stroke-width="2.4"/>`}
+body+=box(54,65,35,6,'sea')+tx(54,134,'咪咕音乐    /    经营分析',23,'paper',550)+tx(51,278,'月度经营分析报告',56,'paper',650)+tx(54,349,period(i),30,'sea',550)+tx(54,487,'总部常规分析     ·     模拟数据',16,'paper');
+}else{
+body+=box(0,0,960,8,'navy')+box(0,0,196,8,'sea')+tx(45,54,'咪咕音乐   /   '+titles[page],18,'water',650)+tx(914,54,period(i),18,'muted',550,'end')+tx(44,111,lead,34,'navy',650)+ln(45,490,916,490)+tx(45,519,'总部常规分析     /     月度经营分析报告     ·     模拟数据',14,'muted')+tx(912,519,'0'+(page+1)+'   /   05',14,'muted',550,'end');
+if(page===1){
+body+=tx(47,171,'月付费用户（万人）',18,'muted')+tx(44,235,curr+'.0',55,'navy',650)+tx(47,266,'环比  '+pct(curr,prev),18,curr<prev?'coral':'water',600)+ln(46,291,292,291)+tx(47,329,'付费收入（万元）',18,'muted')+tx(44,389,rev.toLocaleString('en-US'),46,'navy',650)+tx(47,419,'环比  '+pct(rev,base),18,curr<prev?'coral':'water',600)+ln(326,148,326,450);
+}
+if(page===1||page===2){
+let x=page===1?374:49,width=914-x,dx=width/6;
+body+=tx(x,168,'月付费用户趋势',19,'navy',600)+tx(913,168,'单位 · 万人',15,'muted',400,'end');
+for(let j=0;j<4;j++){let y=406-j*62;body+=ln(x+34,y,914,y)+tx(x+25,y+5,80+j*8,14,'muted',400,'end')}
+let pts=[];
+trend.forEach((v,j)=>{let a=x+37+(width-37)*(j+.5)/6,y=406-(v-80)*7.75;pts.push([a,y]);if(page===1){body+=box(a-20,y,40,406-y,j===5?'water':'grid',4)}});
+if(page===2)body+=`<path d="M${pts.join(' L')} L${pts[5][0]} 406 H${pts[0][0]} Z" fill="var(--lake)"/><path d="M${pts.join(' L')}" fill="none" stroke="var(--water)" stroke-width="4"/>`;
+pts.forEach(([a,y],j)=>{if(page===2)body+=`<circle cx="${a}" cy="${y}" r="6" fill="var(--water)"/>`;body+=tx(a,y-12,trend[j],16,j===5?'water':'navy',600,'middle')+tx(a,436,labels[j],15,'muted',400,'middle')});
+body+=tx(x,468,short?'月付费用户环比'+move+'。':'较上月'+dir+Math.abs(curr-prev).toFixed(1)+'万人，按自然月去重统计。',16,'muted');
+}
+if(page===3){
+body+=tx(46,152,'环比净变化   ·   '+area,17,'muted')+tx(912,152,'单位 · 万人',16,'muted',400,'end');
+if(bad){body+=box(48,190,862,220,'fog',8)+tx(478,283,'待补充数据',26,'navy',600,'middle')+tx(478,329,'分省结果缺失，本页暂不出数。',20,'muted',400,'middle')}
+else {body+=ln(508,180,508,422,'muted');region.forEach((v,j)=>{let y=199+j*50;body+=tx(54,y+6,provs[j],18)+box(508+Math.min(0,v*240),y-12,Math.abs(v)*240,24,v<0?'navy':'water',3)+tx(895,y+6,diff(v),18,'navy',600,'end')});body+=tx(52,462,short?'浙江变化最大。':'所列五省中，浙江'+dir+Math.abs(region[0]).toFixed(1)+'万人，变化幅度最大。',17,'muted')}
+}
+if(page===4){
+let rows=[['全国情况','月付费用户为 '+curr+'.0 万人，环比'+move+' '+Math.abs((curr-prev)/prev*100).toFixed(1)+'%。'],['省份表现',bad?'分省数据暂缺，待补查后再作判断。':'所列五省中浙江变化最大，较上月'+dir+Math.abs(region[0]).toFixed(1)+'万人。'],['后续建议',short?'建议核对续费情况。':'建议结合续费与活动记录进一步核查，现有数据不足以判断原因。']];
+rows.forEach(([a,t],j)=>{let y=186+j*110;body+=tx(46,y,'0'+(j+1),23,'water',600)+tx(114,y,a,22,'navy',650)+tx(114,y+39,t,19,'muted');if(j<2)body+=ln(114,y+67,898,y+67)})}
+}
+if(interactive&&i&&page){const hot=(a,x,y,w,h)=>`<rect data-action="fact${a}" x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="transparent"><title>查看本期数据依据</title></rect>`;body+=page===1?hot(0,35,142,272,306)+hot(1,362,142,566,325):page===4?hot(0,40,145,880,100)+hot(2,40,255,880,100):hot(page-1,30,125,900,345)}
+if(bad)body+=box(760,70,150,37,'fog',4)+tx(835,95,'未完成 · 草稿',17,'coral',650,'middle');
+return `<svg viewBox="0 0 960 540" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="${period(i)} ${titles[page]}" font-family="Microsoft YaHei, PingFang SC, sans-serif">${body}</svg>`
+}
+const finished=()=>['done','partial'].includes(s.mode),source=()=>s.origin||!finished()?0:s.month;
+const events=[['全国经营概况','核对两期的全国人数与收入'],['月付费用户趋势','检查六个月数据和本期合计'],['分省付费用户变化','按所选省份口径比较两期'],['更新报告副本','核对正文、图表与数据依据']];
+function header(){return `<header><div class="row">${brand}<strong>智能分析</strong></div><span class="divider"></span><span class="compact muted">报告工作区</span><div class="grow"></div><div class="nav"><span class="badge">交互稿 · 模拟数据</span>${ib('help','演示说明','help')}${ib('theme','切换明暗主题','sun')}${b('new','新对话','add','bare')}</div><div class="avatar">李</div></header>`}
+function file(){return `<div class="file"><span class="docicon">P</span><div class="grow"><div class="ellipsis" title="${esc(s.file)}"><strong>${esc(s.file)}</strong></div><small>${s.file===sample?'模板原稿 · 5 页':'仅演示文件名 · 沿用模拟月报'}</small></div>${ib('input','修改报告要求','edit','bare iconbtn',s.mode==='run')}</div>`}
+function pick(){return `<select aria-label="报告月份" id="month">${[1,2].map(n=>`<option value="${n}" ${s.month===n?'selected':''}>${period(n)}</option>`).join('')}</select>`}
+function home(){
+let ordinary=s.mode==='home';
+return `<section class="intro"><div class="row">${brand}<strong>智能分析</strong><span class="divider"></span><span class="muted">总部常规分析</span></div><h1>${ordinary?'今天想了解哪些数据？':'用上期报告，生成本期分析'}</h1>
+<div class="composer stack">${ordinary?'':`<div class="row between"><h2 class="row">${ic('ppt')} 生成分析报告</h2>${b('home','退出报告模式','close','bare')}</div>
+${s.file?`<div class="tfile file"><span class="docicon">P</span><div class="grow"><strong class="ellipsis" style="display:block">${esc(s.file)}</strong><small>演示只使用预设内容，不读取文件</small></div>${ib('remove','移除文件','close')}</div>`:`<div class="drop" id="drop"><div class="row">${b('sample','使用示例月报','ppt','primary')}${b('upload','选择本地文件','upload')}</div><small>也可拖入 PPTX，仅演示文件名。Word 与 PDF 待后续验证。</small><input hidden id="local" type="file" accept=".pptx"></div>`}`}
+<textarea id="ask" maxlength="400" rows="3" placeholder="${ordinary?'输入查询、分析、预测数据问题…':'补充分析要求，例如重点关注哪些省份…'}" aria-label="提问或补充要求">${ordinary?'':esc(s.ask)}</textarea>
+<div class="line">${b('topic','总部常规分析','book')}${ordinary?`<div style="position:relative">${b('menu','分析 '+ic('down'),'chart',s.menu?'on':'')}${s.menu?`<div class="menu">${['指标归因','异常检测','趋势预测'].map(n=>b('ordinary',n,'chart','bare')).join('')}<div class="rule"></div>${b('start','生成分析报告','ppt','on')}</div>`:''}</div>`:pick()}<span class="grow"></span>${ordinary?b('ordinary','发送','','primary'):b('plan','解析模板','right','primary big',!s.file)}</div></div>
+<div class="row between wrap"><span class="muted">${ordinary?'点击「分析」，选择「生成分析报告」。':'演示使用固定月报与模拟数据，输入内容仅作展示。'}</span>${saved?b('reuse','使用已存模板','save'):b('reset','直接体验示例','ppt','link')}</div></section>`
+}
+function outline(){
+let hints=['更新报告日期','付费用户、付费收入及环比','连续六个月 · 按月去重',s.scope?'按'+s.scope+'统计':'需确认省份口径','汇总全国及省份变化'];
+if(s.mode==='partial')hints[3]='缺少本期分省数据';
+return `<div class="outline">${titles.map((t,j)=>{let warn=j===3&&(!s.scope||s.mode==='partial');return `<button data-action="page${j}" class="item ${s.page===j?'on':''}" aria-pressed="${s.page===j}"><span class="n">0${j+1}</span><span class="grow"><strong>${t}</strong><small>${hints[j]}</small></span><span class="row ${warn?'amber':finished()?'green':''}">${ic(warn?'alert':finished()?'check':'right')}</span></button>`}).join('')}</div>`
+}
+function plan(){
+return `<div class="settings"><span class="row">${ic('book')}总部常规分析</span>${pick()}</div>
+<div class="row between"><h3>页面更新计划</h3><small>5 页 · 3 组分析</small></div>${outline()}
+<div id="choose" class="notice ${s.scope?'good':'warn'}"><div class="row"><strong>${s.scope?'已确认分省口径':'第 4 页按哪个省份统计？'}</strong></div>
+${s.scope?'按用户'+s.scope+'比较本期与上期。':'原稿只写了“分省”，请确认统计方式。'}
+<select id="scope" aria-label="分省统计口径"><option value="">请选择统计口径</option>${['归属省','常驻省'].map((v,j)=>`<option ${v===s.scope?'selected':''} value="${v}">${v} · ${j?'按用户常驻地':'按手机号归属地'}</option>`).join('')}</select></div>
+<div class="summary">${esc(s.ask)||'沿用原报告结构，更新至目标月份。'}</div>`
+}
+function running(){return `<div class="row between"><h2>正在生成报告</h2><span class="small">模拟进度</span></div><div class="progress"><div style="width:${(s.step+1)*23}%"></div></div>${events.map(([n,d],i)=>`<div class="runitem">${i===s.step?'<span class="spin"></span>':i<s.step?ic('check'):'<span class="num">'+(i+1)+'</span>'}<div><strong>${n}</strong><small>${i<s.step&&i===2&&s.missing?'分省数据缺失，生成待复核草稿':d}</small></div></div>`).join('')}<p class="summary">预览仍为模板原稿。更新完成后将自动切换到本期副本。</p>`}
+function result(){let bad=s.mode==='partial';return `<div class="notice ${bad?'warn':'good'}"><strong>${bad?'待复核 · 1 组缺少数据':'已生成 5 页报告 · 模拟结果'}</strong><div>${bad?'第 4 页已留空，第 5 页已移除相关结论。':'3 组分析完成，原文件保持不变。'}</div></div><div class="row between" style="margin-top:13px"><h3>${period(s.month)} · 本期副本</h3><small>对比 ${period(s.month-1)}</small></div>${outline()}
+<div class="controls">${b('short',s.short?'恢复原文':'精简结论','edit')}${b('save',saved&&saved.scope===s.scope&&saved.file===s.file&&saved.ask===s.ask&&saved.month===s.month?'模板已保存':'保存模板','save','',!!saved&&saved.scope===s.scope&&saved.file===s.file&&saved.ask===s.ask&&saved.month===s.month)}</div><p class="summary">${s.short?'已精简第 2 至 5 页文字，未重新查数。':'仅修改措辞时，继续使用这次查询的数据。'}</p>${saved?b('reuse','按已存模板再做一期','back','full'):''}`}
+function preview(){
+let i=source(),p=s.page;
+return `<section class="panel preview"><div class="panelhead row between"><div class="row">${finished()?`<div class="tabs">${b('old',s.month===1?'上期原稿':'模板原稿','',!i?'on':'')}${b('current','本期副本','',i?'on':'')}</div>`:`<h3>原稿预览</h3><span class="badge">PPTX</span>`}<small class="compact">${period(i)}</small></div><div class="row">${finished()?(i?b('facts','数据依据','db','bare'):'<small>原稿仅供对照</small>'):'<span class="small compact">选择页面查看更新项</span>'}${ib('expand','放大预览','expand')}</div></div>
+<div class="stage"><div class="sheet">${slide(p,i,true)}</div></div>
+<div class="under">${ib('prev','上一页','left','bare iconbtn',p===0)}<span>${p+1} / 5　${titles[p]}</span>${ib('next','下一页','right','bare iconbtn',p===4)}</div>
+<div class="thumbs">${titles.map((t,j)=>`<button class="thumb ${p===j?'current':''}" data-action="page${j}" aria-label="预览第${j+1}页${t}">${slide(j,i)}0${j+1}</button>`).join('')}</div></section>`
+}
+function draw(){
+let m=s.mode,done=finished(),run=m==='run',k=done?3:run?2:1;
+root.innerHTML=header()+'<main>'+(['home','input'].includes(m)?home():`
+<div class="top"><h1>${done?'月度经营分析报告':run?'生成分析报告':'确认分析计划'}</h1>
+<div class="steps">${['选择模板','确认计划','生成报告','预览交付'].map((t,j)=>`<span class="step ${j===k?'active':j<k?'past':''}"><i>${j<k?'✓':j+1}</i>${t}</span>`).join('<b></b>')}</div>
+${b('scene',s.missing?'模拟缺数':'演示设置','chart','hide',run)}${b('view',s.view?'查看计划':'查看预览',s.view?'book':'eye','mobile')}</div>
+<div class="workspace ${s.view?'view':''}"><section class="panel plan"><div class="panelhead">${file()}</div><div class="body">${done?result():run?running():plan()}</div><div class="actions">${run?b('cancel','取消生成','close','full big'):done?b('plan','调整计划')+(m==='partial'?b('retry','模拟补齐并重试','back','primary big'):b('export','导出报告','download','primary big')):b('input','上一步')+b('generate','确认生成 · '+month(s.month),'ppt','primary big')}</div></section>${preview()}</div>`)+'</main>';
+}
+
+function facts(group){
+const i=s.month,{curr,prev,rev,base,trend,labels,region}=values(i);
+let g=group??(s.page===2?1:s.page===3?2:0);
+const table=(head,rows)=>'<table><thead><tr>'+head.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
+let tables=[table(['指标',month(i-1),month(i),'环比'],[['月付费用户（万人）',prev,curr,pct(curr,prev)],['付费收入（万元）',base,rev,pct(rev,base)]]),table(['月份','付费用户（万人）'],trend.map((v,j)=>[labels[j],v])),s.mode==='partial'?'<p class="notice warn">数据缺失。旧图和分省结论已移除。</p>':table(['省份 · '+s.scope,'环比净变化（万人）'],region.map((v,j)=>[provs[j],v.toFixed(1)]))];
+modal('本期数据依据 · 模拟回执',`<div class="stack"><p class="muted">总部常规分析　/　${period(i)} 对比 ${period(i-1)}</p>${events.slice(0,3).map(([n],j)=>`<details ${g===j||s.page===4&&j===2?'open':''}><summary><strong style="cursor:pointer">${'ABC'[j]} 组　${n}</strong>　<small>第 ${['2、5','2、3','4、5'][j]} 页</small></summary>${tables[j]}</details>`).join('')}<div class="notice hint">全国月付费用户按自然月去重。环比按（本期 − 上期）÷ 上期计算。各省变化仅展示所列五省，不能相加替代全国值。</div><small>本原型没有实际查询，正式版需要绑定每条数据的查询回执和实际筛选条件。</small></div>`)
+}
+function run(retry=false){
+s.step=retry?2:0;s.mode='run';s.origin=true;s.view=false;s.short=false;draw();clearInterval(timer);timer=setInterval(()=>{
+if(++s.step===4){clearInterval(timer);s.mode=s.missing?'partial':'done';s.origin=false;s.page=s.missing?3:1;s.view=false}
+draw()},1050)
+}
+function local(f){
+if(!f)return;
+if(!/\.pptx$/i.test(f.name))return toast('本轮只演示 PPTX，Word 和 PDF 待后续验证。');
+s.file=f.name;s.scope='';draw();toast('只取文件名，后续展示固定样例。')
+}
+function full(){modal((source()?'本期副本':'模板原稿')+' · '+titles[s.page],`<div class="sheet">${slide(s.page,source())}</div><div class="under">${ib('prev','上一页','left','bare iconbtn',!s.page)}${s.page+1} / 5${ib('next','下一页','right','bare iconbtn',s.page===4)}</div>`,true)}
+function scene(){modal('演示设置',`<div class="stack"><p>所有操作都在本页模拟，不上传文件，不调用模型或数据库。刷新会清空进度和已存模板。</p>
+<label class="tick notice hint"><input type="checkbox" id="missing" ${s.missing?'checked':''}>模拟分省数据缺失，体验草稿与局部补查</label>
+<p class="muted">选择口径后生成报告，切换上期与本期，点击「数据依据」查看模拟查询结果。选择「新对话」可从问数入口开始。</p><div class="row between">${b('reset','重置示例','back')}${b('apply',finished()?'重新确认计划':'应用设置','','primary')}</div></div>`)}
+function action(a){
+if(/^fact[012]$/.test(a))return facts(Number(a.slice(-1)));
+if(a==='close'){dialog.close();return}
+if(/^page\d$/.test(a)||a==='prev'||a==='next'){let zoom=dialog.open&&dialog.classList.contains('wide');s.page=Math.max(0,Math.min(4,a.startsWith('page')?Number(a.slice(-1)):s.page+(a==='prev'?-1:1)));s.view=true;draw();if(zoom)full();return}
+switch(a){
+case 'theme':document.documentElement.classList.toggle('dark');return;
+case 'help':case 'scene':if(s.mode==='run')return toast('生成中，可在左侧取消后调整设置。');if(['home','input'].includes(s.mode))return modal('演示说明','<p>从「分析」选择「生成分析报告」，使用示例月报并确认口径。也可直接体验示例。仅使用固定样例，文件和输入均不发送到服务器。</p>');return scene();
+case 'apply':s.missing=$('#missing').checked;dialog.close();if(finished()){s.mode='plan';s.origin=true;s.view=false}break;
+case 'reset':dialog.close();saved=null;return reset();
+case 'new':if(s.mode==='run')return modal('结束当前演示？','<div class="stack"><p>原型一次只演示一个任务，开始新对话会取消当前进度。</p>'+b('home','取消并新建对话','','primary')+'</div>');return reset('home');
+case 'home':dialog.close();return reset('home');
+case 'menu':{const txt=$('#ask').value;s.menu=!s.menu;draw();$('#ask').value=txt;return}
+case 'start':s.ask=$('#ask').value||ask;s.file='';s.scope='';s.mode='input';break;
+case 'ordinary':return toast('本稿仅演示「生成分析报告」，普通问数未接入。');
+case 'topic':return modal('分析主题','<div class="stack"><p>当前演示只包含一个已发布的模拟主题。正式版从已有权限列表选取一个主题。</p>'+b('close','总部常规分析 · 已选择','check','on')+'</div>');
+case 'input':s.mode='input';break;
+case 'sample':s.file=sample;s.scope='';break;
+case 'upload':$('#local').click();return;
+case 'remove':$('#toast').hidden=true;s.file='';s.scope='';break;
+case 'plan':s.mode='plan';s.origin=true;s.page=1;s.view=false;break;
+case 'view':s.view=!s.view;break;
+case 'generate':if(!s.scope){$('#scope').focus();$('#choose').scrollIntoView({block:'nearest'});return toast('请先确认第 4 页的省份口径。')}return run();
+case 'cancel':clearInterval(timer);s.mode='plan';s.view=false;toast('已取消，保留原稿与计划。');break;
+case 'retry':s.missing=false;return run(true);
+case 'old':s.origin=true;break;
+case 'current':s.origin=false;break;
+case 'expand':return full();
+case 'facts':return facts();
+case 'short':s.origin=false;s.short=!s.short;if(s.page===0)s.page=4;s.view=true;toast('仅更新文字，未重新查数。');break;
+case 'save':saved={scope:s.scope,file:s.file,ask:s.ask,month:s.month};toast('已保存在本页，可按模板再做一期。');break;
+case 'reuse':Object.assign(s,saved,{month:saved.month===1?2:1,mode:'input',origin:true,missing:false});toast('已复用版式和统计口径，请确认报告月份。');break;
+case 'export':return modal('导出报告',`<div class="stack"><div class="notice hint"><strong>${period(s.month)} · 经营分析报告</strong><p>计划交付可编辑 PPTX。当前演示仅可打印五页模拟副本，可在浏览器中选择「另存为 PDF」。</p></div>${b('print','打印本期示例','download','primary big')}</div>`);
+case 'print':dialog.close();$('#print').innerHTML=titles.map((_,j)=>'<div class="printsheet">'+slide(j,s.month)+'</div>').join('');window.print();return;
+}
+draw()
+}
+document.addEventListener('click',e=>{let el=e.target.closest('[data-action]');if(el)action(el.dataset.action);else if(s.mode==='home'&&s.menu){s.menu=false;$('.menu')?.remove()}});
+document.addEventListener('input',e=>{if(e.target.id==='ask'&&s.mode==='input')s.ask=e.target.value});
+document.addEventListener('change',e=>{let t=e.target;if(t.id==='month'){s.month=Number(t.value);toast('目标账期已更新，将重新取数。')}if(t.id==='scope'){s.scope=t.value;s.page=3;draw();$('#scope').focus({preventScroll:true});$('#choose').scrollIntoView({block:'nearest'})}if(t.id==='local')local(t.files[0])});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&s.mode==='home'&&s.menu)action('menu');if((!dialog.open||dialog.classList.contains('wide'))&&!e.target.closest('select,textarea,input')&&$('.workspace')&&['ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();action(e.key==='ArrowLeft'?'prev':'next')}});
+for(const ev of ['dragover','dragleave','drop'])document.addEventListener(ev,e=>{e.preventDefault();let d=$('#drop');if(!d)return;d.classList.toggle('over',ev==='dragover');if(ev==='drop')local(e.dataTransfer.files[0])});
+reset();
+</script></body></html>
