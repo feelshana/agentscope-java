@@ -85,7 +85,7 @@ public final class ReleaseServer {
                 if (!(body instanceof ObjectNode request)) throw new Failure(400, "需要 JSON 对象");
                 var route = exchange.getRequestURI().getPath();
                 switch (route) {
-                    case "/branches" -> send(exchange, 200, ops.branches());
+                    case "/branches" -> send(exchange, 200, ops.branches(request));
                     case "/status" -> send(exchange, 200, ops.status());
                     case "/preview" -> {
                         var p = ops.preview(user, request);

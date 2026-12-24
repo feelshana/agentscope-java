@@ -3,6 +3,13 @@ import Icon from '../../components/Icon';
 
 export const mainBranch = 'develop-2.0';
 
+// Match Settings.valid. The deployer still enforces the configured scope and fetches the exact head.
+export function validBranch(name: string) {
+  return /^[a-zA-Z0-9_][a-zA-Z0-9_./-]{0,190}$/.test(name) &&
+    name !== 'HEAD' && !name.includes('..') && !name.endsWith('.') &&
+    name.split('/').every((part) => part && !part.startsWith('.') && !part.endsWith('.lock'));
+}
+
 export function matchingBranches(branches: string[], current: string | undefined, search: string) {
   const term = search.trim().toLowerCase();
   const rank = (name: string) => name === current ? 0 : name === mainBranch ? 1 : 2;
@@ -15,79 +22,80 @@ type Props = {
   branches: string[];
   current?: string;
   value: string;
-  loading: boolean;
   disabled: boolean;
   onChange: (branch: string) => void;
 };
 
-export default function ReleaseBranchPicker({ branches, current, value, loading, disabled, onChange }: Props) {
+export default function ReleaseBranchPicker({ branches, current, value, disabled, onChange }: Props) {
   const id = useId();
-  const trigger = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
-  const [term, setTerm] = useState('');
-  const [active, setActive] = useState(0);
-  const options = open ? matchingBranches(branches, current, term) : [];
-  const unavailable = disabled || loading || !branches.length;
+  const [filtering, setFiltering] = useState(false);
+  const [active, setActive] = useState('');
+  const options = open ? matchingBranches(branches, current, filtering ? value : '') : [];
+  const expanded = open && !disabled && options.length > 0;
+  const index = options.indexOf(active);
   useEffect(() => {
-    if (unavailable) setOpen(false);
-  }, [unavailable]);
-  useEffect(() => {
-    if (open) document.getElementById(`${id}-${active}`)?.scrollIntoView({ block: 'nearest' });
-  }, [open, active, id, term]);
+    if (index >= 0) document.getElementById(`${id}-${index}`)?.scrollIntoView({ block: 'nearest' });
+  }, [index, id]);
 
   function show() {
-    setTerm('');
-    setActive(0);
+    setFiltering(false);
+    setActive('');
     setOpen(true);
-  }
-  function close() {
-    setOpen(false);
-    trigger.current?.focus();
   }
   function pick(name: string) {
     if (name !== value) onChange(name);
-    close();
+    setOpen(false);
   }
   return (
     <div className="rel-branch" onBlur={(e) => {
       if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
     }}>
-      <button ref={trigger} type="button" className="rel-branch-trigger"
-        aria-label={`发布分支，${value || '未选择'}`} title={value} aria-haspopup="listbox"
-        aria-controls={open ? id : undefined} aria-expanded={open} disabled={unavailable}
-        onClick={open ? close : show}
-        onKeyDown={(e) => {
-          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      <div className="rel-branch-field">
+        <input ref={input} role="combobox" aria-label="发布分支" placeholder="输入或选择远程分支"
+          autoComplete="off" autoCapitalize="off" spellCheck={false} disabled={disabled}
+          title={value} value={value} aria-expanded={expanded} aria-autocomplete="list"
+          aria-controls={expanded ? id : undefined} aria-invalid={!!value && !validBranch(value)}
+          aria-activedescendant={index >= 0 ? `${id}-${index}` : undefined}
+          onFocus={(e) => { e.target.select(); show(); }}
+          onClick={() => { if (!open) show(); }}
+          onChange={(e) => {
+            setFiltering(true);
+            setActive('');
+            setOpen(true);
+            onChange(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
+            if (e.key === 'Escape' && open) setOpen(false);
+            else if (e.key === 'Enter' && open) pick(index >= 0 ? active : value);
+            else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+              const list = open ? options : matchingBranches(branches, current, '');
+              if (!open) show();
+              const step = e.key === 'ArrowDown' ? 1 : -1;
+              const next = index < 0 ? (step > 0 ? 0 : list.length - 1) : index + step;
+              setActive(list[next] ?? '');
+            } else return;
             e.preventDefault();
-            show();
-          }
-        }}>
-        <span>{loading ? '正在获取分支…' : value || '选择远程分支'}</span>
-        <Icon name="chevron" size="sm" />
-      </button>
-      {open && !unavailable && (
+          }} />
+        <button type="button" className="rel-branch-trigger" aria-label="展开分支列表"
+          tabIndex={-1} aria-expanded={expanded} disabled={disabled || !branches.length}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            input.current?.focus();
+            if (expanded) setOpen(false);
+            else show();
+          }}>
+          <Icon name="chevron" size="sm" />
+        </button>
+      </div>
+      {expanded && (
         <div className="rel-branch-menu">
-          <div className="rel-branch-search">
-            <Icon name="search" size="sm" />
-            <input autoFocus role="combobox" aria-label="搜索分支" placeholder="搜索分支" autoComplete="off"
-              aria-controls={id} aria-expanded="true" aria-autocomplete="list"
-              aria-activedescendant={options[active] ? `${id}-${active}` : undefined}
-              value={term} onChange={(e) => { setTerm(e.target.value); setActive(0); }}
-              onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
-                if (e.key === 'Escape') close();
-                else if (e.key === 'Enter' && options[active]) pick(options[active]);
-                else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                  setActive((i) => Math.max(0, Math.min(options.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1))));
-                } else return;
-                e.preventDefault();
-              }} />
-            <small>{options.length} 个</small>
-          </div>
           <div id={id} role="listbox" aria-label="远程分支" className="rel-branch-options">
-            {options.map((name, index) => (
-              <button key={name} id={`${id}-${index}`} type="button" role="option" tabIndex={-1}
-                aria-selected={value === name} className={active === index ? 'is-active' : ''}
+            {options.map((name, i) => (
+              <button key={name} id={`${id}-${i}`} type="button" role="option" tabIndex={-1}
+                aria-selected={value === name} className={index === i ? 'is-active' : ''}
                 onMouseDown={(e) => e.preventDefault()} onClick={() => pick(name)}>
                 <span>{name}</span>
                 {name === current && <small>运行中</small>}
@@ -95,7 +103,7 @@ export default function ReleaseBranchPicker({ branches, current, value, loading,
               </button>
             ))}
           </div>
-          {!options.length && <p>没有匹配的远程分支</p>}
+          <p>{options.length} 个候选分支 · 可直接输入完整分支名</p>
         </div>
       )}
     </div>

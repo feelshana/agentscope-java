@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import { KnowledgeBreadcrumb } from '../../components/KnowledgeWorkspace';
 import Icon from '../../components/Icon';
-import ReleaseBranchPicker, { mainBranch } from './ReleaseBranchPicker';
+import ReleaseBranchPicker, { mainBranch, validBranch } from './ReleaseBranchPicker';
 import {
   release,
   ReleaseError,
@@ -375,7 +375,7 @@ export default function DeploymentPage() {
   const access = useReleaseAccess();
   const ready = !!access;
   const [branches, setBranches] = useState<string[]>([]);
-  const [branchError, setBranchError] = useState('');
+  const [branchNotice, setBranchNotice] = useState('');
   const [listing, setListing] = useState(false);
   const [listRevision, setListRevision] = useState(0);
   const [error, setError] = useState(''),
@@ -421,21 +421,34 @@ export default function DeploymentPage() {
   useEffect(() => {
     if (!ready) return;
     const c = new AbortController();
+    const manual = listRevision > 0;
     setListing(true);
-    setBranchError('');
-    release<{ branches: string[] }>('branches', {}, c.signal)
-      .then(({ branches: values }) => {
+    setBranchNotice('');
+    type ListResult = { branches?: string[]; refreshing?: boolean; error?: string };
+    async function load() {
+      try {
+        let result = await release<ListResult>('branches', manual ? { refresh: true } : {}, c.signal);
+        while (result.refreshing && !c.signal.aborted) {
+          await new Promise((resolve) => setTimeout(resolve, 2000));
+          if (c.signal.aborted) return;
+          result = await release<ListResult>('branches', { poll: true }, c.signal);
+        }
         if (c.signal.aborted) return;
-        setBranches(values);
-        setBranch((current) => values.includes(current) ? current : '');
-        if (!values.length) setBranchError('没有符合发布配置的远程分支');
-      })
-      .catch(() => {
+        if (!Array.isArray(result.branches)) {
+          setBranchNotice((result.error || '获取分支列表失败') + '。可直接输入分支名检查更新。');
+          return;
+        }
+        setBranches(result.branches);
+        if (manual) setBranchNotice(`已刷新，共 ${result.branches.length} 个候选分支`);
+      } catch (e) {
         if (c.signal.aborted) return;
-        setBranches([]);
-        setBranchError('获取分支失败，请检查 Git 网络或凭据后刷新分支');
-      })
-      .finally(() => { if (!c.signal.aborted) setListing(false); });
+        const message = e instanceof ReleaseError ? e.message : '获取分支列表失败';
+        setBranchNotice(message + '。可直接输入分支名检查更新。');
+      } finally {
+        if (!c.signal.aborted) setListing(false);
+      }
+    }
+    void load();
     return () => c.abort();
   }, [ready, listRevision]);
   useEffect(() => {
@@ -558,7 +571,7 @@ export default function DeploymentPage() {
   if (access === false) return <Navigate replace to="/more" />;
   if (!access) return null;
   const locked = !state?.write || state.busy || active || !!offline || working || !app?.Image;
-  const deploymentLocked = locked || checking || listing || app?.Health !== 'healthy';
+  const deploymentLocked = locked || checking || app?.Health !== 'healthy';
   const latest = state?.latest;
   const outdated = preview && (preview.Branch !== branch || preview.Image !== app?.Image || Date.parse(preview.Expires) < Date.now());
   const confirmation = (
@@ -668,8 +681,7 @@ export default function DeploymentPage() {
                       <ReleaseBranchPicker
                         branches={branches}
                         current={state.current?.Branch}
-                        value={branches.includes(branch) ? branch : ''}
-                        loading={listing}
+                        value={branch}
                         disabled={active || working}
                         onChange={(next) => {
                           reset();
@@ -677,18 +689,17 @@ export default function DeploymentPage() {
                           setBranch(next);
                         }}
                       />
-                      <button disabled={listing || active || working} onClick={() => {
-                        reset();
-                        setListRevision((v) => v + 1);
-                      }}>刷新分支</button>
-                      <button onClick={compare} disabled={checking || listing || active || working || !branches.includes(branch)}>
+                      <button disabled={listing || active || working} onClick={() => setListRevision((v) => v + 1)}>
+                        {listing && listRevision > 0 ? '刷新中…' : '刷新分支'}
+                      </button>
+                      <button onClick={compare} disabled={checking || active || working || !validBranch(branch)}>
                         <Icon name="refresh" size="sm" />
                         {checking ? '检查中…' : '检查更新'}
                       </button>
                     </div>
                   </header>
-                  {branchError && <p role="alert">{branchError}</p>}
-                  {!listing && !branchError && !branches.includes(branch) && <p>请选择列表中的远程分支</p>}
+                  {branchNotice && <p className="rel-branch-note" aria-live="polite">{branchNotice}</p>}
+                  {branch && !validBranch(branch) && <p className="rel-branch-note" role="alert">请填写有效分支名，例如 feature/metric-ontology</p>}
                   {preview && (
                     <div className="rel-body">
                       <div className="rel-row">

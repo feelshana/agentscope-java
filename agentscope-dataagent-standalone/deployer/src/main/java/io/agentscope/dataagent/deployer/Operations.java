@@ -20,15 +20,49 @@ final class Operations {
     private volatile boolean busy;
     private boolean comparing;
     private final ExecutorService comparisons = Executors.newSingleThreadExecutor();
-    private final Semaphore listing = new Semaphore(1);
+    private volatile ObjectNode lastBranches;
+    private volatile CompletableFuture<ObjectNode> listing;
 
-    ObjectNode branches() throws Exception {
-        if (!listing.tryAcquire()) throw new Failure(429, "正在获取分支，请稍后重试");
-        try {
-            return source.branches();
-        } finally {
-            listing.release();
+    // One read-only refresh for all operators. It never queues behind a fetch or a deployment.
+    private synchronized void refreshBranches() {
+        if (listing != null && !listing.isDone()) return;
+        var result = new CompletableFuture<ObjectNode>();
+        listing = result;
+        var thread =
+                new Thread(
+                        () -> {
+                            try {
+                                var names = source.branches(true);
+                                lastBranches = names;
+                                result.complete(names);
+                            } catch (Exception e) {
+                                LOG.warning(
+                                        "Branch refresh failed: " + e.getClass().getSimpleName());
+                                result.complete(
+                                        JSON.createObjectNode()
+                                                .put(
+                                                        "error",
+                                                        e instanceof Host.GitFailure
+                                                                ? e.getMessage()
+                                                                : "刷新失败，请检查发布仓库配置"));
+                            }
+                        },
+                        "branch-refresh");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    ObjectNode branches(ObjectNode in) throws Exception {
+        boolean refresh = in.path("refresh").asBoolean();
+        if (refresh) refreshBranches();
+        if (refresh || in.path("poll").asBoolean()) {
+            var current = listing;
+            if (current == null) throw new Failure(409, "刷新已中断，请重新刷新分支");
+            return current.getNow(JSON.createObjectNode().put("refreshing", true)).deepCopy();
         }
+        // An empty request from earlier versions of the application also takes this local path.
+        var cached = lastBranches;
+        return cached != null ? cached.deepCopy() : source.branches(false);
     }
 
     Operations(Settings cfg, Host host) throws IOException {
@@ -92,7 +126,12 @@ final class Operations {
                     try {
                         source.compare(next);
                     } catch (Exception e) {
-                        next.put("Approved", false).put("Error", "版本比较失败，请检查远端、专用工作区及当前镜像提交是否完整");
+                        next.put("Approved", false)
+                                .put(
+                                        "Error",
+                                        e instanceof Host.GitFailure
+                                                ? e.getMessage()
+                                                : "版本比较失败，请检查远端、专用工作区及当前镜像提交是否完整");
                         LOG.warning("Comparison failed: " + e.getClass().getSimpleName());
                     } finally {
                         next.put("Ready", true)
