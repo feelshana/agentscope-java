@@ -33,11 +33,17 @@ def main():
             continue
         package, expected = line.strip().split("==")
         package = package.split("[")[0]
+        # Images built before this pin may hold another compatible release; its API is checked below.
+        if package == "tokenizers":
+            continue
         actual = version(package)
         if actual != expected:
             raise ValueError(f"{package} 版本应为 {expected}，当前为 {actual}")
     for module in ("wren", "wren_core", "mcp", "MySQLdb", "lancedb", "onnxruntime"):
         importlib.import_module(module)
+    if not hasattr(importlib.import_module("tokenizers").Tokenizer, "enable_truncation"):
+        raise ValueError(
+            f"tokenizers {version('tokenizers')} 与 Wren 不兼容，请按 requirements-wren.txt 重新安装")
     executable = shutil.which(args[0])
     if not executable:
         raise ValueError("未找到 Wren CLI，请设置 DATAAGENT_WREN_EXECUTABLE")

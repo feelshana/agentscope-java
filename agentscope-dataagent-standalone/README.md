@@ -436,7 +436,7 @@ mvn spotless:check
 
 ### Wren dependencies and example retrieval
 
-固定官方 `wrenai==0.18.0` / `wren-core-py==0.8.2` / `mcp==1.30.0`，使用 `memory-onnx` 依赖支持中文语义召回（spec149 P0 由 0.15.0 升级）。Wren 要求 `mcp<2`，不要仅安装未固定版本的 `wrenai[mcp]`。
+固定官方 `wrenai==0.18.0` / `wren-core-py==0.8.2` / `mcp==1.30.0` / `tokenizers==0.23.3`（1.0.0 与 Wren 0.18.0 不兼容），使用 `memory-onnx` 依赖支持中文语义召回（spec149 P0 由 0.15.0 升级）。Wren 要求 `mcp<2`，不要仅安装未固定版本的 `wrenai[mcp]`。
 应用不会自动修改外部 Python 环境；在服务实际使用的 CLI 环境安装依赖并重启加载新代码。
 
 应用启动的 CLI/MCP 子进程带有针对 Wren 0.15.0/0.18.0 MySQL 重复 LIMIT 的临时兼容修复：保留 SQL

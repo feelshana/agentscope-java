@@ -4,6 +4,7 @@ import runpy
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -21,12 +22,18 @@ class WrenPreflightTest(unittest.TestCase):
             (source.parents[3] / "requirements-wren.txt").read_bytes())
         self.main = runpy.run_path(str(script))["main"]
         self.globals = self.main.__globals__
-        self.versions = {"wrenai": "0.18.0", "wren-core-py": "0.8.2", "mcp": "1.30.0"}
+        self.versions = {"wrenai": "0.18.0", "wren-core-py": "0.8.2", "mcp": "1.30.0",
+                         "tokenizers": "0.23.3"}
+        self.tokenizer = type("Tokenizer", (), {"enable_truncation": None})
 
     def invoke(self, importer):
+        def load(name):
+            importer(name)
+            return SimpleNamespace(Tokenizer=self.tokenizer)
+
         with patch.object(sys, "argv", ["check-wren.py", "dependencies", "wren"]), \
                 patch.dict(self.globals, {"version": lambda name: self.versions[name]}), \
-                patch.object(self.globals["importlib"], "import_module", side_effect=importer), \
+                patch.object(self.globals["importlib"], "import_module", side_effect=load), \
                 patch.object(self.globals["shutil"], "which", return_value="/fixture/bin/wren"), \
                 patch.object(self.globals["subprocess"], "run", return_value=subprocess.CompletedProcess(
                     [], 0, stdout=b"wrenai 0.18.0\n", stderr=b"")):
@@ -48,6 +55,16 @@ class WrenPreflightTest(unittest.TestCase):
     def test_pinned_package_version_is_still_enforced(self):
         self.versions["mcp"] = "0.0.0"
         with self.assertRaisesRegex(ValueError, "mcp"):
+            self.invoke(lambda name: None)
+
+    def test_other_compatible_tokenizers_release_is_accepted(self):
+        self.versions["tokenizers"] = "0.22.2"
+        self.assertEqual(self.invoke(lambda name: None), 0)
+
+    def test_tokenizers_without_the_api_wren_calls_is_rejected(self):
+        self.versions["tokenizers"] = "1.0.0"
+        self.tokenizer = type("Tokenizer", (), {})
+        with self.assertRaisesRegex(ValueError, "tokenizers 1.0.0"):
             self.invoke(lambda name: None)
 
 
