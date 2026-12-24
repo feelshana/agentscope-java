@@ -76,7 +76,8 @@ public class DashboardService {
             String updatedAt,
             int mdlVersion,
             String description,
-            String createdAt) {
+            String createdAt,
+            DraftEdit edit) {
         public Asset(
                 String id,
                 String ownerId,
@@ -85,11 +86,30 @@ public class DashboardService {
                 String publishedRevision,
                 String updatedAt,
                 int mdlVersion) {
-            this(id, ownerId, groupId, title, publishedRevision, updatedAt, mdlVersion, "", null);
+            this(
+                    id,
+                    ownerId,
+                    groupId,
+                    title,
+                    publishedRevision,
+                    updatedAt,
+                    mdlVersion,
+                    "",
+                    null,
+                    null);
         }
     }
 
-    public record FileCheck(String status, String error) {}
+    public record DraftEdit(String user, String time, boolean reset, String undoRevision) {}
+
+    public record FileCheck(
+            String status,
+            String error,
+            @com.fasterxml.jackson.annotation.JsonIgnore DraftEdit edit) {
+        public FileCheck(String status, String error) {
+            this(status, error, null);
+        }
+    }
 
     public record View(
             String id,
@@ -129,7 +149,12 @@ public class DashboardService {
     }
 
     public View create(String user, String groupId, String title, String description) {
-        var group = queryAccess.resolve(context(user, groupId), groupId);
+        return create(user, groupId, title, description, null);
+    }
+
+    private View create(
+            String user, String groupId, String title, String description, String initialHtml) {
+        queryAccess.resolve(context(user, groupId), groupId);
         String name = title == null ? "" : title.strip();
         String summary = description == null ? "" : description.strip();
         if (name.isBlank() || name.length() > 80 || name.chars().anyMatch(Character::isISOControl))
@@ -138,34 +163,28 @@ public class DashboardService {
         String id = UUID.randomUUID().toString();
         synchronized (lock(id)) {
             String created = now();
-            Asset asset =
-                    new Asset(
-                            id,
-                            user,
-                            groupId,
-                            name,
-                            null,
-                            created,
-                            group.getMdlVersion(),
-                            summary,
-                            created);
             Path project = root(id).resolve("project");
             try {
-                Files.createDirectories(project.resolve("apps/" + APP_NAME));
-                published.locked(
-                        groupId,
-                        () -> {
-                            queryAccess.resolve(context(user, groupId), groupId);
-                            copyContext(published.publishedRoot(groupId), project);
-                            return null;
-                        });
-                Path mdl = project.resolve("target/mdl.json");
-                if (!Files.isRegularFile(mdl)) throw new DatasetException("知识库尚无已发布模型", 409);
-                Files.copy(mdl, project.resolve("apps/" + APP_NAME + "/mdl.json"));
+                int version = prepareProject(user, groupId, project, initialHtml);
+                Asset asset =
+                        new Asset(
+                                id,
+                                user,
+                                groupId,
+                                name,
+                                null,
+                                created,
+                                version,
+                                summary,
+                                created,
+                                initialHtml == null
+                                        ? null
+                                        : new DraftEdit(user, created, false, null));
                 save(asset);
                 return view(user, asset, true);
-            } catch (IOException e) {
-                throw new DatasetException("创建仪表盘工程失败", e);
+            } catch (RuntimeException e) {
+                if (!Files.exists(root(id).resolve("asset.json"))) discard(project);
+                throw e;
             }
         }
     }
@@ -277,7 +296,8 @@ public class DashboardService {
                             updated,
                             asset.mdlVersion(),
                             summary,
-                            asset.createdAt());
+                            asset.createdAt(),
+                            asset.edit());
             save(next);
             return view(user, next, true);
         }
@@ -371,11 +391,14 @@ public class DashboardService {
             if (!revision(content).equals(targetRevision))
                 throw new DatasetException("草稿检查点内容不一致", 409);
             requireDraft(user, id);
-            if (queryAccess.resolve(context(user, asset.groupId()), asset.groupId()).getMdlVersion()
-                    != asset.mdlVersion()) throw new DatasetException("知识库已发布新模型，请重新生成看板后再检查", 409);
+            boolean sameModel =
+                    access.requireQuery(user, asset.groupId()).getMdlVersion()
+                            == asset.mdlVersion();
             writeAtomic(draft, content);
             Path verified = root(id).resolve("verified.txt");
-            if (targetRevision.equals(html(saved.resolveSibling(targetRevision + ".verified"))))
+            if (sameModel
+                    && targetRevision.equals(
+                            html(saved.resolveSibling(targetRevision + ".verified"))))
                 writeAtomic(verified, targetRevision);
             else
                 try {
@@ -384,19 +407,185 @@ public class DashboardService {
                 } catch (IOException e) {
                     throw new DatasetException("恢复草稿检查状态失败", e);
                 }
-            Asset next =
-                    new Asset(
-                            asset.id(),
-                            asset.ownerId(),
-                            asset.groupId(),
-                            asset.title(),
-                            asset.publishedRevision(),
-                            now(),
-                            asset.mdlVersion(),
-                            asset.description(),
-                            asset.createdAt());
+            Asset next = edited(asset, user, asset.mdlVersion(), true);
             save(next);
             return view(user, next, true);
+        }
+    }
+
+    public void requireCurrentModel(String user, Asset asset) {
+        if (access.requireQuery(user, asset.groupId()).getMdlVersion() != asset.mdlVersion())
+            throw new DatasetException("知识库已发布新模型，请先同步最新模型", 409);
+    }
+
+    private Asset edited(Asset a, String user, int version, boolean reset) {
+        String time = now();
+        return new Asset(
+                a.id(),
+                a.ownerId(),
+                a.groupId(),
+                a.title(),
+                a.publishedRevision(),
+                time,
+                version,
+                a.description(),
+                a.createdAt(),
+                new DraftEdit(user, time, reset, null));
+    }
+
+    /** Only native page writes change attribution, never a verification or a publication. */
+    public <T> T editPage(RuntimeContext context, Function<Workspace, T> action) {
+        return withWorkspace(
+                context,
+                w -> {
+                    Path page = w.root().resolve("apps/" + APP_NAME + "/index.html");
+                    String before = html(page);
+                    T result = action.apply(w);
+                    if (!before.equals(html(page)))
+                        save(edited(w.asset(), context.getUserId(), w.asset().mdlVersion(), false));
+                    return result;
+                });
+    }
+
+    private Asset maintenance(String user, String id, String expected, Runnable idle) {
+        Asset asset = requireDraft(user, id);
+        requireNoGeneration(id);
+        idle.run();
+        if (!revision(page(id)).equals(expected)) throw new DatasetException("草稿已变化，请刷新后再操作", 409);
+        return asset;
+    }
+
+    private String page(String id) {
+        return html(root(id).resolve("project/apps/" + APP_NAME + "/index.html"));
+    }
+
+    public View duplicate(String user, String id, String expected, String title, Runnable idle) {
+        synchronized (lock(id)) {
+            Asset a = maintenance(user, id, expected, idle);
+            String content = page(id);
+            if (content.isBlank()) throw new DatasetException("请先生成看板页面", 422);
+            requireDraft(user, id);
+            return create(user, a.groupId(), title, a.description(), content);
+        }
+    }
+
+    public View restorePublished(
+            String user, String id, String expected, String publishedRevision, Runnable idle) {
+        synchronized (lock(id)) {
+            Asset a = maintenance(user, id, expected, idle);
+            if (publishedRevision == null
+                    || !publishedRevision.matches("[a-f0-9]{64}")
+                    || !publishedRevision.equals(a.publishedRevision()))
+                throw new DatasetException("已发布版本已变化，请刷新后重试", 409);
+            String content = html(root(id).resolve("revisions/" + publishedRevision + ".html"));
+            if (content.isBlank() || !publishedRevision.equals(revision(content)))
+                throw new DatasetException("已发布页面缺失或损坏", 409);
+            checkpoint(user, id, expected, idle);
+            requireDraft(user, id);
+            writeAtomic(root(id).resolve("project/apps/" + APP_NAME + "/index.html"), content);
+            String time = now();
+            Asset next =
+                    new Asset(
+                            a.id(),
+                            a.ownerId(),
+                            a.groupId(),
+                            a.title(),
+                            a.publishedRevision(),
+                            time,
+                            a.mdlVersion(),
+                            a.description(),
+                            a.createdAt(),
+                            new DraftEdit(user, time, true, expected));
+            save(next);
+            return view(user, next, true);
+        }
+    }
+
+    /** Stage a complete clean project, including both copies of MDL, under the publisher lock. */
+    private int prepareProject(String user, String groupId, Path project, String content) {
+        WrenProjectAccess.assertNoLinks(project);
+        return published.locked(
+                groupId,
+                () -> {
+                    int version =
+                            queryAccess.resolve(context(user, groupId), groupId).getMdlVersion();
+                    copyContext(published.publishedRoot(groupId), project);
+                    Path mdl = project.resolve("target/mdl.json");
+                    if (!Files.isRegularFile(mdl)) throw new DatasetException("知识库尚无已发布模型", 409);
+                    try {
+                        Path app = Files.createDirectories(project.resolve("apps/" + APP_NAME));
+                        Files.copy(mdl, app.resolve("mdl.json"));
+                        if (content != null) writeAtomic(app.resolve("index.html"), content);
+                    } catch (IOException e) {
+                        throw new DatasetException("准备看板工程失败", e);
+                    }
+                    return version;
+                });
+    }
+
+    private static void discard(Path tree) {
+        try {
+            org.springframework.util.FileSystemUtils.deleteRecursively(tree);
+        } catch (IOException e) {
+            org.slf4j.LoggerFactory.getLogger(DashboardService.class)
+                    .warn("Failed to discard dashboard staging directory {}", tree, e);
+        }
+    }
+
+    private void invalidateChecks(Path dir) throws IOException {
+        Path history = dir.resolve("draft-history");
+        WrenProjectAccess.assertNoLinks(history);
+        if (Files.isDirectory(history))
+            try (var markers = Files.newDirectoryStream(history, "*.verified")) {
+                for (Path marker : markers) Files.deleteIfExists(marker);
+            }
+        Files.deleteIfExists(dir.resolve("verified.txt"));
+    }
+
+    public View syncModel(String user, String id, String expected, Runnable idle) {
+        synchronized (lock(id)) {
+            Asset a = maintenance(user, id, expected, idle);
+            Path dir = root(id);
+            Path project = dir.resolve("project");
+            WrenProjectAccess.assertNoLinks(project);
+            Path previous = dir.resolve("project.previous");
+            Path stage = dir.resolve("project.next-" + UUID.randomUUID());
+            WrenProjectAccess.assertNoLinks(previous);
+            try {
+                int version = prepareProject(user, a.groupId(), stage, page(id));
+                requireDraft(user, id);
+                Asset next =
+                        new Asset(
+                                a.id(),
+                                a.ownerId(),
+                                a.groupId(),
+                                a.title(),
+                                a.publishedRevision(),
+                                now(),
+                                version,
+                                a.description(),
+                                a.createdAt(),
+                                a.edit());
+                requireCurrentModel(user, next);
+                invalidateChecks(dir);
+                if (Files.exists(previous)) discard(previous);
+                Files.move(project, previous, StandardCopyOption.ATOMIC_MOVE);
+                try {
+                    Files.move(stage, project, StandardCopyOption.ATOMIC_MOVE);
+                    save(next);
+                } catch (IOException | RuntimeException failure) {
+                    if (Files.exists(project))
+                        Files.move(project, stage, StandardCopyOption.ATOMIC_MOVE);
+                    Files.move(previous, project, StandardCopyOption.ATOMIC_MOVE);
+                    throw failure;
+                }
+                discard(previous);
+                return view(user, next, true);
+            } catch (IOException e) {
+                throw new DatasetException("同步看板模型失败", e);
+            } finally {
+                discard(stage);
+            }
         }
     }
 
@@ -470,6 +659,7 @@ public class DashboardService {
         if (turn == null) throw new DatasetException("请从仪表盘工作台发起对话", 403);
         synchronized (lock(turn.dashboardId())) {
             Asset asset = requireDraft(context.getUserId(), turn.dashboardId());
+            requireCurrentModel(context.getUserId(), asset);
             requireCheckIdle(asset.id());
             DatasetScope scope = context.get(DatasetScope.class);
             if (scope == null
@@ -565,7 +755,8 @@ public class DashboardService {
                             now(),
                             asset.mdlVersion(),
                             asset.description(),
-                            asset.createdAt()));
+                            asset.createdAt(),
+                            asset.edit()));
             return view(user, load(id), true);
         }
     }
@@ -664,8 +855,7 @@ public class DashboardService {
                             && !content.contains("dataagent.panel")))
                 throw new DatasetException("请生成完整 HTML 并使用 dataagent.query 获取真实数据", 422);
             if (queryAccess.resolve(context(user, asset.groupId()), asset.groupId()).getMdlVersion()
-                    != asset.mdlVersion())
-                throw new DatasetException("知识库已发布新模型，请新建看板工程，以新模型生成", 409);
+                    != asset.mdlVersion()) throw new DatasetException("知识库已发布新模型，请先同步最新模型", 409);
             command(project, List.of("genbi", "register", APP_NAME, "--data-mode", "live"));
             String report = command(project, List.of("genbi", "verify", APP_NAME));
             synchronized (lock(asset.id())) {
@@ -674,7 +864,7 @@ public class DashboardService {
                     throw new DatasetException("检查期间草稿已变化，请检查最新版本", 409);
                 if (access.requireQuery(user, asset.groupId()).getMdlVersion()
                         != asset.mdlVersion())
-                    throw new DatasetException("知识库已发布新模型，请新建看板工程，以新模型生成", 409);
+                    throw new DatasetException("知识库已发布新模型，请先同步最新模型", 409);
                 writeAtomic(receipt, revision);
                 save(
                         new Asset(
@@ -686,7 +876,8 @@ public class DashboardService {
                                 now(),
                                 asset.mdlVersion(),
                                 asset.description(),
-                                asset.createdAt()));
+                                asset.createdAt(),
+                                asset.edit()));
             }
             return report + "\n文件检查通过，页面运行状态以预览自检为准；仅用户在页面显式点击发布才会更新正式版本。";
         } catch (RuntimeException failed) {
@@ -720,7 +911,7 @@ public class DashboardService {
         if (draft && revision.equals(checking.get(asset.id())))
             check = new FileCheck("CHECKING", null);
         else if (draft && group.getMdlVersion() != asset.mdlVersion())
-            check = new FileCheck("MODEL_CHANGED", "知识库已发布新模型，请基于该知识库新建看板");
+            check = new FileCheck("MODEL_CHANGED", "分析主题模型已更新，请先同步最新模型");
         else if (revision.equals(receipt)) check = new FileCheck("PASSED", null);
         else if (receipt.startsWith("FAILED " + revision + "\n"))
             check = new FileCheck("FAILED", receipt.substring(receipt.indexOf('\n') + 1));
@@ -741,7 +932,7 @@ public class DashboardService {
                 asset.description(),
                 asset.createdAt(),
                 asset.ownerId(),
-                draft ? check : null);
+                draft ? new FileCheck(check.status(), check.error(), asset.edit()) : null);
     }
 
     private String command(Path root, List<String> args) {
@@ -800,6 +991,18 @@ public class DashboardService {
 
     private Asset load(String id) {
         Asset asset = loadMetadata(id);
+        Path project = root(id).resolve("project");
+        Path previous = root(id).resolve("project.previous");
+        if (!Files.exists(project) && Files.exists(previous))
+            synchronized (lock(id)) {
+                WrenProjectAccess.assertNoLinks(previous);
+                if (!Files.exists(project))
+                    try {
+                        Files.move(previous, project, StandardCopyOption.ATOMIC_MOVE);
+                    } catch (IOException e) {
+                        throw new DatasetException("恢复看板工程失败", e);
+                    }
+            }
         if (Files.exists(root(id).resolve("deleting.flag")))
             throw new DatasetException("仪表盘正在清理，请完成删除后再操作", 409);
         return asset;

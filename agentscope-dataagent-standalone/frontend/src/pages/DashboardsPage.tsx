@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { Dashboard, DashboardGeneration, checkDashboard, getDashboardGeneration, startDashboardGeneration, stopDashboardGeneration, restoreDashboard, getDashboard, publishDashboard } from '../api/dashboards';
+import { Dashboard, DashboardGeneration, maintainDashboard, checkDashboard, getDashboardGeneration, startDashboardGeneration, stopDashboardGeneration, restoreDashboard, getDashboard, publishDashboard } from '../api/dashboards';
 import { listGroups } from '../api/datasets';
 import { currentSession } from '../api/chat';
 import { turns } from '../api/sessions';
 import { DashboardMessage, dashboardErrorText, dashboardMessages, dashboardPublishHint, dashboardReplyParts, dashboardStatus, fileCheckLabel } from '../components/dashboardState';
 import { ShellNavigationToggle } from '../components/ShellNavigation';
+import { compareDashboards, dashboardOutline } from '../components/dashboardComparison';
 import DashboardLibrary from '../components/DashboardLibrary';
 import DashboardMetadataDialog from '../components/DashboardMetadataDialog';
 import { canAutomaticallyRepair, dashboardPrompt, dashboardUserText, generationActive, generationMessages, previewSummary, PreviewReport, PanelReference } from '../components/dashboardRuntime';
@@ -43,6 +44,12 @@ function DashboardWorkbench({ id }: { id: string }) {
   const [restoring, setRestoring] = useState(true);
   const [publishing, setPublishing] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [maintenance, setMaintenance] = useState<'sync-model' | 'restore-published' | 'duplicate' | null>(null);
+  const [dialog, setDialog] = useState<'restore-published' | 'duplicate' | null>(null);
+  const [copyName, setCopyName] = useState('');
+  const [copy, setCopy] = useState<Dashboard | null>(null);
+  const [operationError, setOperationError] = useState('');
+  const [comparison, setComparison] = useState<ReturnType<typeof compareDashboards> | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -153,8 +160,9 @@ function DashboardWorkbench({ id }: { id: string }) {
   }, [id, reload]);
   const taskActive = generationActive(generation);
   const checking = checkingFile || checkingManually || dashboard?.fileCheck?.status === 'CHECKING' || generation?.status === 'CHECKING';
-  const operationPending = checking || busyElsewhere || syncingDraft || publishing || undoing || generationLoading || !!pollError;
-  const composerDisabled = busy || restoring || operationPending || !dashboard?.canEdit;
+  const modelChanged = dashboard?.fileCheck?.status === 'MODEL_CHANGED';
+  const operationPending = !!maintenance || checking || busyElsewhere || syncingDraft || publishing || undoing || generationLoading || !!pollError;
+  const composerDisabled = modelChanged || busy || restoring || operationPending || !dashboard?.canEdit;
   useEffect(() => {
     const prefill = search.get('prompt')?.trim();
     if (!prefill || published) return;
@@ -195,10 +203,10 @@ function DashboardWorkbench({ id }: { id: string }) {
   }, [id, published, dashboard?.canEdit, acceptGeneration, taskActive, busyElsewhere, checkingFile, dashboard?.fileCheck?.status === 'CHECKING', reload]);
   const send = async (textOverride?: string, auto = false, diagnostics?: PreviewReport) => {
     const text = (textOverride ?? input).trim();
-    if (!text || active.current || busy || restoring || operationPending || !dashboard?.canEdit || published) return;
+    if (modelChanged || !text || active.current || busy || restoring || operationPending || !dashboard?.canEdit || published) return;
     const relevant = diagnostics || (report?.revision === dashboard.revision ? report : null);
-    const target = selected?.revision === dashboard.revision ? selected : null;
-    const request = dashboardPrompt(text, relevant, target);
+    const target = !diagnostics && selected?.revision === dashboard.revision ? selected : null;
+    const request = dashboardPrompt(text, relevant, target, dashboard.resetContext);
     const parent = auto ? automatic.current?.runId : undefined;
     const key = `${dashboard.revision}:${parent || ''}:${request}`;
     const requestId = pendingSubmission.current?.key === key ? pendingSubmission.current.id : crypto.randomUUID();
@@ -212,7 +220,12 @@ function DashboardWorkbench({ id }: { id: string }) {
       initiated.current.add(next.id); pendingSubmission.current = null;
       setMessages(previous => [...previous, { id: `generation-user-${next.id}`, role: 'user', text: request }]);
       acceptGeneration(next);
-    } catch (e) { if (mounted.current) { setError(errorText(e)); if (!auto) setInput(text); } }
+    } catch (e) {
+      if (mounted.current) {
+        setError(errorText(e)); if (!auto) setInput(text);
+        if (/同步最新模型|草稿已变化/.test(errorText(e))) await reload().catch(err => setError(errorText(err)));
+      }
+    }
     finally {
       active.current = undefined;
       if (mounted.current) { setBusy(generationActive(generationRef.current)); if (!generationActive(generationRef.current)) setActivity(''); }
@@ -233,13 +246,55 @@ function DashboardWorkbench({ id }: { id: string }) {
     try { const next = await stopDashboardGeneration(id, task.id); acceptGeneration(next); if (next.status === 'CANCELLED') setNotice('已停止本轮生成。'); }
     catch (e) { setError(errorText(e)); } finally { setStopping(false); }
   };
-  const undo = async () => {
-    if (!dashboard || !checkpoint || busy || operationPending || published || dashboard.revision !== generation?.resultRevision) return;
+  const undo = async (restoreFrom?: string) => {
+    const target = restoreFrom || checkpoint;
+    if (!dashboard || !target || busy || operationPending || published || dashboard.revision !== (restoreFrom ? dashboard.publishedRevision : generation?.resultRevision)) return;
     automatic.current = null; setUndoing(true); setError('');
-    try { const next = await restoreDashboard(dashboard, checkpoint); setDashboard(next); setCheckpoint(null); setReport(null); setSelected(null); setNotice('已恢复本轮修改前的页面，聊天记录保留。'); }
+    try { await restoreDashboard(dashboard, target); await reload(); setCheckpoint(null); setReport(null); setSelected(null); setNotice(restoreFrom ? '已撤销恢复，找回了之前的草稿。' : '已恢复本轮修改前的页面，聊天记录保留。'); }
     catch (e) { setError(errorText(e)); }
     finally { setUndoing(false); }
   };
+  const openCopy = () => {
+    if (!dashboard) return;
+    setConfirming(null); setOperationError('');
+    setCopyName((dashboardOutline(dashboard.html || '').title || dashboard.title).slice(0, 75) + ' 副本');
+    setDialog('duplicate');
+  };
+  const maintain = async (action: NonNullable<typeof maintenance>) => {
+    if (!dashboard || published || busy || operationPending) return;
+    setMaintenance(action); setError(''); setNotice(''); setOperationError('');
+    try {
+      const next = await maintainDashboard(dashboard, action, action === 'duplicate' ? copyName.trim() : undefined);
+      if (!mounted.current) return;
+      setDialog(null);
+      if (action === 'duplicate') { setCopy(next); return; }
+      automatic.current = null; pendingSubmission.current = null;
+      setSelected(null); setReport(null); setCheckpoint(null);
+      if (action === 'restore-published') {
+        setInput(''); pristineTemplate.current = null;
+      }
+      setDashboard(next);
+      if (action === 'sync-model') setPreviewKey(value => value + 1);
+      setNotice(action === 'sync-model' ? '模型已同步，已重新加载面板。' : '草稿已恢复至已发布版，原聊天记录保留。');
+      if (next.html && !next.verified && next.fileCheck?.status !== 'MODEL_CHANGED') await checkDashboard(next);
+    } catch (e) { setOperationError(errorText(e)); setError(errorText(e)); }
+    finally {
+      if (action !== 'duplicate') await reload().catch(e => setError(errorText(e)));
+      if (mounted.current) setMaintenance(null);
+    }
+  };
+  const baseline = dashboard?.publishedRevision;
+  const pageHtml = dashboard?.html;
+  useEffect(() => {
+    if (!confirming || !baseline || !pageHtml) return;
+    let stale = false;
+    getDashboard(id, false).then(live => {
+      if (stale) return;
+      if (live.revision !== baseline || !live.html) throw new Error('已发布版已变化，请刷新后重新对比。');
+      setComparison(compareDashboards(live.html, pageHtml));
+    }).catch(e => { if (!stale) setOperationError(errorText(e)); });
+    return () => { stale = true; };
+  }, [id, confirming, baseline, pageHtml]);
   const sizeChat = (width: number) => setChatWidth(Math.max(300, Math.min(560, width)));
 
   const check = async () => {
@@ -253,13 +308,13 @@ function DashboardWorkbench({ id }: { id: string }) {
     }
   };
   const currentReport = report && report.revision === dashboard?.revision ? report : null;
-  const publishHint = !dashboard ? '' : busyElsewhere ? '另一位编辑者正在更新草稿' : checking ? '正在检查草稿文件' : undoing ? '正在撤销修改'
+  const publishHint = !dashboard ? '' : maintenance === 'sync-model' ? '正在同步模型并重新检查…' : maintenance ? '正在处理草稿…' : busyElsewhere ? '另一位编辑者正在更新草稿' : checking ? '正在检查草稿文件' : undoing ? '正在撤销修改'
     : syncingDraft || generationLoading ? '正在读取草稿状态' : pollError ? '正在重新连接工作台'
     : dashboardPublishHint(dashboard, busy, currentReport);
   const publish = async () => {
     if (!dashboard || publishHint || publishing || !confirming || confirming !== dashboard.revision) return;
     setPublishing(true); setError(''); setNotice('');
-    try { setDashboard(await publishDashboard(id, confirming)); setConfirming(null); setNotice('已发布。有此分析主题查询权限的成员现在可以查看。'); }
+    try { await publishDashboard(id, confirming); await reload(); setConfirming(null); setNotice('已发布。有此分析主题查询权限的成员现在可以查看。'); }
     catch (e) { setConfirming(null); setError(errorText(e)); await reload().catch(err => setError(errorText(err))); }
     finally { setPublishing(false); }
   };
@@ -286,7 +341,7 @@ function DashboardWorkbench({ id }: { id: string }) {
   if (!dashboard) return <div className="dashboard-loading"><p role="alert">{error || '看板不存在'}</p><Link to="/dashboards">返回仪表盘</Link></div>;
   const status = published ? { kind: 'published', label: '已发布' } : dashboardStatus(dashboard);
   const checkLabel = fileCheckLabel(dashboard, checking);
-  const latestOutcome = generation && (['FAILED', 'CANCELLED', 'INTERRUPTED'].includes(generation.status)
+  const latestOutcome = !dashboard.resetContext && generation && (['FAILED', 'CANCELLED', 'INTERRUPTED'].includes(generation.status)
     || (generation.status === 'CHECK_FAILED' && generation.resultRevision === dashboard.revision && !dashboard.verified && !dashboard.fileCheck?.error && !checking)) ? generation : null;
   const progress = busyElsewhere ? '其他人编辑中' : checking ? checkLabel : busy ? phase : syncingDraft || restoring || generationLoading ? '恢复工作台' : pollError ? '正在重新连接'
     : undoing ? '正在撤销' : publishing ? '正在发布' : latestOutcome ? latestOutcome.phase : dashboard.html ? (dashboard.verified ? '可继续编辑' : checkLabel) : '等待需求';
@@ -301,9 +356,11 @@ function DashboardWorkbench({ id }: { id: string }) {
         <span className="dashboard-sr-only" role="status">{saving}</span>
       </div>
       <div className="dashboard-header-actions">
-        {dashboard.publishedRevision && dashboard.canEdit && <button className={published ? 'dashboard-primary dashboard-edit-board' : 'dashboard-secondary'} disabled={busy || publishing || undoing} title={published ? '进入对话创作，修改先保存为草稿' : '查看成员当前可见的发布版本'} onClick={() => { setError(''); setNotice(''); setSearch(published ? {} : { view: 'published' }); }}><Icon name={published ? 'edit' : 'link'} size="sm" />{published ? '编辑看板' : '查看已发布版'}</button>}
-        {!published && dashboard.canPublish && <span title={publishHint || '发布当前草稿'}><button className="dashboard-primary" disabled={Boolean(publishHint) || publishing} aria-describedby={publishHint ? 'dashboard-publish-hint' : undefined} onClick={() => setConfirming(dashboard.revision)}><Icon name="upload" size="sm" />{publishing ? '正在发布…' : dashboard.publishedRevision ? '发布更新' : '发布看板'}</button></span>}
-        <DashboardMoreMenu canEdit={dashboard.canEdit && !dashboard.deletionPending} disabled={busy || publishing || undoing} onInfo={() => dashboard.canEdit && !dashboard.deletionPending ? setMetadataOpen(true) : setInfoOpen(true)} onPermissions={() => setPermissionsOpen(true)} versionAction={!published && dashboard.publishedRevision && dashboard.canEdit ? { label: '查看已发布版', onClick: () => { setError(''); setNotice(''); setSearch({ view: 'published' }); } } : undefined} />
+        {dashboard.publishedRevision && dashboard.canEdit && <button className={published ? 'dashboard-primary dashboard-edit-board' : 'dashboard-secondary'} disabled={busy || operationPending} title={published ? '进入对话创作，修改先保存为草稿' : '查看成员当前可见的发布版本'} onClick={() => { setError(''); setNotice(''); setSearch(published ? {} : { view: 'published' }); }}><Icon name={published ? 'edit' : 'link'} size="sm" />{published ? '编辑看板' : '查看已发布版'}</button>}
+        {!published && dashboard.canPublish && <span title={publishHint || '发布当前草稿'}><button className="dashboard-primary" disabled={Boolean(publishHint) || publishing} aria-describedby={publishHint ? 'dashboard-publish-hint' : undefined} onClick={() => { setComparison(null); setOperationError(''); setConfirming(dashboard.revision); }}><Icon name="upload" size="sm" />{publishing ? '正在发布…' : dashboard.publishedRevision ? '发布更新' : '发布看板'}</button></span>}
+        <DashboardMoreMenu onCopy={!published && dashboard.canEdit && dashboard.html ? openCopy : undefined}
+          onRestore={!published && dashboard.canEdit && dashboard.publishedRevision && dashboard.publishedRevision !== dashboard.revision ? () => { setOperationError(''); setDialog('restore-published'); } : undefined}
+          canEdit={dashboard.canEdit && !dashboard.deletionPending} disabled={busy || operationPending} onInfo={() => dashboard.canEdit && !dashboard.deletionPending ? setMetadataOpen(true) : setInfoOpen(true)} onPermissions={() => setPermissionsOpen(true)} versionAction={!published && dashboard.publishedRevision && dashboard.canEdit ? { label: '查看已发布版', onClick: () => { setError(''); setNotice(''); setSearch({ view: 'published' }); } } : undefined} />
       </div>
     </div></header>
     {!published && <div className="dashboard-mobile-panels dashboard-segment" aria-label="工作区切换"><button aria-pressed={mobilePanel === 'chat'} onClick={() => setMobilePanel('chat')}>对话</button><button aria-pressed={mobilePanel === 'preview'} onClick={() => setMobilePanel('preview')}>预览</button></div>}
@@ -311,9 +368,12 @@ function DashboardWorkbench({ id }: { id: string }) {
     {metadataOpen && <DashboardMetadataDialog dashboard={dashboard} onClose={() => setMetadataOpen(false)} onSaved={next => { setDashboard(previous => previous ? { ...previous, title: next.title, description: next.description, createdAt: next.createdAt, updatedAt: next.updatedAt } : previous); setMetadataOpen(false); setNotice('基本信息已保存。页面内容和发布版本保持不变。'); }} />}
     {permissionsOpen && <DashboardPermissions dashboard={dashboard} name={groupName} onClose={() => setPermissionsOpen(false)} />}
     {!published && <div className={`dashboard-release-state${needsAttention ? ' needs-attention' : ''}`} role="status">
+      {dashboard.editedAt && <span className="dashboard-edit-by">最近修改 · {dashboard.lastEditorName} · {new Date(dashboard.editedAt).toLocaleString('zh-CN', { hour12: false })}</span>}
+      {dashboard.undoRevision && dashboard.publishedRevision === dashboard.revision && <button type="button" disabled={operationPending || busy} onClick={() => void undo(dashboard.undoRevision!)}>撤销恢复</button>}
       <div><strong id="dashboard-publish-hint">{publishing ? '正在复核并发布' : busy && !checking ? phase : publishHint || '草稿可发布'}</strong>
         {dashboard.fileCheck?.status === 'FAILED' && !checking && !busy && <span>{dashboard.fileCheck.error}</span>}
       </div>
+      {modelChanged && <button type="button" disabled={busy || operationPending} onClick={() => void maintain('sync-model')}>同步最新模型</button>}
       {canCheck && !busy && !checking && dashboard.fileCheck?.status === 'FAILED' && <button type="button" disabled={operationPending} onClick={() => {
         const prompt = `请修复当前草稿的文件检查错误，保留其他面板和统计口径。\n检查结果：${dashboard.fileCheck?.error || '文件检查未通过'}`;
         pristineTemplate.current = null;
@@ -323,6 +383,7 @@ function DashboardWorkbench({ id }: { id: string }) {
       }}>请助手修复</button>}
       {canCheck && !busy && !checking && <button type="button" disabled={operationPending} onClick={() => void check()}>{dashboard.fileCheck?.status === 'FAILED' ? '重新检查' : '检查草稿'}</button>}
     </div>}
+    {copy && <div role="status" className="dashboard-notice success">已另存为「{copy.title}」，原草稿保持不变。 <Link to={'/dashboards/' + copy.id}>打开新仪表盘</Link> <button type="button" onClick={() => setCopy(null)}>关闭</button></div>}
     {(pollError || syncError) && !published && <div className="dashboard-notice error" role="status">{pollError || syncError}</div>}
     {error && <div className="dashboard-notice error" role="alert">{error}</div>}{notice && <div className="dashboard-notice success" role="status">{notice}</div>}
     <div className="dashboard-workbench-body">
@@ -331,7 +392,7 @@ function DashboardWorkbench({ id }: { id: string }) {
         {latestOutcome && <div className="dashboard-generation-outcome" role="status"><strong>{latestOutcome.phase}</strong><p>{latestOutcome.error || '任务已停止，可查看当前草稿后继续修改。'}</p></div>}
         {restoring && <p className="dashboard-muted" role="status">正在恢复对话…</p>}
         {visibleMessages.filter(message => message.text.trim()).map(message => <article className={`dashboard-message ${message.role}`} key={message.id} aria-label={message.role === 'user' ? '用户消息' : '看板助手回复'}>{(message.role === 'assistant' || message.text.startsWith('【自动修复一次】')) && <div className="dashboard-message-label">{message.role === 'assistant' && <DashboardAssistantMark small />}<span>{message.role === 'assistant' ? '看板助手' : '自动修复 · 1次上限'}</span></div>}{message.role === 'assistant' ? <AssistantMessage text={message.text} /> : <><p>{dashboardUserText(message.text).replace('【自动修复一次】', '')}</p>{dashboardUserText(message.text) !== message.text && <small className="dashboard-diagnostic-attached">已附带修改目标与运行检查</small>}</>}</article>)}
-        {!busy && !syncingDraft && checkpoint && generation?.resultRevision === dashboard.revision && checkpoint !== dashboard.revision && <section className={`dashboard-turn-result${needsAttention ? ' needs-attention' : ''}`} aria-label="本轮页面结果"><div><Icon name={needsAttention ? 'warn' : 'check'} size="sm" /><strong>草稿已保存</strong><span>{checkLabel}</span></div><p>{report?.revision === dashboard.revision ? previewSummary(report) : '正在准备预览自检'}</p><footer><span>{dashboard.revision === dashboard.publishedRevision ? '当前版本已发布' : '发布前仅影响草稿'}</span><button type="button" disabled={operationPending || restoring} title="只恢复页面文件，聊天记录保留" onClick={() => void undo()}>{undoing ? '正在恢复…' : '撤销本轮修改'}</button></footer></section>}
+        {!busy && !syncingDraft && !dashboard.undoRevision && checkpoint && generation?.resultRevision === dashboard.revision && checkpoint !== dashboard.revision && <section className={`dashboard-turn-result${needsAttention ? ' needs-attention' : ''}`} aria-label="本轮页面结果"><div><Icon name={needsAttention ? 'warn' : 'check'} size="sm" /><strong>草稿已保存</strong><span>{checkLabel}</span></div><p>{report?.revision === dashboard.revision ? previewSummary(report) : '正在准备预览自检'}</p><footer><span>{dashboard.revision === dashboard.publishedRevision ? '当前版本已发布' : '发布前仅影响草稿'}</span><button type="button" disabled={operationPending || restoring} title="只恢复页面文件，聊天记录保留" onClick={() => void undo()}>{undoing ? '正在恢复…' : '撤销本轮修改'}</button></footer></section>}
         {busy && <div className="dashboard-generation-state" role="status"><span className="dashboard-spinner" />{activity || '正在处理…'}</div>}
       </div>{showLatest && <button type="button" className="dashboard-jump-latest" onClick={() => { followMessages.current = true; setShowLatest(false); const node = messageList.current; if (node) node.scrollTop = node.scrollHeight; }}><Icon name="arrowDown" size="sm" />回到最新</button>}{selected?.revision === dashboard.revision && <div className="dashboard-target"><span>修改范围：{selected.title}</span><button type="button" aria-label="清除面板选择" onClick={() => setSelected(null)}><Icon name="close" size="sm" /></button></div>}
         <form className="dashboard-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
@@ -360,13 +421,41 @@ function DashboardWorkbench({ id }: { id: string }) {
       {!published && !collapsed && !expanded && <div className="dashboard-chat-resizer" role="separator" tabIndex={0} aria-label="调整对话宽度" aria-orientation="vertical" aria-valuemin={300} aria-valuemax={560} aria-valuenow={chatWidth} onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={event => { if (event.currentTarget.hasPointerCapture(event.pointerId) && conversation.current) sizeChat(event.clientX - conversation.current.getBoundingClientRect().left); }} onPointerUp={event => { if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId); }} onKeyDown={event => { if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); sizeChat(chatWidth + (event.key === 'ArrowRight' ? 20 : -20)); } }} />}
       <section className="dashboard-canvas" aria-label="看板预览"><div className="dashboard-canvas-toolbar"><span><Icon name="chart" size="sm" />{published ? '已发布看板' : '看板预览'}</span><div>{!published && dashboard.html && <span className={`dashboard-verify-status${dashboard.verified ? ' is-verified' : ''}`}>{busy && !checking ? '生成中…' : checkLabel}</span>}
         {!published && <button className="dashboard-icon-button" title={collapsed ? '展开对话' : '收起对话'} aria-label={collapsed ? '展开对话' : '收起对话'} aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}><Icon name="list" size="sm" /></button>}
-        <button className="dashboard-icon-button" title="刷新数据与预览" aria-label="刷新数据与预览" disabled={busy || publishing || undoing} onClick={() => { void reload().then(() => { setReport(null); setPreviewKey(n => n + 1); }).catch(e => setError(errorText(e))); }}><Icon name="refresh" size="sm" /></button>
+        <button className="dashboard-icon-button" title="刷新数据与预览" aria-label="刷新数据与预览" disabled={busy || operationPending} onClick={() => { void reload().then(() => { setReport(null); setPreviewKey(n => n + 1); }).catch(e => setError(errorText(e))); }}><Icon name="refresh" size="sm" /></button>
         <button className="dashboard-icon-button" title={expanded ? '退出展开预览' : '展开预览'} aria-label={expanded ? '退出展开预览' : '展开预览'} aria-pressed={expanded} onClick={() => setExpanded(value => !value)}><Icon name="fit" size="sm" /></button>
       </div></div>
-        {dashboard.html ? <React.Suspense fallback={<div className="dashboard-loading" role="status">正在准备图表预览…</div>}><DashboardPreview key={`${id}-${published}-${previewKey}`} dashboard={dashboard} draft={!published} onReport={acceptReport} onSelect={acceptSelection} onRepair={!published && dashboard.canEdit ? repair : undefined} repairDisabled={busy || restoring || operationPending} /></React.Suspense> : <div className="dashboard-canvas-empty"><span className="dashboard-feature-icon"><Icon name="chart" /></span><h2>你的业务全景，即将在这里呈现</h2><p>{busy ? '助手正在梳理指标和数据，生成后会自动更新。' : '在对话中描述想法，开始生成第一版看板。'}</p><span>按分析主题权限查询 · 对话修改 · 管理者发布</span></div>}
+        {dashboard.html ? <React.Suspense fallback={<div className="dashboard-loading" role="status">正在准备图表预览…</div>}><DashboardPreview key={`${id}-${published}-${previewKey}`} dashboard={dashboard} draft={!published} onReport={acceptReport} onSelect={acceptSelection} onRepair={!published && dashboard.canEdit ? repair : undefined} repairDisabled={composerDisabled} /></React.Suspense> : <div className="dashboard-canvas-empty"><span className="dashboard-feature-icon"><Icon name="chart" /></span><h2>你的业务全景，即将在这里呈现</h2><p>{busy ? '助手正在梳理指标和数据，生成后会自动更新。' : '在对话中描述想法，开始生成第一版看板。'}</p><span>按分析主题权限查询 · 对话修改 · 管理者发布</span></div>}
       </section>
     </div>
-    {confirming && <DataSourceDialog className="dashboard-dialog" title={dashboard.publishedRevision ? '发布这次更新？' : '发布这张看板？'} description="发布后，有权限的分析主题成员将看到这个版本。" busy={publishing} onClose={() => setConfirming(null)}><div className="dashboard-dialog-body"><div className="dashboard-publish-summary"><strong>{dashboard.title}</strong><span>分析主题：{groupName}</span><span>访问范围：沿用分析主题查询权限</span><span>草稿修改在发布前不会影响当前版本</span></div></div><footer className="dashboard-dialog-foot"><button className="dashboard-secondary clear" disabled={publishing} onClick={() => setConfirming(null)}>继续编辑</button><button className="dashboard-primary" disabled={publishing || Boolean(publishHint) || confirming !== dashboard.revision} onClick={() => void publish()}>{publishing ? '正在检查并发布…' : '确认发布'}</button></footer></DataSourceDialog>}
+    {dialog && <DataSourceDialog className="dashboard-dialog" title={dialog === 'duplicate' ? '另存为新仪表盘' : '恢复至已发布版本？'} busy={!!maintenance} onClose={() => setDialog(null)}>
+      <div className="dashboard-dialog-body dashboard-maintenance">
+        {dialog === 'duplicate' ? <><label>新仪表盘名称<input autoFocus value={copyName} maxLength={80} onChange={e => setCopyName(e.target.value)} /></label><p>复制当前草稿并绑定最新模型。副本不会自动发布，原看板和聊天记录保持不变。</p></>
+          : <p>将用已发布页面替换所有编辑者共享的草稿。系统会先保留当前草稿供撤销。若要长期保留两份内容，请先另存。</p>}
+        {operationError && <div role="alert">{operationError}</div>}
+      </div>
+      <footer className="dashboard-dialog-foot">
+        <button className="dashboard-secondary clear" disabled={!!maintenance} onClick={() => setDialog(null)}>取消</button>
+        {dialog === 'restore-published' && dashboard.html && <button className="dashboard-secondary" disabled={!!maintenance} onClick={openCopy}>先另存</button>}
+        <button className="dashboard-primary" disabled={!!maintenance || (dialog === 'duplicate' && !copyName.trim())} onClick={() => void maintain(dialog)}>{maintenance ? '处理中…' : dialog === 'duplicate' ? '保存副本' : '确认恢复'}</button>
+      </footer>
+    </DataSourceDialog>}
+    {confirming && <DataSourceDialog className="dashboard-dialog" title={dashboard.publishedRevision ? '发布这次更新？' : '发布这张看板？'} description="发布后，有权限的分析主题成员将看到这个版本。" busy={publishing} onClose={() => setConfirming(null)}><div className="dashboard-dialog-body"><div className="dashboard-publish-summary"><strong>{dashboard.title}</strong><span>分析主题：{groupName}</span><span>访问范围：沿用分析主题查询权限</span><span>草稿修改在发布前不会影响当前版本</span></div>
+        {baseline && <section className="dashboard-comparison">
+          <h3>与已发布版对比</h3>
+          {!comparison ? <p>{operationError || '正在读取已发布页面…'}</p> : <>
+            {comparison.old.title !== comparison.current.title && <p>页面标题由「{comparison.old.title || '未识别'}」改为「{comparison.current.title || '未识别'}」</p>}
+            {comparison.old.panels.size && comparison.current.panels.size ? <>
+              <p>已识别面板 {comparison.old.panels.size} → {comparison.current.panels.size} 个</p>
+              {!!comparison.removed.length && <p className="dashboard-removals">预计移除 {comparison.removed.length} 个面板 · {comparison.removed.join('、')}</p>}
+              {!!comparison.added.length && <p>新增 {comparison.added.length} 个面板 · {comparison.added.join('、')}</p>}
+              {!!comparison.renamed.length && <p>重命名 · {comparison.renamed.join('、')}</p>}
+            </> : <p className="dashboard-removals">未能识别两版面板清单，发布前请人工核对。</p>}
+            <small>按页面标题和面板 ID 对比。同名面板更换 ID 会计为移除并新增，动态内容和查询口径需另行核对。</small>
+          </>}
+          <Link to={'/dashboards/' + id + '?view=published'} target="_blank" rel="noopener">查看已发布版 ↗</Link>
+        </section>}
+      </div><footer className="dashboard-dialog-foot">
+        {baseline && <button className="dashboard-secondary" disabled={publishing} onClick={openCopy}>另存为新仪表盘</button>}<button className="dashboard-secondary clear" disabled={publishing} onClick={() => setConfirming(null)}>继续编辑</button><button className="dashboard-primary" disabled={publishing || (!!baseline && !comparison) || Boolean(publishHint) || confirming !== dashboard.revision} onClick={() => void publish()}>{publishing ? '正在检查并发布…' : '确认发布'}</button></footer></DataSourceDialog>}
   </div>;
 }
 

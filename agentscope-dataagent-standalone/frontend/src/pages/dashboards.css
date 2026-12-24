@@ -347,3 +347,17 @@
 .dashboard-release-state.needs-attention{background:#fff6ea;color:#805011}
 .dashboard-release-state span{overflow-wrap:anywhere;max-height:4.5em;overflow:auto}
 .dashboard-release-state button{background:white;color:var(--db-accent);border:1px solid var(--db-sep);border-radius:7px;padding:4px 10px;white-space:nowrap;cursor:pointer;font:inherit;font-weight:600}
+
+.dashboard-edit-by{margin-right:auto;font-size:11px}
+.dashboard-maintenance label{display:grid;gap:8px;font-weight:600}
+.dashboard-maintenance input{font:inherit;font-weight:400;border:1px solid var(--db-line,#ddd);border-radius:9px;padding:10px 12px;min-width:0}
+.dashboard-comparison,.dashboard-maintenance p{font-size:13px;line-height:1.65;overflow-wrap:anywhere}
+.dashboard-comparison{max-height:35vh;overflow:auto;margin-top:14px}
+.dashboard-comparison h3{font-size:14px;margin:0 0 8px}
+.dashboard-comparison p{margin:6px 0}
+.dashboard-comparison small{display:block;color:#696779}
+.dashboard-comparison a{display:inline-block;margin-top:8px;color:#5c49ca}
+.dashboard-comparison .dashboard-removals,.dashboard-maintenance [role=alert]{background:#fff4e6;color:#884409;padding:9px 12px;border-radius:8px}
+.dashboard-dialog-foot,.dashboard-release-state{flex-wrap:wrap}
+.dashboard-notice.success button{background:none;border:none;color:inherit;cursor:pointer}
+@media(max-width:760px){.dashboard-edit-by{display:none}}

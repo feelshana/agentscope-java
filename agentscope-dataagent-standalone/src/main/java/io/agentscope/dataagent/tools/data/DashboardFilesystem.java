@@ -76,7 +76,7 @@ public final class DashboardFilesystem implements AbstractFilesystem {
                 || text.getBytes(StandardCharsets.UTF_8).length > DashboardService.MAX_HTML_BYTES)
             return WriteResult.fail("HTML最多512KB");
         try {
-            return dashboards.withWorkspace(c, w -> fs(w).write(c, path(w, p, true), text));
+            return dashboards.editPage(c, w -> fs(w).write(c, path(w, p, true), text));
         } catch (RuntimeException e) {
             return WriteResult.fail(e.getMessage());
         }
@@ -86,7 +86,7 @@ public final class DashboardFilesystem implements AbstractFilesystem {
     public EditResult edit(
             RuntimeContext c, String p, String old, String replacement, boolean all) {
         try {
-            return dashboards.withWorkspace(
+            return dashboards.editPage(
                     c,
                     w -> {
                         String target = path(w, p, true);

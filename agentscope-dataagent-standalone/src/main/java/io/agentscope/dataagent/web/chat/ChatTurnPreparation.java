@@ -154,6 +154,7 @@ public final class ChatTurnPreparation {
         if (dashboard) {
             if (dashboards == null) throw new DatasetException("仪表盘服务未就绪", 503);
             var asset = dashboards.requireDraft(userId, conversationId);
+            dashboards.requireCurrentModel(userId, asset);
             if (allGroups || (groupIds != null && !List.of(asset.groupId()).equals(groupIds)))
                 throw new DatasetException("此看板已绑定知识库，请新建看板切换", 400);
             return List.of(asset.groupId());

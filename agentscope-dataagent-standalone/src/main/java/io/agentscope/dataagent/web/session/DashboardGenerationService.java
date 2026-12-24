@@ -137,6 +137,9 @@ public class DashboardGenerationService {
                             dashboards.requireCheckIdle(id);
                             deletion.requireIdle(id);
                             var current = dashboards.get(user, id, true);
+                            if (current.fileCheck() != null
+                                    && "MODEL_CHANGED".equals(current.fileCheck().status()))
+                                throw new DatasetException("请先同步最新模型", 409);
                             if (!current.revision().equals(request.revision()))
                                 throw new DatasetException("草稿已变化，请刷新后再生成", 409);
                             int attempt = 0;

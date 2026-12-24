@@ -21,6 +21,17 @@ import org.junit.jupiter.api.Test;
 
 class DashboardQueryServiceTest {
     @Test
+    void sampleCapsObjectRowsWithoutLeakingOtherPayloadFields() {
+        var result =
+                DashboardQueryService.normalize(
+                        "{\"columns\":[{\"name\":\"x\",\"type\":\"int\"}],\"rows\":[{\"x\":1},[2],[3],[4],[5],[6]],\"truncated\":true,\"extra\":1}",
+                        true);
+        assertThat(result.path("rows").size()).isEqualTo(5);
+        assertThat(result.path("rows").get(0).get(0).asInt()).isOne();
+        assertThat(result.has("extra")).isFalse();
+    }
+
+    @Test
     void revokedAfterQueueingNeverReachesDataAndReadonlyCannotBeBypassed() {
         var dashboards = mock(DashboardService.class);
         var access = mock(WrenQueryAccess.class);

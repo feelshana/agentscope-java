@@ -10,6 +10,10 @@ export interface Dashboard {
   description?: string | null;
   createdAt?: string | null;
   creatorName?: string | null;
+  lastEditorName?: string | null;
+  editedAt?: string | null;
+  resetContext?: boolean;
+  undoRevision?: string | null;
 }
 
 export interface DashboardGeneration {
@@ -41,6 +45,10 @@ export const createDashboard = (groupId: string, title: string, description = ''
   method: 'POST', body: JSON.stringify({ groupId, title, description }),
 });
 export const getDashboard = (id: string, draft: boolean) => request<Dashboard>(`/${encodeURIComponent(id)}?draft=${draft}`);
+export const maintainDashboard = (dashboard: Dashboard, action: 'sync-model' | 'restore-published' | 'duplicate', title?: string) =>
+  request<Dashboard>(`/${encodeURIComponent(dashboard.id)}/${action}`, {
+    method: 'POST', body: JSON.stringify({ revision: dashboard.revision, targetRevision: dashboard.publishedRevision, title }),
+  });
 export const checkDashboard = (dashboard: Dashboard) => request<Dashboard>(`/${encodeURIComponent(dashboard.id)}/check`, { method: 'POST', body: JSON.stringify({ revision: dashboard.revision }) });
 export const checkpointDashboard = (dashboard: Dashboard) => request<{ revision: string }>(`/${encodeURIComponent(dashboard.id)}/checkpoint`, { method: 'POST', body: JSON.stringify({ revision: dashboard.revision }) });
 export const restoreDashboard = (dashboard: Dashboard, targetRevision: string) => request<Dashboard>(`/${encodeURIComponent(dashboard.id)}/restore`, { method: 'POST', body: JSON.stringify({ revision: dashboard.revision, targetRevision }) });

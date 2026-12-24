@@ -80,6 +80,48 @@ class DashboardControllerTest {
                 .doesNotExist()
                 .jsonPath("$[1].creatorName")
                 .isEqualTo("已移除用户");
+        when(service.get("alice", "asset", true))
+                .thenReturn(
+                        new DashboardService.View(
+                                "asset",
+                                "g",
+                                "销售",
+                                "r",
+                                "p",
+                                true,
+                                true,
+                                false,
+                                "html",
+                                "now",
+                                true,
+                                false,
+                                "",
+                                "created",
+                                "creator",
+                                new DashboardService.FileCheck(
+                                        "MODEL_CHANGED",
+                                        "同步",
+                                        new DashboardService.DraftEdit(
+                                                "creator", "time", true, "previous"))));
+        when(users.findById("creator")).thenReturn(java.util.Optional.of(owner));
+        client.get()
+                .uri("/api/dashboards/asset?draft=true")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody()
+                .jsonPath("$.lastEditorName")
+                .isEqualTo("王小明")
+                .jsonPath("$.resetContext")
+                .isEqualTo(true)
+                .jsonPath("$.undoRevision")
+                .isEqualTo("previous")
+                .jsonPath("$.fileCheck.status")
+                .isEqualTo("MODEL_CHANGED")
+                .jsonPath("$.fileCheck.edit")
+                .doesNotExist()
+                .jsonPath("$.creatorId")
+                .doesNotExist();
         org.mockito.Mockito.verify(users).findAllById(java.util.List.of("creator", "gone"));
         org.mockito.Mockito.clearInvocations(users, service);
         doThrow(new DatasetException("禁止", 403))

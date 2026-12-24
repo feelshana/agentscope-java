@@ -1,5 +1,6 @@
-# 当前任务 · 上期报告更新方案评审
-2026-12-24 · Codex · `codex/architecture-phase1`。已写[方案](../design/20261224-report-refresh-tech-spec.md)与[离线交互稿](../design/20261224-report-refresh-ui.html)，验证见 SESSION_LOG。仅模拟，未改应用、未提交部署。待同事确认及真实脱敏 PPTX，再统一 spec 162 与验证范围。
+# 当前任务 · 仪表盘维护
+2026-12-24 · [spec173](../specs/173-dashboard-maintenance.md) 已本地实施，验证见 SESSION_LOG，待真实环境验收。
+**待续 · 上期报告更新方案评审** 2026-12-24 · Codex · `codex/architecture-phase1`。已写[方案](../design/20261224-report-refresh-tech-spec.md)与[离线交互稿](../design/20261224-report-refresh-ui.html)，验证见 SESSION_LOG。仅模拟，未改应用、未提交部署。待同事确认及真实脱敏 PPTX，再统一 spec 162 与验证范围。
 
 **待续 · 66 版本发布**（2026-12-20，spec172、ADR0179）。复用 BI 登录和发布账号白名单，独立 Java 发布容器通过内部密钥通信。已增加网页及 SSH 批次的启动失败日志，放宽网页 Git 超时。验证见 SESSION_LOG。按用户要求仅本地提交，暂不推送或部署。待用户登录 66 后再指导首次安装和实际切换验收。
 

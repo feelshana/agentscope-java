@@ -5,7 +5,7 @@ export function dashboardBridgeRuntime(channel: string, editable: boolean) {
   const post = (data: object) => parent.postMessage({ ...data, channel }, '*');
   const validId = (id: string) => /^[a-zA-Z0-9_-]{1,80}$/.test(id);
   const registry = new Map<string, { title: string; state: string; generation?: number; timer?: ReturnType<typeof setTimeout> }>();
-  const panelState = (id: string, title: string, state: string, error = '') => { registry.set(id, { ...registry.get(id), title, state }); post({ kind: 'panel-state', panelId: id, title: title.slice(0, 120), state, error: error.slice(0, 300) }); };
+  const panelState = (id: string, title: string, state: string, error = '', warning = '') => { registry.set(id, { ...registry.get(id), title, state }); post({ kind: 'panel-state', panelId: id, title: title.slice(0, 120), state, error: error.slice(0, 300), warning }); };
   function query(sql: string, options?: { panelId?: string }): Promise<unknown> {
     if (typeof sql !== 'string' || !sql.trim() || sql.length > 20000) return Promise.reject(new Error('查询SQL无效'));
     const id = ++sequence;
@@ -23,6 +23,71 @@ export function dashboardBridgeRuntime(channel: string, editable: boolean) {
       registry.set(item.id, { ...registry.get(item.id)!, timer });
     }
   }
+  type Chart = { resize(): void; getOption(): { dataZoom?: unknown[] }; isDisposed(): boolean };
+  function charts(element: HTMLElement) {
+    const engine = (window as unknown as { echarts?: { getInstanceByDom(el: Element): Chart | undefined } }).echarts;
+    return [element, ...Array.from(element.querySelectorAll('[_echarts_instance_]'))]
+      .map(node => engine?.getInstanceByDom(node)).filter((chart): chart is Chart => !!chart && !chart.isDisposed());
+  }
+  function review(data: any, element: HTMLElement, title: string, chart: boolean) {
+    if (!Array.isArray(data?.rows)) return '';
+    const notes: string[] = [];
+    const names: string[] = (Array.isArray(data.columns) ? data.columns : []).map((c: any) => String(c?.name ?? c));
+    const rate = (label: string) => /占比|留存率|转化率/.test(label) && !/完成率|达成率|增长率|同比|环比/.test(label);
+    const nameColumns = names.flatMap((name, i) => /^(caliber|caliber_name|item|口径|指标名称|指标)$/.test(name) ? [i] : []);
+    const suspected = data.rows.some((row: unknown[]) => Array.isArray(row) && row.some((value, i) => {
+      const field = names[i] || '';
+      const label = nameColumns.map(index => row[index]).join(' ').trim() || title;
+      if (!rate(field) && !(rate(label) && (/^(actual_value|unit_value|caliber_value|value|完成值|指标值|数值|占比)$/i.test(field) || row.length === 1))) return false;
+      const amount = Number(String(value).replace(/[,％%]/g, ''));
+      return Number.isFinite(amount) && (amount > 100 || amount < 0);
+    }));
+    if (suspected) notes.push('比例超出 0–100%，请核对单位是否重复换算');
+    if (chart && data.rows.length > 25 && element.clientHeight < 360 && !charts(element).some(c => c.getOption()?.dataZoom?.length)) notes.push('数据项较多，建议放大查看或改用滚动条形图');
+    return notes.join(' · ');
+  }
+  function addZoom(element: HTMLElement, title: string) {
+    element.querySelector('[data-dataagent-zoom]')?.remove();
+    const button = document.createElement('button');
+    button.dataset.dataagentZoom = 'true'; button.type = 'button'; button.textContent = '↗ 放大';
+    button.setAttribute('aria-label', '放大面板：' + title);
+    Object.assign(button.style, { position: 'absolute', right: editable && element.dataset.panelId ? '86px' : '6px', top: '6px', zIndex: '9', padding: '4px 7px', border: '1px solid #ded8f3', borderRadius: '7px', background: '#ffffffec', color: '#5545b0', font: '11px system-ui', cursor: 'pointer' });
+    button.onclick = event => {
+      event.preventDefault(); event.stopPropagation();
+      const dialog = document.createElement('dialog');
+      const close = document.createElement('button');
+      close.type = 'button'; close.textContent = '关闭放大 ×'; close.onclick = () => dialog.close();
+      Object.assign(dialog.style, { width: '94vw', height: '92vh', padding: '12px', boxSizing: 'border-box', border: '1px solid #ddd8ee', borderRadius: '14px', boxShadow: '0 8px 80px #15112c55', overflow: 'auto' });
+      Object.assign(close.style, { display: 'block', margin: '0 0 10px auto', padding: '6px 12px', cursor: 'pointer', background: '#edeafa', color: '#5545b0', border: '0', borderRadius: '6px' });
+      const placeholder = document.createComment('panel');
+      const style = element.style.cssText;
+      const resize = () => requestAnimationFrame(() => charts(element).forEach(c => c.resize()));
+      element.before(placeholder); dialog.append(close, element); document.body.append(dialog);
+      element.style.cssText += ';width:100%!important;height:calc(100% - 46px)!important;max-height:none!important;max-width:none!important;box-sizing:border-box;overflow:auto';
+      button.hidden = true;
+      dialog.onclose = () => {
+        element.style.cssText = style; placeholder.replaceWith(element); dialog.remove();
+        button.hidden = false; resize(); button.focus({ preventScroll: true });
+      };
+      dialog.showModal(); resize();
+    };
+    element.append(button);
+  }
+  // Older pages initialize ECharts directly without dataagent.panel.
+  const legacy = new MutationObserver(changes => {
+    for (const change of changes) {
+      const node = change.target;
+      if (!(node instanceof HTMLElement) || node.closest('[data-panel-id]')) continue;
+      if (!node.hasAttribute('_echarts_instance_')) {
+        node.querySelector('[data-dataagent-zoom]')?.remove();
+        continue;
+      }
+      if (getComputedStyle(node).position === 'static') node.style.position = 'relative';
+      addZoom(node, node.getAttribute('aria-label') || node.id || '图表');
+    }
+  });
+  legacy.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['_echarts_instance_'] });
+
   async function panel(options: { id: string; title: string; element: HTMLElement; kind?: 'chart' | 'metric' | 'table'; load: (context: { query: (sql: string) => Promise<unknown> }) => Promise<unknown>; render: (data: any, element: HTMLElement) => unknown }) {
     const { id, title, element } = options;
     if (!validId(id)) throw new Error('面板ID仅支持80位以内的字母、数字、下划线及短横线');
@@ -54,7 +119,12 @@ export function dashboardBridgeRuntime(channel: string, editable: boolean) {
         await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
         if (!current()) return;
         if (options.kind === 'chart' && (!element.clientWidth || !element.clientHeight || !element.querySelector('canvas,svg'))) throw new Error('图表未完成渲染，请检查容器尺寸与ECharts初始化');
-        panelState(id, title, 'ready');
+        let warning = '';
+        try {
+          if (options.kind === 'chart' || element.querySelector('canvas,svg')) addZoom(element, title);
+          warning = review(data, element, title, options.kind === 'chart');
+        } catch { /* Optional display aids cannot invalidate a successful panel. */ }
+        panelState(id, title, 'ready', '', warning);
       } catch (error) { if (current()) { const message = error instanceof Error ? error.message : String(error); status(message, true); panelState(id, title, 'error', message); } }
       finally { running = false; if (current() && select) element.append(select); }
     };

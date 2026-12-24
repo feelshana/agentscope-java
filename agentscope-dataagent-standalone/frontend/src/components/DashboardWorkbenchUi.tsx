@@ -6,8 +6,8 @@ export function DashboardAssistantMark({ small = false }: { small?: boolean }) {
   return <span className={`dashboard-assistant-mark${small ? ' is-small' : ''}`} aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.6" /><rect x="13" y="3.5" width="7.5" height="4.5" rx="1.4" /><rect x="3.5" y="13" width="6.5" height="7.5" rx="1.6" /><path d="M13.5 20v-5.5M17 20v-8.5M20.5 20v-3.5" /></svg></span>;
 }
 
-export function DashboardMoreMenu({ canEdit, disabled, onInfo, onPermissions, versionAction }: {
-  canEdit: boolean; disabled: boolean; onInfo: () => void; onPermissions: () => void; versionAction?: { label: string; onClick: () => void };
+export function DashboardMoreMenu({ canEdit, disabled, onInfo, onPermissions, versionAction, onCopy, onRestore }: {
+  canEdit: boolean; disabled: boolean; onInfo: () => void; onPermissions: () => void; onCopy?: () => void; onRestore?: () => void; versionAction?: { label: string; onClick: () => void };
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null), trigger = useRef<HTMLButtonElement>(null), menu = useRef<HTMLDivElement>(null);
@@ -32,6 +32,8 @@ export function DashboardMoreMenu({ canEdit, disabled, onInfo, onPermissions, ve
     }}>
       <button type="button" role="menuitem" disabled={canEdit && disabled} onClick={() => choose(onInfo)}><Icon name={canEdit ? 'edit' : 'info'} size="sm" /><span>{canEdit ? '编辑信息' : '看板信息'}<small>{canEdit ? '名称与描述' : '描述与数据来源'}</small></span></button>
       <button type="button" role="menuitem" onClick={() => choose(onPermissions)}><Icon name="shield" size="sm" /><span>访问权限<small>查看成员访问范围</small></span></button>
+      {onCopy && <button type="button" role="menuitem" disabled={disabled} onClick={() => choose(onCopy)}><Icon name="edit" size="sm" /><span>另存为新仪表盘</span></button>}
+      {onRestore && <button type="button" role="menuitem" disabled={disabled} onClick={() => choose(onRestore)}><Icon name="link" size="sm" /><span>恢复至已发布版本</span></button>}
       {versionAction && <button type="button" role="menuitem" className="dashboard-more-version" disabled={disabled} onClick={() => choose(versionAction.onClick)}><Icon name="link" size="sm" /><span>{versionAction.label}</span></button>}
     </div>}
   </div>;

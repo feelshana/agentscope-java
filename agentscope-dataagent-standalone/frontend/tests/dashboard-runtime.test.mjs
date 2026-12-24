@@ -72,3 +72,27 @@ test('panel diagnostics and targets cannot cross frames, channels or identifier 
   assert.equal(dashboardBridgeMessage({ source, data }, source, 'stale'), null);
   assert.equal(dashboardBridgeMessage({ source, data: { ...data, kind: 'panel-select' } }, source, 'c').kind, 'panel-select');
 });
+
+import { compareDashboards } from '../src/components/dashboardComparison.ts';
+test('publish comparison reads literal headings and panel names without evaluating the page', () => {
+  const old = "<h1>总览</h1><script>throw Error();dataagent.registerPanels([{id:'a',title:'销售'}, {id:'b',title:'会员'}])</script>";
+  const next = '<title>考核</title><script>dataagent.panel({id:"c", title:"订单", render(){}});dataagent.panel({title:"收入",id:"a"})</script>';
+  const result = compareDashboards(old, next);
+  assert.equal(result.old.title, '总览'); assert.equal(result.current.title, '考核');
+  assert.deepEqual(result.removed, ['会员']); assert.deepEqual(result.added, ['订单']); assert.deepEqual(result.renamed, ['销售 → 收入']);
+  assert.equal(compareDashboards(old, 'dataagent.registerPanels(list)').current.panels.size, 0);
+});
+test('repair includes distinct failures after panel twelve, original SQL and the reset flag', () => {
+  const data = report({panels: Array.from({length:15}, (_, i) => ({id:'p'+i, title:'图', state:i===14?'error':'ready'})),
+    issues:[{kind:'panel',panelId:'p1',message:'error'}, {kind:'query',panelId:'p1',message:'error',sql:'select a'}, {kind:'query',panelId:'p14',message:'error',sql:'select b'}]});
+  const prompt = dashboardPrompt('修复', data, null, true);
+  const payload = JSON.parse(prompt.split('[DataAgent看板诊断v1]\n')[1]);
+  assert.deepEqual(payload.issues.map(i=>i.sql), ['select a','select b']);
+  assert.equal(payload.resetContext, true); assert.equal(dashboardUserText(prompt), '修复');
+});
+
+test('a restore marker is hidden even before the preview sends its first report', () => {
+  const prompt = dashboardPrompt('只改标题', null, null, true);
+  assert.match(prompt, /"resetContext":true/);
+  assert.equal(dashboardUserText(prompt), '只改标题');
+});

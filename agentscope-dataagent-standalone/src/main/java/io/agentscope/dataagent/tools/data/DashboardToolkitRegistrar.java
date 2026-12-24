@@ -12,8 +12,13 @@ import org.springframework.stereotype.Component;
 public class DashboardToolkitRegistrar {
     private final DataAgentBootstrap bootstrap;
     private final DashboardService dashboards;
+    private final DashboardQueryService queries;
 
-    public DashboardToolkitRegistrar(DataAgentBootstrap bootstrap, DashboardService dashboards) {
+    public DashboardToolkitRegistrar(
+            DataAgentBootstrap bootstrap,
+            DashboardService dashboards,
+            DashboardQueryService queries) {
+        this.queries = queries;
         this.bootstrap = bootstrap;
         this.dashboards = dashboards;
     }
@@ -25,7 +30,7 @@ public class DashboardToolkitRegistrar {
         var toolkit = agent.getDelegate().getToolkit();
         DataToolkitRegistrar.HARNESS_WEB_TOOLS.forEach(toolkit::removeTool);
         toolkit.registerTool(new FilesystemTool(new DashboardFilesystem(dashboards)));
-        toolkit.registerTool(new DashboardToolkit(dashboards));
+        toolkit.registerTool(new DashboardToolkit(dashboards, queries));
         WrenToolForwarder.registerAll(toolkit);
     }
 }

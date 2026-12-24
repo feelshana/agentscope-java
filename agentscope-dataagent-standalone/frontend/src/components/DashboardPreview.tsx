@@ -74,7 +74,7 @@ export default function DashboardPreview({ dashboard, draft, onReport, onSelect,
         if (settled && queries.succeeded && !issues.size && !thumbnailSaved) captureTimer = setTimeout(() => frame.current?.contentWindow?.postMessage({ kind: 'capture', channel }, '*'), 500);
       }, 500);
     };
-    const issue = (key: string, value: PreviewIssue) => { if (issues.size >= 12 && !issues.has(key)) issues.delete(issues.keys().next().value!); issues.set(key, value); changed(); };
+    const issue = (key: string, value: PreviewIssue) => { if (issues.size >= 80 && !issues.has(key)) issues.delete(issues.keys().next().value!); issues.set(key, value); changed(); };
     const queue = new DashboardQueryQueue(next => { queries = next; changed(); });
     changed();
     const onMessage = (event: MessageEvent) => {
@@ -94,8 +94,8 @@ export default function DashboardPreview({ dashboard, draft, onReport, onSelect,
           epochs.set(data.panelId!, (epochs.get(data.panelId!) || 0) + 1);
           for (const [key, value] of issues) if (value.panelId === data.panelId) issues.delete(key);
         }
-        panels.set(data.panelId!, { id: data.panelId!, title: data.title!, state: data.state as PanelProgress['state'], error: data.error || undefined });
-        if (data.state === 'error') issue('panel:' + data.panelId, { kind: 'panel', panelId: data.panelId, message: data.error || '面板未完成' }); else changed();
+        panels.set(data.panelId!, { id: data.panelId!, title: data.title!, state: data.state as PanelProgress['state'], error: data.error || undefined, warning: data.warning || undefined });
+        if (data.state === 'error' && ![...issues.values()].some(i => i.panelId === data.panelId && i.kind === 'query')) issue('panel:' + data.panelId, { kind: 'panel', panelId: data.panelId, message: data.error || '面板未完成' }); else changed();
         return;
       }
       if (data.kind === 'thumbnail') {
@@ -125,10 +125,11 @@ export default function DashboardPreview({ dashboard, draft, onReport, onSelect,
     window.addEventListener('message', onMessage);
     return () => { controller.abort(); queue.close(); clearTimeout(settleTimer); clearTimeout(stalledTimer); clearTimeout(captureTimer); window.removeEventListener('message', onMessage); };
   }, [channel, dashboard.id, dashboard.revision, dashboard.html, draft, dashboard.canEdit]);
+  const warnings = report.panels.filter(panel => panel.warning);
   const bad = report.issues.length > 0 || report.panels.some(panel => panel.state === 'error');
   return <div className="dashboard-preview">
     {bad && <div className="dashboard-runtime-error" role="alert"><strong>预览发现问题</strong><span>{report.issues[0]?.message || '部分面板未完成'}</span>{draft && onRepair && <button type="button" disabled={repairDisabled || !report.settled} onClick={() => onRepair(report)}>让助手修复失败项</button>}</div>}
     <iframe key={channel} ref={frame} title={`${dashboard.title}预览`} sandbox="allow-scripts allow-same-origin" srcDoc={DASHBOARD_HOST} referrerPolicy="no-referrer" />
-    {(draft || bad) && <div className="dashboard-live-status" role="status"><span className={bad ? 'dot error' : 'dot'} />{previewSummary(report)}<details><summary>运行检查</summary><div><p>文件检查与页面自检分开；业务口径仍需核对。</p>{report.panels.map(panel => <p key={panel.id}>{panel.title} · {{ pending: '等待开始', loading: '加载中', ready: '已显示', empty: '暂无数据', error: '失败' }[panel.state]}{panel.error ? `：${panel.error}` : ''}</p>)}{report.issues.map((value, index) => <p key={index}>{value.panelId ? `${value.panelId}：` : ''}{value.message}</p>)}</div></details></div>}
+    {(draft || bad) && <div className="dashboard-live-status" role="status"><span className={bad ? 'dot error' : 'dot'} />{previewSummary(report)}{!!warnings.length && <span style={{ color: '#955000' }}>{warnings.length} 项建议核对</span>}<details><summary>运行检查</summary><div><p>文件检查与页面自检分开；业务口径仍需核对。</p>{warnings.map(panel => <p key={'warn-' + panel.id} style={{ color: '#955000' }}>{panel.title} · {panel.warning}</p>)}{report.panels.map(panel => <p key={panel.id}>{panel.title} · {{ pending: '等待开始', loading: '加载中', ready: '已显示', empty: '暂无数据', error: '失败' }[panel.state]}{panel.error ? `：${panel.error}` : ''}</p>)}{report.issues.map((value, index) => <p key={index}>{value.panelId ? `${value.panelId}：` : ''}{value.message}</p>)}</div></details></div>}
   </div>;
 }

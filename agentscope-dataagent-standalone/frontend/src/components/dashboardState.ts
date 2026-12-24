@@ -22,11 +22,11 @@ export function fileCheckLabel(dashboard: Dashboard, checking: boolean): string 
 
 export function dashboardPublishHint(dashboard: Dashboard, busy: boolean, preview?: PreviewReport | null): string {
   if (dashboard.deletionPending) return '请先完成看板清理';
+  if (dashboard.fileCheck?.status === 'MODEL_CHANGED') return '分析主题模型已更新，请先同步最新模型，再修改或发布。已发布版不受同步影响。';
   if (!dashboard.canPublish) return '需要分析主题管理权限才能发布';
   if (busy) return '请等待本轮生成完成';
   if (!dashboard.html) return '先生成看板，再进行发布';
   if (dashboard.revision === dashboard.publishedRevision) return '与已发布版一致，没有需要发布的修改';
-  if (dashboard.fileCheck?.status === 'MODEL_CHANGED') return '分析主题模型已更新，请新建看板';
   if (!dashboard.verified) return fileCheckLabel(dashboard, false);
   if (preview !== undefined) {
     if (preview?.revision === dashboard.revision && preview.issues.length) return '预览有错误，请修复后发布';
@@ -80,7 +80,7 @@ export function dashboardMessages(history: TurnEntry[]): DashboardMessage[] {
   return result;
 }
 
-export interface DashboardBridgeMessage { kind: 'host-ready' | 'runtime-error' | 'query' | 'thumbnail' | 'panel-state' | 'panel-select'; channel?: string; id?: number; sql?: string; error?: string; image?: string; panelId?: string; title?: string; state?: string }
+export interface DashboardBridgeMessage { kind: 'host-ready' | 'runtime-error' | 'query' | 'thumbnail' | 'panel-state' | 'panel-select'; channel?: string; id?: number; sql?: string; warning?: string; error?: string; image?: string; panelId?: string; title?: string; state?: string }
 
 export function dashboardThumbnailValid(image: unknown): image is string {
   return typeof image === 'string' && image.length < 450000 && /^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(image);
@@ -99,7 +99,7 @@ export function dashboardBridgeMessage(event: Pick<MessageEvent, 'source' | 'dat
     if (!panelId || typeof data.title !== 'string' || data.title.length > 120) return null;
     if (data.kind === 'panel-select') return { kind: 'panel-select', panelId, title: data.title };
     if (!['pending', 'loading', 'ready', 'empty', 'error'].includes(String(data.state))) return null;
-    return { kind: 'panel-state', panelId, title: data.title, state: String(data.state), error: String(data.error || '').slice(0, 300) };
+    return { kind: 'panel-state', panelId, title: data.title, state: String(data.state), warning: String(data.warning || '').slice(0, 180), error: String(data.error || '').slice(0, 300) };
   }
   if (data.kind === 'runtime-error') return { kind: 'runtime-error', error: String(data.error || '页面运行错误').slice(0, 300) };
   if (data.kind !== 'query' || !Number.isSafeInteger(data.id) || (data.id as number) < 1

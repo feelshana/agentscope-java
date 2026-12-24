@@ -1,6 +1,6 @@
 export interface QueryProgress { active: number; queued: number; succeeded: number; failed: number; total: number }
 export interface PanelReference { id: string; title: string }
-export interface PanelProgress extends PanelReference { state: 'pending' | 'loading' | 'ready' | 'empty' | 'error'; error?: string }
+export interface PanelProgress extends PanelReference { state: 'pending' | 'loading' | 'ready' | 'empty' | 'error'; error?: string; warning?: string }
 export interface PreviewIssue { kind: 'query' | 'runtime' | 'panel'; message: string; panelId?: string; sql?: string }
 export interface PreviewReport { revision: string; initialized: boolean; settled: boolean; queries: QueryProgress; panels: PanelProgress[]; issues: PreviewIssue[] }
 
@@ -66,22 +66,42 @@ export function previewSummary(report: PreviewReport): string {
 }
 
 const CONTEXT = '\n\n[DataAgent看板诊断v1]\n';
-export function dashboardPrompt(text: string, report?: PreviewReport | null, selected?: PanelReference | null): string {
-  if (!report && !selected) return text;
+export function dashboardPrompt(text: string, report?: PreviewReport | null, selected?: PanelReference | null, resetContext = false): string {
+  if (!report && !selected && !resetContext) return text;
+  const failures = new Map<string, PreviewIssue>();
+  for (const issue of report?.issues || []) {
+    if (selected && issue.panelId && issue.panelId !== selected.id) continue;
+    const key = issue.panelId || issue.kind + issue.message;
+    if (!failures.has(key) || (!failures.get(key)?.sql && issue.sql)) failures.set(key, issue);
+  }
+  const panels = (report?.panels || []).filter(panel => !selected || panel.id === selected.id);
+  for (const panel of panels) {
+    if (panel.state === 'error' && !failures.has(panel.id)) failures.set(panel.id, { panelId: panel.id, kind: 'panel', message: panel.error || '渲染失败' });
+  }
+  const failedIds = [...failures.values()].flatMap(issue => issue.panelId ? [issue.panelId] : []);
   const payload = {
-    revision: report?.revision, target: selected,
-    panels: report?.panels.filter(panel => !selected || panel.id === selected.id).slice(0, 12).map(panel => ({ id: panel.id, title: panel.title.slice(0, 120), state: panel.state })),
-    issues: report?.issues.filter(issue => !selected || !issue.panelId || issue.panelId === selected.id).slice(0, 2).map(issue => ({ ...issue, message: issue.message.slice(0, 300), sql: issue.sql?.slice(0, 900) })),
+    revision: report?.revision, target: selected, resetContext: resetContext || undefined,
+    failedIds, issues: [] as PreviewIssue[], panels: [] as PanelProgress[],
   };
-  let encoded = JSON.stringify(payload);
-  while (encoded.length > 3400 && payload.panels?.length) { payload.panels.pop(); encoded = JSON.stringify(payload); }
-  if (encoded.length > 3400 && payload.issues) { payload.issues = payload.issues.map(issue => ({ ...issue, sql: issue.sql?.slice(0, 300) })); encoded = JSON.stringify(payload); }
-  return text + CONTEXT + encoded;
+  // Keep distinct failed IDs before spending the bounded context on SQL or healthy panels.
+  const fits = () => JSON.stringify(payload).length <= 3650;
+  const count = Math.max(1, failures.size);
+  for (const issue of failures.values()) {
+    const item = { ...issue, message: issue.message.slice(0, Math.min(300, Math.floor(1000 / count))), sql: issue.sql?.slice(0, Math.min(1200, Math.floor(1950 / count))) };
+    payload.issues.push(item);
+    if (!fits()) payload.issues.pop();
+  }
+  for (const panel of panels.sort((a, b) => Number(failures.has(b.id)) - Number(failures.has(a.id)))) {
+    payload.panels.push({ id: panel.id, title: panel.title.slice(0, 120), state: panel.state });
+    if (!fits()) { payload.panels.pop(); break; }
+  }
+  while (!fits() && payload.failedIds.length) payload.failedIds.pop();
+  return text + CONTEXT + JSON.stringify(payload);
 }
 export function dashboardUserText(text: string): string {
   const index = text.lastIndexOf(CONTEXT);
   if (index < 0) return text;
-  try { const data = JSON.parse(text.slice(index + CONTEXT.length)); return data && typeof data === 'object' && ('revision' in data || 'target' in data) ? text.slice(0, index) : text; }
+  try { const data = JSON.parse(text.slice(index + CONTEXT.length)); return data && typeof data === 'object' && ('revision' in data || 'target' in data || data.resetContext === true) ? text.slice(0, index) : text; }
   catch { return text; }
 }
 export function canAutomaticallyRepair(report: PreviewReport): boolean {

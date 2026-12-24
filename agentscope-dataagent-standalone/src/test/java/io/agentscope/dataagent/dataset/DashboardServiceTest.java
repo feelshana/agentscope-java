@@ -189,15 +189,16 @@ class DashboardServiceTest {
                 .hasMessageContaining("不一致");
         service.checkpoint("alice", board.id(), current.revision(), () -> {});
         group.setMdlVersion(2);
-        assertThatThrownBy(
-                        () ->
-                                service.restore(
+        assertThat(
+                        service.restore(
                                         "alice",
                                         board.id(),
                                         current.revision(),
                                         current.revision(),
-                                        () -> {}))
-                .hasMessageContaining("新模型");
+                                        () -> {})
+                                .fileCheck()
+                                .status())
+                .isEqualTo("MODEL_CHANGED");
         assertThat(service.get("alice", board.id(), true).html()).isEqualTo(current.html());
         assertThatThrownBy(
                         () ->
@@ -210,6 +211,81 @@ class DashboardServiceTest {
                 .hasMessageContaining("不存在");
         service.delete("alice", board.id(), () -> {}, path -> {});
         assertThat(Files.exists(history)).isFalse();
+    }
+
+    @Test
+    void syncReplacesBothModelsAndInvalidatesHistoryWithoutChangingLivePage() throws Exception {
+        Path pub = home.resolve("published");
+        Files.createDirectories(pub.resolve("models"));
+        Files.writeString(pub.resolve("models/old.yml"), "old");
+        var board = service.create("alice", "group", "old");
+        String id = board.id();
+        write(id, FIRST);
+        String rev = service.get("alice", id, true).revision();
+        service.publish("alice", id, rev);
+        service.checkpoint("alice", id, rev, () -> {});
+        write(id, FIRST + "draft");
+        var draft = service.get("alice", id, true);
+        group.setMdlVersion(2);
+        Files.delete(pub.resolve("models/old.yml"));
+        Files.delete(pub.resolve("target/mdl.json"));
+        assertThatThrownBy(() -> service.syncModel("alice", id, draft.revision(), () -> {}))
+                .hasMessageContaining("尚无");
+        assertThat(service.get("alice", id, true).html()).isEqualTo(FIRST + "draft");
+        Files.writeString(pub.resolve("target/mdl.json"), "new");
+        assertThatThrownBy(() -> service.syncModel("bob", id, draft.revision(), () -> {}))
+                .hasMessageContaining("无法访问");
+        assertThatThrownBy(() -> service.duplicate("alice", id, rev, "copy", () -> {}))
+                .hasMessageContaining("变化");
+        var copy = service.duplicate("alice", id, draft.revision(), "copy", () -> {});
+        assertThat(copy.publishedRevision()).isNull();
+        assertThat(copy.html()).isEqualTo(draft.html());
+        var synced = service.syncModel("alice", id, draft.revision(), () -> {});
+        assertThat(synced.verified()).isFalse();
+        Path root = home.resolve("mdl/dashboards").resolve(id);
+        assertThat(root.resolve("project/models/old.yml")).doesNotExist();
+        assertThat(root.resolve("project/apps/dashboard/mdl.json")).hasContent("new");
+        assertThat(root.resolve("project/target/mdl.json")).hasContent("new");
+        assertThat(root.resolve("draft-history/" + rev + ".verified")).doesNotExist();
+        var restored = service.restorePublished("alice", id, draft.revision(), rev, () -> {});
+        assertThat(restored.html()).isEqualTo(FIRST);
+        assertThat(restored.fileCheck().edit().reset()).isTrue();
+        assertThat(restored.verified()).isFalse();
+        assertThat(service.restore("alice", id, rev, draft.revision(), () -> {}).html())
+                .isEqualTo(draft.html());
+        assertThat(service.get("alice", id, false).html()).isEqualTo(FIRST);
+    }
+
+    @Test
+    void trialUsesLiveGatesAndRechecksScopeEvenWithCachedSamples() {
+        var board = service.create("alice", "group", "trial");
+        var gateway = mock(io.agentscope.dataagent.runtime.wren.WrenQueryGateway.class);
+        var windows = mock(FactQueryWindowPolicy.class);
+        var queries =
+                new io.agentscope.dataagent.tools.data.DashboardQueryService(
+                        service, query, gateway, windows);
+        var context = context("alice", board.id());
+        String sql = "SELECT x FROM sales";
+        var args = java.util.Map.<String, Object>of("sql", sql, "limit", 5);
+        when(gateway.callAuthorized(eq("group"), eq("run_sql"), eq(args), any()))
+                .thenAnswer(
+                        call -> {
+                            ((Runnable) call.getArgument(3)).run();
+                            return new io.agentscope.dataagent.runtime.wren.WrenQueryGateway
+                                    .WrenCallResult(true, "{\"columns\":[\"x\"],\"rows\":[[12]]}");
+                        });
+        assertThat(queries.sample(context, sql)).contains("12");
+        assertThat(queries.sample(context, sql)).contains("12");
+        org.mockito.Mockito.verify(gateway)
+                .callAuthorized(eq("group"), eq("run_sql"), eq(args), any());
+        org.mockito.Mockito.verify(windows, org.mockito.Mockito.times(2))
+                .requireAllowed(any(), eq("group"), eq(sql), eq("run_sql"));
+        assertThatThrownBy(() -> queries.sample(context("bob", board.id()), sql))
+                .hasMessageContaining("无法访问");
+        assertThatThrownBy(() -> queries.sample(context, "DELETE FROM sales"))
+                .isInstanceOf(DatasetException.class);
+        group.setMdlVersion(2);
+        assertThatThrownBy(() -> queries.sample(context, sql)).hasMessageContaining("同步");
     }
 
     @Test
