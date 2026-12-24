@@ -1494,3 +1494,9 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 - 代码：新增 `de_edit_dashboard`（`DataEaseCanvasEditor`、`DataEasePage`、`DataEaseSpecReader`、`DataEaseDashboardEdit`）；页面选中图表时传图表 id，本轮改其他内容一律拒绝；整页重做须写 `rebuild` 并逐项说明去留；`checkCanvasChange` 返回 `Repeat` 时拒绝保存；下架做不到的“按周”“环比”快捷指令。
 - 线上复测：4 张测试仪表盘重跑此前出错的场景，未点名的组件全部不变，累计用户数保持 2,023；详见同一份测试报告的“修复后复测”。
 - 验证：DataEase、架构依赖、文档一致性相关后端测试，前端 dataease-assist 7 项和 TypeScript 检查通过。未跑完整 clean verify；本机没有模型，平台助手的真实对话未测。
+
+## 2026-12-24 · Claude · 对话生成仪表盘的业界调研与方案
+
+- 用户要求：综合调研商业产品、开源项目，以及 WorkBuddy、Claude、Codex 的思路，核心是选数据集、对话生成、对话修改、样式美观；人工配置后再对话修改先不考虑。完成后提交并写文档，机器将断电。
+- 结论：技术路线不换；补“先看数据、先出大纲”和“生成后取数与看图检查”，并先修掉线上页面看着像坏了的默认样式。方案待用户确认，见 `docs/reference/dataease-dashboard-generation-research.md`。
+- 依据：产品文档与源码说明（阿里 Quick BI 为实测），以及 1536 宽浏览器里查看的测试仪表盘。断电恢复步骤写在 CURRENT_TASK。
