@@ -142,6 +142,8 @@ dataagent:
     # Local development only (page outside the self-report domain gets no cookie); env only
     dev-bi-session: ${DATAAGENT_DATAEASE_DEV_BI_SESSION:}
     dev-de-token: ${DATAAGENT_DATAEASE_DEV_DE_TOKEN:}
+    # Existing dashboards read per dataset as usage hints; 0 builds from fields and sample only
+    usage-dashboards: ${DATAAGENT_DATAEASE_USAGE_DASHBOARDS:3}
 
   # JWT signing secret (>= 32 chars). MUST be overridden in production.
   jwt:

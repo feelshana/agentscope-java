@@ -139,34 +139,35 @@ public class DataEaseCanvasBuilder {
         Map<String, Map<String, JsonNode>> fieldsOf = new LinkedHashMap<>();
         for (Source s : sources) fieldsOf.put(s.id(), fieldsByName(s.fields()));
         boolean multi = sources.size() > 1;
-        Map<String, ObjectNode> oldComponents = new LinkedHashMap<>();
-        ObjectNode oldViews = json.createObjectNode();
         boolean hasExisting = existing != null && !existing.isMissingNode() && !existing.isNull();
-        if (hasExisting) {
-            for (JsonNode component : parse(existing.path("componentData").asText("[]")))
-                oldComponents.put(component.path("id").asText(), (ObjectNode) component);
-            if (existing.path("canvasViewInfo").isObject())
-                oldViews = (ObjectNode) existing.path("canvasViewInfo");
-        }
+        DataEasePage old = hasExisting ? DataEasePage.of(json, existing) : null;
 
         ObjectNode views = json.createObjectNode();
         List<String> ids = new ArrayList<>();
         List<DataEaseDashboardDesigner.Item> items = new ArrayList<>();
-        boolean dragIds = false;
-        for (JsonNode t : defaults.path("types")) dragIds |= t.path("component").has("_dragId");
+        boolean dragIds = dragIds();
         for (Chart chart : spec.charts()) {
             if (chart == null) continue;
             boolean filtered = !Boolean.FALSE.equals(chart.dateFilter());
             if (chart.keep() != null && !chart.keep().isBlank()) {
-                ObjectNode component = oldComponents.get(chart.keep());
-                if (component == null)
+                DataEasePage.Placed placed =
+                        old == null ? null : old.placed().get(chart.keep().trim());
+                if (placed == null || placed.container() != null)
                     throw new DatasetException("要保留的图表 " + chart.keep() + " 不在当前仪表盘中", 400);
+                ObjectNode component = placed.component();
                 String type = component.path("innerType").asText();
-                if ("VQuery".equals(component.path("component").asText())
-                        || "rich-text".equals(type))
+                boolean text = DataEasePage.isText(component);
+                if (DataEasePage.isFilter(component)
+                        || DataEasePage.isTitleCard(component)
+                        || DataEasePage.isHeading(component))
                     throw new DatasetException(
                             "标题、区块标题和日期筛选不能 keep，它们由 title、subtitle、dateFilter 每次重新生成", 400);
-                JsonNode view = oldViews.path(chart.keep());
+                // What the description does not say stays as it is on the page: an all-time total
+                // must not fall under the date filter, nor a chart leave its section.
+                if (text) filtered = false;
+                else if (chart.dateFilter() == null)
+                    filtered = !Boolean.FALSE.equals(old.dateFiltered(chart.keep()));
+                JsonNode view = old.views().path(chart.keep());
                 if (view.isObject()) views.set(chart.keep(), view);
                 int[] size =
                         DataEaseDashboardDesigner.preferredSize(
@@ -174,7 +175,9 @@ public class DataEaseCanvasBuilder {
                                 chart.limit(),
                                 chart.width() != null
                                         ? chart.width()
-                                        : component.path("sizeX").asInt(GRID_COLUMNS / 2),
+                                        : text
+                                                ? (Integer) GRID_COLUMNS
+                                                : component.path("sizeX").asInt(GRID_COLUMNS / 2),
                                 chart.height() != null
                                         ? chart.height()
                                         : component.path("sizeY").asInt(12));
@@ -184,11 +187,13 @@ public class DataEaseCanvasBuilder {
                                 .filter(src -> src.id().equals(tableId))
                                 .findFirst()
                                 .orElse(sources.get(0));
-                String section =
-                        chart.section() != null && !chart.section().isBlank()
-                                ? chart.section().trim()
-                                : DataEaseDashboardDesigner.autoSection(
-                                        type, dateFirst(view), multi ? keptSource.name() : null);
+                String section = chart.section();
+                if (section == null || section.isBlank()) section = old.section(component);
+                if (section == null || section.isBlank())
+                    section =
+                            DataEaseDashboardDesigner.autoSection(
+                                    type, dateFirst(view), multi ? keptSource.name() : null);
+                section = section.trim();
                 items.add(
                         new DataEaseDashboardDesigner.Item(
                                 component,
@@ -202,37 +207,9 @@ public class DataEaseCanvasBuilder {
                 ids.add(chart.keep());
                 continue;
             }
-            String type = chart.type() == null ? "" : chart.type().trim();
-            JsonNode template = defaults.path("types").path(type);
-            if (template.isMissingNode())
-                throw new DatasetException(
-                        "不支持的图表类型 " + type + "，可选：" + String.join("、", chartTypes()), 400);
             Source source = source(chart.dataset(), sources);
-            String datasetId = source.id();
-            Map<String, JsonNode> byName = fieldsOf.get(datasetId);
-            String id = nextId();
-            String title = chart.title() == null || chart.title().isBlank() ? type : chart.title();
-            ObjectNode view = template.path("view").deepCopy();
-            view.put("id", id);
-            view.put("title", title);
-            view.put("tableId", datasetId);
-            if (dashboardId != null) view.put("sceneId", dashboardId);
-            axes(view, type, chart, byName);
-            if (chart.limit() != null) {
-                if (chart.limit() < 1 || chart.limit() > 10000)
-                    throw new DatasetException("limit 须在 1 到 10000 之间", 400);
-                view.put("resultMode", "custom");
-                view.put("resultCount", chart.limit());
-            }
-            ObjectNode component = template.path("component").deepCopy();
-            component.put("id", id);
-            component.put("name", title);
-            component.put("label", title);
-            // "prepare" is a freshly dropped chart without a dataset; the editor only renders
-            // the chart area (and requests data) once the component is "ready".
-            component.put("state", "ready");
-            component.remove("_dragId"); // numbered after the kept charts below
-            DataEaseDashboardDesigner.style(view, component, type, chart.limit());
+            Drawn drawn = draw(chart, source, fieldsOf.get(source.id()), dashboardId);
+            String type = drawn.type();
             int[] size =
                     DataEaseDashboardDesigner.preferredSize(
                             type, chart.limit(), chart.width(), chart.height());
@@ -240,16 +217,22 @@ public class DataEaseCanvasBuilder {
                     chart.section() != null && !chart.section().isBlank()
                             ? chart.section().trim()
                             : DataEaseDashboardDesigner.autoSection(
-                                    type, dateFirst(view), multi ? source.name() : null);
+                                    type, dateFirst(drawn.view()), multi ? source.name() : null);
             items.add(
                     new DataEaseDashboardDesigner.Item(
-                            component, type, id, datasetId, section, size[0], size[1], filtered));
-            views.set(id, view);
-            ids.add(id);
+                            drawn.component(),
+                            type,
+                            drawn.id(),
+                            source.id(),
+                            section,
+                            size[0],
+                            size[1],
+                            filtered));
+            views.set(drawn.id(), drawn.view());
+            ids.add(drawn.id());
         }
 
-        DataEaseDashboardDesigner designer =
-                new DataEaseDashboardDesigner(json, defaults.path("layout"), clock, dragIds);
+        DataEaseDashboardDesigner designer = designer();
         int dragId = 0;
         for (DataEaseDashboardDesigner.Item item : items)
             dragId = Math.max(dragId, item.component().path("_dragId").asInt(0));
@@ -283,6 +266,60 @@ public class DataEaseCanvasBuilder {
                         ? existing.path("canvasStyleData").asText()
                         : DataEaseDashboardDesigner.canvasStyle(defaults.path("canvasStyle"));
         return new Canvas(canvasStyle, page.components().toString(), views, ids);
+    }
+
+    /** A chart expanded from its description, not placed on the page yet. */
+    record Drawn(String id, String type, ObjectNode view, ObjectNode component) {}
+
+    /** Expands one chart description into its native view and component. */
+    Drawn draw(Chart chart, Source source, Map<String, JsonNode> byName, String dashboardId) {
+        String type = chart.type() == null ? "" : chart.type().trim();
+        JsonNode template = template(type);
+        String id = nextId();
+        String title = chart.title() == null || chart.title().isBlank() ? type : chart.title();
+        ObjectNode view = template.path("view").deepCopy();
+        view.put("id", id);
+        view.put("title", title);
+        view.put("tableId", source.id());
+        if (dashboardId != null) view.put("sceneId", dashboardId);
+        axes(view, type, chart, byName);
+        if (chart.limit() != null) limit(view, chart.limit());
+        ObjectNode component = template.path("component").deepCopy();
+        component.put("id", id);
+        component.put("name", title);
+        component.put("label", title);
+        // "prepare" is a freshly dropped chart without a dataset; the editor only renders
+        // the chart area (and requests data) once the component is "ready".
+        component.put("state", "ready");
+        component.remove("_dragId"); // numbered after the charts already on the page
+        DataEaseDashboardDesigner.style(view, component, type, chart.limit());
+        return new Drawn(id, type, view, component);
+    }
+
+    /** Template of a chart type; refuses types the platform cannot make. */
+    JsonNode template(String type) {
+        JsonNode template = defaults.path("types").path(type);
+        if (template.isMissingNode())
+            throw new DatasetException(
+                    "不支持的图表类型 " + type + "，可选：" + String.join("、", chartTypes()), 400);
+        return template;
+    }
+
+    /** Whether the target editor numbers components with _dragId (customized editors). */
+    boolean dragIds() {
+        for (JsonNode t : defaults.path("types"))
+            if (t.path("component").has("_dragId")) return true;
+        return false;
+    }
+
+    DataEaseDashboardDesigner designer() {
+        return new DataEaseDashboardDesigner(json, defaults.path("layout"), clock, dragIds());
+    }
+
+    static void limit(ObjectNode view, int limit) {
+        if (limit < 1 || limit > 10000) throw new DatasetException("limit 须在 1 到 10000 之间", 400);
+        view.put("resultMode", "custom");
+        view.put("resultCount", limit);
     }
 
     /** The dataset a chart reads: named by name or id; may be omitted with one dataset. */
@@ -326,42 +363,83 @@ public class DataEaseCanvasBuilder {
         if ("table-info".equals(type)) {
             for (String name : dims) x.add(field(byName, name).deepCopy());
             for (Measure m : measures) x.add(field(byName, m.field()).deepCopy());
-            if (x.isEmpty()) throw new DatasetException("明细表至少需要一列", 400);
         } else {
-            for (String name : dims) x.add(granularity(dimension(byName, name), chart));
+            for (String name : dims) x.add(dimension(byName, name));
             for (Measure m : measures) y.add(measure(byName, m, type));
-            String label = "图表「" + (chart.title() == null ? type : chart.title()) + "」";
-            if (AXIS_CHARTS.contains(type)) {
-                require(x.size() == 1, label + "需要且只能有 1 个维度");
-                require(y.size() >= 1, label + "至少需要 1 个指标");
-            } else if (PIE_CHARTS.contains(type)) {
-                require(x.size() == 1 && y.size() == 1, label + "需要 1 个维度和 1 个指标");
-            } else if ("indicator".equals(type)) {
-                require(x.isEmpty() && y.size() == 1, label + "只能有 1 个指标，不能有维度");
-            } else if ("table-normal".equals(type)) {
-                require(x.size() >= 1 && y.size() >= 1, label + "需要至少 1 个维度和 1 个指标");
-            }
         }
-        if (chart.sort() != null && chart.sort().field() != null) {
-            String order = chart.sort().order() == null ? "desc" : chart.sort().order();
+        String label = "图表「" + (chart.title() == null ? type : chart.title()) + "」";
+        checkShape(type, x, y, label);
+        refuseMislabelled(label, chart.title(), measures, x, y);
+        granularity(x, chart.granularity(), type, label);
+        order(x, y, chart.sort(), chart.limit() != null);
+        view.set("xAxis", x);
+        view.set("yAxis", y);
+    }
+
+    /** How many dimensions and measures each chart type takes. */
+    static void checkShape(String type, ArrayNode x, ArrayNode y, String label) {
+        if (AXIS_CHARTS.contains(type)) {
+            require(x.size() == 1, label + "需要且只能有 1 个维度");
+            require(y.size() >= 1, label + "至少需要 1 个指标");
+        } else if (PIE_CHARTS.contains(type)) {
+            require(x.size() == 1 && y.size() == 1, label + "需要 1 个维度和 1 个指标");
+        } else if ("indicator".equals(type)) {
+            require(x.isEmpty() && y.size() == 1, label + "只能有 1 个指标，不能有维度");
+        } else if ("table-normal".equals(type)) {
+            require(x.size() >= 1 && y.size() >= 1, label + "需要至少 1 个维度和 1 个指标");
+        } else if ("table-info".equals(type)) {
+            require(!x.isEmpty(), "明细表至少需要一列");
+        }
+    }
+
+    private static final List<String> UNSUPPORTED_MEASURES = List.of("环比", "同比", "增长率");
+
+    /** A chart called 环比 that shows the plain value misleads: refuse unless a field says so. */
+    static void refuseMislabelled(
+            String label, String title, List<Measure> measures, ArrayNode x, ArrayNode y) {
+        List<String> names = new ArrayList<>();
+        if (title != null) names.add(title);
+        for (Measure m : measures) if (m != null && m.label() != null) names.add(m.label());
+        for (String word : UNSUPPORTED_MEASURES) {
+            if (names.stream().noneMatch(n -> n.contains(word))) continue;
+            for (JsonNode f : (Iterable<JsonNode>) () -> concat(x, y))
+                if (f.path("name").asText().contains(word)) return;
+            throw new DatasetException(
+                    label
+                            + "的标题或显示名写了“"
+                            + word
+                            + "”，但平台不能计算"
+                            + word
+                            + "，所用字段里也没有；本次没有保存。不要用原值顶替，请告诉用户平台做不到，可在自助报表里打开仪表盘手动设置",
+                    400);
+        }
+    }
+
+    /** Sorts by the named field; "Top N" without an order ranks by the first measure. */
+    static void order(ArrayNode x, ArrayNode y, DataEaseDashboardSpec.Sort sort, boolean limited) {
+        if (sort != null && sort.field() != null) {
+            String order = sort.order() == null ? "desc" : sort.order();
             if (!Set.of("asc", "desc").contains(order))
                 throw new DatasetException("排序方向只能是 asc 或 desc", 400);
             boolean found = false;
             for (JsonNode f : (Iterable<JsonNode>) () -> concat(x, y)) {
-                if (chart.sort().field().equals(f.path("name").asText())) {
-                    ((ObjectNode) f).put("sort", order);
-                    found = true;
-                }
+                boolean wanted = sort.field().equals(f.path("name").asText());
+                if (wanted) ((ObjectNode) f).put("sort", order);
+                else if (sorted(f)) ((ObjectNode) f).put("sort", "none");
+                found |= wanted;
             }
             if (!found) throw new DatasetException("排序字段须是本图表已用的字段", 400);
-        } else if (chart.limit() != null
-                && !y.isEmpty()
-                && !(x.size() > 0 && x.get(0).path("deType").asInt() == 1)) {
-            // "Top N" without an order returns arbitrary rows; rank by the first measure.
-            ((ObjectNode) y.get(0)).put("sort", "desc");
+            return;
         }
-        view.set("xAxis", x);
-        view.set("yAxis", y);
+        if (!limited || y.isEmpty() || (!x.isEmpty() && x.get(0).path("deType").asInt() == 1))
+            return;
+        for (JsonNode f : (Iterable<JsonNode>) () -> concat(x, y)) if (sorted(f)) return;
+        // "Top N" without an order returns arbitrary rows; rank by the first measure.
+        ((ObjectNode) y.get(0)).put("sort", "desc");
+    }
+
+    static boolean sorted(JsonNode field) {
+        return Set.of("asc", "desc").contains(field.path("sort").asText());
     }
 
     private static java.util.Iterator<JsonNode> concat(ArrayNode a, ArrayNode b) {
@@ -374,24 +452,38 @@ public class DataEaseCanvasBuilder {
     private static final Map<String, String> DATE_STYLES =
             Map.of("day", "y_M_d", "month", "y_M", "year", "y");
 
-    /** Sets the DataEase date grouping of a date dimension; other dimensions are left alone. */
-    private static ObjectNode granularity(ObjectNode field, Chart chart) {
-        String g = chart.granularity();
-        if (g == null || g.isBlank() || field.path("deType").asInt() != 1) return field;
-        String style = DATE_STYLES.get(g.trim().toLowerCase(Locale.ROOT));
-        if (style == null) throw new DatasetException("granularity 只能是 day、month 或 year", 400);
-        field.put("dateStyle", style);
-        return field;
+    /** Sets the DataEase date grouping of the date dimension; refuses it on a chart without one. */
+    static void granularity(ArrayNode x, String granularity, String type, String label) {
+        if (granularity == null || granularity.isBlank()) return;
+        String style = DATE_STYLES.get(granularity.trim().toLowerCase(Locale.ROOT));
+        if (style == null)
+            throw new DatasetException(
+                    "granularity 只能是 day、month 或 year，不支持按“" + granularity.trim() + "”分组", 400);
+        boolean dated = false;
+        if (!"table-info".equals(type))
+            for (JsonNode f : x)
+                if (f.path("deType").asInt() == 1) {
+                    ((ObjectNode) f).put("dateStyle", style);
+                    dated = true;
+                }
+        require(dated, label + "没有日期维度，不能设 granularity");
     }
 
-    private ObjectNode dimension(Map<String, JsonNode> byName, String name) {
+    /** The spec's name of a DataEase date grouping, the stored code when it has none. */
+    static String granularityOf(String dateStyle) {
+        for (Map.Entry<String, String> e : DATE_STYLES.entrySet())
+            if (e.getValue().equals(dateStyle)) return e.getKey();
+        return dateStyle;
+    }
+
+    ObjectNode dimension(Map<String, JsonNode> byName, String name) {
         JsonNode f = field(byName, name);
         if (!"d".equals(f.path("groupType").asText()))
             throw new DatasetException("字段「" + name + "」是指标，不能作维度", 400);
         return f.deepCopy();
     }
 
-    private ObjectNode measure(Map<String, JsonNode> byName, Measure m, String type) {
+    ObjectNode measure(Map<String, JsonNode> byName, Measure m, String type) {
         if (m == null || m.field() == null) throw new DatasetException("指标缺少字段名", 400);
         JsonNode f = field(byName, m.field());
         if (!"q".equals(f.path("groupType").asText())) {
@@ -432,7 +524,7 @@ public class DataEaseCanvasBuilder {
         return "count_distinct".equals(agg) ? base + "（去重计数）" : base + "（计数）";
     }
 
-    private static JsonNode field(Map<String, JsonNode> byName, String name) {
+    static JsonNode field(Map<String, JsonNode> byName, String name) {
         JsonNode f = name == null ? null : byName.get(name.trim());
         if (f == null) {
             List<String> near = nearest(name == null ? "" : name.trim(), byName.keySet());
@@ -581,15 +673,6 @@ public class DataEaseCanvasBuilder {
 
     private static void require(boolean ok, String message) {
         if (!ok) throw new DatasetException(message, 400);
-    }
-
-    private ArrayNode parse(String text) {
-        try {
-            JsonNode node = json.readTree(text == null || text.isBlank() ? "[]" : text);
-            return node.isArray() ? (ArrayNode) node : json.createArrayNode();
-        } catch (IOException e) {
-            throw new DatasetException("当前仪表盘组件数据无法解析", 502);
-        }
     }
 
     /** Snowflake-shaped numeric id, the format DataEase's editor gives new components. */

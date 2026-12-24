@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deleteDataEaseConversation } from '../src/api/dataease.ts';
-import { measureLabel, replay, scoped, selfReportProjectName, starterQuestions, unscoped } from '../src/utils/dataeaseAssist.ts';
+import { CHART_ONLY, INSTRUCTIONS, measureLabel, replay, scoped, selfReportProjectName, starterQuestions, unscoped } from '../src/utils/dataeaseAssist.ts';
 
 test('measure names read the way people say them', () => {
   assert.equal(measureLabel('记录数*'), '记录数');
@@ -30,9 +30,20 @@ test('the project name follows the session project, not the one last opened in t
 });
 
 test('a picked chart scopes the message and shows back without the prefix', () => {
-  const sent = scoped('换成折线图', '每日访问次数');
+  const sent = scoped('换成折线图', { viewId: '1333635684577185792', title: '每日访问次数' });
+  // DataEaseTurn#of reads the id from exactly this prefix.
+  assert.equal(sent, '【只改图表「每日访问次数」（图表ID 1333635684577185792），其余保持不变】换成折线图');
   assert.deepEqual(unscoped(sent), { text: '换成折线图', chart: '每日访问次数' });
+  assert.deepEqual(unscoped('【只改图表「旧对话」，其余保持不变】只看前 5'), { text: '只看前 5', chart: '旧对话' });
   assert.equal(scoped('改标题'), '改标题');
+  assert.equal(scoped('改标题', null), '改标题');
+});
+
+test('the instruction center offers nothing the platform refuses', () => {
+  const items = INSTRUCTIONS.flatMap(g => g.items);
+  assert.ok(items.length > 0);
+  assert.ok(!items.some(i => /按周|按季|环比|同比/.test(i)), items.join('、'));
+  for (const i of CHART_ONLY) assert.ok(items.includes(i), i);
 });
 
 test('stored turns replay as user words, steps and the final reply', () => {

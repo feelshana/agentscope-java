@@ -4,7 +4,6 @@ export const DATAEASE_AGENT_ID = 'dataease-dashboard-agent';
 
 export interface DataEaseStatus { enabled: boolean; allowed: boolean; editorRoot: string; selfReport?: boolean; user?: string; projectId?: string; reason?: string }
 export interface DataEaseDataset { id: string; name: string; path: string }
-export const DATAEASE_MAX_DATASETS = 3;
 export interface DataEaseDatasetRef { id: string; name: string }
 export interface DataEaseSession {
   conversationId: string;

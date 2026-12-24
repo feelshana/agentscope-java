@@ -420,6 +420,17 @@ final class DataEaseDashboardDesigner {
 
     // ---- date filter ----
 
+    /** Entries a condition keeps for every chart besides checkedFieldsMap. */
+    static final List<String> PER_VIEW =
+            List.of(
+                    "checkedFieldsMapArr",
+                    "checkedFieldsMapArrNum",
+                    "parametersArr",
+                    "checkedFieldsMapStart",
+                    "checkedFieldsMapStartNum",
+                    "checkedFieldsMapEnd",
+                    "checkedFieldsMapEndNum");
+
     private static String unit(DateFilter f) {
         String u = f.unit() == null ? "day" : f.unit().trim().toLowerCase(Locale.ROOT);
         if (!Set.of("day", "month").contains(u))
@@ -504,21 +515,14 @@ final class DataEaseDashboardDesigner {
         cond.put("defaultValueCheck", true);
         cond.put("timeGranularity", "month".equals(unit) ? "month" : "date");
         cond.put("timeGranularityMultiple", "month".equals(unit) ? "monthrange" : "daterange");
+        period(cond, filter);
 
         ArrayNode checked = json.createArrayNode();
         ObjectNode map = json.createObjectNode();
-        List<String> perView =
-                List.of(
-                        "checkedFieldsMapArr",
-                        "checkedFieldsMapArrNum",
-                        "parametersArr",
-                        "checkedFieldsMapStart",
-                        "checkedFieldsMapStartNum",
-                        "checkedFieldsMapEnd",
-                        "checkedFieldsMapEndNum");
         Map<String, ObjectNode> maps = new LinkedHashMap<>();
-        for (String key : perView) maps.put(key, json.createObjectNode());
+        for (String key : PER_VIEW) maps.put(key, json.createObjectNode());
         for (Item item : items) {
+            if ("rich-text".equals(item.type())) continue;
             JsonNode field = dateFields.get(item.tableId());
             boolean linked = item.filtered() && field != null;
             map.put(item.viewId(), linked ? field.path("id").asText() : "");
@@ -538,6 +542,15 @@ final class DataEaseDashboardDesigner {
         treeItem.set("checkedFields", checked.deepCopy());
         treeItem.set("checkedFieldsMap", map.deepCopy());
 
+        ArrayNode prop = json.createArrayNode();
+        prop.add(cond);
+        c.set("propValue", prop);
+        return c;
+    }
+
+    /** Sets the default period of a date range condition; which charts it covers is untouched. */
+    void period(ObjectNode cond, DateFilter filter) {
+        String unit = unit(filter);
         LocalDate today = LocalDate.now(clock.withZone(ZONE));
         LocalDate[] range;
         cond.put("relativeToCurrent", "custom");
@@ -589,11 +602,41 @@ final class DataEaseDashboardDesigner {
         value.add(iso(range[1].atTime(LocalTime.of(23, 59, 59))));
         cond.set("defaultValue", value);
         cond.set("selectValue", value.deepCopy());
+    }
 
-        ArrayNode prop = json.createArrayNode();
-        prop.add(cond);
-        c.set("propValue", prop);
-        return c;
+    /** What a stored date range condition defaults to, in the words the page uses. */
+    static String periodOf(JsonNode cond) {
+        JsonNode value = cond.path("defaultValue");
+        if (!cond.path("defaultValueCheck").asBoolean(true) || value.isEmpty()) return "不限";
+        if ("dynamic".equals(cond.path("timeType").asText())) {
+            String preset = cond.path("relativeToCurrentRange").asText("custom");
+            if (!"custom".equals(preset)) return PRESETS.getOrDefault(preset, preset);
+            if (cond.path("timeNumRange").asInt() == 0 && "f".equals(cond.path("around").asText()))
+                return "近 "
+                        + (cond.path("timeNum").asInt() + 1)
+                        + ("month".equals(cond.path("relativeToCurrentType").asText())
+                                ? " 个月"
+                                : " 天");
+            return "自定义动态范围";
+        }
+        List<String> days = new ArrayList<>();
+        for (JsonNode v : value)
+            days.add(
+                    v.isNumber()
+                            ? java.time.Instant.ofEpochMilli(v.asLong())
+                                    .atZone(ZONE)
+                                    .toLocalDate()
+                                    .toString()
+                            : day(v.asText()));
+        return String.join(" 至 ", days);
+    }
+
+    private static String day(String instant) {
+        try {
+            return java.time.Instant.parse(instant).atZone(ZONE).toLocalDate().toString();
+        } catch (DateTimeParseException e) {
+            return instant;
+        }
     }
 
     /** The editor stores the picked range as UTC instants of Beijing local times. */
@@ -754,10 +797,14 @@ final class DataEaseDashboardDesigner {
         }
         for (String axis : List.of("yAxis", "yAxisExt"))
             for (JsonNode f : view.path(axis)) {
-                if (!f.isObject()) continue;
-                ObjectNode fmt = obj((ObjectNode) f, "formatterCfg");
-                if (!fmt.has("type")) fmt.put("type", "auto");
-                fmt.put("thousandSeparator", true);
+                if (f.isObject()) formatter((ObjectNode) f);
             }
+    }
+
+    /** Thousands separators for a measure the platform puts on a chart. */
+    static void formatter(ObjectNode measure) {
+        ObjectNode fmt = obj(measure, "formatterCfg");
+        if (!fmt.has("type")) fmt.put("type", "auto");
+        fmt.put("thousandSeparator", true);
     }
 }

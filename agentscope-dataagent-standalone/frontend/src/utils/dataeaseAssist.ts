@@ -36,22 +36,25 @@ export function starterQuestions(datasets: DatasetFacts[]): string[] {
 /** Instruction center: common changes by kind, in the spirit of Quick BI's 小Q. */
 export const INSTRUCTIONS: { group: string; items: string[] }[] = [
   { group: '图表', items: ['换成折线图', '换成柱状图', '换成饼图', '只看前 5', '改成去重计数', '删除这个图'] },
-  { group: '时间', items: ['趋势改成按月看', '趋势改成按周看', '默认看上个月', '默认看近 7 天', '这个图不受日期筛选影响'] },
-  { group: '布局', items: ['加一个明细表', '把排行放到趋势前面', '指标卡加上环比说明', '改个更贴切的标题'] },
+  { group: '时间', items: ['趋势改成按月看', '默认看上个月', '默认看近 7 天', '这个图不受日期筛选影响'] },
+  { group: '布局', items: ['加一个明细表', '把排行放到趋势前面', '改个更贴切的标题'] },
   { group: '整体', items: ['换个思路重新生成', '精简到 6 个图以内', '按业务模块分区展示'] },
 ];
 
 /** Chart-level instructions only make sense with a chart picked. */
 export const CHART_ONLY = new Set(['换成折线图', '换成柱状图', '换成饼图', '只看前 5', '改成去重计数', '删除这个图', '这个图不受日期筛选影响']);
 
-/** The message sent when a chart is picked, so the assistant changes only that chart. */
-export function scoped(message: string, chartTitle?: string | null): string {
-  return chartTitle ? `【只改图表「${chartTitle}」，其余保持不变】${message}` : message;
+/**
+ * The message sent when a chart is picked. The server reads the chart id from this prefix
+ * (DataEaseTurn#of) and refuses changes to anything else in that turn.
+ */
+export function scoped(message: string, chart?: { viewId: string; title: string } | null): string {
+  return chart ? `【只改图表「${chart.title}」（图表ID ${chart.viewId}），其余保持不变】${message}` : message;
 }
 
 /** The user's words without the chart scope prefix, for display. */
 export function unscoped(message: string): { text: string; chart: string | null } {
-  const m = /^【只改图表「(.+?)」，其余保持不变】/.exec(message);
+  const m = /^【只改图表「(.+?)」(?:（图表ID [\w-]+）)?，其余保持不变】/.exec(message);
   return m ? { text: message.slice(m[0].length), chart: m[1] } : { text: message, chart: null };
 }
 

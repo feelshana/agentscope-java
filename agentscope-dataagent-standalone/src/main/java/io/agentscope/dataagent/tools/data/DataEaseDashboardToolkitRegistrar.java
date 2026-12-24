@@ -21,7 +21,7 @@ import io.agentscope.dataagent.runtime.DataAgentBootstrap;
 import jakarta.annotation.PostConstruct;
 import org.springframework.stereotype.Component;
 
-/** Leaves the DataEase assistant with only its three tools: no files, shell, web or Wren. */
+/** Leaves the DataEase assistant with only its own tools: no files, shell, web or Wren. */
 @Component
 public class DataEaseDashboardToolkitRegistrar {
     private final DataAgentBootstrap bootstrap;

@@ -5,7 +5,7 @@ import DeCanvas, { DeCanvasSkeleton, PickedChart } from '../components/dataease/
 import { stream } from '../api/chat';
 import { turns } from '../api/sessions';
 import {
-  DATAEASE_AGENT_ID, DATAEASE_MAX_DATASETS, DataEaseConversation, DeChartData, dataEaseChartData, DataEaseDataset, DataEaseDatasetSummary,
+  DATAEASE_AGENT_ID, DataEaseConversation, DeChartData, dataEaseChartData, DataEaseDataset, DataEaseDatasetSummary,
   DataEaseSession, DataEaseStatus, DeRender, bindDataEaseSession, dataEaseConversations, dataEaseDatasetSummary,
   dataEaseDatasets, dataEaseDirectories, DataEaseDirectory, dataEaseSession, dataEaseStatus, dataEaseViewUrl, renderDataEaseDashboard, undoDataEaseDashboard,
 } from '../api/dataease';
@@ -19,7 +19,10 @@ const TOOL_NAMES: Record<string, string> = {
   de_dataset_fields: '读取字段与样例',
   de_current_dashboard: '读取当前仪表盘',
   de_save_dashboard: '保存并发布仪表盘',
+  de_edit_dashboard: '局部修改并发布仪表盘',
 };
+/** Tools that write the dashboard. */
+const WRITES = new Set(['de_save_dashboard', 'de_edit_dashboard']);
 const STEPS = ['选择数据', '理解数据', '生成仪表盘', '对话调整'];
 const PHASES = [
   { key: 'read', label: '读懂数据', detail: '读取字段、样例和已有看板的口径' },
@@ -271,7 +274,6 @@ export default function DataEaseStudioPage() {
 
   const toggle = (d: DataEaseDataset) => {
     if (chosen.includes(d.id)) { setChosen(prev => prev.filter(x => x !== d.id)); return; }
-    if (chosen.length >= DATAEASE_MAX_DATASETS) return;
     setChosen(prev => [...prev, d.id]);
     if (!summaries[d.id] || summaries[d.id] === 'error') {
       setSummaries(prev => ({ ...prev, [d.id]: 'loading' }));
@@ -311,7 +313,7 @@ export default function DataEaseStudioPage() {
   const ask = async (words: string, target: PickedChart | null = picked) => {
     const text = words.trim();
     if (!text || busy || !bound) return;
-    const message = scoped(text, target?.title);
+    const message = scoped(text, target);
     setError('');
     setInput('');
     setMenu(false);
@@ -336,9 +338,9 @@ export default function DataEaseStudioPage() {
         } else if (event.type === 'tool_call' && event.toolName) {
           const label = TOOL_NAMES[event.toolName] || event.toolName;
           patch(m => ({ ...m, steps: [...(m.steps ?? []), label] }));
-          if (event.toolName === 'de_save_dashboard') setPhase('save');
+          if (WRITES.has(event.toolName)) setPhase('save');
           else if (event.toolName === 'de_dataset_fields') setPhase(p => (p === 'done' ? p : 'read'));
-        } else if (event.type === 'tool_result' && event.toolName === 'de_save_dashboard') {
+        } else if (event.type === 'tool_result' && WRITES.has(event.toolName ?? '')) {
           if (event.toolResult && !event.toolResult.startsWith('error')) saved = true;
           else setPhase('design');
         } else if (event.type === 'error') {
@@ -451,7 +453,7 @@ export default function DataEaseStudioPage() {
         <main className="des-pick">
           <div className="des-pick-hero">
             <h1>选择要分析的数据</h1>
-            <p>从你有查看权限的数据集中选 1～{DATAEASE_MAX_DATASETS} 个。AI 会先读懂字段，再为你搭建一个仪表盘，之后可以继续对话调整。</p>
+            <p>从你有查看权限的数据集中选一个或多个。AI 会先读懂字段，再为你搭建一个仪表盘，之后可以继续对话调整。</p>
             <label className="des-search">
               <Icon name="search" />
               <input value={query} onChange={e => setQuery(e.target.value)} placeholder={`在 ${datasets?.length ?? 0} 个数据集中搜索名称或目录`} aria-label="搜索数据集" autoFocus />
@@ -492,10 +494,9 @@ export default function DataEaseStudioPage() {
               <div className="des-pick-grid" role="group" aria-label="数据集">
                 {visible.map(d => {
                   const on = chosen.includes(d.id);
-                  const full = !on && chosen.length >= DATAEASE_MAX_DATASETS;
                   const s = summaries[d.id];
                   return (
-                    <button key={d.id} type="button" className={`des-ds ${on ? 'is-on' : ''}`} aria-pressed={on} disabled={full} onClick={() => toggle(d)} title={d.path ? `${d.path} / ${d.name}` : d.name}>
+                    <button key={d.id} type="button" className={`des-ds ${on ? 'is-on' : ''}`} aria-pressed={on} onClick={() => toggle(d)} title={d.path ? `${d.path} / ${d.name}` : d.name}>
                       <span className="des-ds-icon"><Icon name="table" size={16} /></span>
                       <span className="des-ds-name">{d.name}</span>
                       {d.path && <span className="des-ds-path">{d.path}</span>}
@@ -517,7 +518,7 @@ export default function DataEaseStudioPage() {
                 const d = datasets?.find(x => x.id === id);
                 return <span key={id} className="des-chip">{d?.name ?? id}<button type="button" aria-label="移除" onClick={() => setChosen(prev => prev.filter(x => x !== id))}><Icon name="close" size={12} /></button></span>;
               })}
-              <span className="des-muted">已选 {chosen.length}/{DATAEASE_MAX_DATASETS} · 只读取字段定义和预览前 100 行，不做全量统计</span>
+              <span className="des-muted">已选 {chosen.length} 个 · 只读取字段定义和预览前 100 行，不做全量统计</span>
             </div>
             {dirRequired && (
               <label className="des-dir" title={dirs?.find(d => d.id === dir)?.path ?? ''}>

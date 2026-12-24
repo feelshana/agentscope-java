@@ -1480,3 +1480,17 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 
 在 `codex/architecture-phase1` 将主线 301e0856 合入 7ca84203，合并索引与任务记录，版本发布文档改用 spec175。核对共改的业务代码及 SQL，重新构建静态资源并核对可执行 JAR 中的 22 个文件。仅本地合并，不推送或部署。
 本次隔离目录 Java 17 执行 `mvn -B -ntp clean verify -Dfrontend.npm.install.arguments=ci` 通过，前端三个前缀各 285 项，后端 1580 项中通过 1556、条件跳过 24、失败及错误 0，报告检查通过。独立发布器 clean verify 通过 11 项、跳过 1 项软链用例，CI 的 Python 用例 21 项通过。未连接 66 或业务库，真实模型、Wren、MySQL、Docker 和 BI 联调待单独验收。若发布此分支，先核对平台库增量，见 CURRENT_TASK。
+
+## 2026-12-24 · Claude · 对话建仪表盘多数据集、无参照实测
+
+- 用户要求：放开数据集数量限制，用「大数据平台看板_使用情况」的 10 个数据集但不参照它，实测生成与各种修改；测试仪表盘保留不删。
+- 代码：取消最多 3 个数据集的限制；新增 `dataagent.dataease.usage-dashboards`（默认 3，0 不读已有仪表盘）；多数据集字段并行读取。
+- 结果：4 种生成一次成功且全部有数；对话修改会丢分区与手动排版、文字、默认日期，累计指标会被悄悄加上日期筛选（2023→722），不支持的筛选与环比被静默忽略。详见 `docs/test-reports/20261224-dataease-dashboard-no-reference.md`。
+- 验证：相关后端 58 项、前端 dataease-assist 6 项、TypeScript 检查通过。未跑完整 clean verify；本机没有模型，描述由测试者代写，平台模型效果未测。上述修改问题在下一条中修复。
+
+## 2026-12-24 · Claude · 对话修改仪表盘只动点名的图
+
+- 用户要求：平台只改被点名的图，其余原样保留；不支持的要求直接拒绝；完成后提交到本地分支。
+- 代码：新增 `de_edit_dashboard`（`DataEaseCanvasEditor`、`DataEasePage`、`DataEaseSpecReader`、`DataEaseDashboardEdit`）；页面选中图表时传图表 id，本轮改其他内容一律拒绝；整页重做须写 `rebuild` 并逐项说明去留；`checkCanvasChange` 返回 `Repeat` 时拒绝保存；下架做不到的“按周”“环比”快捷指令。
+- 线上复测：4 张测试仪表盘重跑此前出错的场景，未点名的组件全部不变，累计用户数保持 2,023；详见同一份测试报告的“修复后复测”。
+- 验证：DataEase、架构依赖、文档一致性相关后端测试，前端 dataease-assist 7 项和 TypeScript 检查通过。未跑完整 clean verify；本机没有模型，平台助手的真实对话未测。

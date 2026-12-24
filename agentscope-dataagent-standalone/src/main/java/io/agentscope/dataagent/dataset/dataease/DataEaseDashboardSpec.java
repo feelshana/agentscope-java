@@ -15,7 +15,6 @@
  */
 package io.agentscope.dataagent.dataset.dataease;
 
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import java.util.List;
 
 /**
@@ -25,13 +24,20 @@ import java.util.List;
  *
  * @param subtitle line under the title; omitted, the platform writes the data source and period
  * @param dateFilter date range query component linked to every chart that has the field
+ * @param rebuild must be true to lay out an existing dashboard anew; other changes are a {@link
+ *     DataEaseDashboardEdit}
+ * @param drop with rebuild, ids of existing components to give up, or "*" for all that are not kept
  */
-@JsonIgnoreProperties(ignoreUnknown = true)
 public record DataEaseDashboardSpec(
-        String title, String subtitle, DateFilter dateFilter, List<Chart> charts) {
+        String title,
+        String subtitle,
+        DateFilter dateFilter,
+        List<Chart> charts,
+        Boolean rebuild,
+        List<String> drop) {
 
     public DataEaseDashboardSpec(String title, List<Chart> charts) {
-        this(title, null, null, charts);
+        this(title, null, null, charts, null, null);
     }
 
     /**
@@ -42,7 +48,6 @@ public record DataEaseDashboardSpec(
      * @param field date field used for every dataset that has a date field of this name
      * @param fields per dataset (name or id) date field, for datasets whose date fields differ
      */
-    @JsonIgnoreProperties(ignoreUnknown = true)
     public record DateFilter(
             String field,
             java.util.Map<String, String> fields,
@@ -52,7 +57,6 @@ public record DataEaseDashboardSpec(
             String from,
             String to) {}
 
-    @JsonIgnoreProperties(ignoreUnknown = true)
     public record Chart(
             /* Existing chart id: kept exactly as it is in DataEase, including manual edits. */
             String keep,
@@ -74,9 +78,7 @@ public record DataEaseDashboardSpec(
             String dataset) {}
 
     /** label: name shown in legends, tooltips and table headers instead of the field name. */
-    @JsonIgnoreProperties(ignoreUnknown = true)
     public record Measure(String field, String agg, String label) {}
 
-    @JsonIgnoreProperties(ignoreUnknown = true)
     public record Sort(String field, String order) {}
 }

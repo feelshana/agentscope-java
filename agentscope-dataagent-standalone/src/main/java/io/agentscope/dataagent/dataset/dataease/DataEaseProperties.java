@@ -73,6 +73,20 @@ public class DataEaseProperties {
     /** Local development only: DataEase token paired with {@link #devBiSession}. */
     private String devDeToken = "";
 
+    /**
+     * How many existing dashboards on each dataset the assistant may read as usage hints; 0 builds
+     * from the dataset's own fields and sample only, as for a dataset nobody has charted yet.
+     */
+    private int usageDashboards = 3;
+
+    public int getUsageDashboards() {
+        return usageDashboards;
+    }
+
+    public void setUsageDashboards(int usageDashboards) {
+        this.usageDashboards = usageDashboards;
+    }
+
     public String getSdarUrl() {
         return sdarUrl;
     }

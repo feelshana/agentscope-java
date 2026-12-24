@@ -143,7 +143,8 @@ public final class ChatTurnPreparation {
                 agentId))
             runtimeContext.put(
                     io.agentscope.dataagent.dataset.dataease.DataEaseTurn.class,
-                    new io.agentscope.dataagent.dataset.dataease.DataEaseTurn(conversationId));
+                    io.agentscope.dataagent.dataset.dataease.DataEaseTurn.of(
+                            conversationId, lastUserText(msgs)));
         if (agentId == null || agentId.isBlank()) {
             return InboundMessage.dm(ChatUiChannel.CHANNEL_ID, userId, List.copyOf(msgs))
                     .withRuntimeContext(runtimeContext);
@@ -218,5 +219,12 @@ public final class ChatTurnPreparation {
             datasetGroupService.getGroup(userId, authorized.get(0));
         }
         return authorized;
+    }
+
+    /** The words of this turn; earlier user messages of the request are history. */
+    private static String lastUserText(java.util.List<Msg> msgs) {
+        for (int i = msgs.size() - 1; i >= 0; i--)
+            if (msgs.get(i).getRole() == MsgRole.USER) return msgs.get(i).getTextContent();
+        return null;
     }
 }

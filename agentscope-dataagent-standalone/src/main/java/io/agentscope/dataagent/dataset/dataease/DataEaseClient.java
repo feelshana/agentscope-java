@@ -149,7 +149,9 @@ public class DataEaseClient {
      * contentId was read.
      */
     public void checkCanvasChange(ObjectNode request) {
-        post("/dataVisualization/checkCanvasChange", request);
+        // A dashboard saved by someone else since is answered with "Repeat", not with an error.
+        if ("Repeat".equals(post("/dataVisualization/checkCanvasChange", request).asText()))
+            throw new DatasetException("仪表盘刚刚被别人改过，本次没有保存，以免覆盖；请重新读取当前仪表盘后再改", 409);
     }
 
     /** Whether another dashboard in the folder already uses the name (DataEase rejects saves). */
