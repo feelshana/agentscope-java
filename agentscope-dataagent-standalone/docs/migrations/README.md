@@ -17,6 +17,10 @@
 
 分析主题访问量排序（ADR0181）在新版启动前，在已有平台库执行一次 [0181 增量迁移](0181-topic-chat-count-mysql.sql)。已有主题从零累计。使用最新完整 DDL 建库时已包含该字段，无需重复执行。
 
+数据集建仪表盘的大纲（spec176/ADR0182）在部署应用前，在平台库执行 [20261225 迁移](20261225-dataease-outline-mysql.sql)：只新建大纲版本表 `dataagent_dataease_outline`，不改已有表、不搬数据，可重复执行。核对末行为当前平台库、1、5 后再启动应用；缺这张表时 validate 启动失败。
+
+已生成仪表盘的撤销记录（spec176 P2）在部署应用前，在平台库执行 [20261225 迁移](20261225-dataease-revision-mysql.sql)：只新建 `dataagent_dataease_revision`，每个对话保留最近 20 次修改前的配置，可重复执行。核对末行为当前平台库、1、6 后再启动应用；缺这张表时 validate 启动失败。
+
 数据集建仪表盘（ARCHITECTURE 14.6a）在部署应用前，在平台库执行 [20261220 迁移](20261220-dataease-conversation-mysql.sql)：只新建对话记录表 `dataagent_dataease_conversation`，不改已有表、不搬数据，可重复执行。核对末行为当前平台库、1、11 后再启动应用；缺这张表时 validate 启动失败。配置与同域要求见[上线指引](../guides/dataease-dashboard-release.md)。
 
 历史会话与个人收藏（spec167/ADR0169）在部署应用前，先在平台库同一连接执行 [0169 增量迁移](0169-session-history-saved-queries-mysql.sql)。为 session_history 补四个可空列和置顶索引，新增 saved_query。首次建库也在基础表创建后执行。核对字段、索引以及末行的 1、4、13 后再启动应用。脚本只补缺失对象，已有同名对象定义不同需单独核实。

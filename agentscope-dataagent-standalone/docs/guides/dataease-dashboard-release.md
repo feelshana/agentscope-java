@@ -1,6 +1,6 @@
 # 数据集建仪表盘上线指引
 
-适用于侧栏“数据集建仪表盘”（ARCHITECTURE 14.6a）：用户选自助报表中有权使用的 DataEase 数据集，经对话生成原生仪表盘，按自助报表编辑器的请求保存到自助报表。本指引只写这项功能在现有发布流程之上要多做的事；打包、BI 入口与代理的通用步骤见[单机发布手册](single-host-release.md)和[BI账号入口上线说明](../integration/bi-account-production.md)。
+适用于侧栏“数据集建仪表盘”（ARCHITECTURE 14.6a）：用户选自助报表中有权使用的 DataEase 数据集，先定大纲、看预览，点击后生成原生仪表盘，按自助报表编辑器的请求保存到自助报表。本指引只写这项功能在现有发布流程之上要多做的事；打包、BI 入口与代理的通用步骤见[单机发布手册](single-host-release.md)和[BI账号入口上线说明](../integration/bi-account-production.md)。
 
 状态：本地连接线上自助报表实测通过；生产代理、cookie 路径与正式目录尚未现场验收。
 
@@ -9,6 +9,10 @@
 平台库新增一张表 `dataagent_dataease_conversation`，保存每次对话所选数据集、所属自助报表项目与保存目录，以及生成的仪表盘 ID、名称、编辑地址，不存 cookie、令牌或数据集数据。生产使用 `DATAAGENT_JPA_DDL_AUTO=validate`，缺表时应用启动失败（`missing table [dataagent_dataease_conversation]`）。
 
 部署新版本前，在平台库执行 [20261220 迁移](../migrations/20261220-dataease-conversation-mysql.sql)。没有已有表要修改、没有数据要搬，可重复执行；末行预期为当前平台库、1、11，出现 STOP 说明连错库，先不要部署。2026-12-20 已在本地平台库结构副本上执行并以 `validate` 启动通过，同一副本删表后启动报上述缺表错误。
+
+先定大纲再生成（spec176）另加一张表 `dataagent_dataease_outline`，每个对话保留最近 20 版大纲，只存标题、字段名和日期设置。部署包含该功能的版本前，在平台库执行 [20261225 迁移](../migrations/20261225-dataease-outline-mysql.sql)，同样只新建表、可重复执行；末行预期为当前平台库、1、5。
+
+生成后的撤销记录再加一张表 `dataagent_dataease_revision`，每个对话保留最近 20 次修改前的仪表盘配置，不存查询结果、cookie 或令牌。同样在部署前执行 [20261225 迁移](../migrations/20261225-dataease-revision-mysql.sql)；末行预期为当前平台库、1、6。
 
 ## 2. 配置
 
@@ -24,6 +28,7 @@
 | `DATAAGENT_DATAEASE_TEMPLATES` | `dataease/defaults-selfreport-20261219.json` | 从自助报表编辑器导出的图表模板，已打包在应用内。 |
 | `DATAAGENT_DATAEASE_CHECK_VERSION` | `2.10.15` | 与自助报表所用 DataEase 版本一致。 |
 | `DATAAGENT_DATAEASE_BI_SESSION_COOKIE` | `easyBiSession`（默认） | 自助报表登录 cookie 名，名称未变时不用设置。 |
+| `DATAAGENT_DATAEASE_PROFILE_CONCURRENCY`、`DATAAGENT_DATAEASE_PROFILE_TIMEOUT_SECONDS`、`DATAAGENT_DATAEASE_OUTLINE_WAIT_SECONDS` | `8`、`15`、`20`（默认） | 数据集体检的并行查询数、单项上限和出大纲前的最长等待（秒）。自助报表查询压力大时调小第一个；大表多、常显示“行数未知”时调大后两个。 |
 | `DATAAGENT_DATAEASE_DEV_BI_SESSION`、`DATAAGENT_DATAEASE_DEV_DE_TOKEN` | 留空 | 仅本地开发使用；生产设置会让所有人以同一身份访问自助报表。 |
 
 ### 应用服务器经 IP 访问自助报表
