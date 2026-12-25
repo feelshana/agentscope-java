@@ -1,0 +1,394 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 搭建仪表盘 · 原型</title>
+<style>
+:root{--p:#1664ff;--p-soft:#e8f3ff;--t:#1d2129;--t2:#4e5969;--m:#7a8494;--line:#e5e6eb;--fill:#f2f3f5;--bg:#f7f8fa;--ok:#0a8f3c;--ok-soft:#e8f7ee;--warn:#b45309;--warn-soft:#fff6e6;--bad:#c9302c;--r:10px;--sh:0 1px 2px rgba(29,33,41,.04),0 2px 8px rgba(29,33,41,.06)}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:14px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--t);background:var(--bg);overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--p);outline-offset:1px}
+.app{height:100%;display:flex;flex-direction:column}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:#fff;white-space:nowrap;font-size:13px;transition:background .15s,border-color .15s}
+.btn:hover:not(:disabled){background:var(--bg);border-color:#c9cdd4}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.pri{background:var(--p);border-color:var(--p);color:#fff;font-weight:500}
+.btn.pri:hover:not(:disabled){background:#0e54e0}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.ghost:hover:not(:disabled){background:var(--fill)}
+.btn.lg{height:40px;padding:0 20px;font-size:14px;border-radius:10px}
+.btn.sm{height:26px;padding:0 9px;font-size:12px;border-radius:7px}
+.muted{color:var(--m)}
+svg.i{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+/* top */
+.top{height:56px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px;background:#fff;border-bottom:1px solid var(--line)}
+.logo{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:#fff;background:linear-gradient(135deg,#1664ff,#7442d4)}
+.tname{min-width:0;width:300px}
+.tname b{display:block;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tname span{font-size:12px;color:var(--m)}
+.steps{display:flex;gap:6px;margin:0 auto;padding:0;list-style:none}
+.steps li{display:flex;align-items:center;gap:6px;color:var(--m);font-size:13px}
+.steps li+li:before{content:"";width:28px;height:1px;background:var(--line)}
+.steps i{width:20px;height:20px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;font-style:normal;font-size:12px}
+.steps .on{color:var(--t);font-weight:600}.steps .on i{background:var(--p);border-color:var(--p);color:#fff}
+.steps .done i{background:var(--p-soft);border-color:var(--p-soft);color:var(--p)}
+.tact{display:flex;gap:6px;width:300px;justify-content:flex-end}
+/* pick */
+.pick{flex:1;overflow:auto;padding:28px 32px 130px}
+.wrap{max-width:1120px;margin:0 auto}
+.pick h1{font-size:24px;margin:0 0 6px}
+.pick .lead{color:var(--t2);margin:0 0 20px}
+.find{height:36px;width:320px;border:1px solid var(--line);border-radius:9px;background:#fff;padding:0 12px;margin-bottom:14px}
+[hidden]{display:none!important}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+.ds{position:relative;text-align:left;padding:14px 16px;background:#fff;border:1px solid var(--line);border-radius:var(--r);display:grid;gap:6px;align-content:start}
+.ds:hover{border-color:#94bfff;box-shadow:var(--sh)}
+.ds.on{border-color:var(--p);box-shadow:0 0 0 3px rgba(22,100,255,.12)}
+.ds b{font-size:15px;padding-right:26px}
+.ds .ck{position:absolute;top:14px;right:14px;width:18px;height:18px;border-radius:5px;border:1.5px solid #c9cdd4;display:grid;place-items:center;color:#fff}
+.ds.on .ck{background:var(--p);border-color:var(--p)}
+.ds .ck svg{width:12px;height:12px;stroke-width:3}
+.facts{font-size:12.5px;color:var(--t2)}
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:12px;border-radius:6px;padding:1px 7px;background:var(--fill);color:var(--t2);white-space:nowrap}
+.tag svg.i{width:12px;height:12px}
+.tag.ok{background:var(--ok-soft);color:var(--ok)}.tag.warn{background:var(--warn-soft);color:var(--warn)}.tag.no{background:var(--fill);color:var(--t2)}
+.tray{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);width:min(1120px,calc(100% - 48px));background:#fff;border-radius:14px;box-shadow:0 8px 32px rgba(29,33,41,.16);padding:14px 16px;display:grid;grid-template-columns:1fr auto auto;gap:10px;align-items:center;z-index:4}
+.tray input{height:40px;border:1px solid var(--line);border-radius:10px;padding:0 14px;width:100%}
+.tray .sel{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap;align-items:center;font-size:12.5px}
+/* work */
+.work{flex:1;min-height:0;display:flex}
+.side{width:404px;flex:none;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.tabs{display:flex;gap:4px;padding:10px 14px 0;border-bottom:1px solid var(--line)}
+.tabs button{border:0;background:none;padding:6px 10px 9px;color:var(--t2);border-bottom:2px solid transparent}
+.tabs .on{color:var(--p);font-weight:600;border-color:var(--p)}
+.scroll{flex:1;overflow:auto;padding:14px}
+.pt{width:100%;border:1px solid transparent;border-radius:8px;font-size:16px;font-weight:600;padding:4px 6px;margin:-4px -6px 6px}
+.pt:hover{border-color:var(--line)}
+.assume{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:12px}
+.assume label{font-size:12px;color:var(--m);display:grid;gap:3px}
+select,.ed input[type=text]{height:30px;border:1px solid var(--line);border-radius:7px;background:#fff;padding:0 6px;width:100%;font-size:13px;color:var(--t)}
+.card{border:1px solid var(--line);border-radius:var(--r);margin-bottom:12px;background:#fff}
+.card>header{display:flex;align-items:center;gap:8px;padding:10px 12px}
+.card>header b{font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.card>header .sp{margin-left:auto}
+.dl{display:grid;gap:0;padding:0 12px 10px}
+.dl .row{display:grid;grid-template-columns:18px 1fr 128px;gap:8px;align-items:center;font-size:13px;padding:5px 0;border-top:1px solid var(--fill)}
+.dl .row small{display:block;color:var(--m);font-size:12px;line-height:1.35}
+.dl .row small.w{color:var(--warn)}
+.ico-ok{color:var(--ok)}.ico-no{color:#a9aeb8}.ico-warn{color:var(--warn)}
+.sec.cur{border-color:#94bfff}
+.sec .sub{font-size:12px;color:var(--m)}
+.it{display:grid;grid-template-columns:26px 1fr auto;gap:8px;align-items:center;width:100%;text-align:left;border:0;border-top:1px solid var(--fill);background:none;padding:8px 12px}
+.it:hover{background:var(--bg)}.it.on{background:var(--p-soft)}
+.it .ty{width:26px;height:26px;border-radius:7px;background:var(--fill);display:grid;place-items:center;color:var(--t2)}
+.it b{font-weight:500;display:block;font-size:13.5px}
+.it small{color:var(--m);font-size:12px;display:block}
+.it .st{display:flex;gap:6px;align-items:center;font-size:12px;color:var(--m)}
+.ed{border-top:1px solid #cfe1ff;background:#f7fbff;padding:12px;display:grid;gap:10px}
+.ed .f{display:grid;grid-template-columns:62px 1fr;gap:8px;align-items:center;font-size:13px}
+.ed .f>span{color:var(--t2)}
+.seg{display:flex;flex-wrap:wrap;gap:4px}
+.seg button{height:28px;padding:0 9px;border:1px solid var(--line);background:#fff;border-radius:7px;font-size:12.5px}
+.seg .on{border-color:var(--p);color:var(--p);background:var(--p-soft);font-weight:500}
+.seg button:disabled{opacity:.45;cursor:not-allowed}
+.why{font-size:12px;color:var(--m);grid-column:2}
+.why.w{color:var(--warn)}
+.sw{position:relative;width:34px;height:20px;border-radius:10px;border:0;background:#c9cdd4;padding:0}
+.sw:after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.sw.on{background:var(--p)}.sw.on:after{left:16px}.sw:disabled{opacity:.5;cursor:not-allowed}
+.empty{padding:4px 12px 12px;display:grid;gap:8px;font-size:13px;color:var(--t2)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{border:1px solid var(--line);background:#fff;border-radius:14px;padding:3px 11px;font-size:12.5px;text-align:left}
+.chips button:hover{border-color:var(--p);color:var(--p)}
+.addrow{border-top:1px solid var(--fill);padding:6px 8px}
+/* chat */
+.msg{margin-bottom:12px;display:flex}.msg.u{justify-content:flex-end}
+.bub{max-width:92%;padding:9px 12px;border-radius:12px;background:var(--fill);font-size:13.5px}
+.msg.u .bub{background:var(--p);color:#fff}
+.bub ul{margin:4px 0 0;padding-left:18px}.bub .sc{font-size:12px;opacity:.85;display:block}
+.bub.no{background:var(--warn-soft)}
+.last{margin:0 14px;padding:8px 11px;border-radius:9px;background:var(--ok-soft);font-size:12.5px;max-height:104px;overflow:auto}
+.last.no{background:var(--warn-soft)}
+.last b{font-weight:600}
+.comp{padding:10px 14px 14px}
+.box{border:1px solid var(--line);border-radius:12px;padding:8px 10px;background:#fff}
+.box:focus-within{border-color:var(--p);box-shadow:0 0 0 3px rgba(22,100,255,.12)}
+.box textarea{width:100%;border:0;outline:0;resize:none;height:44px;background:none;padding:2px}
+.scope{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--t2)}
+.scope select{width:auto;max-width:230px;height:26px;border-radius:13px;background:var(--p-soft);border-color:transparent;color:var(--p);font-size:12px;font-weight:500}
+.box .bar{display:flex;align-items:center;justify-content:space-between}
+.send{width:30px;height:30px;border-radius:9px;border:0;background:var(--p);color:#fff;display:grid;place-items:center}
+/* stage */
+.stage{flex:1;min-width:0;display:flex;flex-direction:column}
+.sbar{flex:none;height:48px;display:flex;align-items:center;gap:10px;padding:0 18px;border-bottom:1px solid var(--line);background:#fff}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;border-radius:14px;padding:3px 11px;background:var(--fill);color:var(--t2);white-space:nowrap}
+.pill.pv{background:#eef0ff;color:#4338ca}.pill.ok{background:var(--ok-soft);color:var(--ok)}
+.sbar .sp{margin-left:auto}
+.cvs{flex:1;overflow:auto;padding:16px 18px 60px;background:var(--c-bg);color:var(--c-ink)}
+.cvs.th0{--c-bg:#f3f5f9;--c-card:#fff;--c-ink:#1d2129;--c-ink2:#5c6675;--c-line:#e8ebf0;--c-head:#fff;--c-headink:#1d2129;--c-headink2:#5c6675;--a:#2a78d6}
+.cvs.th1{--c-bg:#e9eff8;--c-card:#fff;--c-ink:#14233f;--c-ink2:#526079;--c-line:#dfe6f1;--c-head:#12305f;--c-headink:#fff;--c-headink2:#c3d2ec;--a:#2457d6}
+.cvs.th2{--c-bg:#0e1626;--c-card:#182235;--c-ink:#e8edf6;--c-ink2:#a3afc4;--c-line:#2a3650;--c-head:#182235;--c-headink:#e8edf6;--c-headink2:#a3afc4;--a:#3987e5}
+.pg{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:repeat(12,1fr);gap:12px}
+.hd{grid-column:1/-1;background:var(--c-head);color:var(--c-headink);border-radius:var(--r);padding:14px 18px;display:flex;align-items:center;gap:16px}
+.hd h2{font-size:19px;margin:0}.hd p{margin:2px 0 0;font-size:12.5px;color:var(--c-headink2)}
+.hd .fl{margin-left:auto;display:flex;align-items:center;gap:8px;font-size:13px;white-space:nowrap}
+.hd select{width:auto;background:var(--c-card);color:var(--c-ink);border-color:var(--c-line)}
+.sh{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px;margin-top:4px}
+.sh:before{content:"";width:3px;height:15px;border-radius:2px;background:var(--a)}
+.sh small{font-weight:400;font-size:12px;color:var(--c-ink2)}
+.ch{position:relative;background:var(--c-card);border-radius:var(--r);padding:12px 14px;border:1.5px solid transparent;cursor:pointer;min-width:0}
+.ch:hover{border-color:#a9c8ff}.ch.on{border-color:var(--p)}
+.ch.new{animation:nw 1.6s ease-out}@keyframes nw{0%{box-shadow:0 0 0 4px rgba(22,100,255,.35)}100%{box-shadow:0 0 0 4px transparent}}
+.ch h3{margin:0;font-size:13.5px;font-weight:600;display:flex;gap:8px;align-items:center}
+.ch h3 em{font-style:normal;font-weight:400;font-size:11.5px;color:var(--c-ink2);border:1px solid var(--c-line);border-radius:5px;padding:0 5px;white-space:nowrap}
+.ch{display:flex;flex-direction:column}.plot{flex:1;min-height:200px;margin-top:8px}.plot svg{position:absolute}
+.ch.kpi .v{font-size:27px;font-weight:650;margin-top:6px;letter-spacing:-.3px}
+.ch.kpi .v small{font-size:13px;font-weight:400;color:var(--c-ink2);margin-left:3px}
+.ch.kpi .d{font-size:12px;color:var(--c-ink2)}
+.tools{position:absolute;right:8px;top:8px;display:none;gap:4px}
+.ch:hover .tools,.ch.on .tools{display:flex}
+.tools button{height:24px;border:1px solid var(--line);background:#fff;color:#1d2129;border-radius:6px;font-size:12px;padding:0 7px}
+.nodata{height:100%;display:grid;place-content:center;text-align:center;color:var(--c-ink2);font-size:13px}
+.tb{width:100%;border-collapse:collapse;font-size:12.5px}.tb th{text-align:left;color:var(--c-ink2);font-weight:500}.tb th,.tb td{padding:5px 6px;border-bottom:1px solid var(--c-line)}.tb .n{text-align:right;font-variant-numeric:tabular-nums}
+.ghost{grid-column:1/-1;border:1.5px dashed #c5ccd8;border-radius:var(--r);padding:26px;text-align:center;color:var(--c-ink2)}
+.prog{margin:90px auto;width:380px;background:#fff;color:#1d2129;border-radius:14px;padding:20px 22px;box-shadow:var(--sh)}
+.prog li{margin:8px 0;color:var(--m);list-style:none}.prog li.d{color:var(--ok)}.prog li.a{color:var(--t);font-weight:600}.prog ul{padding:0;margin:10px 0 0}
+.tip{position:fixed;pointer-events:none;background:#1d2129;color:#fff;font-size:12px;border-radius:6px;padding:4px 8px;z-index:30;display:none;white-space:nowrap}
+.menu{position:absolute;right:0;top:36px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(29,33,41,.16);padding:8px;z-index:20;width:270px}
+.menu button{display:block;width:100%;text-align:left;border:0;background:none;border-radius:7px;padding:7px 9px;font-size:13px}
+.menu button:hover{background:var(--fill)}
+.menu small{color:var(--m);display:block}
+.demo{position:fixed;right:14px;bottom:12px;background:#1d2129;color:#fff;border-radius:10px;padding:6px 8px 6px 12px;font-size:12px;display:flex;gap:4px;align-items:center;z-index:25;opacity:.92}
+.demo button{border:0;background:#3a4150;color:#fff;border-radius:6px;padding:3px 8px;font-size:12px}
+.demo button:hover{background:#566076}
+body.shot .demo{display:none}
+@media (max-width:1150px){.steps span{display:none}.side{width:350px}.tname,.tact{width:220px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<div class="tip" id="tip"></div>
+<div class="demo" id="demo"></div>
+<script>
+'use strict';
+(() => {
+/* 可点击原型：数据是固定算法生成的示例，不连接任何服务。 */
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const IC = { check: 'M20 6L9 17l-5-5', cal: 'M4 5h16v16H4zM4 10h16M8 3v4M16 3v4', nocal: 'M4 5h16v16H4zM4 10h16M3 3l18 18', warn: 'M12 3l10 18H2zM12 10v4M12 17.5v.5', area: 'M3 17l6-6 4 4 8-8', bar: 'M5 21V9M12 21V4M19 21v-8', rank: 'M4 6h15M4 12h10M4 18h6', pie: 'M12 3v9h9A9 9 0 1 1 12 3z', kpi: 'M4 6h16v12H4zM8 14v-3M12 14v-5M16 14v-2', table: 'M3 5h18v14H3zM3 10h18M9 10v9', send: 'M5 12h14M13 6l6 6-6 6', spark: 'M12 3l1.8 5.4L19 10l-5.2 1.6L12 17l-1.8-5.4L5 10l5.2-1.6z', undo: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3', plus: 'M12 5v14M5 12h14', back: 'M15 18l-6-6 6-6', open: 'M14 4h6v6M20 4l-9 9M19 14v6H4V5h6' };
+const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${IC[n]}"/></svg>`;
+const TYPES = { area: '趋势', bar: '柱状', rank: '排行', pie: '环形', kpi: '指标卡', table: '表格' };
+const DAY = 864e5, D = s => Date.parse(s + 'T00:00:00Z'), F = t => new Date(t).toISOString().slice(0, 10), YEST = D('2026-12-24');
+const names = (p, n) => Array.from({ length: n }, (_, i) => p + String.fromCharCode(65 + i));
+/* date.kind：flow = 每行是一次发生；created = 创建时间，默认看累计 */
+const DS = {
+  op: { name: '平台操作日志', biz: '平台使用', rows: '217 万行', from: '2026-09-26', to: '2026-12-25', dates: ['操作时间', '入库时间'], kind: 'flow', ms: { 操作次数: { d: 23000, u: '次' }, 活跃人数: { d: 430, u: '人' } },
+    dims: { 模块: ['报表集', '执行记录', '工作流', '数据开发', '仪表盘', '数据地图', '指标管理', '资源申请', '告警中心', '权限申请', '任务运维', '脚本管理'], 终端: ['网页', '客户端', '手机'] }, n: { 模块: 64, 终端: 3 } },
+  vis: { name: '仪表盘访问日志', biz: '仪表盘访问', rows: '92 万行', from: '2020-09-03', to: '2026-12-25', dates: ['访问日期', '日志时间'], kind: 'flow', ms: { 访问次数: { d: 1100, u: '次' }, 访问人数: { d: 210, u: '人' } },
+    dims: { 仪表盘: names('经营看板 ', 12), 操作类型: ['查看', '申请导出', '下载'] }, n: { 仪表盘: 812, 操作类型: 3 } },
+  sum: { name: '租户访问汇总', biz: '租户使用', rows: '6 行', dates: [], kind: 'none', ms: { 访问量: { all: 923000, u: '次' }, 仪表盘数量: { all: 2090, u: '个' } }, dims: { 租户: names('租户 ', 6) }, n: { 租户: 6 } },
+  dash: { name: '仪表盘清单', biz: '仪表盘资产', rows: '2,090 行', from: '2021-03-30', to: '2026-12-24', dates: ['创建时间'], kind: 'created', ms: { 仪表盘数: { d: 1.6, all: 2090, u: '个' } }, dims: { 部门: names('部门 ', 12), 状态: ['已发布', '未发布', '已停用'] }, n: { 部门: 23, 状态: 3 } },
+  asset: { name: '存储用量快照', biz: '存储用量', rows: '114 行', from: '2025-05-23', to: '2026-10-29', dates: ['统计日期'], kind: 'flow', stale: true, ms: { 存储量: { d: 41, all: 6100, u: 'TB' } }, dims: { 部门: names('部门 ', 9) }, n: { 部门: 9 } },
+};
+const RANGES = { 7: '近 7 天', 30: '近 30 天', 90: '近 90 天' };
+const THEMES = ['简洁白', '商务蓝', '深色'], CAT = [['#2a78d6', '#1baf7a', '#eda100', '#7a5bd6', '#e0567a', '#8894a6'], ['#2457d6', '#12a594', '#e8912d', '#8b5fd3', '#d6496b', '#8894a6'], ['#3987e5', '#1fa97a', '#d9930d', '#9085e9', '#e0607f', '#8894a6']];
+let S;
+const fresh = () => ({ stage: 'pick', mode: 'all', chosen: [], goal: '', title: '', who: '平台运营', range: 30, theme: 0, dateOn: true, link: {}, items: [], tab: 'plan', scope: 'page', sel: null, msgs: [], last: null, live: false, hist: [], busy: null, fresh: [], probed: [] });
+S = fresh(); let uid = 0;
+
+/* ---------- 示例取数 ---------- */
+const rnd = k => { let h = 2166136261; for (const c of k) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 1000) / 1000; };
+const fmt = v => v >= 1e6 ? (v / 1e4).toFixed(0).replace(/\B(?=(\d{3})+$)/g, ',') + ' 万' : Math.round(v).toLocaleString('en-US');
+function day(ds, m, t) { const x = DS[ds], w = new Date(t).getUTCDay(); if (t < D(x.from) || t > D(x.to)) return null; return x.ms[m].d * (x.kind === 'flow' && !x.stale && (w === 0 || w === 6) ? .16 : 1) * (.82 + .36 * rnd(ds + m + t)); }
+function span(it) { const x = DS[it.ds]; if (it.linked && S.dateOn) return [YEST - (S.range - 1) * DAY, YEST]; if (!x.dates.length) return null; return [Math.max(D(x.from), D(x.to) - 364 * DAY), Math.min(D(x.to), YEST)]; }
+const share = it => { const x = DS[it.ds]; if (!it.only || (x.dims[it.dim] || []).includes(it.only)) return 1; const l = Object.values(x.dims).find(d => d.includes(it.only)); return .62 * Math.pow(.6, l.indexOf(it.only)); };
+function sum(it, m, shift = 0) { const v = total(it, m, shift); return v == null ? v : v * share(it); }
+function total(it, m, shift) { const x = DS[it.ds], cum = !(it.linked && S.dateOn); if (cum && x.ms[m].all) return x.ms[m].all; const s = span(it); if (!s) return x.ms[m].all; let v = 0, n = 0, len = s[1] - s[0] + DAY; for (let t = s[0] - shift * len; t <= s[1] - shift * len; t += DAY) { const y = day(it.ds, m, t); if (y != null) { v += y; n++; } } return n ? (/人数/.test(m) ? v / n * 2.6 : v) : null; }
+function rows(it) {
+  const x = DS[it.ds]; if (DS[it.ds].dates.includes(it.dim)) {
+    const [a, b] = span(it), g = {}; for (let t = a; t <= b; t += DAY) { const v = day(it.ds, it.m, t); if (v == null) continue; const d = new Date(t), k = it.gran === '月' ? F(t).slice(0, 7) : it.gran === '周' ? F(t - ((d.getUTCDay() + 6) % 7) * DAY) : F(t); g[k] = (g[k] || 0) + v; }
+    return Object.entries(g).map(([k, v]) => ({ k, v: v * share(it) })); }
+  const tot = sum(it, it.m); if (tot == null) return []; let l = x.dims[it.dim].map((k, i) => ({ k, w: Math.pow(.74, i) * (.85 + .3 * rnd(it.ds + k)) })); const all = l.reduce((s, r) => s + r.w, 0) * (x.n[it.dim] > 12 ? 1.35 : 1);
+  l = l.map(r => ({ k: r.k, v: tot * r.w / all })).sort((p, q) => q.v - p.v); if (it.only && l.some(r => r.k === it.only)) l = l.filter(r => r.k === it.only); return it.limit ? l.slice(0, it.limit) : l; }
+/* ---------- 平台规则 ---------- */
+const canDate = ds => DS[ds].dates.length > 0;
+const pieOk = it => (DS[it.ds].n[it.dim] || 99) <= 6;
+function why(it) { const x = DS[it.ds]; if (!canDate(it.ds)) return '数据集没有日期字段，不能关联日期筛选'; if (!S.dateOn) return '页面没有日期筛选'; if (it.linked && x.kind === 'created') return '看的是所选时间内新增的'; if (it.linked) return `跟随日期筛选，按「${S.link[it.ds] || x.dates[0]}」过滤`; if (x.stale) return `数据只到 ${x.to}，${RANGES[S.range]}内没有数据，默认不关联`; if (x.kind === 'created') return '看的是累计总数；关联后变成“新增”'; return '不跟随日期筛选，显示全部时间'; }
+function check(it) { if (it.type !== 'kpi' && !rows(it).length || it.type === 'kpi' && sum(it, it.m) == null) return { ok: false, t: '这段时间没有数据' }; if (it.type === 'area' && rows(it).length < 3) return { ok: false, t: '只有 ' + rows(it).length + ' 个点，看不出走势' }; return { ok: true, t: '有数据' }; }
+const mk = (ds, type, title, q, m, dim, o = {}) => ({ id: 'c' + (++uid), ds, type, title, q, m, dim: dim || null, gran: '日', limit: null, only: null, cmp: false, linked: canDate(ds) && DS[ds].kind === 'flow' && !DS[ds].stale, ...o });
+const PLAN = {
+  op: () => [mk('op', 'kpi', '操作次数', '平台用得多不多', '操作次数', null, { cmp: true }), mk('op', 'kpi', '活跃人数', '有多少人在用', '活跃人数', null, { cmp: true }), mk('op', 'area', '每日操作次数', '使用量在涨还是在跌', '操作次数', '操作时间', { wide: true }), mk('op', 'rank', '模块操作次数 Top 10', '大家主要用哪些模块', '操作次数', '模块', { limit: 10 }), mk('op', 'pie', '终端占比', '从哪里进来用', '操作次数', '终端')],
+  vis: () => [mk('vis', 'kpi', '仪表盘访问次数', '仪表盘有没有人看', '访问次数', null, { cmp: true }), mk('vis', 'area', '每日访问次数', '看的人在变多还是变少', '访问次数', '访问日期'), mk('vis', 'rank', '仪表盘访问 Top 10', '哪些仪表盘最受关注', '访问次数', '仪表盘', { limit: 10 })],
+  sum: () => [mk('sum', 'rank', '各租户访问量', '哪些租户用得多', '访问量', '租户'), mk('sum', 'table', '租户使用汇总', '每个租户的规模和用量', '访问量', '租户')],
+  dash: () => [mk('dash', 'kpi', '仪表盘总数', '一共建了多少', '仪表盘数', null), mk('dash', 'rank', '各部门仪表盘数 Top 10', '哪些部门建得多', '仪表盘数', '部门', { limit: 10 }), mk('dash', 'pie', '仪表盘状态', '有多少在用', '仪表盘数', '状态')],
+  asset: () => [mk('asset', 'rank', '各部门存储量', '存储花在哪里', '存储量', '部门')],
+};
+const TIPS = { op: ['每天有多少人在用', '哪些模块用得最多', '各终端的占比'], vis: ['每天的访问走势', '访问最多的 10 个仪表盘', '查看和下载各占多少'], sum: ['各租户访问量排行', '每个租户的明细表'], dash: ['一共多少仪表盘', '哪个部门建得最多', '最近新增了多少'], asset: ['哪个部门存储最多'] };
+/* ---------- 图形 ---------- */
+const color = i => CAT[S.theme][i];
+function plot(el, it) {
+  const w = el.clientWidth, h = el.clientHeight, r = rows(it); if (!r.length) { el.innerHTML = `<div class="nodata">${esc(check(it).t)}<br>${DS[it.ds].dates.length ? '数据只到 ' + DS[it.ds].to : ''}</div>`; return; }
+  const ink2 = 'var(--c-ink2)', line = 'var(--c-line)', u = DS[it.ds].ms[it.m].u, tx = (x, y, s, a = 'start', c = ink2, z = 11.5) => `<text x="${x}" y="${y}" text-anchor="${a}" fill="${c}" font-size="${z}">${esc(s)}</text>`;
+  let o = '';
+  if (it.type === 'area' || it.type === 'bar' && DS[it.ds].dates.includes(it.dim)) {
+    const max = Math.max(...r.map(p => p.v)), step = Math.pow(10, Math.floor(Math.log10(max))), top = Math.ceil(max / step * 2) / 2 * step, L = 46, B = 22, W = w - L - 10, H = h - B - 8, X = i => L + (r.length === 1 ? W / 2 : i * W / (r.length - 1)), Y = v => 8 + H * (1 - v / top);
+    for (let i = 0; i <= 2; i++) { const v = top * i / 2; o += `<line x1="${L}" x2="${w - 10}" y1="${Y(v)}" y2="${Y(v)}" stroke="${line}"/>` + tx(L - 6, Y(v) + 4, fmt(v), 'end'); }
+    const n = Math.max(1, Math.ceil(r.length / (W / 62))), lab = k => it.gran === '月' ? k : k.slice(5);
+    if (it.type === 'area') { const p = r.map((q, i) => `${X(i).toFixed(1)},${Y(q.v).toFixed(1)}`).join(' L'); o += `<path d="M${p} L${X(r.length - 1)},${Y(0)} L${X(0)},${Y(0)}Z" fill="${color(0)}" opacity=".12"/><path d="M${p}" fill="none" stroke="${color(0)}" stroke-width="2" stroke-linejoin="round"/>`; r.forEach((q, i) => { if (i % n === 0) o += tx(X(i), h - 5, lab(q.k), i ? 'middle' : 'start'); o += `<rect data-t="${esc(q.k)}　${fmt(q.v)} ${u}" x="${X(i) - W / r.length / 2}" y="8" width="${W / r.length}" height="${H}" fill="transparent"/>`; }); }
+    else { const bw = Math.min(34, W / r.length * .7); r.forEach((q, i) => { const x = L + (i + .5) * W / r.length; o += `<rect data-t="${esc(q.k)}　${fmt(q.v)} ${u}" x="${x - bw / 2}" y="${Y(q.v)}" width="${bw}" height="${Y(0) - Y(q.v)}" rx="3" fill="${color(0)}"/>`; if (i % n === 0) o += tx(x, h - 5, lab(q.k), 'middle'); }); } }
+  else if (it.type === 'rank' || it.type === 'bar') { const max = r[0].v, rh = Math.min(26, h / r.length), L = 78, W = w - L - 74; r.forEach((q, i) => { const y = i * rh; o += tx(L - 8, y + rh / 2 + 4, q.k.length > 7 ? q.k.slice(0, 6) + '…' : q.k, 'end', 'var(--c-ink)', 12) + `<rect data-t="${esc(q.k)}　${fmt(q.v)} ${u}" x="${L}" y="${y + rh * .18}" width="${Math.max(2, W * q.v / max)}" height="${rh * .64}" rx="3" fill="${color(0)}"/>` + tx(L + Math.max(2, W * q.v / max) + 6, y + rh / 2 + 4, fmt(q.v)); }); }
+  else { const tot = r.reduce((s, q) => s + q.v, 0), R = Math.min(h / 2 - 4, 84), cx = R + 12, cy = h / 2; let a = -Math.PI / 2; r.forEach((q, i) => { const b = a + q.v / tot * Math.PI * 2 - .0001, p = (g, z) => `${cx + z * Math.cos(g)},${cy + z * Math.sin(g)}`, big = b - a > Math.PI ? 1 : 0; o += `<path data-t="${esc(q.k)}　${fmt(q.v)} ${u}" d="M${p(a, R)} A${R},${R} 0 ${big} 1 ${p(b, R)} L${p(b, R * .62)} A${R * .62},${R * .62} 0 ${big} 0 ${p(a, R * .62)}Z" fill="${color(i % 6)}" stroke="var(--c-card)" stroke-width="2"/>`; a = b; const ly = cy - r.length * 13 + i * 26 + 10, lx = cx + R + 22; o += `<rect x="${lx}" y="${ly - 9}" width="10" height="10" rx="2" fill="${color(i % 6)}"/>` + tx(lx + 16, ly, q.k, 'start', 'var(--c-ink)', 12.5) + tx(lx + 88, ly, (q.v / tot * 100).toFixed(1) + '%　' + fmt(q.v), 'start', ink2, 12); }); }
+  el.innerHTML = `<svg width="${w}" height="${h}" role="img" aria-label="${esc(it.title)}">${o}</svg>`; }
+/* ---------- 画布 ---------- */
+function cell(it) {
+  const x = DS[it.ds], on = S.sel === it.id ? ' on' : '', nw = S.fresh.includes(it.id) ? ' new' : '', tag = S.dateOn && !it.linked ? `<em>${x.kind === 'created' ? '累计' : x.stale ? '截至 ' + x.to : '不随日期变化'}</em>` : '', tools = `<div class="tools"><button data-a="pick" data-id="${it.id}">对话改这张</button><button data-a="del" data-id="${it.id}">删除</button></div>`, only = it.only ? `<em>只看 ${esc(it.only)}</em>` : '';
+  if (it.type === 'kpi') { const v = sum(it, it.m), k = kpiSpan(), p = it.cmp && it.linked && S.dateOn ? sum(it, it.m, 1) : null; return `<div class="ch kpi${on}${nw}" data-id="${it.id}" tabindex="0" style="grid-column:span ${k}"><h3>${esc(it.title)}${tag}${only}</h3><div class="v">${v == null ? '—' : fmt(v)}<small>${x.ms[it.m].u}</small></div><div class="d">${v == null ? '这段时间没有数据' : p ? `较上一周期 ${v >= p ? '+' : ''}${((v / p - 1) * 100).toFixed(1)}%` : it.linked && S.dateOn ? RANGES[S.range] : '全部时间'}</div>${tools}</div>`; }
+  const sp = it.wide || wideAlone(it) ? 12 : 6;
+  if (it.type === 'table') { const ms = Object.keys(x.ms); return `<div class="ch${on}${nw}" data-id="${it.id}" tabindex="0" style="grid-column:span ${sp}"><h3>${esc(it.title)}${tag}${only}</h3><table class="tb" style="margin-top:8px"><tr><th>${esc(it.dim)}</th>${ms.map(m => `<th class="n">${m}</th>`).join('')}</tr>${rows(it).map(r => `<tr><td>${esc(r.k)}</td>${ms.map(m => `<td class="n">${fmt(r.v * (x.ms[m].all || x.ms[m].d) / (x.ms[it.m].all || x.ms[it.m].d))}</td>`).join('')}</tr>`).join('')}</table>${tools}</div>`; }
+  return `<div class="ch${on}${nw}" data-id="${it.id}" tabindex="0" style="grid-column:span ${sp}"><h3>${esc(it.title)}${tag}${only}</h3><div class="plot" data-p="${it.id}" ${it.type === 'rank' && rows(it).length > 6 ? 'style="min-height:252px"' : ''}></div>${tools}</div>`; }
+const kpis = () => S.items.filter(i => i.type === 'kpi');
+const kpiSpan = () => { const n = kpis().length; return n > 4 ? 12 / Math.min(6, n) | 0 || 2 : 12 / Math.max(2, n); };
+const wideAlone = it => { const l = S.items.filter(i => i.ds === it.ds && i.type !== 'kpi' && !i.wide); return l.length % 2 === 1 && l[l.length - 1] === it; };
+function canvas() {
+  if (S.busy) return `<div class="prog"><b>${esc(S.busy.t)}</b><ul>${S.busy.l.map((x, i) => `<li class="${i < S.busy.i ? 'd' : i === S.busy.i ? 'a' : ''}">${i < S.busy.i ? '✓ ' : ''}${esc(x)}</li>`).join('')}</ul></div>`;
+  const linked = S.items.some(i => i.linked), un = [...new Set(S.items.filter(i => !i.linked).map(i => DS[i.ds].biz))], k = kpis();
+  let h = `<div class="pg"><div class="hd"><div><h2>${esc(S.title)}</h2><p>共 ${S.chosen.length} 个数据集${S.dateOn && linked && un.length ? `　·　${esc(un.join('、'))}中有图表不随日期变化` : ''}</p></div>${S.dateOn && linked ? `<div class="fl">时间范围 <select data-c="range" aria-label="时间范围">${Object.entries(RANGES).map(([v, t]) => `<option value="${v}" ${+v === S.range ? 'selected' : ''}>${t}</option>`).join('')}</select><span>截至昨天</span></div>` : ''}</div>`;
+  if (k.length) h += `<div class="sh">核心指标</div>` + k.map(cell).join('');
+  for (const d of S.chosen) { const l = S.items.filter(i => i.ds === d && i.type !== 'kpi'); if (l.length) h += `<div class="sh">${esc(DS[d].biz)}<small>${esc(DS[d].name)}</small></div>` + l.map(cell).join(''); }
+  if (!S.items.length) h += `<div class="ghost">还没有图表。先在左边选一个数据集，说说想看什么。</div>`;
+  return h + '</div>'; }
+/* ---------- 左栏 ---------- */
+function itemRow(it) {
+  const c = check(it), x = DS[it.ds], on = S.sel === it.id, desc = [it.dim ? '按' + (x.dates.includes(it.dim) ? it.gran : it.dim) : '', it.m, it.limit ? '前 ' + it.limit : '', it.only ? '只看 ' + it.only : ''].filter(Boolean).join(' · ');
+  let h = `<button class="it${on ? ' on' : ''}" data-a="sel" data-id="${it.id}" aria-expanded="${on}"><span class="ty">${ic(it.type)}</span><span><b>${esc(it.title)}</b><small>${esc(it.q || desc)}</small></span><span class="st"><span title="${esc(why(it))}" class="${it.linked && S.dateOn ? 'ico-ok' : 'ico-no'}">${ic(it.linked && S.dateOn ? 'cal' : 'nocal')}</span><span title="${c.t}" class="${c.ok ? 'ico-ok' : 'ico-warn'}">${ic(c.ok ? 'check' : 'warn')}</span></span></button>`;
+  if (on) h += editor(it); return h; }
+function editor(it) {
+  const x = DS[it.ds], isD = x.dates.includes(it.dim), dis = t => t === 'area' && !canDate(it.ds) ? '没有日期字段，画不了趋势' : t === 'pie' && it.dim && !isD && !pieOk(it) ? `${it.dim}有 ${x.n[it.dim]} 个，环形图看不清` : '';
+  const seg = (k, l) => `<div class="seg">${l.map(([v, t, d]) => `<button data-a="set" data-id="${it.id}" data-k="${k}" data-v="${v}" class="${String(it[k] ?? '') === String(v) ? 'on' : ''}" ${d ? `disabled title="${esc(d)}"` : ''}>${t}</button>`).join('')}</div>`, sel = (k, l) => `<select data-c="${k}" data-id="${it.id}">${l.map(([v, t]) => `<option value="${esc(v)}" ${String(it[k] ?? '') === v ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
+  const no = Object.keys(TYPES).map(dis).filter(Boolean)[0];
+  return `<div class="ed"><div class="f"><span>图表</span>${seg('type', Object.entries(TYPES).map(([v, t]) => [v, t, dis(v)]))}${no ? `<span class="why">${esc(no)}</span>` : ''}</div>
+  <div class="f"><span>标题</span><input type="text" data-c="title" data-id="${it.id}" value="${esc(it.title)}" aria-label="标题"></div>
+  <div class="f"><span>指标</span>${sel('m', Object.keys(x.ms).map(m => [m, m]))}</div>
+  ${it.type !== 'kpi' ? `<div class="f"><span>分组</span>${sel('dim', [...x.dates.map(d => [d, d + '（日期）']), ...Object.keys(x.dims).map(d => [d, `${d}（${x.n[d]} 个）`])])}</div>` : ''}
+  ${isD && it.type !== 'kpi' ? `<div class="f"><span>粒度</span>${seg('gran', ['日', '周', '月'].map(v => [v, '按' + v]))}</div>` : it.type !== 'kpi' && x.n[it.dim] > 6 ? `<div class="f"><span>显示</span>${seg('limit', [[5, '前 5'], [10, '前 10'], ['', '全部']])}</div>` : ''}
+  <div class="f"><span>只看</span>${sel('only', [['', '全部'], ...Object.values(x.dims).filter(l => l.length <= 6).flat().map(v => [v, v])])}</div>
+  <div class="f"><span>日期筛选</span><button class="sw${it.linked && S.dateOn ? ' on' : ''}" role="switch" aria-checked="${it.linked}" aria-label="跟随日期筛选" data-a="link" data-id="${it.id}" ${!canDate(it.ds) || !S.dateOn ? 'disabled' : ''}></button><span class="why${x.stale ? ' w' : ''}">${esc(why(it))}</span></div>
+  <div style="display:flex;gap:6px"><button class="btn sm" data-a="up" data-id="${it.id}">上移</button><button class="btn sm" data-a="down" data-id="${it.id}">下移</button><button class="btn sm" data-a="del" data-id="${it.id}">删除</button></div></div>`; }
+const next = i => S.chosen.slice(i + 1).find(d => !S.items.some(q => q.ds === d));
+function dateCard() {
+  return `<section class="card"><header>${ic('cal')}<b>日期筛选</b><span class="sp"></span><button class="sw${S.dateOn ? ' on' : ''}" role="switch" aria-checked="${S.dateOn}" aria-label="页面日期筛选" data-a="dateon"></button></header>${S.dateOn ? `<div class="dl">${S.chosen.map(d => { const x = DS[d], l = S.items.filter(i => i.ds === d), n = l.filter(i => i.linked).length;
+    if (!x.dates.length) return `<div class="row"><span class="ico-no">${ic('nocal')}</span><span>${x.name}<small>没有日期字段，不能关联</small></span><span class="muted">—</span></div>`;
+    const t = !l.length ? ['还没加图', ''] : x.stale && !n ? [`只到 ${x.to}，默认不关联`, 'w'] : x.kind === 'created' && !n ? ['看累计总数，默认不关联', ''] : [`${n}/${l.length} 张图关联`, ''];
+    return `<div class="row"><span class="${n ? 'ico-ok' : x.stale ? 'ico-warn' : 'ico-no'}">${ic(n ? 'check' : x.stale ? 'warn' : 'nocal')}</span><span>${x.name}<small class="${t[1]}">${t[0]}</small></span><select data-c="field" data-ds="${d}" aria-label="${x.name}的日期字段">${x.dates.map(f => `<option ${S.link[d] === f ? 'selected' : ''}>${f}</option>`).join('')}</select></div>`; }).join('')}</div>` : ''}</section>`; }
+function plan() {
+  let h = `<input class="pt" data-c="ptitle" value="${esc(S.title)}" aria-label="仪表盘名称"><div class="assume"><label>给谁看<select data-c="who">${['平台运营', '管理层', '业务部门'].map(x => `<option ${x === S.who ? 'selected' : ''}>${x}</option>`).join('')}</select></label><label>默认时间<select data-c="range">${Object.entries(RANGES).map(([v, t]) => `<option value="${v}" ${+v === S.range ? 'selected' : ''}>${t}</option>`).join('')}</select></label><label>外观<select data-c="theme">${THEMES.map((t, i) => `<option value="${i}" ${i === S.theme ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>` + dateCard();
+  S.chosen.forEach((d, i) => { const x = DS[d], l = S.items.filter(q => q.ds === d), cur = S.scope === d;
+    h += `<section class="card sec${cur ? ' cur' : ''}"><header><b>${i + 1}. ${x.biz}</b><span class="sub">${x.name}</span><span class="sp"></span><span class="sub">${l.length ? l.length + ' 张图' : '还没开始'}</span></header>${l.map(itemRow).join('')}`;
+    h += l.length ? `<div class="addrow"><button class="btn ghost sm" data-a="scope" data-ds="${d}">${ic('plus')}在这块加图</button>${cur && next(i) ? `<button class="btn ghost sm" data-a="scope" data-ds="${next(i)}">接着做：${DS[next(i)].biz}</button>` : ''}</div></section>` : `<div class="empty">${cur ? '说说想看什么，或点一个：' : ''}${cur ? `<div class="chips">${TIPS[d].map(t => `<button data-a="say" data-ds="${d}" data-t="${t}">${t}</button>`).join('')}</div>` : ''}<div style="display:flex;gap:6px">${cur ? '' : `<button class="btn sm" data-a="scope" data-ds="${d}">开始做这块</button>`}<button class="btn sm" data-a="fill" data-ds="${d}">${ic('spark')}让 AI 填这块</button></div></div></section>`; });
+  return h + `<button class="btn" style="width:100%" data-a="addds">${ic('plus')}加数据集</button>`; }
+const chatLog = () => S.msgs.map(m => `<div class="msg ${m.u ? 'u' : ''}"><div class="bub ${m.no ? 'no' : ''}">${m.sc ? `<span class="sc">${esc(m.sc)}</span>` : ''}${m.h}</div></div>`).join('') || '<p class="muted">还没有对话。</p>';
+function side() {
+  const it = S.items.find(i => i.id === S.sel);
+  return `<aside class="side"><div class="tabs"><button class="${S.tab === 'plan' ? 'on' : ''}" data-a="tab" data-v="plan">${S.live ? '图表' : '大纲'}</button><button class="${S.tab === 'chat' ? 'on' : ''}" data-a="tab" data-v="chat">对话</button></div><div class="scroll" id="sc">${S.tab === 'plan' ? plan() : chatLog()}</div>${S.tab === 'plan' && S.last ? `<div class="last ${S.last.no ? 'no' : ''}" role="status">${S.last.h}</div>` : ''}<div class="comp"><div class="box"><div class="scope">对 <select data-c="scope" aria-label="说的是哪一块">${`<option value="page">整个页面</option>` + S.chosen.map(d => `<option value="${d}" ${S.scope === d ? 'selected' : ''}>数据集：${DS[d].name}</option>`).join('') + (it ? `<option value="${it.id}" ${S.scope === it.id ? 'selected' : ''}>只改：${esc(it.title)}</option>` : '')}</select> 说</div><textarea id="say" aria-label="对话输入" placeholder="${it && S.scope === it.id ? '例如：换成柱状图、只看前 5、按周看' : DS[S.scope] ? '例如：' + TIPS[S.scope][0] : '例如：换成深色、默认看近 7 天'}"></textarea><div class="bar"><span class="muted" style="font-size:12px">Enter 发送</span><button class="send" data-a="send" aria-label="发送">${ic('send')}</button></div></div></div></aside>`; }
+/* ---------- 页面 ---------- */
+function top() { const st = S.stage === 'pick' ? 0 : S.live ? 2 : 1; return `<header class="top"><button class="btn ghost sm" data-a="home" aria-label="返回">${ic('back')}</button><div class="logo">${ic('spark')}</div><div class="tname"><b>${esc(S.stage === 'pick' ? '新建仪表盘' : S.title)}</b><span>${S.live ? '已发布到自助报表' : S.stage === 'pick' ? 'AI 搭建仪表盘' : '大纲自动保存，仪表盘还没生成'}</span></div><ol class="steps">${['选数据', '定大纲', '生成与修改'].map((t, i) => `<li class="${i === st ? 'on' : i < st ? 'done' : ''}"><i>${i < st ? '✓' : i + 1}</i><span>${t}</span></li>`).join('')}</ol><div class="tact">${S.live ? `<button class="btn" data-a="undo" ${S.hist.length ? '' : 'disabled'}>${ic('undo')}撤销</button><button class="btn" data-a="openbi">${ic('open')}在自助报表中编辑</button>` : ''}</div></header>`; }
+function pick() {
+  return `<main class="pick"><div class="wrap"><h1>选择要分析的数据集</h1><p class="lead">可以多选。选中后平台会查行数和日期范围，用来决定能画什么图。</p><input class="find" id="find" placeholder="搜索数据集名称" aria-label="搜索数据集名称"><div class="grid">${Object.entries(DS).map(([k, x]) => `<button class="ds ${S.chosen.includes(k) ? 'on' : ''}" data-a="toggle" data-ds="${k}" aria-pressed="${S.chosen.includes(k)}"><span class="ck">${ic('check')}</span><b>${x.name}</b>${!S.chosen.includes(k) ? '<span class="facts muted">默认目录</span>' : !S.probed.includes(k) ? '<span class="facts muted">正在查行数和日期范围…</span>' : `<span class="facts">${x.rows}　·　${Object.keys(x.dims).length + x.dates.length} 个维度　·　${Object.keys(x.ms).length} 个指标</span>`}<span ${S.chosen.includes(k) && S.probed.includes(k) ? '' : 'hidden'}>${!x.dates.length ? `<span class="tag no">${ic('nocal')}没有日期字段</span>` : x.stale ? `<span class="tag warn">${ic('warn')}数据只到 ${x.to}</span>` : `<span class="tag ok">${ic('cal')}${x.from} 至 ${x.to}</span>`}</span></button>`).join('')}</div></div>${S.chosen.length ? `<div class="tray"><div class="sel"><b>已选 ${S.chosen.length} 个</b>${S.chosen.map(d => `<span class="tag">${DS[d].name}</span>`).join('')}<span class="muted">${S.chosen.filter(d => !canDate(d)).length ? '没有日期字段的数据集不能画趋势，也不受日期筛选影响' : ''}</span></div><input id="goal" value="${esc(S.goal)}" placeholder="想看什么？可以不填，例如：给领导看平台用得怎么样" aria-label="想看什么"><button class="btn lg" data-a="start" data-v="step">逐个数据集来做</button><button class="btn pri lg" data-a="start" data-v="all">${ic('spark')}一键生成大纲</button></div>` : ''}</main>`; }
+function work() {
+  const bad = S.items.filter(i => !check(i).ok).length, n = S.items.length;
+  return `<div class="work">${side()}<section class="stage"><div class="sbar">${S.live ? `<span class="pill ok">${ic('check')}已发布，每次修改立即生效</span>` : `<span class="pill pv">预览：真实数据，还没写入自助报表</span>`}${n && !S.busy ? `<span class="pill">${bad ? `${n - bad} 张有数据，${bad} 张需要看一下` : `${n} 张图都有数据`}</span>` : ''}<span class="sp"></span>${S.live ? '' : `<button class="btn pri" data-a="build" ${n && !S.busy ? '' : 'disabled'}>生成仪表盘</button>`}</div><div class="cvs th${S.theme}" id="cvs">${canvas()}</div></section></div>`; }
+function render() { const a = $('#sc')?.scrollTop, b = $('#cvs')?.scrollTop; $('#app').innerHTML = top() + (S.stage === 'pick' ? pick() : work()); if (a) $('#sc').scrollTop = a; if (b) $('#cvs').scrollTop = b; $$('[data-p]').forEach(e => plot(e, S.items.find(i => i.id === e.dataset.p))); }
+/* ---------- 动作 ---------- */
+const snap = () => JSON.stringify({ items: S.items, title: S.title, range: S.range, theme: S.theme, dateOn: S.dateOn, link: S.link });
+function change(fn, note, no) { if (!no && S.live) S.hist.push(snap()); fn(); if (note) S.last = { h: note, no }; render(); S.fresh = []; }
+const others = k => S.items.length > k ? `其他 ${S.items.length - k} 张没有动。` : '';
+function say(text, scope) {
+  text = text.trim(); if (!text) return; const it = S.items.find(i => i.id === scope), ds = it ? it.ds : DS[scope] ? scope : null, sc = it ? `只改：${it.title}` : ds ? `数据集：${DS[ds].name}` : '整个页面'; S.msgs.push({ u: 1, sc, h: esc(text) });
+  const done = [], no = [], add = []; let m; const act = () => {
+    if (/地图|桑基|词云|3D/.test(text)) no.push('这种图还不支持。可以先用排行代替，或在自助报表里手动加。');
+    if (/预测|归因/.test(text)) no.push('仪表盘只展示现有数据，不做预测和归因。');
+    if (/(合并|关联|结合).*(数据集|两张|另一)/.test(text)) no.push('一张图只能用一个数据集。可以把两张图并排放，或先在自助报表建一个合并后的数据集。');
+    if (no.length) return;
+    if (it && /深色|暗色|商务蓝|整页|页面|其他图|所有图|近\s*\d+\s*天/.test(text)) { no.push('现在只改这一张图。要改整页外观、默认时间或其他图，先把范围换成“整个页面”。'); return; }
+    if (m = text.match(/商务蓝|蓝色|深色|暗色|简洁|白色/)) { S.theme = /蓝/.test(m[0]) ? 1 : /深|暗/.test(m[0]) ? 2 : 0; done.push('外观换成' + THEMES[S.theme]); }
+    if (!it && (m = text.match(/近\s*(7|30|90)\s*天/))) { S.range = +m[1]; done.push('默认时间改为' + RANGES[S.range]); }
+    if (it) { const x = DS[it.ds];
+      if (/删(掉|除)|不要/.test(text)) { S.items = S.items.filter(i => i !== it); S.sel = null; S.scope = 'page'; done.push(`删除「${it.title}」`); return; }
+      const ty = /环形|饼/.test(text) ? 'pie' : /折线|趋势|面积/.test(text) ? 'area' : /排行|条形|横向/.test(text) ? 'rank' : /柱/.test(text) ? 'bar' : /表格|明细/.test(text) ? 'table' : null;
+      if (ty === 'pie' && !pieOk(it)) no.push(`${it.dim}有 ${x.n[it.dim] || '很多'} 个，环形图看不清，没有改图表类型。`); else if (ty === 'area' && !canDate(it.ds)) no.push(`「${x.name}」没有日期字段，画不了趋势。`); else if (ty) { setItem(it, 'type', ty); done.push('图表换成' + TYPES[ty]); }
+      if (m = text.match(/前\s*(\d+)|Top\s*(\d+)/i)) { const n = +(m[1] || m[2]); if (it.dim && !x.dates.includes(it.dim)) { it.limit = n; it.title = it.title.replace(/Top\s*\d+/i, 'Top ' + n); done.push('只看前 ' + n); } else no.push('这张图没有排名，不能只看前几个。'); }
+      if (m = text.match(/按(日|周|月)/)) { if (x.dates.includes(it.dim)) { it.gran = m[1]; it.title = it.title.replace(/每[日周月]/, '每' + m[1]); done.push('改成按' + m[1]); } else no.push('这张图没有按日期分组，不能改粒度。'); }
+      if (m = text.match(/只看(?!前)\s*([^\s，,。]+)/)) { const v = Object.values(x.dims).flat().find(q => m[1].includes(q)); if (v) { it.only = v; done.push('只看' + v); } else no.push(`数据里没有“${esc(m[1])}”。`); }
+      if (/日期筛选|跟随|随.*时间/.test(text)) { if (!canDate(it.ds)) no.push(`「${x.name}」没有日期字段，不能关联日期筛选。需要的话，先在自助报表给这个数据集加一个日期字段。`); else { setItem(it, 'linked', !/不/.test(text)); done.push(it.linked ? '已关联日期筛选' : '不再跟随日期筛选'); } }
+      if (/环比|上期|上一周期/.test(text)) { if (it.type === 'kpi' && it.linked) { it.cmp = true; done.push('加上较上一周期的变化'); } else no.push('较上一周期的变化目前只能加在跟随日期筛选的指标卡上。'); }
+      S.fresh = [it.id]; return; }
+    if (ds) { const x = DS[ds], M = Object.keys(x.ms), dm = Object.keys(x.dims), pe = M.find(k => /人/.test(k)), mm = /人/.test(text) && pe ? pe : M[0], dim = dm.find(k => text.includes(k)) || (/终端/.test(text) ? '终端' : /下载|导出/.test(text) ? '操作类型' : dm[0]);
+      if (/每天|每日|走势|趋势|按[日周月]/.test(text)) { if (!canDate(ds)) no.push(`「${x.name}」没有日期字段，画不了趋势。可以看各${dm[0]}的排行。`); else { const g = (text.match(/按(周|月)/) || [])[1] || '日'; add.push(mk(ds, 'area', `每${g}${mm}`, text, mm, S.link[ds] || x.dates[0], { gran: g, linked: !x.stale })); } }
+      else if (/占比|各占|构成/.test(text)) add.push(mk(ds, x.n[dim] <= 6 ? 'pie' : 'rank', dim + '占比', text, mm, dim, x.n[dim] > 6 ? { limit: 10 } : {}));
+      else if (/明细|表/.test(text) && !/仪表盘/.test(text)) add.push(mk(ds, 'table', `${x.biz}明细`, text, mm, dm[0]));
+      else if (/新增/.test(text)) add.push(mk(ds, 'kpi', '新增' + mm, text, mm, null, { linked: canDate(ds) }));
+      else if (/最多|排行|哪些|哪个|前|Top/i.test(text)) { const big = x.n[dim] > 10, n = +(text.match(/\d+/) || [10])[0]; add.push(mk(ds, 'rank', big ? `${dim}${mm} Top ${n}` : `各${dim}${mm}`, text, mm, dim, { limit: big ? n : null })); }
+      else if (/多少|总|几个/.test(text)) add.push(mk(ds, 'kpi', mm, text, mm, null));
+      if (add.length) { S.items.push(...add); S.fresh = add.map(i => i.id); done.push(`在「${x.biz}」加了${add.map(i => `「${i.title}」`).join('、')}`); const a = add[0]; if (S.dateOn) done.push(why(a)); } } };
+  if (S.live) S.hist.push(snap()); act();
+  let h = done.length ? '<b>改了：</b>' + done.map(esc).join('；') + '。' + (it || add.length ? others(add.length || 1) : '') : ''; if (no.length) h += (h ? '<br>' : '') + '<b>没有改：</b>' + no.join(' '); if (!h) h = '原型只认识部分说法，可以试试“换成柱状图”“只看前 5”“按周”“每天的走势”。'; if (S.live && !done.length) S.hist.pop();
+  S.msgs.push({ h, no: !done.length }); S.last = { h, no: !done.length }; render(); S.fresh = []; if (add.length) $(`[data-p="${add[0].id}"],.ch[data-id="${add[0].id}"]`)?.scrollIntoView({ block: 'center' }); }
+function setItem(it, k, v) {
+  const x = DS[it.ds]; if (k === 'type') { it.type = v; if (v === 'kpi') { it.dim = null; it.limit = null; } else if (v === 'area') it.dim = S.link[it.ds] || x.dates[0]; else if (!it.dim || (v !== 'bar' && x.dates.includes(it.dim))) it.dim = Object.keys(x.dims).find(d => v !== 'pie' || x.n[d] <= 6) || Object.keys(x.dims)[0]; if (v === 'pie') it.limit = null; }
+  else if (k === 'dim') { it.dim = v; if (x.dates.includes(v)) { if (!['area', 'bar'].includes(it.type)) it.type = 'area'; it.limit = null; } else { if (it.type === 'area') it.type = 'rank'; if (it.type === 'pie' && !pieOk(it)) it.type = 'rank'; it.limit = x.n[v] > 10 ? 10 : null; } }
+  else if (k === 'limit') { it.limit = v ? +v : null; it.title = v ? it.title.replace(/Top\s*\d+/i, 'Top ' + v) : it.title.replace(/\s*Top\s*\d+/i, ''); }
+  else if (k === 'gran') { it.gran = v; it.title = it.title.replace(/每[日周月]/, '每' + v); }
+  else if (k === 'linked') { it.linked = v; if (x.kind === 'created') it.title = v ? it.title.replace(/总数$/, '新增数').replace(/^各部门/, '各部门新增') : it.title.replace(/新增数$/, '总数').replace(/^各部门新增/, '各部门'); }
+  else it[k] = v || null; }
+function start(mode, quick) {
+  S.mode = mode; S.stage = 'work'; S.goal = $('#goal')?.value || S.goal; S.title = S.chosen.length === 1 ? DS[S.chosen[0]].biz + '分析' : '平台使用情况'; S.chosen.forEach(d => S.link[d] = DS[d].dates[0]); S.tab = 'plan'; S.dateOn = S.chosen.some(canDate);
+  if (mode === 'step') { S.scope = S.chosen[0]; S.last = { h: `先做 <b>${DS[S.scope].biz}</b>。说说想看什么，做完再接着做下一个数据集。` }; return render(); }
+  const fin = () => { S.busy = null; S.items = S.chosen.flatMap(d => PLAN[d]()); S.last = { h: `<b>拟好了：</b>${S.chosen.length} 个数据集，${S.items.length} 张图。点任意一项可以直接改，也可以在下面说。` }; S.msgs.push({ h: S.last.h }); render(); };
+  if (quick) return fin(); S.busy = { t: '正在准备大纲', i: 0, l: ['查行数、日期范围和分类数量', '决定每个数据集回答什么问题', '用真实数据画预览'] }; render(); const t = setInterval(() => { if (++S.busy.i > 2) { clearInterval(t); fin(); } else render(); }, 650); }
+function build(quick) { const fin = () => { S.busy = null; S.live = true; S.last = { h: '<b>已生成并发布到自助报表。</b>点一张图就能只改它，每次修改立即生效，可以撤销。' }; S.msgs.push({ h: S.last.h }); render(); }; if (quick) return fin(); S.busy = { t: '正在生成仪表盘', i: 0, l: ['转成自助报表的原生图表', '保存并发布', '核对图表和日期关联'] }; render(); const t = setInterval(() => { if (++S.busy.i > 2) { clearInterval(t); fin(); } else render(); }, 600); }
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]'), c = e.target.closest('.ch'); if (!b) { if (c) { S.sel = S.sel === c.dataset.id ? null : c.dataset.id; S.scope = S.sel || 'page'; S.tab = 'plan'; render(); $('.it.on')?.scrollIntoView({ block: 'nearest' }); } return; }
+  const { a, id, ds, v, k, t } = b.dataset, it = S.items.find(i => i.id === id);
+  if (a === 'toggle') { S.goal = $('#goal')?.value || S.goal; S.chosen = S.chosen.includes(ds) ? S.chosen.filter(x => x !== ds) : [...S.chosen, ds]; render(); if (S.chosen.includes(ds) && !S.probed.includes(ds)) setTimeout(() => { S.probed.push(ds); if (S.stage === 'pick') { S.goal = $('#goal')?.value || S.goal; render(); } }, 900); }
+  else if (a === 'start') start(v); else if (a === 'home') { S = fresh(); render(); } else if (a === 'tab') { S.tab = v; render(); }
+  else if (a === 'sel') { S.sel = S.sel === id ? null : id; S.scope = S.sel || 'page'; render(); if (S.sel) $(`#cvs .ch[data-id="${id}"]`)?.scrollIntoView({ block: 'nearest' }); }
+  else if (a === 'pick') { S.sel = id; S.scope = id; render(); $('#say').focus(); }
+  else if (a === 'set') change(() => { setItem(it, k, v); S.fresh = [id]; }); else if (a === 'link') change(() => setItem(it, 'linked', !it.linked));
+  else if (a === 'dateon') change(() => { S.dateOn = !S.dateOn; });
+  else if (a === 'del') change(() => { S.items = S.items.filter(i => i !== it); S.sel = null; S.scope = 'page'; }, `<b>改了：</b>删除「${esc(it.title)}」。其他图没有动。`);
+  else if (a === 'up' || a === 'down') change(() => { const l = S.items.filter(i => i.ds === it.ds), j = l[l.indexOf(it) + (a === 'up' ? -1 : 1)]; if (j) { const p = S.items.indexOf(it), q = S.items.indexOf(j); [S.items[p], S.items[q]] = [j, it]; } });
+  else if (a === 'scope') { S.scope = ds; S.sel = null; render(); $('#say').focus(); }
+  else if (a === 'fill') change(() => { const n = PLAN[ds](); S.items.push(...n); S.scope = ds; S.fresh = n.map(i => i.id); }, `<b>改了：</b>在「${DS[ds].biz}」加了 ${PLAN[ds]().length} 张图。`);
+  else if (a === 'say') { S.scope = ds; say(t, ds); } else if (a === 'send') { say($('#say').value, S.scope); $('#say')?.focus(); }
+  else if (a === 'build') build(); else if (a === 'undo') { Object.assign(S, JSON.parse(S.hist.pop())); S.sel = null; S.scope = 'page'; S.last = { h: '<b>已撤销</b>上一次修改，并重新发布。' }; render(); }
+  else if (a === 'openbi') { S.last = { h: '原型不连接自助报表。正式版会在新标签页打开编辑器，回到这里时自动刷新。' }; render(); }
+  else if (a === 'addds') { const d = Object.keys(DS).find(x => !S.chosen.includes(x)); if (d) change(() => { S.chosen.push(d); S.link[d] = DS[d].dates[0]; S.scope = d; S.sel = null; }, `加入数据集 <b>${DS[d].name}</b>。${canDate(d) ? '' : '它没有日期字段，不受日期筛选影响。'}说说想看什么。`); else { S.last = { h: '示例里的数据集都已加入。' }; render(); } }
+  else if (a === 'demo') demo(v); });
+document.addEventListener('change', e => { const { c, id, ds } = e.target.dataset, v = e.target.value; if (!c) return; const it = S.items.find(i => i.id === id);
+  if (c === 'scope') { S.scope = v; if (!S.items.some(i => i.id === v)) S.sel = null; render(); } else if (c === 'range') change(() => { S.range = +v; }); else if (c === 'theme') change(() => { S.theme = +v; }); else if (c === 'who') change(() => { S.who = v; }); else if (c === 'ptitle') change(() => { S.title = v; });
+  else if (c === 'field') change(() => { const o = S.link[ds]; S.link[ds] = v; S.items.forEach(i => { if (i.ds === ds && i.dim === o) i.dim = v; }); }, `<b>改了：</b>${DS[ds].name}按「${esc(v)}」关联日期筛选。`); else if (it) change(() => { if (c === 'title') it.title = v; else setItem(it, c, v); S.fresh = [id]; }); });
+document.addEventListener('keydown', e => { if (e.target.id === 'say' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); say(e.target.value, S.scope); $('#say')?.focus(); } else if (e.key === 'Enter' && e.target.classList?.contains('ch')) e.target.click(); });
+document.addEventListener('mousemove', e => { const t = e.target.dataset?.t, p = $('#tip'); if (t && e.target.closest('svg')) { p.textContent = t; p.style.display = 'block'; p.style.left = Math.min(e.clientX + 12, innerWidth - p.offsetWidth - 8) + 'px'; p.style.top = e.clientY - 30 + 'px'; } else p.style.display = 'none'; });
+document.addEventListener('input', e => { if (e.target.id === 'find') $$('.ds').forEach(b => { b.style.display = b.textContent.includes(e.target.value.trim()) ? '' : 'none'; }); });
+addEventListener('resize', () => S.stage !== 'pick' && $$('[data-p]').forEach(e => plot(e, S.items.find(i => i.id === e.dataset.p))));
+/* ---------- 场景直达 ---------- */
+function demo(n) {
+  S = fresh(); uid = 0; const four = ['op', 'vis', 'sum', 'dash'];
+  S.probed = Object.keys(DS); if (n === 'pick') S.chosen = four.slice(0, 3);
+  if (n === 'plan' || n === 'edit' || n === 'live' || n === 'dark') { S.chosen = four; start('all', 1); }
+  if (n === 'edit') { const i = S.items.find(x => x.title.startsWith('各部门')); S.sel = i.id; S.scope = i.id; }
+  if (n === 'step') { S.chosen = ['op', 'vis', 'sum']; start('step', 1); say('每天有多少人在用', 'op'); say('哪些模块用得最多', 'op'); say('各租户访问量排行', 'sum'); say('每天的访问走势', 'sum'); S.scope = 'sum'; S.sel = null; }
+  if (n === 'live') { build(1); const i = S.items.find(x => x.title.startsWith('仪表盘访问 Top')); S.sel = i.id; S.scope = i.id; say('换成环形图，只看前 5', i.id); }
+  if (n === 'dark') { build(1); S.theme = 1; }
+  render(); const el = S.sel && $('.it.on'); if (el) el.scrollIntoView({ block: 'start' }); if (S.sel) $(`#cvs .ch[data-id="${S.sel}"]`)?.scrollIntoView({ block: 'center' }); if (n === 'step') $('.sec.cur')?.scrollIntoView({ block: 'nearest' }); }
+$('#demo').innerHTML = '原型，数据为示例　' + [['pick', '选数据'], ['plan', '一键大纲'], ['edit', '改大纲'], ['step', '逐个数据集'], ['live', '生成后修改']].map(([v, t]) => `<button data-a="demo" data-v="${v}">${t}</button>`).join('');
+const q = new URLSearchParams(location.hash.slice(1)); if (q.has('shot')) document.body.classList.add('shot'); q.has('s') ? demo(q.get('s')) : render();
+})();
+</script>
+</body>
+</html>

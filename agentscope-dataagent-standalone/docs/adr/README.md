@@ -8,6 +8,8 @@ ADR 记录"为什么这样做"。规则：
 
 ## 当前有效主线（按主题）
 
+[ADR0182 DataEase 仪表盘先定大纲](0182-dataease-outline-first.md) · 模型只写大纲，用户点击才生成，生成后以仪表盘为准，只改点名的图。
+
 [ADR0181 分析主题累计问数次数](0181-topic-chat-count.md)
 
 [ADR0180 仪表盘模型同步与草稿维护](0180-dashboard-maintenance.md)
