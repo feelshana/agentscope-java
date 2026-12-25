@@ -1,22 +1,29 @@
-# 对话生成 DataEase 仪表盘
+# 数据集建仪表盘：先定大纲再生成
 
-2026-12-24 · Claude · `develop-2.0`，代码已提交到本地，未推送。
+2026-12-25 · Claude · `develop-2.0`。默认样式和 spec176 的 P1、P2、P3 已分批提交到本地，都没有推送。
 
 ## 已完成
 
-- `83f13b9e` 锁定 `tokenizers`，避免全新安装 Wren 后问答召回报错。
-- `525d1c60` 放开数据集数量；对话修改只动点名的图，不支持的要求保存前拒绝。线上 4 张测试仪表盘已复测，见[测试报告](../test-reports/20261224-dataease-dashboard-no-reference.md)。
-- 业界调研与改进方案：[dataease-dashboard-generation-research.md](../reference/dataease-dashboard-generation-research.md)。
+- 本地提交 `83f13b9e`（锁定 `tokenizers`）、`525d1c60`（放开数据集数量、只动点名的图）、`1194a7e1`（调研）。
+- 默认样式修复：筛选卡、日期标签、默认截至昨天、图例、千分位、增删后补位、样例脱敏。
+- [spec176](../specs/176-dataease-outline-first-dashboard.md) 经用户确认，写了 ADR0182，P1 已实现：数据体检、大纲（一键、逐个数据集、点选改、对话改）、日期关联、真实数据预览、点击后生成、规则版大纲、生成后点选修改。
+- 线上实测主要流程并修复发现的问题，见[测试报告](../test-reports/20261224-dataease-dashboard-no-reference.md)“先定大纲再生成”。
+- 接入真实模型（Deepseek-v4.1-flash）实测并优化：50 多轮对话没有一轮报错；生成后每次修改从约 26 秒降到约 10～12 秒；修复项见同一报告“真实模型实测”。
+- 用户要求“做到 P3”，并说明日期只要近 7 天和近 30 天。P2（单图筛选、环比同比、按周按季、拆分、撤销记录存库）和 P3（三套外观、三种版式）已实现，线上看图和编辑器打开核对通过，见同一报告“P2 修改能力与 P3 外观版式”。
 
-## 下一步（待用户确认）
+## 下一步
 
-1. 第一步：修掉筛选按钮被截、日期重叠、当天数据不全、删图留白等默认样式问题（修缺陷，不写 spec）。
-2. 在大模型服务页面配置模型，实测平台助手的真实对话；此前描述都由测试者代写。
-3. 第二步起（数据摘要与分析大纲、主题、更多修改能力）先写 spec，确认后再写代码。
+1. 用户决定是否推送。代码定稿后完整 `clean verify` 已通过（后端 1721 项、前端三个前缀各 305 项）。
+2. 用普通账号重跑 spec176 第 7 节验收第 1、9、13 条，这是上线前最大的未知。
+3. 按 spec176 第 7 节做固定题集的效果评测。
+
+## 上线前要做
+
+- 平台库执行 `docs/migrations/20261225-dataease-outline-mysql.sql` 和 `docs/migrations/20261225-dataease-revision-mysql.sql`，缺表时 validate 启动失败。
 
 ## 未验证
 
-- 平台模型的选图、选字段和多轮修改；非管理员账号；完整 `clean verify`；66 镜像上的 `tokenizers` 预检。
+- 普通账号；其他模型；在自助报表编辑器里改动后保存再回来对话；66 镜像上的 `tokenizers` 预检。
 
 ## 断电或重启后恢复（Windows 本机）
 
@@ -51,7 +58,7 @@ java '-Djdk.net.unixdomain.tmpdir=E:/tmp/uds' '-Dfile.encoding=UTF-8' -jar targe
 
 3. 打开 http://127.0.0.1:8080 。`USAGE_DASHBOARDS=0` 表示不参照已有仪表盘，要恢复默认就不设这一项。
 
-线上测试用的临时驱动程序在系统临时目录，断电后可能丢失；对应场景已有单元测试 `DataEaseCanvasEditorTest`、`DataEaseSelfReportSaveTest`。
+线上测试用的临时驱动程序在系统临时目录，断电后可能丢失；对应场景已有单元测试 `DataEaseOutlinerTest`、`DataEaseOutlineServiceTest`、`DataEaseCanvasEditorTest`、`DataEaseSelfReportSaveTest`。
 
 ## 之前的任务
 
