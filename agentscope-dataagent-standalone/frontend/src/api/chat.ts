@@ -14,6 +14,8 @@ export interface ChatRequest {
   analysisParams?: Record<string, unknown>;
   /** Query only: allows public web search for this request. */
   webSearch?: boolean;
+  /** Dashboard assistant only: the one chart or dataset this request may change. */
+  dashboardScope?: { chartId?: string; datasetId?: string };
 }
 
 export interface ChatOptions {
@@ -78,7 +80,7 @@ export interface HitlToolCall {
 }
 
 export interface ChatEvent {
-  type: 'token' | 'tool_call' | 'tool_result' | 'hitl_request' | 'done' | 'error' | string;
+  type: 'token' | 'tool_progress' | 'tool_call' | 'tool_result' | 'hitl_request' | 'done' | 'error' | string;
   data?: string;
   toolName?: string;
   toolCallId?: string;
@@ -98,6 +100,10 @@ export interface ChatEvent {
   state?: 'queued' | 'running';
   message?: string;
   toolCalls?: HitlToolCall[];
+  /** With `tool_progress`: a chart of the outline the dashboard assistant is still writing. */
+  chart?: { type: string; title: string; dataset: string };
+  /** With `tool_progress`: the data is checked and the dashboard assistant starts to think. */
+  stage?: 'thinking';
 }
 
 export interface ModelingConfirmRequest {

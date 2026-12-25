@@ -1,24 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { deleteDataEaseConversation } from '../src/api/dataease.ts';
-import { CHART_ONLY, INSTRUCTIONS, measureLabel, replay, scoped, selfReportProjectName, starterQuestions, unscoped } from '../src/utils/dataeaseAssist.ts';
-
-test('measure names read the way people say them', () => {
-  assert.equal(measureLabel('记录数*'), '记录数');
-  assert.equal(measureLabel('操作人_copy'), '操作人数');
-  assert.equal(measureLabel('销售额'), '销售额');
-});
-
-test('starter questions name dates and real categories, never a guessed measure', () => {
-  const qs = starterQuestions([{ name: '分析云页面点击实时', dimensions: ['操作时间', '应用ID', '模块名称', '项目ID', '操作人', '页面URL'], measures: ['事件类型', '操作人_copy', '记录数*'], dateFields: ['操作时间'] }]);
-  assert.deepEqual(qs, ['直接生成一版看板', '每天的整体走势', '各模块名称的对比排行', '操作人的占比分布']);
-  assert.ok(!qs.some(q => q.includes('事件类型')));
-  const two = starterQuestions([
-    { name: 'A', dimensions: ['日期', '省份'], measures: ['销售额'], dateFields: ['日期'] },
-    { name: 'B', dimensions: ['渠道'], measures: ['记录数*'], dateFields: [] },
-  ]);
-  assert.deepEqual(two, ['直接生成一版看板', 'A：每天的整体走势', 'A：各省份的对比排行', 'B：各渠道的对比排行', '把各数据集的核心指标放在一起对比']);
-});
+import { replay, selfReportProjectName, unscoped } from '../src/utils/dataeaseAssist.ts';
 
 test('the project name follows the session project, not the one last opened in the page', () => {
   const entries = [['lastProjectIdName', '大数据平台1'], ['mgwh/1/58/projectIdName', '大数据平台组'], ['mgwh/1/58/projectManager', '某人']];
@@ -29,21 +12,10 @@ test('the project name follows the session project, not the one last opened in t
   assert.equal(selfReportProjectName('', entries), '');
 });
 
-test('a picked chart scopes the message and shows back without the prefix', () => {
-  const sent = scoped('换成折线图', { viewId: '1333635684577185792', title: '每日访问次数' });
-  // DataEaseTurn#of reads the id from exactly this prefix.
-  assert.equal(sent, '【只改图表「每日访问次数」（图表ID 1333635684577185792），其余保持不变】换成折线图');
-  assert.deepEqual(unscoped(sent), { text: '换成折线图', chart: '每日访问次数' });
+test('messages from before the outline show without their chart prefix', () => {
+  assert.deepEqual(unscoped('【只改图表「每日访问次数」（图表ID 1333635684577185792），其余保持不变】换成折线图'), { text: '换成折线图', chart: '每日访问次数' });
   assert.deepEqual(unscoped('【只改图表「旧对话」，其余保持不变】只看前 5'), { text: '只看前 5', chart: '旧对话' });
-  assert.equal(scoped('改标题'), '改标题');
-  assert.equal(scoped('改标题', null), '改标题');
-});
-
-test('the instruction center offers nothing the platform refuses', () => {
-  const items = INSTRUCTIONS.flatMap(g => g.items);
-  assert.ok(items.length > 0);
-  assert.ok(!items.some(i => /按周|按季|环比|同比/.test(i)), items.join('、'));
-  for (const i of CHART_ONLY) assert.ok(items.includes(i), i);
+  assert.deepEqual(unscoped('改标题'), { text: '改标题', chart: null });
 });
 
 test('stored turns replay as user words, steps and the final reply', () => {

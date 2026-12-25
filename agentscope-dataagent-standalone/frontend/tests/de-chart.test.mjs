@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chartKind, chartOption, compact, indicator, pivot, quickRanges } from '../src/utils/deChart.ts';
+import { chartKind, chartOption, compact, dayLabels, indicator, percent, pivot, quickRanges, shown } from '../src/utils/deChart.ts';
 
 const trend = {
   type: 'area', title: '每日访问',
@@ -35,7 +35,7 @@ test('measures become series, a second dimension splits one measure', () => {
   assert.deepEqual(split.series, [{ name: 'A', values: [1, 3] }, { name: 'B', values: [2, null] }]);
 });
 
-test('options: area gets a gradient and legend, horizontal bars list the top first, donuts total', () => {
+test('options: area gets a gradient and legend, horizontal bars list the top first, donuts show shares only', () => {
   const area = chartOption(trend);
   assert.equal(area.series[0].type, 'line');
   assert.ok(area.series[0].areaStyle);
@@ -46,7 +46,8 @@ test('options: area gets a gradient and legend, horizontal bars list the top fir
   assert.equal(bar.legend, undefined);
   const donut = chartOption({ type: 'pie-donut', title: '占比', colors: ['#111111'], columns: [{ label: '应用', role: 'dimension' }, { label: '次数', role: 'measure' }], rows: [['a', 3], ['b', 1]] });
   assert.deepEqual(donut.color, ['#111111']);
-  assert.equal(donut.title.text, '4');
+  // The dashboard leaves the middle empty, and distinct counts of overlapping groups do not add up.
+  assert.equal(donut.title, undefined);
   assert.deepEqual(donut.series[0].data, [{ name: 'a', value: 3 }, { name: 'b', value: 1 }]);
 });
 
@@ -54,6 +55,71 @@ test('indicator headline and quick ranges', () => {
   const k = indicator({ type: 'indicator', title: '访问', columns: [{ label: '访问次数', role: 'measure' }], rows: [[731616]] });
   assert.deepEqual(k, { label: '访问次数', value: '73.16万', raw: 731616 });
   const r = quickRanges(new Date(2026, 11, 20));
-  assert.deepEqual(r[1], { label: '近 30 天', from: '2026-11-21', to: '2026-12-20' });
-  assert.deepEqual(r[3], { label: '上月', from: '2026-11-01', to: '2026-11-30' });
+  assert.deepEqual(r[1], { label: '近 30 天', from: '2026-11-20', to: '2026-12-19' });
+  assert.deepEqual(r.map(x => x.label), ['近 7 天', '近 30 天']);
+});
+
+test('empty text and no value stay two bars, as on the dashboard', () => {
+  const chart = { viewId: 'v', type: 'bar-horizontal', title: 't', columns: [{ label: '职务', role: 'dimension' }, { label: '人数', role: 'measure' }], rows: [['', 1004], [null, 637], ['总监', 19]] };
+  const { categories, series } = pivot(chart);
+  assert.deepEqual(categories, ['(空白)', '(空)', '总监']);
+  assert.deepEqual(series[0].values, [1004, 637, 19]);
+});
+
+test('a ranking of many bars leaves the room of its scale to the names', () => {
+  const ranking = n => chartOption({ viewId: 'v', type: 'bar-horizontal', title: 't', columns: [{ label: '机构', role: 'dimension' }, { label: '人数', role: 'measure' }], rows: Array.from({ length: n }, (_, i) => [`机构${i}`, n - i]) });
+  assert.equal(ranking(5).xAxis.axisLabel.show, true);
+  assert.equal(ranking(10).xAxis.axisLabel.show, false);
+  assert.equal(ranking(10).series[0].label.show, true);
+});
+
+test('同一年的日期省去年份，跨年或不是日期时保持原样', () => {
+  assert.deepEqual(dayLabels(['2026-12-01', '2026-12-02']), ['12-01', '12-02']);
+  assert.equal(dayLabels(['2025-12-31', '2026-01-01']), null);
+  assert.equal(dayLabels(['2026-11', '2026-12']), null);
+  assert.equal(dayLabels(['2026-12-01']), null);
+  assert.equal(dayLabels([]), null);
+});
+
+test('split charts name their parts, whichever kind they are', () => {
+  const columns = [{ label: '部门', role: 'dimension' }, { label: '类型', role: 'series' }, { label: '人数', role: 'measure' }];
+  const rows = [['A', '自有', 3], ['A', '外协', 1], ['B', '自有', 2]];
+  const stack = chartOption({ type: 'bar-stack', title: 't', columns, rows });
+  assert.deepEqual(stack.series.map(s => [s.name, s.stack, s.data]), [['自有', 'all', [3, 2]], ['外协', 'all', [1, null]]]);
+  assert.ok(stack.legend);
+  const group = chartOption({ type: 'bar-group', title: 't', columns, rows });
+  assert.equal(group.series[0].stack, undefined);
+  const flat = chartOption({ type: 'bar-stack-horizontal', title: 't', columns, rows });
+  assert.equal(flat.yAxis.type, 'category');
+  assert.equal(flat.series[0].label, undefined);
+  // One part left is still named: the bars show that part, not everything.
+  assert.ok(chartOption({ type: 'line', title: 't', columns, rows: [['A', '自有', 3]] }).legend);
+});
+
+test('a change is a percentage on the axis, in the tooltip and in tables', () => {
+  assert.equal(percent(0.066), '6.6%');
+  assert.equal(percent(-0.5, 0), '-50%');
+  assert.equal(percent(null), '-');
+  assert.equal(shown(0.1234, { label: 'x', role: 'measure', percent: 1 }), '12.3%');
+  assert.equal(shown(1234, { label: 'x', role: 'measure' }), '1,234');
+  const o = chartOption({ type: 'bar', title: 't', columns: [{ label: '月', role: 'dimension' }, { label: '环比', role: 'measure', percent: 1 }], rows: [['2026-10', 0.066], ['2026-11', -0.02]] });
+  assert.equal(o.yAxis.axisLabel.formatter(0.5), '50%');
+  assert.equal(o.tooltip.valueFormatter(0.066), '6.6%');
+});
+
+test('a chart takes its text, lines and gaps from the page it stands on', () => {
+  const look = { card: '#1B2436', text: '#E6EBF5', label: '#A9B4C8', muted: '#8592A8', line: '#2C384F', tooltip: '#2A364D' };
+  const bar = chartOption({ type: 'bar', title: 't', columns: [{ label: 'a', role: 'dimension' }, { label: 'n', role: 'measure' }], rows: [['x', 1], ['y', 2]] }, look);
+  assert.equal(bar.tooltip.backgroundColor, look.tooltip);
+  assert.equal(bar.xAxis.axisLabel.color, look.muted);
+  assert.equal(bar.yAxis.splitLine.lineStyle.color, look.line);
+  const pie = chartOption({ type: 'pie-donut', title: 't', columns: [{ label: 'a', role: 'dimension' }, { label: 'n', role: 'measure' }], rows: [['x', 1], ['y', 2]] }, look);
+  assert.equal(pie.series[0].itemStyle.borderColor, look.card);
+  assert.equal(pie.legend.textStyle.color, look.label);
+});
+
+test('round numbers on an axis have no empty decimals', () => {
+  const option = chartOption({ type: 'bar', title: 't', columns: [{ label: 'a', role: 'dimension' }, { label: 'n', role: 'measure' }], rows: [['x', 9000], ['y', 12000]] });
+  const label = option.yAxis.axisLabel.formatter;
+  assert.deepEqual([8000, 10000, 12500, 100000, 3e8].map(label), ['8,000', '1万', '1.25万', '10万', '3亿']);
 });

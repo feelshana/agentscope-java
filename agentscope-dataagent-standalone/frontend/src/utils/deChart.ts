@@ -3,7 +3,9 @@
  * way the dashboard reads in DataEase: same chart kinds, its colours when the chart has them.
  */
 
-export interface ChartColumn { label: string; role: 'dimension' | 'measure' }
+import type { DeLook } from '../api/dataease';
+
+export interface ChartColumn { label: string; role: 'dimension' | 'series' | 'measure'; percent?: number }
 export interface ChartInput {
   type: string; title: string; colors?: string[];
   columns?: ChartColumn[]; rows?: (string | number | null)[][]; total?: number; error?: string;
@@ -11,7 +13,7 @@ export interface ChartInput {
 
 export const PALETTE = ['#1664FF', '#1AC6FF', '#FF8A00', '#3CC780', '#7442D4', '#FFC400', '#304D77', '#B48DEB', '#009488', '#FF7DDA'];
 
-const AXIS = new Set(['bar', 'bar-horizontal', 'bar-stack', 'bar-group', 'line', 'area', 'area-stack']);
+const AXIS = new Set(['bar', 'bar-horizontal', 'bar-stack', 'bar-stack-horizontal', 'bar-group', 'line', 'area', 'area-stack']);
 const PIE = new Set(['pie', 'pie-donut', 'pie-rose', 'pie-donut-rose']);
 const TABLE = new Set(['table-normal', 'table-info', 'table-pivot']);
 
@@ -40,12 +42,29 @@ export function compact(v: unknown): string {
   return Number.isInteger(n) ? n.toLocaleString('zh-CN') : n.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
 }
 
+/** Days of one year without the year, so that more of them fit under a chart; null for anything else. */
+export function dayLabels(categories: string[]): string[] | null {
+  const day = /^(\d{4})-(\d{2}-\d{2})$/;
+  const parts = categories.map(c => day.exec(c));
+  if (parts.length < 2 || parts.some(p => !p || p[1] !== parts[0]![1])) return null;
+  return parts.map(p => p![2]);
+}
+
 /** Full number with thousands separators, for tables and tooltips. */
 export function full(v: unknown): string {
   const n = toNumber(v);
   if (n === null) return v === null || v === undefined || v === '' ? '-' : String(v);
   return n.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
 }
+
+/** A share as people read it: 0.066 → 6.6%. */
+export function percent(v: unknown, digits = 1): string {
+  const n = toNumber(v);
+  return n === null ? '-' : `${(n * 100).toLocaleString('zh-CN', { minimumFractionDigits: 0, maximumFractionDigits: digits })}%`;
+}
+
+/** A number the way its column asks for. */
+export const shown = (v: unknown, col?: ChartColumn): string => (col?.percent === undefined ? full(v) : percent(v, col.percent));
 
 /** Headline of an indicator: its first measure in the first row. */
 export function indicator(chart: ChartInput): { label: string; value: string; raw: number | null } {
@@ -61,9 +80,10 @@ interface Pivot { categories: string[]; series: { name: string; values: (number 
 export function pivot(chart: ChartInput): Pivot {
   const cols = chart.columns ?? [];
   const rows = chart.rows ?? [];
-  const dims = cols.map((c, i) => (c.role === 'dimension' ? i : -1)).filter(i => i >= 0);
+  const dims = cols.map((c, i) => (c.role !== 'measure' ? i : -1)).filter(i => i >= 0);
   const measures = cols.map((c, i) => (c.role === 'measure' ? i : -1)).filter(i => i >= 0);
-  const label = (v: unknown) => (v === null || v === undefined || v === '' ? '(空)' : String(v));
+  // Two kinds of "no value", two bars, as on the dashboard itself.
+  const label = (v: unknown) => (v === null || v === undefined ? '(空)' : v === '' ? '(空白)' : String(v));
   const categories: string[] = [];
   const seen = new Map<string, number>();
   for (const r of rows) {
@@ -89,14 +109,21 @@ export function pivot(chart: ChartInput): Pivot {
   };
 }
 
-const MUTED = '#86909C';
-const LINE = '#E5E6EB';
+/** Colours a chart takes from the page it stands on. */
+export type ChartLook = Pick<DeLook, 'card' | 'text' | 'label' | 'muted' | 'line' | 'tooltip'>;
+const PLAIN: ChartLook = { card: '#fff', text: '#1D2129', label: '#4E5969', muted: '#86909C', line: '#E5E6EB', tooltip: '#fff' };
 
 /** ECharts option for axis and pie charts. */
-export function chartOption(chart: ChartInput): Record<string, unknown> {
+export function chartOption(chart: ChartInput, look: ChartLook = PLAIN): Record<string, unknown> {
+  const { card: CARD, label: LABEL, muted: MUTED, line: LINE } = look;
   const colors = chart.colors?.length ? chart.colors : PALETTE;
   const { categories, series } = pivot(chart);
-  const legend = series.length > 1;
+  const measures = (chart.columns ?? []).filter(c => c.role === 'measure');
+  const share = measures.length > 0 && measures.every(c => c.percent !== undefined);
+  const digits = measures[0]?.percent ?? 1;
+  const short = (v: unknown) => (share ? percent(v, digits) : compact(v));
+  const split = (chart.columns ?? []).some(c => c.role === 'series');
+  const legend = split || series.length > 1;
   const base = {
     color: colors,
     animationDuration: 500,
@@ -104,8 +131,9 @@ export function chartOption(chart: ChartInput): Record<string, unknown> {
     tooltip: {
       trigger: PIE.has(chart.type) ? 'item' : 'axis',
       confine: true,
-      valueFormatter: (v: unknown) => full(v),
-      axisPointer: { type: chart.type.startsWith('bar') ? 'shadow' : 'line', lineStyle: { color: '#C9CDD4' }, shadowStyle: { color: 'rgba(22,100,255,0.06)' } },
+      backgroundColor: look.tooltip, borderColor: LINE, textStyle: { color: look.text },
+      valueFormatter: (v: unknown) => (share ? percent(v, digits) : full(v)),
+      axisPointer: { type: chart.type.startsWith('bar') ? 'shadow' : 'line', lineStyle: { color: MUTED }, shadowStyle: { color: 'rgba(76,141,246,0.1)' } },
     },
   };
   if (PIE.has(chart.type)) {
@@ -115,34 +143,37 @@ export function chartOption(chart: ChartInput): Record<string, unknown> {
     return {
       ...base,
       tooltip: { ...base.tooltip, formatter: (p: { name: string; value: number; percent: number }) => `${p.name}<br/><b>${full(p.value)}</b>（${p.percent}%）` },
-      legend: { type: 'scroll', orient: 'vertical', left: '62%', right: 8, top: 'middle', icon: 'circle', itemWidth: 8, itemHeight: 8, itemGap: 10, textStyle: { color: '#4E5969', fontSize: 12 },
+      legend: { type: 'scroll', orient: 'vertical', left: '62%', right: 8, top: 'middle', icon: 'circle', itemWidth: 8, itemHeight: 8, itemGap: 10, textStyle: { color: LABEL, fontSize: 12 },
         formatter: (name: string) => { const d = data.find(x => x.name === name); return `${name.length > 10 ? `${name.slice(0, 10)}…` : name}  ${total ? ((100 * (d?.value ?? 0)) / total).toFixed(1) : 0}%`; } },
-      title: donut ? { text: compact(total), subtext: '合计', left: '34%', top: '42%', textAlign: 'center', textStyle: { fontSize: 18, fontWeight: 600, color: '#1D2129' }, subtextStyle: { color: MUTED, fontSize: 12 }, itemGap: 2 } : undefined,
       series: [{
         type: 'pie', radius: donut ? ['50%', '74%'] : ['0%', '72%'], center: ['35%', '52%'], data,
         avoidLabelOverlap: true, label: { show: false }, labelLine: { show: false },
-        itemStyle: { borderColor: '#fff', borderWidth: 2, borderRadius: donut ? 4 : 0 },
+        itemStyle: { borderColor: CARD, borderWidth: 2, borderRadius: donut ? 4 : 0 },
         emphasis: { scale: true, scaleSize: 4 },
       }],
     };
   }
-  const horizontal = chart.type === 'bar-horizontal';
+  const horizontal = chart.type.endsWith('-horizontal');
   const area = chart.type.startsWith('area');
   const line = chart.type === 'line' || area;
   const stack = chart.type.includes('stack');
+  // Many bars on a low card: every bar carries its number, so the scale below makes room for names.
+  const dense = horizontal && categories.length > 8;
+  const small = dense ? 11 : 12;
+  const days = line ? dayLabels(categories) : null;
   const categoryAxis = {
     type: 'category', data: categories, inverse: horizontal,
     axisLine: { show: !horizontal, lineStyle: { color: LINE } }, axisTick: { show: false },
-    axisLabel: { color: MUTED, fontSize: 12, ...(horizontal ? { width: 96, overflow: 'truncate', interval: 0 } : { hideOverlap: true }) },
+    axisLabel: { color: MUTED, fontSize: small, ...(horizontal ? { width: 96, overflow: 'truncate', interval: 0 } : { hideOverlap: true, ...(line ? { alignMinLabel: 'left', alignMaxLabel: 'right', showMinLabel: true, showMaxLabel: true } : {}), ...(days ? { formatter: (_: string, i: number) => days[i] ?? '' } : {}) }) },
     boundaryGap: !line,
   };
   const valueAxis = {
-    type: 'value', axisLabel: { color: MUTED, fontSize: 12, formatter: (v: number) => compact(v) },
+    type: 'value', axisLabel: { show: !(dense && series.length === 1), hideOverlap: true, color: MUTED, fontSize: 12, formatter: (v: number) => (share ? percent(v, 0) : compact(v).replace(/\.?0+(?=[万亿]$)/, '')) },
     splitLine: { lineStyle: { color: LINE, type: 'dashed' } },
   };
   return {
     ...base,
-    legend: legend ? { top: 0, right: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 4, textStyle: { color: '#4E5969', fontSize: 12 } } : undefined,
+    legend: legend ? { type: 'scroll', top: 0, left: 'auto', right: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 4, textStyle: { color: LABEL, fontSize: 12 } } : undefined,
     grid: { left: 4, right: horizontal ? 48 : 20, top: legend ? 30 : 14, bottom: 4, containLabel: true },
     xAxis: horizontal ? valueAxis : categoryAxis,
     yAxis: horizontal ? categoryAxis : valueAxis,
@@ -154,8 +185,8 @@ export function chartOption(chart: ChartInput): Record<string, unknown> {
       areaStyle: area ? { opacity: 1, color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [
         { offset: 0, color: hexAlpha(colors[i % colors.length], 0.28) }, { offset: 1, color: hexAlpha(colors[i % colors.length], 0.02) }] } } : undefined,
       barMaxWidth: horizontal ? 18 : 28,
-      itemStyle: line ? undefined : { borderRadius: horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] },
-      label: horizontal && series.length === 1 ? { show: true, position: 'right', color: '#4E5969', fontSize: 12, formatter: (p: { value: number }) => compact(p.value) } : undefined,
+      itemStyle: line ? undefined : stack ? { borderColor: CARD, borderWidth: 1 } : { borderRadius: horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] },
+      label: horizontal && !legend ? { show: true, position: 'right', color: LABEL, fontSize: small, formatter: (p: { value: number }) => short(p.value) } : undefined,
       emphasis: { focus: 'series' },
     })),
   };
@@ -168,18 +199,9 @@ function hexAlpha(color: string, alpha: number): string {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
 }
 
-/** Quick ranges for the date component. */
+/** The ranges on offer for the page, both up to yesterday like the default the platform saves. */
 export function quickRanges(today: Date): { label: string; from: string; to: string }[] {
   const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const days = (n: number) => { const d = new Date(today); d.setDate(d.getDate() - n); return d; };
-  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-  const lastStart = new Date(today.getFullYear(), today.getMonth() - 1, 1);
-  const lastEnd = new Date(today.getFullYear(), today.getMonth(), 0);
-  return [
-    { label: '近 7 天', from: iso(days(6)), to: iso(today) },
-    { label: '近 30 天', from: iso(days(29)), to: iso(today) },
-    { label: '本月', from: iso(monthStart), to: iso(today) },
-    { label: '上月', from: iso(lastStart), to: iso(lastEnd) },
-    { label: '近 90 天', from: iso(days(89)), to: iso(today) },
-  ];
+  const back = (n: number) => { const d = new Date(today); d.setDate(d.getDate() - n); return iso(d); };
+  return [7, 30].map(n => ({ label: `近 ${n} 天`, from: back(n), to: back(1) }));
 }

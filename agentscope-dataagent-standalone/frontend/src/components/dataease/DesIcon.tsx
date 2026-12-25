@@ -1,0 +1,16 @@
+const PATHS = {
+  back: 'M15 18l-6-6 6-6', history: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5M12 7v5l3 2', plus: 'M12 5v14M5 12h14', undo: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3',
+  eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+  search: 'M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3', check: 'M20 6L9 17l-5-5', send: 'M5 12h14M13 6l6 6-6 6',
+  spark: 'M12 3l1.8 5.4L19 10l-5.2 1.6L12 17l-1.8-5.4L5 10l5.2-1.6z', close: 'M6 6l12 12M18 6L6 18', grid: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
+  up: 'M12 19V5M6 11l6-6 6 6', down: 'M12 5v14M6 13l6 6 6-6', trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
+  warn: 'M12 4L2.5 20h19zM12 10v4M12 17v.5', calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', unlinked: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M3 3l18 18',
+  number: 'M4 6h16v12H4zM8 10v4M12 9v6M16 11v3', trend: 'M3 17l6-6 4 4 8-8M15 7h6v6', bars: 'M5 20V10M12 20V4M19 20v-7', rank: 'M4 6h16M4 12h10M4 18h6',
+  pie: 'M12 3v9h9A9 9 0 1 1 12 3z', table: 'M3 5h18v14H3zM3 10h18M9 10v9',
+} as const;
+
+export type DesIconName = keyof typeof PATHS;
+
+export default function DesIcon({ name, size = 16 }: { name: DesIconName; size?: number }) {
+  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={PATHS[name]} /></svg>;
+}

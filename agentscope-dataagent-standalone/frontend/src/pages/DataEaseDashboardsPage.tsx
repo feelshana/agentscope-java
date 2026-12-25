@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { openAuthenticatedTab } from '../utils/openAuthenticatedTab';
-import { DataEaseConversation, DataEaseStatus, dataEaseConversations, dataEaseStatus, dataEaseViewUrl } from '../api/dataease';
+import { DataEaseConversation, DataEaseStatus, dataEaseConversationName, dataEaseConversations, dataEaseStatus, dataEaseViewUrl } from '../api/dataease';
 import DataEaseDeleteDialog from '../components/dataease/DataEaseDeleteDialog';
 import './DataEaseStudio.css';
 
@@ -12,8 +12,8 @@ function when(ms: number) {
 
 const STEPS = [
   { n: '1', t: '选择数据', d: '从有权限的自助报表数据集中选一个或多个' },
-  { n: '2', t: 'AI 读懂数据', d: '识别维度、指标、日期，沿用已有看板口径' },
-  { n: '3', t: '生成仪表盘', d: '保存发布到自助报表，可继续对话调整' },
+  { n: '2', t: '定大纲', d: '先看要画哪些图，用真实数据预览，点选或对话调整' },
+  { n: '3', t: '生成仪表盘', d: '确认后保存发布到自助报表，可继续修改' },
 ];
 
 /** "数据集建仪表盘": the user's AI-built DataEase dashboards; building happens in the full-screen studio. */
@@ -37,7 +37,7 @@ export default function DataEaseDashboardsPage() {
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return (items ?? []).filter(c => !q || `${c.dashboardName ?? ''} ${c.datasets.map(d => d.name).join(' ')}`.toLowerCase().includes(q));
+    return (items ?? []).filter(c => !q || `${dataEaseConversationName(c)} ${c.datasets.map(d => d.name).join(' ')}`.toLowerCase().includes(q));
   }, [items, query]);
   const blocked = status && (!status.enabled || !status.allowed);
   const openStudio = (conversationId?: string) => {
@@ -50,7 +50,7 @@ export default function DataEaseDashboardsPage() {
       <header className="des-lib-head">
         <div>
           <h1>数据集建仪表盘</h1>
-          <p>选自助报表的数据集，用对话让 AI 搭建仪表盘；生成的仪表盘保存在自助报表里，可以继续对话调整。</p>
+          <p>选自助报表的数据集，先定大纲、看预览，确认后再生成；仪表盘保存在自助报表里，可以继续用对话改，也能在自助报表中编辑。</p>
         </div>
         {!blocked && <button type="button" className="des-btn des-btn-primary des-btn-lg" onClick={() => openStudio()}>＋ 新建仪表盘</button>}
       </header>
@@ -78,14 +78,14 @@ export default function DataEaseDashboardsPage() {
               <article key={c.conversationId} className="des-lib-card">
                 <div className="des-lib-thumb" aria-hidden="true"><i /><i /><i /><i /></div>
                 <div className="des-lib-body">
-                  <b title={c.dashboardName ?? ''}>{c.dashboardName || '尚未生成仪表盘'}</b>
+                  <b title={dataEaseConversationName(c)}>{!c.dashboardId && <em className="des-lib-draft">草稿</em>}{dataEaseConversationName(c)}</b>
                   <span className="des-lib-meta">{c.datasets.map(d => d.name).join('、')}</span>
                   <span className="des-lib-meta">{c.directoryName ? `${c.directoryName} · ` : ''}{when(c.updatedAt)}</span>
                 </div>
                 <div className="des-lib-actions">
                   <button type="button" className="des-btn des-btn-sm" onClick={() => openStudio(c.conversationId)}>继续搭建</button>
                   {c.dashboardId && status?.editorRoot && <a className="des-btn des-btn-sm des-btn-ghost" href={dataEaseViewUrl(status.editorRoot, c.dashboardId)} target="_blank" rel="noreferrer">查看页 ↗</a>}
-                  <button type="button" className="des-btn des-btn-sm des-btn-ghost des-btn-danger" aria-label={`删除${c.dashboardName || '尚未生成的仪表盘'}`} onClick={() => setDeleting(c)}>删除</button>
+                  <button type="button" className="des-btn des-btn-sm des-btn-ghost des-btn-danger" aria-label={`删除${dataEaseConversationName(c)}`} onClick={() => setDeleting(c)}>删除</button>
                 </div>
               </article>
             ))}

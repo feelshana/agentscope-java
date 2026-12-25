@@ -48,11 +48,16 @@ function headers(json = false): Record<string, string> {
   };
 }
 
+/** A refused request; 409 means someone changed the same thing first. */
+export class DataEaseError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 async function read<T>(res: Response, fallback: string): Promise<T> {
   if (!res.ok) {
     let detail = fallback;
     try { detail = ((await res.json()) as { message?: string }).message || detail; } catch { /* keep fallback */ }
-    throw new Error(detail);
+    throw new DataEaseError(detail, res.status);
   }
   return res.json() as Promise<T>;
 }
@@ -65,17 +70,33 @@ export async function dataEaseDatasets(signal?: AbortSignal): Promise<DataEaseDa
   return read(await apiFetch('/api/dataease/datasets', { headers: headers(), signal }), '无法读取 DataEase 数据集');
 }
 
-export interface DataEaseDatasetSummary {
-  id: string; name: string; dimensions: string[]; measures: string[]; dateFields: string[]; dashboards: number | null;
+export type DateState = 'LINKABLE' | 'CREATED_ONLY' | 'STALE' | 'MONTHLY' | 'NO_DATE_FIELD';
+export interface ProfileDate { field: string; earliest: string | null; latest: string | null; monthly: boolean }
+/** What the platform found out about a dataset; unanswered questions are null until complete. */
+export interface DatasetProfile {
+  id: string; name: string; complete: boolean; rows: number | null; dates: ProfileDate[];
+  dateState: DateState; dateField: string | null; latest: string | null; reason: string | null;
 }
 
-export async function dataEaseDatasetSummary(datasetId: string, signal?: AbortSignal): Promise<DataEaseDatasetSummary> {
-  return read(await apiFetch(`/api/dataease/datasets/${encodeURIComponent(datasetId)}/summary`, { headers: headers(), signal }), '无法读取数据集字段');
+/** The first call starts the check; ask again until it is complete. */
+export async function dataEaseProfile(datasetId: string, signal?: AbortSignal): Promise<DatasetProfile> {
+  return read(await apiFetch(`/api/dataease/datasets/${encodeURIComponent(datasetId)}/profile`, { headers: headers(), signal }), '无法读取数据集');
+}
+
+export interface FieldValues { values: string[]; complete: boolean }
+/** What a text field holds, most frequent first. */
+export async function dataEaseFieldValues(datasetId: string, field: string, signal?: AbortSignal): Promise<FieldValues> {
+  return read(await apiFetch(`/api/dataease/datasets/${encodeURIComponent(datasetId)}/values?field=${encodeURIComponent(field)}`, { headers: headers(), signal }), '无法读取取值');
 }
 
 /** Read-only view of a saved dashboard in the DataEase editor app. */
 export function dataEaseViewUrl(editorRoot: string, dashboardId: string): string {
   return `${editorRoot}/#/preview?dvId=${encodeURIComponent(dashboardId)}&dvType=dashboard`;
+}
+
+/** The dashboard in the self-report editor. */
+export function dataEaseEditUrl(editorRoot: string, dashboardId: string): string {
+  return `${editorRoot}/#/dashboard?resourceId=${encodeURIComponent(dashboardId)}`;
 }
 
 export async function dataEaseDirectories(signal?: AbortSignal): Promise<DataEaseDirectories> {
@@ -99,8 +120,15 @@ export interface DataEaseConversation {
   datasets: DataEaseDatasetRef[];
   dashboardId: string | null;
   dashboardName: string | null;
+  /** Title of the outline while there is no dashboard yet. */
+  draftName?: string | null;
   directoryName?: string | null;
   updatedAt: number;
+}
+
+/** What a conversation goes by in lists: its dashboard, or the outline it is still working on. */
+export function dataEaseConversationName(c: DataEaseConversation): string {
+  return c.dashboardName || c.draftName || '还没有大纲';
 }
 
 export async function dataEaseConversations(signal?: AbortSignal): Promise<DataEaseConversation[]> {
@@ -113,10 +141,100 @@ export async function deleteDataEaseConversation(conversationId: string): Promis
   if (!res.ok) await read(res, '删除失败');
 }
 
-export interface DataEaseChart { id: string; type: string; title: string }
+export interface OutlineMeasure {
+  field: string; agg?: string | null; label?: string | null;
+  /** Shown as its change: mom against the period before, yoy against a year ago. */
+  compare?: 'mom' | 'yoy' | null;
+}
+/** One condition of a chart; op is "in" when left out. */
+export interface OutlineFilter { field: string; op?: string | null; values: string[] }
+export interface OutlineSort { field: string; order: string }
+export interface OutlineItem {
+  id: string; dataset: string; type: string; title: string; question?: string | null;
+  dimensions: string[]; measures: OutlineMeasure[]; sort?: OutlineSort | null; limit?: number | null;
+  granularity?: string | null; dateFilter: boolean;
+  /** Category that splits every bar or line. */
+  series?: string | null;
+  filter?: OutlineFilter[];
+  /** Why its conditions cannot be changed here: someone set others in the editor. */
+  note?: string;
+}
+export interface OutlinePeriod {
+  enabled: boolean; recent: number | null; includeToday: boolean | null; unit: string | null;
+  preset: string | null; from: string | null; to: string | null;
+}
+export interface OutlinePart { id: string; name: string; section: string; dateField: string | null; dateState: DateState }
+/** Looks and arrangements of a whole page; the platform knows no others. */
+export type PageTheme = 'light' | 'blue' | 'dark';
+export type PageLayout = 'overview' | 'trend' | 'ranking';
+export interface Outline {
+  version: number; undoTo: number | null; status: 'DRAFT' | 'CONFIRMED' | 'BUILT'; origin: 'MANUAL' | 'MODEL' | 'RULES';
+  title: string; audience: string | null; dateFilter: OutlinePeriod; theme: PageTheme; layout: PageLayout; datasets: OutlinePart[]; charts: OutlineItem[]; notes: string[];
+}
+export type NewChart = Partial<Omit<OutlineItem, 'id'>>;
+export interface OutlineDimension { name: string; date: boolean; values: number | null; /** Empty in more than half of the rows. */ sparse?: boolean }
+export interface OutlineField { name: string; agg: string; number: boolean; id: boolean; ratio: boolean; fixed: boolean }
+/** A dataset with what can be chosen from it. */
+export interface OutlineBlock extends DatasetProfile {
+  dimensions: OutlineDimension[]; measures: OutlineField[]; suggestions: { title: string; add: NewChart }[];
+}
+export interface OutlineView {
+  outline: Outline | null;
+  /** The dashboard exists and is what counts now. */
+  built: boolean;
+  blocks: OutlineBlock[]; changed: string[]; refused: string[];
+}
 
-export async function dataEaseCharts(conversationId: string, signal?: AbortSignal): Promise<{ charts: DataEaseChart[]; undoable: number }> {
-  return read(await apiFetch(`/api/dataease/sessions/${encodeURIComponent(conversationId)}/charts`, { headers: headers(), signal }), '无法读取仪表盘图表');
+/** A change to named charts: the same words before and after the dashboard is made. */
+export type ChartUpdate = { id: string } & Partial<Omit<OutlineItem, 'id' | 'dataset'>>;
+export interface OutlineEdit {
+  title?: string; audience?: string;
+  dateFilter?: { recent?: number; unit?: string; preset?: string }; dateFilterOn?: boolean;
+  datasets?: { dataset: string; section?: string; dateField?: string; linked?: boolean }[];
+  update?: ChartUpdate[]; add?: NewChart[]; remove?: string[]; swap?: [string, string][];
+  theme?: PageTheme; layout?: PageLayout;
+}
+export type DashboardEdit = Pick<OutlineEdit, 'title' | 'dateFilter' | 'update' | 'add' | 'remove' | 'swap' | 'theme' | 'layout'>;
+
+const at = (conversationId: string, rest: string) => `/api/dataease/sessions/${encodeURIComponent(conversationId)}/${rest}`;
+
+async function post<T>(path: string, body: unknown, fallback: string, method = 'POST'): Promise<T> {
+  return read(await apiFetch(path, { method, headers: headers(true), body: JSON.stringify(body) }), fallback);
+}
+
+export async function dataEaseOutline(conversationId: string, signal?: AbortSignal): Promise<OutlineView> {
+  return read(await apiFetch(at(conversationId, 'outline'), { headers: headers(), signal }), '无法读取大纲');
+}
+
+/** empty: one empty block per dataset; rules: fill the empty ones from field types, without the model. */
+export function startDataEaseOutline(conversationId: string, mode: 'empty' | 'rules', datasetId?: string): Promise<OutlineView> {
+  return post(at(conversationId, 'outline'), { mode, datasetId }, '无法建立大纲');
+}
+
+export function editDataEaseOutline(conversationId: string, version: number, edit: OutlineEdit): Promise<OutlineView> {
+  return post(at(conversationId, 'outline'), { version, edit }, '修改失败', 'PATCH');
+}
+
+export function undoDataEaseOutline(conversationId: string, version: number): Promise<OutlineView> {
+  return post(at(conversationId, 'outline'), { version, undo: true }, '撤销失败', 'PATCH');
+}
+
+/** Makes the dashboard from exactly the version on screen; asking twice makes one. */
+export function buildDataEaseDashboard(conversationId: string, version: number): Promise<{ dashboardId: string; dashboardName: string; problems: string[] }> {
+  return post(at(conversationId, 'build'), { version }, '生成失败');
+}
+
+export interface DashboardEdited { dashboardName: string; changed: string[]; added: string[]; removed: string[]; notes: string[] }
+
+/** Changes the finished dashboard, saved and published at once. */
+export function editDataEaseDashboard(conversationId: string, edit: DashboardEdit): Promise<DashboardEdited> {
+  return post(at(conversationId, 'edits'), edit, '修改失败');
+}
+
+export interface DataEaseChart {
+  id: string; type: string; title: string; dataset: string; datasetId: string; dimensions: string[]; measures: OutlineMeasure[];
+  sort?: OutlineSort; limit?: number; granularity?: string; dateFilter?: boolean; series?: string; filter?: OutlineFilter[]; note?: string;
+  position: { x: number; y: number; width: number; height: number };
 }
 
 export async function undoDataEaseDashboard(conversationId: string): Promise<DataEaseSession> {
@@ -126,19 +244,46 @@ export async function undoDataEaseDashboard(conversationId: string): Promise<Dat
 }
 
 
-export interface DeColumn { label: string; role: 'dimension' | 'measure' }
+/** series: the parts a chart is split into; percent: decimals of a share, for a number shown as one. */
+export interface DeColumn { label: string; role: 'dimension' | 'series' | 'measure'; percent?: number }
 export interface DeChartData {
   viewId: string; type: string; title: string; colors?: string[];
   columns?: DeColumn[]; rows?: (string | number | null)[][]; total?: number; error?: string; pending?: boolean;
+  /** Same key, same data: only its looks or its place can differ. */
+  key?: string;
+}
+/** Colours of the page's look, for what is drawn here instead of by DataEase. */
+export interface DeLook {
+  page: string; card: string; header: string; title: string; subtitle: string; text: string; label: string; muted: string; accent: string;
+  line: string; edge: string; head: string; stripe: string; tooltip: string; input: string; inputText: string; inputBorder: string; button: string; scroll: string;
 }
 export interface DeBlock {
   id: string; kind: 'text' | 'query' | 'chart' | 'other'; x: number; y: number; w: number; h: number;
   text?: string; fontSize?: number; bold?: boolean; align?: 'left' | 'center'; title?: string; chart?: DeChartData;
+  /** Colour of the box of a text or filter; a text without one stands on the page itself. */
+  background?: string;
 }
 export interface DeRange { from: string; to: string; unit: 'date' | 'month'; label: string }
 export interface DeRender {
   id: string; name: string; columns: number; background: string; range: DeRange | null;
-  blocks: DeBlock[]; undoable: number;
+  blocks: DeBlock[]; undoable?: number;
+  /** Null: coloured or arranged by hand in the editor. */
+  theme?: PageTheme | null; layout?: PageLayout | null; dark?: boolean; look?: DeLook;
+  /** What undoing would take back. */
+  undoLabel?: string;
+  /** The finished dashboard's charts with their settings, read together with the layout. */
+  charts?: DataEaseChart[];
+}
+
+const days = (range?: { from: string; to: string } | null) => (range ? `?from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}` : '');
+
+/** The page an outline would become; charts already read come with their data. */
+export async function renderDataEaseOutline(conversationId: string, range?: { from: string; to: string } | null, signal?: AbortSignal): Promise<DeRender & { version: number }> {
+  return read(await apiFetch(at(conversationId, `outline/render${days(range)}`), { headers: headers(), signal }), '无法读取预览');
+}
+
+export async function outlineChartData(conversationId: string, chartId: string, range?: { from: string; to: string } | null, signal?: AbortSignal): Promise<DeChartData> {
+  return read(await apiFetch(at(conversationId, `outline/charts/${encodeURIComponent(chartId)}/data${days(range)}`), { headers: headers(), signal }), '图表数据读取失败');
 }
 
 /** The conversation's dashboard as its view page shows it; with layoutOnly each chart comes back pending. */

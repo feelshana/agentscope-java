@@ -1,0 +1,215 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  DataEaseError, buildDataEaseDashboard, dataEaseEditUrl, editDataEaseDashboard, editDataEaseOutline, renderDataEaseOutline, startDataEaseOutline,
+  undoDataEaseOutline,
+} from '../src/api/dataease.ts';
+import {
+  CHART_TYPES, PAGE, PERIODS, aggChoices, builtItems, chartState, compareWhy, dateRow, editedResult, filterText, granularityWhy, groupChoices, keepData, limitChoices,
+  measureChoices, neighbour, pageState, periodChoice, profileText, requestScope, scopeKey, scopeOf, splitChoices, timeChange, timeOf, typeChoices,
+} from '../src/utils/dataeaseOutline.ts';
+
+const field = (name, more = {}) => ({ name, agg: 'sum', number: true, id: false, ratio: false, fixed: false, ...more });
+const block = (more = {}) => ({
+  id: '1', name: '操作日志', complete: true, rows: 100, dates: [{ field: '操作时间', earliest: '2026-01-01', latest: '2026-12-24', monthly: false }],
+  dateState: 'LINKABLE', dateField: '操作时间', latest: '2026-12-24', reason: null, suggestions: [], measures: [field('记录数*', { agg: 'count' })],
+  dimensions: [{ name: '操作时间', date: true, values: null }, { name: '部门', date: false, values: 21 }, { name: '终端', date: false, values: 3 }], ...more,
+});
+const undated = more => block({ dates: [], dateState: 'NO_DATE_FIELD', dateField: null, latest: null, reason: '没有日期字段，不能关联日期筛选', dimensions: [{ name: '部门', date: false, values: 21 }], ...more });
+const item = (more = {}) => ({ id: 'c1', dataset: '1', type: 'bar', title: 't', dimensions: ['部门'], measures: [{ field: '记录数*', agg: 'count' }], dateFilter: true, ...more });
+const why = (list, type) => list.find(t => t.type === type).why;
+
+test('any field that is no date can be counted, once', () => {
+  const b = block({
+    measures: [field('记录数*', { agg: 'count' }), field('操作人_copy', { agg: 'count_distinct', number: false })],
+    dimensions: [{ name: '操作时间', date: true, values: null }, { name: '操作人', date: false, values: 21 }, { name: '操作人ID', date: false, values: 21 }],
+  });
+  const { measures, counted } = measureChoices(b);
+  assert.deepEqual(measures.map(m => m.name), ['记录数*', '操作人_copy']);
+  assert.deepEqual(counted.map(m => [m.name, m.agg]), [['操作人ID', 'count_distinct']]);
+  assert.deepEqual(aggChoices(counted[0]), ['count_distinct', 'count']);
+});
+
+test('the scope of a sentence travels as a field of the request', () => {
+  assert.equal(requestScope(PAGE), undefined);
+  assert.deepEqual(requestScope(scopeOf('dataset:900')), { datasetId: '900' });
+  assert.deepEqual(requestScope(scopeOf('chart:c3')), { chartId: 'c3' });
+  for (const key of ['', 'dataset:900', 'chart:c3']) assert.equal(scopeKey(scopeOf(key)), key);
+});
+
+test('chart types the data cannot carry are greyed out with the reason', () => {
+  const many = typeChoices(item(), block());
+  assert.equal(why(many, 'pie-donut'), '「部门」有 20 个以上，环形图看不清');
+  assert.equal(why(many, 'line'), null);
+  assert.equal(why(typeChoices(item({ dimensions: ['终端'] }), block()), 'pie-donut'), null);
+  // From a trend the server picks a small category; without one there is nothing to pick.
+  assert.equal(why(typeChoices(item({ type: 'line', dimensions: ['操作时间'] }), block()), 'pie'), null);
+  assert.match(why(typeChoices(item({ type: 'indicator', dimensions: [] }), undated()), 'pie'), /没有不超过 6 个分类/);
+  assert.equal(why(typeChoices(item({ type: 'indicator', dimensions: [] }), undated({ complete: false })), 'pie'), null);
+  const none = typeChoices(item(), undated());
+  assert.match(why(none, 'area'), /没有日期字段/);
+  assert.equal(why(none, 'bar'), null);
+  assert.equal(none.length, CHART_TYPES.length);
+});
+
+test('numbers are only offered ways of counting that mean something', () => {
+  assert.deepEqual(aggChoices(field('记录数*', { agg: 'count' })), ['count']);
+  assert.deepEqual(aggChoices(field('用户ID', { agg: 'count_distinct', id: true })), ['count_distinct', 'count']);
+  assert.ok(!aggChoices(field('转化率', { agg: 'avg', ratio: true })).includes('sum'));
+  assert.deepEqual(aggChoices(field('公式', { fixed: true })), []);
+  assert.deepEqual(aggChoices(undefined), []);
+});
+
+test('trends group by dates, shares by categories; top n only where there are more', () => {
+  assert.deepEqual(groupChoices('line', block()).map(d => d.name), ['操作时间']);
+  assert.deepEqual(groupChoices('pie', block()).map(d => d.name), ['部门', '终端']);
+  assert.equal(groupChoices('indicator', block()).length, 0);
+  assert.equal(limitChoices(item({ type: 'line', dimensions: ['操作时间'] }), block()), null);
+  assert.deepEqual(limitChoices(item(), block()).map(l => l.why), [null, null, null]);
+  assert.deepEqual(limitChoices(item({ dimensions: ['终端'] }), block()).map(l => l.why), ['「终端」只有 3 个', '「终端」只有 3 个', null]);
+  assert.ok(limitChoices(item({ limit: 8 }), block()).some(l => l.limit === 8));
+});
+
+test('the date card says for each dataset how many charts follow the filter, or why none can', () => {
+  assert.equal(dateRow(block(), [item(), item({ id: 'c2', dateFilter: false })]).text, '1/2 张图关联');
+  assert.deepEqual(dateRow(undated(), [item()]), { mark: 'none', text: '没有日期字段，不能关联日期筛选', linked: 1, total: 1 });
+  assert.equal(dateRow(block(), []).text, '还没加图');
+  assert.equal(dateRow(block({ dateState: 'CREATED_ONLY', reason: '看的是累计总数；关联后变成所选时间内新增的' }), [item({ dateFilter: false })]).text, '看的是累计总数；关联后变成所选时间内新增的');
+  const stale = dateRow(block({ dateState: 'STALE', reason: '数据只到 2026-10-01，关联后可能没有数据' }), [item()]);
+  assert.equal(stale.mark, 'warn');
+  assert.match(stale.text, /^1\/1 张图关联，但数据只到 2026-10-01/);
+  assert.match(dateRow(block(), [item()], false).text, /已关闭/);
+});
+
+test('the default period shows as one of the choices, also one set in words', () => {
+  const p = more => ({ enabled: true, recent: null, includeToday: null, unit: 'day', preset: null, from: null, to: null, ...more });
+  assert.equal(periodChoice(p({ recent: 30 })).key, 'd30');
+  assert.deepEqual(PERIODS.map(c => c.label), ['近 7 天', '近 30 天']);
+  // Older pages may open with something else: it is shown, but no longer on offer.
+  assert.equal(periodChoice(p({ preset: 'lastMonth' })).key, 'other');
+  assert.deepEqual(periodChoice(p({ recent: 14 })), { key: 'other', label: '近 14 天' });
+  assert.equal(periodChoice(p({ from: '2026-12-01', to: '2026-12-07' })).label, '2026-12-01 至 2026-12-07');
+  assert.deepEqual(periodChoice(p({ recent: 12, unit: 'month' })), { key: 'other', label: '近 12 个月' });
+});
+
+test('a chart can be split by a small category, and says why not otherwise', () => {
+  const b = block({ dimensions: [{ name: '操作时间', date: true, values: null }, { name: '部门', date: false, values: 12 }, { name: '终端', date: false, values: 3 }] });
+  assert.deepEqual(splitChoices(item(), b).fields.map(d => d.name), ['终端']);
+  assert.equal(splitChoices(item(), b).why, null);
+  assert.equal(splitChoices(item({ type: 'pie' }), b), null);
+  assert.match(splitChoices(item({ measures: [{ field: 'a' }, { field: 'b' }] }), b).why, /几个指标/);
+  assert.match(splitChoices(item({ measures: [{ field: 'a', compare: 'mom' }] }), b).why, /环比/);
+  assert.match(splitChoices(item(), block()).note, /最多的 10 个/);
+  assert.equal(splitChoices(item(), block()).why, null);
+  const split = item({ type: 'bar-stack', series: '终端' });
+  assert.equal(limitChoices(split, b), null);
+  assert.equal(typeChoices(split, b).find(t => t.type === 'bar').why, null);
+  assert.deepEqual(groupChoices('area-stack', b).map(d => d.name), ['操作时间']);
+});
+
+test('changes are offered for one measure over days, months or years', () => {
+  const trend = item({ type: 'line', dimensions: ['操作时间'], granularity: 'month' });
+  assert.equal(compareWhy(trend, block()), null);
+  assert.equal(compareWhy(item(), block()), undefined);
+  assert.match(compareWhy({ ...trend, granularity: 'week' }, block()), /按周/);
+  assert.match(compareWhy({ ...trend, series: '终端' }, block()), /拆分/);
+  const change = { ...trend, measures: [{ field: '记录数*', compare: 'mom' }] };
+  assert.match(granularityWhy('quarter', change, block()), /环比/);
+  assert.equal(granularityWhy('week', trend, block()), null);
+  assert.match(granularityWhy('day', trend, block({ dateState: 'MONTHLY' })), /每月只有一条/);
+});
+
+test('a chart follows the page, has days of its own, or shows everything', () => {
+  const other = { field: '终端', op: 'in', values: ['PC'] };
+  const own = item({ dateFilter: false, filter: [other, { field: '操作时间', op: 'recent', values: ['7'] }] });
+  assert.equal(timeOf(item()), 'page');
+  assert.equal(timeOf(own), '7');
+  assert.equal(timeOf(item({ dateFilter: false })), 'all');
+  assert.deepEqual(timeChange(own, 'page', '操作时间'), { dateFilter: true });
+  assert.deepEqual(timeChange(own, 'all', '操作时间'), { filter: [other], dateFilter: false });
+  assert.deepEqual(timeChange(own, '30', '操作时间'), { filter: [other, { field: '操作时间', op: 'recent', values: ['30'] }] });
+  assert.equal(filterText(own.filter[1]), '近 7 天');
+  assert.equal(filterText(other), '终端：PC');
+  assert.equal(filterText({ field: '部门', op: 'not_in', values: ['a', 'b', 'c', 'd'] }), '部门：除了 a、b、c 等 4 个');
+});
+
+test('the picker tells the three kinds of datasets apart', () => {
+  assert.deepEqual(profileText(block()), { text: '100 行 · 2026-01-01 至 2026-12-24', tone: 'ok' });
+  assert.deepEqual(profileText(undated()), { text: '100 行 · 没有日期字段', tone: 'plain' });
+  assert.deepEqual(profileText(block({ dateState: 'STALE', latest: '2026-10-01' })), { text: '100 行 · 数据只到 2026-10-01', tone: 'warn' });
+  assert.match(profileText(block({ complete: false, rows: null, dates: [{ field: '操作时间', earliest: null, latest: null }] })).text, /正在查/);
+});
+
+test('charts without data are counted as worth a look, not as fine', () => {
+  const columns = [{ label: '日期', role: 'dimension' }, { label: '次数', role: 'measure' }];
+  const chart = (type, rows, more = {}) => ({ viewId: 'v', type, title: 't', columns, rows, ...more });
+  assert.equal(chartState(undefined), 'pending');
+  assert.equal(chartState(chart('bar', [])), 'empty');
+  assert.equal(chartState(chart('line', [['a', 1], ['b', 2]])), 'few');
+  assert.equal(chartState(chart('bar', [['a', 1]])), 'ok');
+  assert.equal(chartState({ viewId: 'v', type: 'indicator', title: 't', columns: [columns[1]], rows: [[null]] }), 'empty');
+  assert.equal(chartState(chart('bar', [], { error: 'x' })), 'error');
+  assert.deepEqual(pageState(['ok', 'pending']), { text: '正在取数 1/2', tone: 'plain' });
+  assert.deepEqual(pageState(['ok', 'empty', 'error']), { text: '2 张图需要看一下', tone: 'warn' });
+  assert.deepEqual(pageState(['ok', 'ok']), { text: '2 张图都有数据', tone: 'ok' });
+});
+
+test('the finished dashboard is listed in page order and charts move among their own kind', () => {
+  const chart = (id, type, datasetId, x, y) => ({ id, type, title: id, dataset: 'd', datasetId, dimensions: [], measures: [], position: { x, y, width: 1, height: 1 } });
+  const items = builtItems([chart('b', 'bar', '1', 1, 9), chart('k2', 'indicator', '2', 20, 1), chart('k1', 'indicator', '1', 1, 1), chart('a', 'line', '1', 1, 5), chart('z', 'bar', '2', 1, 20)]);
+  assert.deepEqual(items.map(i => i.id), ['k1', 'k2', 'a', 'b', 'z']);
+  assert.equal(items[0].dateFilter, false);
+  assert.equal(neighbour(items, 'k1', 1), 'k2');
+  assert.equal(neighbour(items, 'a', 1), 'b');
+  assert.equal(neighbour(items, 'b', 1), null);
+  assert.equal(neighbour(items, 'a', -1), null);
+  assert.deepEqual(editedResult({ dashboardName: 'x', changed: ['「A」：前 5'], added: ['B'], removed: ['C'], notes: [] }).ok, ['「A」：前 5', '加了「B」', '删了「C」']);
+});
+
+test('outline requests carry the version on screen, and a conflict can be told from other refusals', async t => {
+  const storage = { getItem: () => null, setItem() {}, removeItem() {} };
+  for (const [name, value] of [['fetch', undefined], ['localStorage', storage], ['sessionStorage', storage], ['window', { location: new URL('http://localhost/dataease-studio') }]]) {
+    const previous = Object.getOwnPropertyDescriptor(globalThis, name);
+    t.after(() => { if (previous) Object.defineProperty(globalThis, name, previous); else delete globalThis[name]; });
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+  }
+  const calls = [];
+  globalThis.fetch = async (url, init) => { calls.push([init?.method ?? 'GET', String(url).replace(/^.*\/api\/dataease\/sessions/, ''), init?.body ? JSON.parse(init.body) : null]); return new Response('{}', { status: 200 }); };
+  await startDataEaseOutline('a/b', 'rules', '900');
+  await editDataEaseOutline('c1', 7, { remove: ['c3'] });
+  await undoDataEaseOutline('c1', 8);
+  await buildDataEaseDashboard('c1', 9);
+  await editDataEaseDashboard('c1', { remove: ['1'] });
+  await renderDataEaseOutline('c1', { from: '2026-12-01', to: '2026-12-07' });
+  assert.deepEqual(calls, [
+    ['POST', '/a%2Fb/outline', { mode: 'rules', datasetId: '900' }],
+    ['PATCH', '/c1/outline', { version: 7, edit: { remove: ['c3'] } }],
+    ['PATCH', '/c1/outline', { version: 8, undo: true }],
+    ['POST', '/c1/build', { version: 9 }],
+    ['POST', '/c1/edits', { remove: ['1'] }],
+    ['GET', '/c1/outline/render?from=2026-12-01&to=2026-12-07', null],
+  ]);
+  globalThis.fetch = async () => new Response(JSON.stringify({ message: '大纲刚刚在别处改过' }), { status: 409 });
+  await assert.rejects(editDataEaseOutline('c1', 7, {}), e => e instanceof DataEaseError && e.status === 409 && /别处改过/.test(e.message));
+  assert.equal(dataEaseEditUrl('https://x/dataease', '12'), 'https://x/dataease/#/dashboard?resourceId=12');
+});
+
+test('a new layout keeps the data of charts that would show the same', () => {
+  const chart = (viewId, more) => ({ id: viewId, kind: 'chart', x: 1, y: 1, w: 36, h: 12, chart: { viewId, type: 'bar', title: viewId, ...more } });
+  const shown = { blocks: [
+    chart('a', { key: 'k1', rows: [['x', 1]], columns: [{ label: 'x', role: 'dimension' }], total: 1 }),
+    chart('b', { key: 'k2', rows: [['y', 2]] }),
+    chart('c', { key: 'k3', error: '读取失败', rows: [] }),
+  ] };
+  const next = { theme: 'dark', blocks: [
+    chart('a', { key: 'k1', pending: true, colors: ['#fff'] }), chart('b', { key: 'other', pending: true }), chart('c', { key: 'k3', pending: true }),
+    { id: 't', kind: 'text', x: 1, y: 1, w: 72, h: 2, text: '标题' },
+  ] };
+  const got = keepData(next, shown);
+  assert.equal(got.theme, 'dark');
+  assert.deepEqual(got.blocks[0].chart, { viewId: 'a', type: 'bar', title: 'a', key: 'k1', pending: false, colors: ['#fff'], columns: [{ label: 'x', role: 'dimension' }], rows: [['x', 1]], total: 1 });
+  assert.equal(got.blocks[1].chart.pending, true, 'another question is asked again');
+  assert.equal(got.blocks[2].chart.pending, true, 'a failed read is tried again');
+  assert.equal(got.blocks[3], next.blocks[3]);
+  assert.deepEqual(keepData(next, null).blocks, next.blocks);
+});
