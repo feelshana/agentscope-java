@@ -15,8 +15,10 @@
  */
 package io.agentscope.dataagent.dataset.dataease;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Chart;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.DateFilter;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Filter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Sort;
 import java.util.List;
@@ -28,6 +30,8 @@ import java.util.List;
  * @param remove component ids: charts, texts or the date filter
  * @param swap pairs of component ids that trade places
  * @param dateFilter new default period of the page's date filter
+ * @param theme new look of the whole page
+ * @param layout arranges the whole page anew; the only way charts nobody named change their order
  */
 public record DataEaseDashboardEdit(
         List<Update> update,
@@ -36,9 +40,15 @@ public record DataEaseDashboardEdit(
         List<List<String>> swap,
         String title,
         String subtitle,
-        DateFilter dateFilter) {
+        DateFilter dateFilter,
+        String theme,
+        String layout) {
 
-    /** Changes to one chart: a property left out keeps its current setting. */
+    /**
+     * Changes to one chart: a property left out keeps its current setting. The question a chart
+     * answers belongs to the outline; a dashboard has no place for it.
+     */
+    @JsonIgnoreProperties("question")
     public record Update(
             String id,
             String type,
@@ -52,9 +62,18 @@ public record DataEaseDashboardEdit(
             /* Whether the page's date filter covers this chart. */
             Boolean dateFilter,
             /* Date field the filter uses for this chart, when the dataset has several. */
-            String dateField) {}
+            String dateField,
+            /* Field to split by; empty puts the parts together again. */
+            String series,
+            /* All conditions of this chart; an empty list takes them off. */
+            List<Filter> filter) {}
 
-    /** A new chart, placed under everything already on the page. */
+    /**
+     * A new chart. It goes into the section of similar charts; the rest only moves over for it.
+     *
+     * @param section heading it belongs under; one that is not on the page yet is added
+     */
+    @JsonIgnoreProperties("question")
     public record Add(
             String type,
             String title,
@@ -66,11 +85,13 @@ public record DataEaseDashboardEdit(
             String granularity,
             Integer width,
             Integer height,
+            String section,
             Boolean dateFilter,
-            String dateField) {
+            String dateField,
+            String series,
+            List<Filter> filter) {
         Chart chart() {
             return new Chart(
-                    null,
                     type,
                     title,
                     dimensions,
@@ -82,7 +103,9 @@ public record DataEaseDashboardEdit(
                     granularity,
                     null,
                     dateFilter,
-                    dataset);
+                    dataset,
+                    series,
+                    filter);
         }
     }
 }

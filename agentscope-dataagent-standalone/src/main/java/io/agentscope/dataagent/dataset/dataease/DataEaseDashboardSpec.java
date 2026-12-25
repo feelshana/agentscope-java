@@ -15,51 +15,57 @@
  */
 package io.agentscope.dataagent.dataset.dataease;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonFormat;
 import java.util.List;
 
 /**
- * The compact dashboard description the assistant writes; the platform expands it into the full
+ * A whole dashboard in compact form, made from an outline; the platform expands it into the full
  * DataEase canvas (header, date filter, sections and charts). Field names are dataset field display
  * names.
  *
  * @param subtitle line under the title; omitted, the platform writes the data source and period
  * @param dateFilter date range query component linked to every chart that has the field
- * @param rebuild must be true to lay out an existing dashboard anew; other changes are a {@link
- *     DataEaseDashboardEdit}
- * @param drop with rebuild, ids of existing components to give up, or "*" for all that are not kept
+ * @param theme look of the page, light when omitted
+ * @param layout how each section is arranged, plain rows when omitted
  */
 public record DataEaseDashboardSpec(
         String title,
         String subtitle,
         DateFilter dateFilter,
         List<Chart> charts,
-        Boolean rebuild,
-        List<String> drop) {
+        String theme,
+        String layout) {
 
     public DataEaseDashboardSpec(String title, List<Chart> charts) {
-        this(title, null, null, charts, null, null);
+        this(title, null, null, charts);
+    }
+
+    public DataEaseDashboardSpec(
+            String title, String subtitle, DateFilter dateFilter, List<Chart> charts) {
+        this(title, subtitle, dateFilter, charts, null, null);
     }
 
     /**
-     * Default period of the date filter: either recent (last N days/months, today included), a
-     * preset of the DataEase editor, or a fixed from/to (yyyy-MM-dd).
-     */
-    /**
+     * Default period of the date filter: either recent (last N days/months), a preset of the
+     * DataEase editor, or a fixed from/to (yyyy-MM-dd).
+     *
      * @param field date field used for every dataset that has a date field of this name
      * @param fields per dataset (name or id) date field, for datasets whose date fields differ
+     * @param includeToday whether "recent n days" ends today; by default it ends yesterday, the
+     *     last day with complete data
      */
     public record DateFilter(
             String field,
             java.util.Map<String, String> fields,
             Integer recent,
+            Boolean includeToday,
             String unit,
             String preset,
             String from,
             String to) {}
 
     public record Chart(
-            /* Existing chart id: kept exactly as it is in DataEase, including manual edits. */
-            String keep,
             String type,
             String title,
             List<String> dimensions,
@@ -68,17 +74,72 @@ public record DataEaseDashboardSpec(
             Integer limit,
             Integer width,
             Integer height,
-            /* Date dimension grouping: day, month or year; omitted keeps the field default. */
+            /* Date dimension grouping: day, week, month, quarter or year. */
             String granularity,
             /* Section heading the chart sits under; omitted, sections follow the chart kind. */
             String section,
             /* false: the date filter does not apply (e.g. an all-time total). */
             Boolean dateFilter,
             /* Dataset name or id; required when the conversation has several datasets. */
-            String dataset) {}
+            String dataset,
+            /* Category field that splits every bar or line into one part per value. */
+            String series,
+            /* Conditions of this chart alone, all of which must hold. */
+            List<Filter> filter) {
+        public Chart(
+                String type,
+                String title,
+                List<String> dimensions,
+                List<Measure> measures,
+                Sort sort,
+                Integer limit,
+                Integer width,
+                Integer height,
+                String granularity,
+                String section,
+                Boolean dateFilter,
+                String dataset) {
+            this(
+                    type,
+                    title,
+                    dimensions,
+                    measures,
+                    sort,
+                    limit,
+                    width,
+                    height,
+                    granularity,
+                    section,
+                    dateFilter,
+                    dataset,
+                    null,
+                    null);
+        }
+    }
 
-    /** label: name shown in legends, tooltips and table headers instead of the field name. */
-    public record Measure(String field, String agg, String label) {}
+    /**
+     * @param label name shown in legends, tooltips and table headers instead of the field name
+     * @param compare null for the value itself; {@code mom}: its change against the period before,
+     *     {@code yoy}: against the same period a year earlier, both in percent
+     */
+    public record Measure(String field, String agg, String label, String compare) {
+        public Measure(String field, String agg, String label) {
+            this(field, agg, label, null);
+        }
+    }
+
+    /**
+     * One condition on the rows a chart counts, before they are counted.
+     *
+     * @param op in (default), not_in, contains, not_contains, not_empty; gt, ge, lt, le for
+     *     numbers; recent for dates
+     * @param values for recent the number of days up to yesterday: 7 or 30
+     */
+    public record Filter(
+            String field,
+            String op,
+            @JsonAlias("value") @JsonFormat(with = JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY)
+                    List<String> values) {}
 
     public record Sort(String field, String order) {}
 }

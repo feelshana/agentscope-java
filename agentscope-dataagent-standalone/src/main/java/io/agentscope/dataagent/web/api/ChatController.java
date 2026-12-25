@@ -21,8 +21,11 @@ import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.AgentResultEvent;
 import io.agentscope.core.event.ConfirmResult;
+import io.agentscope.core.event.ModelCallStartEvent;
 import io.agentscope.core.event.RequireUserConfirmEvent;
 import io.agentscope.core.event.TextBlockDeltaEvent;
+import io.agentscope.core.event.ToolCallDeltaEvent;
+import io.agentscope.core.event.ToolCallStartEvent;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.ToolCallState;
@@ -31,6 +34,8 @@ import io.agentscope.core.model.Model;
 import io.agentscope.core.state.AgentState;
 import io.agentscope.dataagent.dataset.DatasetGroupService;
 import io.agentscope.dataagent.dataset.DatasetScope;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService;
+import io.agentscope.dataagent.dataset.dataease.DataEaseOutlineProgress;
 import io.agentscope.dataagent.runtime.DataAgentBootstrap;
 import io.agentscope.dataagent.runtime.gateway.HarnessGateway;
 import io.agentscope.dataagent.runtime.session.ConversationScopeRegistry;
@@ -56,6 +61,7 @@ import io.agentscope.harness.agent.gateway.channel.InboundMessage;
 import io.agentscope.harness.agent.gateway.channel.Peer;
 import io.agentscope.harness.agent.gateway.channel.chatui.ChatUiChannel;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -188,7 +194,35 @@ public class ChatController {
             String analysis,
             Map<String, Object> analysisParams,
             Boolean webSearch,
-            String modelingQuestionId) {
+            String modelingQuestionId,
+            DashboardScope dashboardScope) {
+
+        /** DataEase dashboards: the one chart or dataset this turn may change; null for the page. */
+        public record DashboardScope(String chartId, String datasetId) {}
+
+        public ChatRequest(
+                String message,
+                String sessionKey,
+                List<String> groupIds,
+                Boolean allGroups,
+                String purpose,
+                String analysis,
+                Map<String, Object> analysisParams,
+                Boolean webSearch,
+                String modelingQuestionId) {
+            this(
+                    message,
+                    sessionKey,
+                    groupIds,
+                    allGroups,
+                    purpose,
+                    analysis,
+                    analysisParams,
+                    webSearch,
+                    modelingQuestionId,
+                    null);
+        }
+
         public ChatRequest(
                 String message,
                 String sessionKey,
@@ -263,6 +297,18 @@ public class ChatController {
                 throw new IllegalArgumentException("分析参数过长");
         }
         return new io.agentscope.dataagent.tools.data.AnalysisTurn(method, params);
+    }
+
+    /** What a DataEase dashboard request may change; null for every other assistant. */
+    static io.agentscope.dataagent.dataset.dataease.DataEaseTurn dashboardTurn(
+            String agentId, String conversation, ChatRequest req) {
+        if (!io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService.AGENT_ID.equals(
+                agentId)) return null;
+        var scope = req.dashboardScope();
+        return new io.agentscope.dataagent.dataset.dataease.DataEaseTurn(
+                conversation,
+                scope == null ? null : scope.chartId(),
+                scope == null ? null : scope.datasetId());
     }
 
     static final String CALIBER_ATTRIBUTION_REFUSAL =
@@ -455,6 +501,10 @@ public class ChatController {
                                                             .isCaliberMode());
                             conversationScopes.putAnalysis(
                                     (String) auth.getPrincipal(), purposeConversation, analysis);
+                            conversationScopes.putDashboardTurn(
+                                    (String) auth.getPrincipal(),
+                                    purposeConversation,
+                                    dashboardTurn(agentId, purposeConversation, req));
                             recordOnboarding((String) auth.getPrincipal(), req, analysis);
                             return execution;
                         })
@@ -509,6 +559,7 @@ public class ChatController {
                     sse("done", doneFrame));
         }
 
+        DataEaseOutlineProgress outlineProgress = outlineProgress(agentId);
         // A server-generated request ID isolates concurrent streams, including the first turn.
         String requestId = UUID.randomUUID().toString();
         Sinks.One<Boolean> done = Sinks.one();
@@ -569,7 +620,7 @@ public class ChatController {
                                         doneFrame.put("answerId", result.getResult().getId());
                                     }
                                 })
-                        .flatMap(this::toAgentFrame)
+                        .flatMap(event -> toAgentFrame(event, outlineProgress))
                         .doOnNext(
                                 frame -> {
                                     if ("token".equals(frame.event()))
@@ -872,6 +923,10 @@ public class ChatController {
                             guard.require(userId, agentId, Tier.RUN);
                             // spec102: /send never analyses; drop a choice left by /stream.
                             conversationScopes.putAnalysis(userId, normalized.sessionKey(), null);
+                            conversationScopes.putDashboardTurn(
+                                    userId,
+                                    normalized.sessionKey(),
+                                    dashboardTurn(agentId, normalized.sessionKey(), req));
                             return chatCapacity
                                     .execute(
                                             userId,
@@ -937,6 +992,39 @@ public class ChatController {
     // -----------------------------------------------------------------
     //  Internal helpers
     // -----------------------------------------------------------------
+
+    /** Follows the dashboard assistant while it writes an outline; null for other agents. */
+    private static DataEaseOutlineProgress outlineProgress(String agentId) {
+        return DataEaseDashboardService.AGENT_ID.equals(agentId)
+                ? new DataEaseOutlineProgress(MAPPER)
+                : null;
+    }
+
+    Flux<ServerSentEvent<String>> toAgentFrame(AgentEvent event, DataEaseOutlineProgress outline) {
+        // The pieces that follow need not repeat the tool's name.
+        if (outline != null && event instanceof ToolCallStartEvent start)
+            outline.accept(start.getToolCallId(), start.getToolCallName(), "");
+        // Until here the datasets were being checked; from here on the assistant is thinking.
+        if (outline != null && event instanceof ModelCallStartEvent)
+            return Flux.just(
+                    sse("tool_progress", Map.of("type", "tool_progress", "stage", "thinking")));
+        if (outline == null || !(event instanceof ToolCallDeltaEvent call))
+            return toAgentFrame(event).flux();
+        List<ServerSentEvent<String>> frames = new ArrayList<>();
+        for (Map<String, String> chart :
+                outline.accept(call.getToolCallId(), call.getToolCallName(), call.getDelta()))
+            frames.add(
+                    sse(
+                            "tool_progress",
+                            Map.of(
+                                    "type",
+                                    "tool_progress",
+                                    "toolCallId",
+                                    call.getToolCallId(),
+                                    "chart",
+                                    chart)));
+        return Flux.fromIterable(frames);
+    }
 
     Mono<ServerSentEvent<String>> toAgentFrame(AgentEvent event) {
         if (event instanceof TextBlockDeltaEvent text) {

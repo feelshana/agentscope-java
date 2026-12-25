@@ -1,0 +1,326 @@
+/*
+ * Copyright 2024-2026 the original author or authors.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *      http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package io.agentscope.dataagent.dataset.dataease;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
+
+/**
+ * The rows of a stored page. When a chart comes or goes, its row fills the page again and what
+ * lies below moves as one piece, so no hole stays behind; other rows keep their shape and nothing
+ * but position and size ever changes. It only works on clean rows, i.e. components standing side
+ * by side with one height: anything people arranged differently is left as it is.
+ */
+final class DataEaseRows {
+    /** Rank of anything that is not a chart, see {@link DataEaseDashboardDesigner#rank(String)}. */
+    static final int OTHER = -1;
+
+    private static final int KPI = 0;
+    private static final int TABLE = 3;
+    private static final int GRID = DataEaseDashboardDesigner.GRID;
+
+    private final ArrayNode components;
+    private final ToIntFunction<JsonNode> rank;
+    private final Predicate<JsonNode> needsWidth;
+
+    /**
+     * @param components the page's own components, edited in place
+     * @param rank reading order of a component within its section, OTHER when it is no chart
+     * @param needsWidth charts that would become hard to read if they gave up half of their row
+     */
+    DataEaseRows(
+            ArrayNode components, ToIntFunction<JsonNode> rank, Predicate<JsonNode> needsWidth) {
+        this.components = components;
+        this.rank = rank;
+        this.needsWidth = needsWidth;
+    }
+
+    /**
+     * Closes the hole of a component that was just taken out.
+     *
+     * @return false when its row was not a clean one; the hole stays
+     */
+    boolean close(ObjectNode gone) {
+        List<ObjectNode> rest = band(y(gone), height(gone));
+        if (rest == null) return false;
+        if (rest.isEmpty()) {
+            shift(end(gone), -height(gone));
+            return true;
+        }
+        List<ObjectNode> whole = new ArrayList<>(rest);
+        whole.add(gone);
+        if (!flush(whole)) return false;
+        fill(rest);
+        List<List<ObjectNode>> group = isCards(rest) ? cardRows(rest) : List.of();
+        if (group.size() > 1) {
+            List<ObjectNode> cards = new ArrayList<>();
+            group.forEach(cards::addAll);
+            deal(cards, y(cards.get(0)), height(cards.get(0)), group.size());
+        }
+        return true;
+    }
+
+    /**
+     * Finds a place for a new chart between two lines of the page: a hole beside charts of its
+     * kind, half of the last chart that has a row to itself, the row of KPI cards, or a row of its
+     * own after the charts that read before it.
+     *
+     * @return false when the page is not arranged in rows there; nothing has changed then
+     */
+    boolean place(ObjectNode chart, int width, int height, int from, int to) {
+        int mine = rank.applyAsInt(chart);
+        List<List<ObjectNode>> rows = rows(from, to);
+        // Arranged by hand: moving things around there would undo what people did.
+        if (!rows.stream().allMatch(this::clean)) return false;
+        if (mine != TABLE && width <= GRID / 2) {
+            List<List<ObjectNode>> alike = rows.stream().filter(r -> sameKind(r, mine)).toList();
+            for (List<ObjectNode> row : alike) if (intoHole(row, chart, width)) return true;
+            if (!alike.isEmpty() && beside(alike.get(alike.size() - 1), chart, width, height))
+                return true;
+        }
+        int top = from;
+        boolean leading = true;
+        for (List<ObjectNode> row : rows) {
+            int kind = row.stream().mapToInt(rank).max().orElse(OTHER);
+            if (kind != OTHER) leading = false;
+            if (kind == OTHER ? leading : kind <= mine)
+                top = row.stream().mapToInt(DataEaseRows::end).max().orElse(top);
+        }
+        return insert(chart, top, height);
+    }
+
+    /** Opens a row across the page at this line. */
+    boolean insert(ObjectNode component, int top, int height) {
+        for (JsonNode c : components) if (y(c) < top && end(c) > top) return false;
+        shift(top, height);
+        set(component, 1, top, GRID, height);
+        return true;
+    }
+
+    /** Whether anything stands, even partly, between two lines. */
+    boolean occupied(int from, int to) {
+        for (JsonNode c : components) if (y(c) < to && end(c) > from) return true;
+        return false;
+    }
+
+    private boolean sameKind(List<ObjectNode> row, int mine) {
+        for (ObjectNode c : row) {
+            int kind = rank.applyAsInt(c);
+            if (kind == OTHER || kind == TABLE || (kind == KPI) != (mine == KPI)) return false;
+        }
+        return true;
+    }
+
+    private static boolean intoHole(List<ObjectNode> row, ObjectNode chart, int width) {
+        int x = 1;
+        int hole = 0;
+        int at = 0;
+        for (ObjectNode c : row) {
+            if (x(c) - x > hole) {
+                hole = x(c) - x;
+                at = x;
+            }
+            x = Math.max(x, x(c) + width(c));
+        }
+        if (GRID + 1 - x > hole) {
+            hole = GRID + 1 - x;
+            at = x;
+        }
+        // Two thirds of the usual width still read well.
+        if (hole * 3 < width * 2) return false;
+        set(chart, at, y(row.get(0)), hole, height(row.get(0)));
+        return true;
+    }
+
+    private boolean beside(List<ObjectNode> row, ObjectNode chart, int width, int height) {
+        if (!flush(row)) return false;
+        boolean kpi = rank.applyAsInt(chart) == KPI;
+        if (!kpi && (row.size() > 1 || needsWidth.test(row.get(0)))) return false;
+        int top = y(row.get(0));
+        int tall = height(row.get(0));
+        if (height > tall) {
+            shift(top + tall, height - tall);
+            tall = height;
+            for (ObjectNode c : row) c.put("sizeY", tall);
+        }
+        if (!kpi) {
+            set(row.get(0), 1, top, GRID - width, tall);
+            set(chart, GRID - width + 1, top, width, tall);
+            return true;
+        }
+        List<List<ObjectNode>> group = cardRows(row);
+        List<ObjectNode> cards = new ArrayList<>();
+        group.forEach(cards::addAll);
+        cards.add(chart);
+        deal(cards, y(group.get(0).get(0)), tall, group.size());
+        return true;
+    }
+
+    // ---- KPI cards ----
+
+    /** This row of KPI cards with the even ones directly above and below it, top to bottom. */
+    private List<List<ObjectNode>> cardRows(List<ObjectNode> row) {
+        List<List<ObjectNode>> out = new ArrayList<>(List.of(row));
+        if (!isEven(row)) return out;
+        int tall = height(row.get(0));
+        for (int top = y(row.get(0)) - tall; ; top -= tall) {
+            List<ObjectNode> above = band(top, tall);
+            if (above == null || !isCards(above)) break;
+            out.add(0, above);
+        }
+        for (int top = end(row.get(0)); ; top += tall) {
+            List<ObjectNode> below = band(top, tall);
+            if (below == null || !isCards(below)) break;
+            out.add(below);
+        }
+        return out;
+    }
+
+    private boolean isCards(List<ObjectNode> row) {
+        return !row.isEmpty()
+                && row.stream().allMatch(c -> rank.applyAsInt(c) == KPI)
+                && flush(row)
+                && isEven(row);
+    }
+
+    /** Spreads cards over as few rows as they need, each about as full as the others. */
+    private void deal(List<ObjectNode> cards, int top, int tall, int rowsBefore) {
+        int n = cards.size();
+        int lines =
+                (n + DataEaseDashboardDesigner.KPIS_PER_ROW - 1)
+                        / DataEaseDashboardDesigner.KPIS_PER_ROW;
+        shift(top + rowsBefore * tall, (lines - rowsBefore) * tall);
+        int from = 0;
+        for (int i = 0; i < lines; i++) {
+            int to = from + n / lines + (i < n % lines ? 1 : 0);
+            for (ObjectNode c : cards.subList(from, to)) set(c, 1, top + i * tall, GRID, tall);
+            even(cards.subList(from, to));
+            from = to;
+        }
+    }
+
+    // ---- rows ----
+
+    /** Components that start between two lines, by the line they start on. */
+    private List<List<ObjectNode>> rows(int from, int to) {
+        Map<Integer, List<ObjectNode>> out = new TreeMap<>();
+        for (JsonNode c : components)
+            if (c instanceof ObjectNode o && y(o) >= from && y(o) < to)
+                out.computeIfAbsent(y(o), k -> new ArrayList<>()).add(o);
+        out.values().forEach(r -> r.sort(Comparator.comparingInt(DataEaseRows::x)));
+        return new ArrayList<>(out.values());
+    }
+
+    private boolean clean(List<ObjectNode> row) {
+        return band(y(row.get(0)), height(row.get(0))) != null;
+    }
+
+    /** The components filling exactly this band; null when others reach into it. */
+    private List<ObjectNode> band(int top, int height) {
+        List<ObjectNode> out = new ArrayList<>();
+        for (JsonNode n : components) {
+            if (!(n instanceof ObjectNode c) || end(c) <= top || y(c) >= top + height) continue;
+            if (y(c) != top || height(c) != height) return null;
+            out.add(c);
+        }
+        out.sort(Comparator.comparingInt(DataEaseRows::x));
+        return out;
+    }
+
+    /** Side by side from the left edge to the right one. */
+    private static boolean flush(List<ObjectNode> row) {
+        int x = 1;
+        for (ObjectNode c :
+                row.stream().sorted(Comparator.comparingInt(DataEaseRows::x)).toList()) {
+            if (x(c) != x) return false;
+            x += width(c);
+        }
+        return x == GRID + 1;
+    }
+
+    /** Widens a row to the full page: evenly when it was even, else keeping its proportions. */
+    private static void fill(List<ObjectNode> row) {
+        if (isEven(row)) {
+            even(row);
+            return;
+        }
+        int total = row.stream().mapToInt(DataEaseRows::width).sum();
+        int x = 1;
+        int seen = 0;
+        for (ObjectNode c : row) {
+            seen += width(c);
+            int next = 1 + seen * GRID / total;
+            c.put("x", x);
+            c.put("sizeX", next - x);
+            x = next;
+        }
+    }
+
+    private static boolean isEven(List<ObjectNode> row) {
+        int min = row.stream().mapToInt(DataEaseRows::width).min().orElse(0);
+        int max = row.stream().mapToInt(DataEaseRows::width).max().orElse(0);
+        return max - min <= 2;
+    }
+
+    private static void even(List<ObjectNode> row) {
+        int n = row.size();
+        for (int i = 0; i < n; i++) {
+            int x = 1 + i * GRID / n;
+            row.get(i).put("x", x);
+            row.get(i).put("sizeX", 1 + (i + 1) * GRID / n - x);
+        }
+    }
+
+    private void shift(int from, int by) {
+        for (JsonNode c : components)
+            if (c instanceof ObjectNode o && y(o) >= from) o.put("y", y(o) + by);
+    }
+
+    private static void set(ObjectNode c, int x, int y, int w, int h) {
+        c.put("x", x);
+        c.put("y", y);
+        c.put("sizeX", w);
+        c.put("sizeY", h);
+    }
+
+    private static int x(JsonNode c) {
+        return c.path("x").asInt();
+    }
+
+    private static int y(JsonNode c) {
+        return c.path("y").asInt();
+    }
+
+    private static int width(JsonNode c) {
+        return c.path("sizeX").asInt();
+    }
+
+    private static int height(JsonNode c) {
+        return c.path("sizeY").asInt();
+    }
+
+    private static int end(JsonNode c) {
+        return y(c) + height(c);
+    }
+}

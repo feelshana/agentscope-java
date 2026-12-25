@@ -506,7 +506,10 @@ public class DataAgentConfig {
             io.agentscope.dataagent.web.persistence.jpa.DatasetRepository datasetRepository,
             org.springframework.beans.factory.ObjectProvider<
                             io.agentscope.dataagent.web.artifact.ArtifactStore>
-                    artifactStore)
+                    artifactStore,
+            org.springframework.beans.factory.ObjectProvider<
+                            io.agentscope.dataagent.dataset.dataease.DataEaseOutlineService>
+                    dataEaseOutlines)
             throws IOException {
         Path cwd = resolveCwd();
         ensureAgentscopeConfig();
@@ -771,8 +774,9 @@ public class DataAgentConfig {
                     mountWrenSkills(b, wrenSkillsLocator, List.of("genbi", "usage"));
                 });
 
-        // DataEase dashboard demo: builds native DataEase dashboards on an existing DataEase
-        // dataset; its only tools are installed by DataEaseDashboardToolkitRegistrar.
+        // DataEase dashboards: agrees on an outline over existing DataEase datasets, then changes
+        // the dashboard the user made from it (ADR0182). Its only tools are installed by
+        // DataEaseDashboardToolkitRegistrar.
         Path dataEaseWorkspace =
                 DataAgentBootstrap.DEFAULT_WORKSPACE_ROOT.resolveSibling(
                         "workspace-dataease-dashboard-agent");
@@ -781,7 +785,7 @@ public class DataAgentConfig {
                 io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService.AGENT_ID,
                 b ->
                         b.name("DataEase仪表盘助手")
-                                .description("在 DataEase 已有数据集上按对话生成可二次编辑的仪表盘")
+                                .description("在 DataEase 已有数据集上按对话定大纲，并修改生成的仪表盘")
                                 .sysPrompt(
                                         io.agentscope.dataagent.tools.data.DataEaseDashboardToolkit
                                                 .PROMPT)
@@ -789,7 +793,11 @@ public class DataAgentConfig {
                                 .maxIters(20)
                                 .enablePendingToolRecovery(true)
                                 .disableSubagents()
-                                .workspace(dataEaseWorkspace));
+                                .workspace(dataEaseWorkspace)
+                                .middleware(
+                                        new io.agentscope.dataagent.runtime.session
+                                                .DataEaseContextMiddleware(
+                                                dataEaseOutlines::getObject)));
 
         DataAgentBootstrap bootstrap = builder.agentStateStore(stateStore).build();
 

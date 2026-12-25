@@ -17,6 +17,7 @@ package io.agentscope.dataagent.tools.data;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService;
+import io.agentscope.dataagent.dataset.dataease.DataEaseOutlineService;
 import io.agentscope.dataagent.runtime.DataAgentBootstrap;
 import jakarta.annotation.PostConstruct;
 import org.springframework.stereotype.Component;
@@ -26,12 +27,17 @@ import org.springframework.stereotype.Component;
 public class DataEaseDashboardToolkitRegistrar {
     private final DataAgentBootstrap bootstrap;
     private final DataEaseDashboardService dashboards;
+    private final DataEaseOutlineService outlines;
     private final ObjectMapper json;
 
     public DataEaseDashboardToolkitRegistrar(
-            DataAgentBootstrap bootstrap, DataEaseDashboardService dashboards, ObjectMapper json) {
+            DataAgentBootstrap bootstrap,
+            DataEaseDashboardService dashboards,
+            DataEaseOutlineService outlines,
+            ObjectMapper json) {
         this.bootstrap = bootstrap;
         this.dashboards = dashboards;
+        this.outlines = outlines;
         this.json = json;
     }
 
@@ -41,6 +47,6 @@ public class DataEaseDashboardToolkitRegistrar {
         if (agent == null) throw new IllegalStateException("DataEase 仪表盘Agent未装配");
         var toolkit = agent.getDelegate().getToolkit();
         new java.util.ArrayList<>(toolkit.getToolNames()).forEach(toolkit::removeTool);
-        toolkit.registerTool(new DataEaseDashboardToolkit(dashboards, json));
+        toolkit.registerTool(new DataEaseDashboardToolkit(dashboards, outlines, json));
     }
 }

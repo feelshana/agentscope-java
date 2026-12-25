@@ -17,7 +17,10 @@ package io.agentscope.dataagent.web.api;
 
 import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.dataease.DataEaseClient;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardEdit;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService;
+import io.agentscope.dataagent.dataset.dataease.DataEaseOutlineEdit;
+import io.agentscope.dataagent.dataset.dataease.DataEaseOutlineService;
 import io.agentscope.dataagent.dataset.dataease.DataEaseProperties;
 import io.agentscope.dataagent.dataset.dataease.SelfReportIdentity;
 import io.agentscope.dataagent.web.share.AgentAccessGuard;
@@ -30,6 +33,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -41,19 +45,25 @@ import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
-/** DataEase dashboard demo: status, dataset picker and conversation binding. */
+/**
+ * Dashboards from DataEase datasets: picking datasets, the outline with its preview, making the
+ * dashboard, and changing it afterwards.
+ */
 @RestController
 @RequestMapping("/api/dataease")
 public class DataEaseDashboardController {
     private final DataEaseDashboardService dashboards;
+    private final DataEaseOutlineService outlines;
     private final AgentAccessGuard guard;
     private final DataEaseProperties properties;
 
     public DataEaseDashboardController(
             DataEaseDashboardService dashboards,
+            DataEaseOutlineService outlines,
             AgentAccessGuard guard,
             DataEaseProperties properties) {
         this.dashboards = dashboards;
+        this.outlines = outlines;
         this.guard = guard;
         this.properties = properties;
     }
@@ -76,7 +86,7 @@ public class DataEaseDashboardController {
     }
 
     /**
-     * datasetIds: one to three datasets; datasetId alone is the single-dataset form. directoryId:
+     * datasetIds: the chosen datasets; datasetId alone is the single-dataset form. directoryId:
      * the self-report directory the first save files the dashboard into.
      */
     public record Bind(String datasetId, List<String> datasetIds, String directoryId) {
@@ -186,6 +196,152 @@ public class DataEaseDashboardController {
                                 (String) auth.getPrincipal(), conversationId, viewId, from, to));
     }
 
+    /** What is known about a dataset so far; the first call starts the check. */
+    @GetMapping("/datasets/{datasetId}/profile")
+    public Mono<Map<String, Object>> profile(
+            Authentication auth, ServerWebExchange exchange, @PathVariable String datasetId) {
+        return run(auth, exchange, () -> outlines.profile((String) auth.getPrincipal(), datasetId));
+    }
+
+    /** What a text field holds, to choose a chart's conditions from. */
+    @GetMapping("/datasets/{datasetId}/values")
+    public Mono<Map<String, Object>> values(
+            Authentication auth,
+            ServerWebExchange exchange,
+            @PathVariable String datasetId,
+            @RequestParam String field) {
+        return run(
+                auth,
+                exchange,
+                () -> outlines.values((String) auth.getPrincipal(), datasetId, field));
+    }
+
+    @GetMapping("/sessions/{conversationId}/outline")
+    public Mono<DataEaseOutlineService.View> outline(
+            Authentication auth, ServerWebExchange exchange, @PathVariable String conversationId) {
+        return run(
+                auth,
+                exchange,
+                () -> outlines.outline((String) auth.getPrincipal(), conversationId));
+    }
+
+    /**
+     * @param mode empty: one empty block per dataset; rules: fill the empty ones without the model
+     * @param datasetId with rules, the only block to fill
+     */
+    public record Start(String mode, String datasetId) {}
+
+    @PostMapping("/sessions/{conversationId}/outline")
+    public Mono<DataEaseOutlineService.View> startOutline(
+            Authentication auth,
+            ServerWebExchange exchange,
+            @PathVariable String conversationId,
+            @RequestBody Start body) {
+        return run(
+                auth,
+                exchange,
+                () ->
+                        outlines.start(
+                                (String) auth.getPrincipal(),
+                                conversationId,
+                                body.mode(),
+                                body.datasetId()));
+    }
+
+    /**
+     * @param version the outline version the user was looking at
+     * @param edit what to change; null with undo
+     * @param undo takes back the last change instead
+     */
+    public record OutlineChange(Integer version, DataEaseOutlineEdit edit, Boolean undo) {}
+
+    @PatchMapping("/sessions/{conversationId}/outline")
+    public Mono<DataEaseOutlineService.View> changeOutline(
+            Authentication auth,
+            ServerWebExchange exchange,
+            @PathVariable String conversationId,
+            @RequestBody OutlineChange body) {
+        String userId = (String) auth.getPrincipal();
+        return run(
+                auth,
+                exchange,
+                () ->
+                        Boolean.TRUE.equals(body.undo())
+                                ? outlines.undo(userId, conversationId, version(body.version()))
+                                : outlines.patch(
+                                        userId,
+                                        conversationId,
+                                        version(body.version()),
+                                        body.edit()));
+    }
+
+    @GetMapping("/sessions/{conversationId}/outline/render")
+    public Mono<Map<String, Object>> renderOutline(
+            Authentication auth,
+            ServerWebExchange exchange,
+            @PathVariable String conversationId,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to) {
+        return run(
+                auth,
+                exchange,
+                () -> outlines.render((String) auth.getPrincipal(), conversationId, from, to));
+    }
+
+    @GetMapping("/sessions/{conversationId}/outline/charts/{chartId}/data")
+    public Mono<Map<String, Object>> outlineChartData(
+            Authentication auth,
+            ServerWebExchange exchange,
+            @PathVariable String conversationId,
+            @PathVariable String chartId,
+            @RequestParam(required = false) String from,
+            @RequestParam(required = false) String to) {
+        return run(
+                auth,
+                exchange,
+                () ->
+                        outlines.chartData(
+                                (String) auth.getPrincipal(), conversationId, chartId, from, to));
+    }
+
+    /** version: the outline version the user agreed to. */
+    public record Build(Integer version) {}
+
+    /** Boxed above: a request without it must be answered with what is missing. */
+    private static int version(Integer version) {
+        if (version == null) throw new DatasetException("缺少大纲版本，请刷新页面后再试", 400);
+        return version;
+    }
+
+    @PostMapping("/sessions/{conversationId}/build")
+    public Mono<DataEaseOutlineService.Built> build(
+            Authentication auth,
+            ServerWebExchange exchange,
+            @PathVariable String conversationId,
+            @RequestBody Build body) {
+        return run(
+                auth,
+                exchange,
+                () ->
+                        outlines.build(
+                                (String) auth.getPrincipal(),
+                                conversationId,
+                                version(body.version())));
+    }
+
+    /** A change made by clicking on the finished dashboard; the rest of it stays as it is. */
+    @PostMapping("/sessions/{conversationId}/edits")
+    public Mono<DataEaseDashboardService.Edited> edit(
+            Authentication auth,
+            ServerWebExchange exchange,
+            @PathVariable String conversationId,
+            @RequestBody DataEaseDashboardEdit body) {
+        return run(
+                auth,
+                exchange,
+                () -> outlines.edit((String) auth.getPrincipal(), conversationId, body));
+    }
+
     @PostMapping("/sessions/{conversationId}/undo")
     public Mono<DataEaseDashboardService.Session> undo(
             Authentication auth, ServerWebExchange exchange, @PathVariable String conversationId) {
@@ -198,7 +354,7 @@ public class DataEaseDashboardController {
     @GetMapping("/sessions")
     public Mono<List<Map<String, Object>>> conversations(
             Authentication auth, ServerWebExchange exchange) {
-        return run(auth, exchange, () -> dashboards.conversations((String) auth.getPrincipal()));
+        return run(auth, exchange, () -> outlines.conversations((String) auth.getPrincipal()));
     }
 
     @DeleteMapping("/sessions/{conversationId}")
@@ -208,7 +364,7 @@ public class DataEaseDashboardController {
                 auth,
                 exchange,
                 () -> {
-                    dashboards.delete((String) auth.getPrincipal(), conversationId);
+                    outlines.delete((String) auth.getPrincipal(), conversationId);
                     return ResponseEntity.noContent().<Void>build();
                 });
     }

@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentscope.dataagent.dataset.DatasetException;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -47,8 +46,7 @@ class DataEaseCanvasBuilderTest {
                                 """),
                         "900",
                         "800",
-                        fields(),
-                        null);
+                        fields());
 
         JsonNode components = json.readTree(canvas.componentData());
         assertThat(components).hasSize(4);
@@ -106,8 +104,7 @@ class DataEaseCanvasBuilderTest {
                                 """),
                         "900",
                         "800",
-                        fields(),
-                        null);
+                        fields());
         JsonNode c = json.readTree(canvas.componentData());
         // Open-source templates have no layout components: KPI row, trend row, then the table.
         assertThat(c.get(3).path("x").asInt()).isEqualTo(55);
@@ -135,41 +132,6 @@ class DataEaseCanvasBuilderTest {
     }
 
     @Test
-    void keepsManuallyEditedChartsAndPlacesNewOnesBelow() throws Exception {
-        ObjectNode existing = json.createObjectNode();
-        existing.put("canvasStyleData", "{\"custom\":true}");
-        existing.put(
-                "componentData",
-                "[{\"id\":\"555\",\"component\":\"UserView\",\"x\":1,\"y\":1,\"sizeX\":72,\"sizeY\":20,\"name\":\"人工改过\"},"
-                    + "{\"id\":\"666\",\"component\":\"UserView\",\"x\":1,\"y\":21,\"sizeX\":36,\"sizeY\":14}]");
-        existing.set(
-                "canvasViewInfo",
-                json.readTree(
-                        "{\"555\":{\"id\":\"555\",\"title\":\"人工改过\",\"customAttr\":{\"x\":1}},\"666\":{\"id\":\"666\"}}"));
-
-        var canvas =
-                builder.build(
-                        spec(
-                                """
-                                {"charts":[{"keep":"555"},
-                                 {"type":"bar","dimensions":["区域"],"measures":[{"field":"销售额"}]}]}
-                                """),
-                        "900",
-                        "800",
-                        fields(),
-                        existing);
-
-        JsonNode c = json.readTree(canvas.componentData());
-        assertThat(c).hasSize(2);
-        assertThat(c.get(0).path("name").asText()).isEqualTo("人工改过");
-        assertThat(c.get(1).path("y").asInt()).isEqualTo(21);
-        assertThat(canvas.canvasViewInfo().has("666")).isFalse();
-        assertThat(canvas.canvasViewInfo().path("555").path("customAttr").path("x").asInt())
-                .isEqualTo(1);
-        assertThat(canvas.canvasStyleData()).isEqualTo("{\"custom\":true}");
-    }
-
-    @Test
     void rejectsWhatTheDataEaseEditorWouldReject() throws Exception {
         JsonNode fields = fields();
         assertThatThrownBy(
@@ -179,8 +141,7 @@ class DataEaseCanvasBuilderTest {
                                                 "{\"charts\":[{\"type\":\"bar\",\"dimensions\":[\"省份\"],\"measures\":[{\"field\":\"销售额\"}]}]}"),
                                         "9",
                                         null,
-                                        fields,
-                                        null))
+                                        fields))
                 .isInstanceOf(DatasetException.class)
                 .hasMessageContaining("没有字段「省份」")
                 .hasMessageContaining("区域");
@@ -188,12 +149,20 @@ class DataEaseCanvasBuilderTest {
                         () ->
                                 builder.build(
                                         spec(
-                                                "{\"charts\":[{\"type\":\"bar\",\"dimensions\":[\"区域\"],\"measures\":[{\"field\":\"区域\"}]}]}"),
+                                                "{\"charts\":[{\"type\":\"bar\",\"dimensions\":[\"区域\"],\"measures\":[{\"field\":\"区域\",\"agg\":\"sum\"}]}]}"),
                                         "9",
                                         null,
-                                        fields,
-                                        null))
-                .hasMessageContaining("是维度");
+                                        fields))
+                .hasMessageContaining("只能数有多少个");
+        assertThatThrownBy(
+                        () ->
+                                builder.build(
+                                        spec(
+                                                "{\"charts\":[{\"type\":\"bar\",\"dimensions\":[\"区域\"],\"measures\":[{\"field\":\"日期\",\"agg\":\"count\"}]}]}"),
+                                        "9",
+                                        null,
+                                        fields))
+                .hasMessageContaining("记录数*");
         assertThatThrownBy(
                         () ->
                                 builder.build(
@@ -201,8 +170,7 @@ class DataEaseCanvasBuilderTest {
                                                 "{\"charts\":[{\"type\":\"bar\",\"dimensions\":[\"区域\"],\"measures\":[{\"field\":\"客户名\",\"agg\":\"sum\"}]}]}"),
                                         "9",
                                         null,
-                                        fields,
-                                        null))
+                                        fields))
                 .hasMessageContaining("不是数值");
         assertThatThrownBy(
                         () ->
@@ -211,8 +179,7 @@ class DataEaseCanvasBuilderTest {
                                                 "{\"charts\":[{\"type\":\"indicator\",\"dimensions\":[\"区域\"],\"measures\":[{\"field\":\"销售额\"}]}]}"),
                                         "9",
                                         null,
-                                        fields,
-                                        null))
+                                        fields))
                 .hasMessageContaining("不能有维度");
         assertThatThrownBy(
                         () ->
@@ -220,8 +187,7 @@ class DataEaseCanvasBuilderTest {
                                         spec("{\"charts\":[{\"type\":\"radar\"}]}"),
                                         "9",
                                         null,
-                                        fields,
-                                        null))
+                                        fields))
                 .hasMessageContaining("不支持的图表类型");
         assertThatThrownBy(
                         () ->
@@ -230,18 +196,8 @@ class DataEaseCanvasBuilderTest {
                                                 "{\"charts\":[{\"type\":\"indicator\",\"measures\":[{\"field\":\"记录数*\",\"agg\":\"count_distinct\"}]}]}"),
                                         "9",
                                         null,
-                                        fields,
-                                        null))
+                                        fields))
                 .hasMessageContaining("只能用 count");
-        assertThatThrownBy(
-                        () ->
-                                builder.build(
-                                        spec("{\"charts\":[{\"keep\":\"123\"}]}"),
-                                        "9",
-                                        null,
-                                        fields,
-                                        null))
-                .hasMessageContaining("不在当前仪表盘");
     }
 
     @Test
@@ -279,34 +235,49 @@ class DataEaseCanvasBuilderTest {
                                 "{\"charts\":[{\"type\":\"line\",\"dimensions\":[\"日期\"],\"granularity\":\"month\",\"measures\":[{\"field\":\"销售额\"}]}]}"),
                         "9",
                         null,
-                        fields(),
-                        null);
+                        fields());
         JsonNode view = canvas.canvasViewInfo().elements().next();
         assertThat(view.path("xAxis").get(0).path("dateStyle").asText()).isEqualTo("y_M");
         assertThat(DataEaseCanvasBuilder.describeFields(fields()))
                 .filteredOn(m -> "日期".equals(m.get("name")))
                 .singleElement()
                 .satisfies(m -> assertThat(m).containsEntry("默认分组", "按天"));
+        for (var style : java.util.Map.of("week", "y_W", "quarter", "y_Q").entrySet())
+            assertThat(
+                            builder.build(
+                                            spec(
+                                                    "{\"charts\":[{\"type\":\"line\",\"dimensions\":[\"日期\"],\"granularity\":\""
+                                                            + style.getKey()
+                                                            + "\",\"measures\":[{\"field\":\"销售额\"}]}]}"),
+                                            "9",
+                                            null,
+                                            fields())
+                                    .canvasViewInfo()
+                                    .elements()
+                                    .next()
+                                    .at("/xAxis/0/dateStyle")
+                                    .asText())
+                    .isEqualTo(style.getValue());
         assertThatThrownBy(
                         () ->
                                 builder.build(
                                         spec(
-                                                "{\"charts\":[{\"type\":\"line\",\"dimensions\":[\"日期\"],\"granularity\":\"week\",\"measures\":[{\"field\":\"销售额\"}]}]}"),
+                                                "{\"charts\":[{\"type\":\"line\",\"dimensions\":[\"日期\"],\"granularity\":\"hour\",\"measures\":[{\"field\":\"销售额\"}]}]}"),
                                         "9",
                                         null,
-                                        fields(),
-                                        null))
+                                        fields()))
                 .hasMessageContaining("granularity");
     }
 
     /** The self-report usage board counts users with a text "_copy" quota in indicator cards. */
     @Test
-    void countsDistinctTextQuotaInIndicatorAndPointsDimensionsToTheirCopy() throws Exception {
+    void anyFieldCanBeCountedAndOneWithACopyIsCountedThroughIt() throws Exception {
         JsonNode fields =
                 json.readTree(
                         """
                         {"dimensionList":[
-                          {"id":"11","name":"操作人","groupType":"d","deType":0,"summary":"count","sort":"none","extField":0}],
+                          {"id":"11","name":"操作人","groupType":"d","deType":0,"summary":"count","sort":"none","extField":0},
+                          {"id":"12","name":"操作人ID","groupType":"d","deType":0,"summary":"count","sort":"none","extField":0}],
                          "quotaList":[
                           {"id":"22","name":"操作人_copy","groupType":"q","deType":0,"summary":"count","sort":"none","extField":0}]}
                         """);
@@ -316,21 +287,49 @@ class DataEaseCanvasBuilderTest {
                                 "{\"charts\":[{\"type\":\"indicator\",\"title\":\"访问用户数\",\"measures\":[{\"field\":\"操作人_copy\",\"agg\":\"count_distinct\"}]}]}"),
                         "9",
                         null,
-                        fields,
-                        null);
+                        fields);
         JsonNode view = canvas.canvasViewInfo().elements().next();
         assertThat(view.path("yAxis").get(0).path("summary").asText()).isEqualTo("count_distinct");
 
-        assertThatThrownBy(
-                        () ->
-                                builder.build(
-                                        spec(
-                                                "{\"charts\":[{\"type\":\"indicator\",\"measures\":[{\"field\":\"操作人\",\"agg\":\"count_distinct\"}]}]}"),
-                                        "9",
-                                        null,
-                                        fields,
-                                        null))
-                .hasMessageContaining("请用指标「操作人_copy」");
+        String counting =
+                "{\"charts\":[{\"type\":\"indicator\",\"measures\":[{\"field\":\"%s\"%s}]}]}";
+        for (String agg : List.of("", ",\"agg\":\"count_distinct\"")) {
+            JsonNode through =
+                    builder.build(spec(counting.formatted("操作人", agg)), "9", null, fields)
+                            .canvasViewInfo()
+                            .elements()
+                            .next()
+                            .path("yAxis")
+                            .get(0);
+            assertThat(through.path("id").asText()).isEqualTo("22");
+            assertThat(through.path("summary").asText()).isEqualTo("count_distinct");
+            JsonNode itself =
+                    builder.build(spec(counting.formatted("操作人ID", agg)), "9", null, fields)
+                            .canvasViewInfo()
+                            .elements()
+                            .next()
+                            .path("yAxis")
+                            .get(0);
+            assertThat(itself.path("id").asText()).isEqualTo("12");
+            assertThat(itself.path("summary").asText()).isEqualTo("count_distinct");
+        }
+    }
+
+    @Test
+    void aSortMayNameWhatTheChartShows() throws Exception {
+        String ranked =
+                "{\"charts\":[{\"type\":\"bar\",\"dimensions\":[\"区域\"],\"measures\":[{\"field\":\"销售额\",\"label\":\"成交金额\"}],\"sort\":{\"field\":\"%s\",\"order\":\"desc\"}}]}";
+        for (String by : List.of("销售额", "成交金额")) {
+            JsonNode view =
+                    builder.build(spec(ranked.formatted(by)), "9", null, fields())
+                            .canvasViewInfo()
+                            .elements()
+                            .next();
+            assertThat(view.path("yAxis").get(0).path("sort").asText()).as(by).isEqualTo("desc");
+        }
+        assertThatThrownBy(() -> builder.build(spec(ranked.formatted("利润")), "9", null, fields()))
+                .hasMessageContaining("排序字段只能写图上已用的")
+                .hasMessageContaining("销售额");
     }
 
     @Test
@@ -344,7 +343,7 @@ class DataEaseCanvasBuilderTest {
                  {"type":"line","title":"趋势","dimensions":["日期"],"measures":[{"field":"销售额","agg":"sum"}]},
                  {"type":"table-normal","title":"汇总","dimensions":["区域"],"measures":[{"field":"销售额","agg":"sum"}]}]}
                 """;
-        var canvas = online.build(spec(text), "900", "800", fields(), null);
+        var canvas = online.build(spec(text), "900", "800", fields());
 
         JsonNode all = json.readTree(canvas.componentData());
         // Title card first (no date filter: full width), then the three charts.
@@ -388,7 +387,7 @@ class DataEaseCanvasBuilderTest {
 
     @Test
     void composesTitleDateFilterSectionsAndFlushRows() throws Exception {
-        var canvas = selfReport().build(spec(FULL_PAGE), "900", "销售日报", "800", fields(), null);
+        var canvas = selfReport().build(spec(FULL_PAGE), "900", "销售日报", "800", fields());
         JsonNode all = json.readTree(canvas.componentData());
 
         JsonNode title = all.get(0);
@@ -396,7 +395,7 @@ class DataEaseCanvasBuilderTest {
         assertThat(title.path("x").asInt()).isEqualTo(1);
         assertThat(title.path("sizeX").asInt()).isEqualTo(48);
         assertThat(title.path("propValue").path("textValue").asText())
-                .contains("销售看板", "数据来源：销售日报", "近 30 天");
+                .contains("销售看板", "数据来源：销售日报", "近 30 天（截至昨天）");
         assertThat(canvas.canvasViewInfo().path(title.path("id").asText()).path("type").asText())
                 .isEqualTo("rich-text");
 
@@ -408,12 +407,13 @@ class DataEaseCanvasBuilderTest {
         assertThat(cond.path("displayType").asText()).isEqualTo("7");
         assertThat(cond.path("timeGranularityMultiple").asText()).isEqualTo("daterange");
         assertThat(cond.path("timeType").asText()).isEqualTo("dynamic");
-        assertThat(cond.path("timeNum").asInt()).isEqualTo(29);
+        assertThat(cond.path("timeNum").asInt()).isEqualTo(30);
         assertThat(cond.path("around").asText()).isEqualTo("f");
-        assertThat(cond.path("timeNumRange").asInt()).isZero();
-        // 2026-11-20 00:00 to 2026-12-19 23:59:59 Beijing time, stored as UTC instants.
-        assertThat(cond.path("defaultValue").get(0).asText()).isEqualTo("2026-11-19T16:00:00.000Z");
-        assertThat(cond.path("defaultValue").get(1).asText()).isEqualTo("2026-12-19T15:59:59.000Z");
+        assertThat(cond.path("timeNumRange").asInt()).isEqualTo(1);
+        assertThat(cond.path("aroundRange").asText()).isEqualTo("f");
+        // 30 days ending yesterday, 2026-11-19 00:00 to 2026-12-18 23:59:59 Beijing time, as UTC.
+        assertThat(cond.path("defaultValue").get(0).asText()).isEqualTo("2026-11-18T16:00:00.000Z");
+        assertThat(cond.path("defaultValue").get(1).asText()).isEqualTo("2026-12-18T15:59:59.000Z");
         // Linked to every chart except the all-time total, on the date field's id.
         assertThat(cond.path("checkedFields")).hasSize(6);
         assertThat(cond.path("checkedFieldsMap").size()).isEqualTo(7);
@@ -445,7 +445,7 @@ class DataEaseCanvasBuilderTest {
 
     @Test
     void chartsGetOneReadableStyle() throws Exception {
-        var canvas = selfReport().build(spec(FULL_PAGE), "900", "销售日报", "800", fields(), null);
+        var canvas = selfReport().build(spec(FULL_PAGE), "900", "销售日报", "800", fields());
         JsonNode all = json.readTree(canvas.componentData());
         JsonNode kpiView = null, barView = null, tableView = null;
         for (JsonNode c : all) {
@@ -503,8 +503,7 @@ class DataEaseCanvasBuilderTest {
                                         "900",
                                         null,
                                         "800",
-                                        fields(),
-                                        null));
+                                        fields()));
         assertThat(cond.path("relativeToCurrentRange").asText()).isEqualTo("lastMonth");
         assertThat(cond.path("defaultValue").get(0).asText()).isEqualTo("2026-10-31T16:00:00.000Z");
         assertThat(cond.path("defaultValue").get(1).asText()).isEqualTo("2026-11-30T15:59:59.000Z");
@@ -519,8 +518,7 @@ class DataEaseCanvasBuilderTest {
                                         "900",
                                         null,
                                         "800",
-                                        fields(),
-                                        null));
+                                        fields()));
         assertThat(cond.path("timeType").asText()).isEqualTo("fixed");
         assertThat(cond.path("defaultValue").get(0).asText()).isEqualTo("2026-08-31T16:00:00.000Z");
 
@@ -534,11 +532,128 @@ class DataEaseCanvasBuilderTest {
                                         "900",
                                         null,
                                         "800",
-                                        fields(),
-                                        null));
+                                        fields()));
         assertThat(cond.path("timeGranularityMultiple").asText()).isEqualTo("monthrange");
         assertThat(cond.path("relativeToCurrentType").asText()).isEqualTo("month");
         assertThat(cond.path("timeNum").asInt()).isEqualTo(11);
+        assertThat(cond.path("timeNumRange").asInt()).isZero();
+
+        cond =
+                condition(
+                        selfReport()
+                                .build(
+                                        spec(
+                                                base.formatted(
+                                                        "{\"field\":\"日期\",\"recent\":7,\"includeToday\":true}")),
+                                        "900",
+                                        null,
+                                        "800",
+                                        fields()));
+        assertThat(cond.path("timeNum").asInt()).isEqualTo(6);
+        assertThat(cond.path("timeNumRange").asInt()).isZero();
+        assertThat(cond.path("defaultValue").get(1).asText()).isEqualTo("2026-12-19T15:59:59.000Z");
+    }
+
+    @Test
+    void theDateFilterFitsOnOneLineWithItsButton() throws Exception {
+        var canvas = selfReport().build(spec(FULL_PAGE), "900", "销售日报", "800", fields());
+        JsonNode query = json.readTree(canvas.componentData()).get(1);
+        // The box is twice this wide; with label, gaps and button it must fit a third of 1366px.
+        int box = 2 * query.at("/propValue/0/queryConditionWidth").asInt();
+        assertThat(box).isBetween(220, 1366 / 3 - 5 - 24 - 8 - 64 - 16 - 67);
+        assertThat(query.path("sizeY").asInt()).isEqualTo(5);
+        JsonNode padding = query.at("/commonBackground/innerPadding");
+        assertThat(padding.path("mode").asText()).isEqualTo("per_edge");
+        assertThat(padding.path("top").asInt()).isZero();
+        assertThat(padding.path("left").asInt()).isEqualTo(12);
+    }
+
+    @Test
+    void datesAreAngledOnlyWhereTheyWouldTouch() throws Exception {
+        String page =
+                """
+                {"charts":[
+                 {"type":"line","title":"日一","dimensions":["日期"],"measures":[{"field":"销售额"}],"granularity":"day"},
+                 {"type":"area","title":"日三","dimensions":["日期"],"measures":[{"field":"销售额"}],"granularity":"day"},
+                 {"type":"bar","title":"日二","dimensions":["日期"],"measures":[{"field":"销售额"}],"granularity":"day"},
+                 {"type":"bar","title":"月","dimensions":["日期"],"measures":[{"field":"销售额"}],"granularity":"month"},
+                 {"type":"bar","title":"区域","dimensions":["区域"],"measures":[{"field":"销售额"}]},
+                 {"type":"line","title":"整行","dimensions":["日期"],"measures":[{"field":"销售额"}],"granularity":"day","width":72}]}
+                """;
+        var canvas = selfReport().build(spec(page), "900", "销售日报", "800", fields());
+        java.util.Map<String, Integer> angle = new java.util.HashMap<>();
+        for (JsonNode v : canvas.canvasViewInfo())
+            angle.put(
+                    v.path("title").asText(), v.at("/customStyle/xAxis/axisLabel/rotate").asInt());
+        assertThat(angle)
+                .containsEntry("日一", -30)
+                .containsEntry("日二", -30)
+                .containsEntry("日三", -30)
+                .containsEntry("月", -30)
+                .containsEntry("区域", 0)
+                .containsEntry("整行", 0);
+    }
+
+    @Test
+    void legendsNameSeveralMeasuresAndLabelsHaveSeparators() throws Exception {
+        String page =
+                """
+                {"charts":[
+                 {"type":"bar-horizontal","title":"一个指标","dimensions":["区域"],"measures":[{"field":"销售额"}],"limit":10},
+                 {"type":"line","title":"两个指标","dimensions":["日期"],"measures":[{"field":"销售额"},{"field":"记录数*","agg":"count"}]},
+                 {"type":"pie-donut","title":"占比","dimensions":["区域"],"measures":[{"field":"销售额"}],"limit":6}]}
+                """;
+        var canvas = selfReport().build(spec(page), "900", "销售日报", "800", fields());
+        java.util.Map<String, JsonNode> views = new java.util.HashMap<>();
+        for (JsonNode v : canvas.canvasViewInfo()) views.put(v.path("title").asText(), v);
+        assertThat(views.get("一个指标").at("/customStyle/legend/show").asBoolean()).isFalse();
+        assertThat(views.get("两个指标").at("/customStyle/legend/show").asBoolean()).isTrue();
+        assertThat(views.get("占比").at("/customStyle/legend/show").asBoolean())
+                .as("slices are named in the labels, as in the editor's own pie")
+                .isFalse();
+        JsonNode bar = views.get("一个指标");
+        JsonNode label = bar.at("/customAttr/label/seriesLabelFormatter/0");
+        assertThat(label.path("id")).isEqualTo(bar.at("/yAxis/0/id"));
+        assertThat(label.path("show").asBoolean()).isTrue();
+        assertThat(label.at("/formatterCfg/thousandSeparator").asBoolean()).isTrue();
+        assertThat(label.at("/formatterCfg/type").asText()).isEqualTo("auto");
+    }
+
+    @Test
+    void fiveKpiCardsShareOneRowAndManyDatasetsAreCounted() throws Exception {
+        StringBuilder cards = new StringBuilder();
+        for (int i = 1; i <= 5; i++)
+            cards.append(i > 1 ? "," : "")
+                    .append("{\"type\":\"indicator\",\"title\":\"指标")
+                    .append(i)
+                    .append("\",\"measures\":[{\"field\":\"销售额\"}]}");
+        var canvas =
+                selfReport()
+                        .build(
+                                spec("{\"charts\":[" + cards + "]}"),
+                                "900",
+                                "销售日报",
+                                "800",
+                                fields());
+        List<Integer> widths = new java.util.ArrayList<>();
+        java.util.Set<Integer> lines = new java.util.HashSet<>();
+        for (JsonNode c : json.readTree(canvas.componentData()))
+            if (canvas.chartIds().contains(c.path("id").asText())) {
+                widths.add(c.path("sizeX").asInt());
+                lines.add(c.path("y").asInt());
+            }
+        assertThat(lines).hasSize(1);
+        assertThat(widths).containsExactly(15, 15, 14, 14, 14);
+        assertThat(DataEaseDashboardDesigner.sourceText(List.of("甲", "乙", "丙"))).isEqualTo("甲、乙、丙");
+        assertThat(DataEaseDashboardDesigner.sourceText(List.of("甲", "乙", "丙", "丁")))
+                .isEqualTo("共 4 个数据集");
+        // Long names would push the period out of the header.
+        assertThat(
+                        DataEaseDashboardDesigner.sourceText(
+                                List.of("仪表盘访问明细", "分析云用户维表", "已发布仪表盘数量及访问量")))
+                .isEqualTo("共 3 个数据集");
+        assertThat(DataEaseDashboardDesigner.sourceText(List.of("名字特别特别特别特别长的一个业务数据集")))
+                .startsWith("名字");
     }
 
     @Test
@@ -555,8 +670,7 @@ class DataEaseCanvasBuilderTest {
                                                 "900",
                                                 null,
                                                 "800",
-                                                fields(),
-                                                null))
+                                                fields()))
                 .isInstanceOf(DatasetException.class)
                 .hasMessageContaining("可选：日期");
         assertThatThrownBy(
@@ -569,8 +683,7 @@ class DataEaseCanvasBuilderTest {
                                                 """),
                                         "900",
                                         "800",
-                                        fields(),
-                                        null))
+                                        fields()))
                 .isInstanceOf(DatasetException.class)
                 .hasMessageContaining("没有查询组件");
     }

@@ -28,6 +28,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -38,6 +40,8 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class SelfReportClient {
+    private static final Logger log = LoggerFactory.getLogger(SelfReportClient.class);
+
     /** The self-report user behind a session; orgId is the project selected in self-report. */
     public record User(String id, String name, String orgId) {}
 
@@ -178,10 +182,12 @@ public class SelfReportClient {
                         .method(method, body)
                         .build();
         HttpResponse<String> response;
+        long started = System.nanoTime();
         try {
             response = http().send(request, HttpResponse.BodyHandlers.ofString());
+            log.debug("Self-report {} took {} ms", path, (System.nanoTime() - started) / 1_000_000);
         } catch (IOException e) {
-            throw new DatasetException("自助报表接口调用失败：" + e.getMessage(), 502);
+            throw DataEaseClient.unreachable("自助报表", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new DatasetException("自助报表接口调用被中断", 502);

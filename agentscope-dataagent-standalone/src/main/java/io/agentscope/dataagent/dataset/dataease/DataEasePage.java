@@ -68,6 +68,11 @@ final class DataEasePage {
                 views instanceof ObjectNode o ? o.deepCopy() : json.createObjectNode());
     }
 
+    /** The page being worked on, with whatever has been added to it. */
+    static DataEasePage over(ArrayNode components, ObjectNode views) {
+        return new DataEasePage(components, views);
+    }
+
     private void collect(JsonNode list, String container) {
         if (!(list instanceof ArrayNode array)) return;
         for (JsonNode node : array) {
@@ -114,8 +119,18 @@ final class DataEasePage {
         return isText(component) && TITLE_CARD.equals(component.path("name").asText());
     }
 
+    /** Whether it stands beside the title, in the same bar. */
+    boolean inHeader(JsonNode component) {
+        for (JsonNode c : components)
+            if (isTitleCard(c)) return c.path("y").asInt() == component.path("y").asInt();
+        return false;
+    }
+
     boolean isChart(JsonNode component) {
-        return !isText(component) && views.path(component.path("id").asText()).isObject();
+        // DataEase keeps the colours of a filter in a view too.
+        return !isText(component)
+                && !isFilter(component)
+                && views.path(component.path("id").asText()).isObject();
     }
 
     static String html(JsonNode component) {

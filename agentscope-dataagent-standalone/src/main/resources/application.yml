@@ -144,6 +144,10 @@ dataagent:
     dev-de-token: ${DATAAGENT_DATAEASE_DEV_DE_TOKEN:}
     # Existing dashboards read per dataset as usage hints; 0 builds from fields and sample only
     usage-dashboards: ${DATAAGENT_DATAEASE_USAGE_DASHBOARDS:3}
+    # Dataset check before an outline: queries at once, seconds per query, seconds the outline waits
+    profile-concurrency: ${DATAAGENT_DATAEASE_PROFILE_CONCURRENCY:8}
+    profile-timeout-seconds: ${DATAAGENT_DATAEASE_PROFILE_TIMEOUT_SECONDS:15}
+    outline-wait-seconds: ${DATAAGENT_DATAEASE_OUTLINE_WAIT_SECONDS:20}
 
   # JWT signing secret (>= 32 chars). MUST be overridden in production.
   jwt:

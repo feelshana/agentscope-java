@@ -51,8 +51,7 @@ class DataEaseCanvasEditorTest {
                         List.of(
                                 new Source("900", "用户维表", fields("900")),
                                 new Source("901", "访问明细", fields("901"))),
-                        "800",
-                        null);
+                        "800");
         dashboard = json.createObjectNode();
         dashboard.put("name", "用户构成");
         dashboard.put("canvasStyleData", "{\"custom\":true}");
@@ -138,6 +137,7 @@ class DataEaseCanvasEditorTest {
                         DataEaseSpecReader.read(
                                 json, text.formatted(args), DataEaseDashboardEdit.class),
                         null,
+                        null,
                         "800",
                         dashboard);
     }
@@ -208,7 +208,7 @@ class DataEaseCanvasEditorTest {
         assertThat(view(r, top).at("/yAxis/0/sort").asText()).isEqualTo("desc");
         assertThat(view(r, top).at("/customAttr/basicStyle/columnWidthRatio").asInt())
                 .isEqualTo(33);
-        assertThat(r.changed()).containsExactly("「部门 Top 10」→「部门 Top 5」：条数、标题");
+        assertThat(r.changed()).containsExactly("「部门 Top 10」：只显示前 5、标题改为「部门 Top 5」");
         // The all-time total stays out of the date filter: 2023 must not become 722.
         assertThat(filter(r).at("/propValue/0/checkedFieldsMap/" + id("用户总数（累计）")).asText())
                 .isEmpty();
@@ -291,7 +291,8 @@ class DataEaseCanvasEditorTest {
     void chartsInsideTabsAndTextsAreReachableById() {
         assertThat(touched(edit("{\"update\":[{\"id\":\"inner\",\"limit\":3}]}")))
                 .containsExactly("inner");
-        assertThat(touched(edit("{\"remove\":[\"note\"]}"))).containsExactly("note");
+        // What lies under a removed row moves up to close the gap.
+        assertThat(touched(edit("{\"remove\":[\"note\"]}"))).containsExactly("note", "tabs");
         refuses("标签页", "{\"remove\":[\"tabs\"]}");
         refuses("不是图表", "{\"update\":[{\"id\":\"note\",\"title\":\"x\"}]}");
     }
@@ -317,14 +318,15 @@ class DataEaseCanvasEditorTest {
 
         var period = edit("{\"dateFilter\":{\"recent\":7}}");
         JsonNode cond = filter(period).at("/propValue/0");
-        assertThat(cond.path("timeNum").asInt()).isEqualTo(6);
+        assertThat(cond.path("timeNum").asInt()).isEqualTo(7);
+        assertThat(cond.path("timeNumRange").asInt()).isEqualTo(1);
         assertThat(cond.path("checkedFieldsMap"))
                 .isEqualTo(
                         component(json.readTree(dashboard.path("componentData").asText()), "查询组件")
                                 .at("/propValue/0/checkedFieldsMap"));
-        assertThat(period.changed()).containsExactly("默认时间范围：近 30 天 → 近 7 天");
+        assertThat(period.changed()).containsExactly("默认时间范围：近 30 天（截至昨天） → 近 7 天（截至昨天）");
         assertThat(period.canvas().componentData())
-                .contains("默认统计周期：近 7 天，可在右侧调整")
+                .contains("默认统计周期：近 7 天（截至昨天），可在右侧调整")
                 .doesNotContain("近 30 天");
     }
 
@@ -349,23 +351,23 @@ class DataEaseCanvasEditorTest {
     void whatThePlatformCannotDoIsRefusedNotIgnored() {
         String top = id("部门 Top 10");
         refuses(
-                "还不能给单个图表加筛选条件",
+                "写在图的 filter 里",
                 "{\"update\":[{\"id\":\"%s\",\"filters\":[{\"field\":\"用户类型\",\"value\":\"外协\"}]}]}",
                 top);
         refuses(
-                "还不能给单个图表加筛选条件",
+                "条件要写成",
                 "{\"add\":[{\"dataset\":\"用户维表\",\"type\":\"indicator\",\"title\":\"外协用户数\",\"measures\":[{\"field\":\"记录数*\"}],\"filter\":\"用户类型=外协\"}]}");
-        refuses("还不能计算同比、环比", "{\"update\":[{\"id\":\"%s\",\"compare\":\"mom\"}]}", top);
-        refuses("不能计算环比", "{\"update\":[{\"id\":\"%s\",\"title\":\"人数环比\"}]}", top);
+        refuses("环比、同比写在指标里", "{\"update\":[{\"id\":\"%s\",\"compare\":\"mom\"}]}", top);
+        refuses("图上显示的是原值", "{\"update\":[{\"id\":\"%s\",\"title\":\"人数环比\"}]}", top);
         refuses(
-                "不能计算同比",
+                "图上显示的是原值",
                 "{\"add\":[{\"dataset\":\"用户维表\",\"type\":\"indicator\",\"title\":\"人数\",\"measures\":[{\"field\":\"记录数*\",\"label\":\"同比\"}]}]}");
         refuses("不能单独改位置", "{\"update\":[{\"id\":\"%s\",\"width\":72}]}", top);
         refuses("样式不由对话修改", "{\"update\":[{\"id\":\"%s\",\"color\":\"red\"}]}", top);
         refuses("不是平台支持的设置", "{\"update\":[{\"id\":\"%s\",\"foo\":1}]}", top);
         refuses(
-                "不支持按“week”分组",
-                "{\"update\":[{\"id\":\"%s\",\"granularity\":\"week\"}]}",
+                "不支持按“hour”分组",
+                "{\"update\":[{\"id\":\"%s\",\"granularity\":\"hour\"}]}",
                 id("每日访问"));
         refuses("没有日期维度", "{\"update\":[{\"id\":\"%s\",\"granularity\":\"month\"}]}", top);
         refuses("不支持的图表类型", "{\"update\":[{\"id\":\"%s\",\"type\":\"chart-mix\"}]}", top);
@@ -385,46 +387,57 @@ class DataEaseCanvasEditorTest {
     }
 
     @Test
-    void aRebuildKeepsSectionAndDateFilterOfKeptCharts() throws Exception {
-        var canvas =
-                builder.build(
-                        DataEaseSpecReader.read(
-                                json,
-                                """
-                                {"dateFilter":{"fields":{"用户维表":"创建时间","访问明细":"访问时间"},"recent":30},"charts":[
-                                 {"keep":"%s"},{"keep":"%s"},{"keep":"%s"},{"keep":"%s"},{"keep":"note"}]}
-                                """
-                                        .formatted(
-                                                id("用户总数（累计）"),
-                                                id("部门 Top 10"),
-                                                id("用户类型占比"),
-                                                id("每日访问")),
-                                DataEaseDashboardSpec.class),
-                        List.of(
-                                new Source("900", "用户维表", fields("900")),
-                                new Source("901", "访问明细", fields("901"))),
+    void withADatasetPickedOnlyItsChartsMayChange() {
+        for (String text :
+                List.of(
+                        "{\"update\":[{\"id\":\"%s\",\"limit\":3}]}".formatted(id("部门 Top 10")),
+                        "{\"remove\":[\"%s\"]}".formatted(id("部门 Top 10")),
+                        "{\"add\":[{\"dataset\":\"用户维表\",\"type\":\"indicator\",\"title\":\"人数\",\"measures\":[{\"field\":\"记录数*\"}]}]}",
+                        "{\"title\":\"新名\"}"))
+            assertThatThrownBy(() -> within("901", text))
+                    .as(text)
+                    .isInstanceOf(DatasetException.class);
+        assertThat(
+                        touched(
+                                within(
+                                        "901",
+                                        "{\"update\":[{\"id\":\"%s\",\"title\":\"每天访问\"}]}"
+                                                .formatted(id("每日访问")))))
+                .containsExactly(id("每日访问"));
+    }
+
+    private DataEaseCanvasEditor.Result within(String dataset, String text) {
+        return new DataEaseCanvasEditor(json, builder, DATASETS, this::fields)
+                .apply(
+                        DataEaseSpecReader.read(json, text, DataEaseDashboardEdit.class),
+                        null,
+                        dataset,
                         "800",
                         dashboard);
-        JsonNode page = json.readTree(canvas.componentData());
-        JsonNode map = component(page, "查询组件").at("/propValue/0/checkedFieldsMap");
-        assertThat(map.path(id("用户总数（累计）")).asText()).isEmpty();
-        assertThat(map.path(id("用户类型占比")).asText()).isEmpty();
-        assertThat(map.path(id("部门 Top 10")).asText()).isEqualTo("3");
-        List<String> headings = new ArrayList<>();
-        for (JsonNode c : page) if (DataEasePage.isHeading(c)) headings.add(DataEasePage.text(c));
-        // The chart dragged under the 访问 heading by hand belongs there now.
-        assertThat(headings).containsExactly("核心指标", "访问", "组织");
-        assertThat(canvas.componentData()).contains("口径说明：不含已注销用户");
+    }
+
+    /** A chart nobody filtered comes back from DataEase with an empty shell, not without one. */
+    @Test
+    void onlyAFilterWithConditionsCountsAsOne() throws Exception {
+        for (String none :
+                List.of(
+                        "{}",
+                        "{\"customFilter\":{}}",
+                        "{\"customFilter\":[]}",
+                        "{\"customFilter\":{\"logic\":null,\"items\":null}}",
+                        "{\"customFilter\":{\"logic\":\"or\",\"items\":[]}}"))
+            assertThat(DataEaseChartFilter.filtered(json.readTree(none))).as(none).isFalse();
+        assertThat(
+                        DataEaseChartFilter.filtered(
+                                json.readTree(
+                                        "{\"customFilter\":{\"logic\":\"or\",\"items\":[{\"type\":\"item\",\"fieldId\":\"12\"}]}}")))
+                .isTrue();
     }
 
     @Test
-    void thePickedChartIsReadFromTheMessagePrefix() {
-        assertThat(
-                        DataEaseTurn.of("c", "【只改图表「A」B」（图表ID 1333635684577185792），其余保持不变】删除这个图")
-                                .chartId())
-                .isEqualTo("1333635684577185792");
-        assertThat(DataEaseTurn.of("c", "把【只改图表「A」（图表ID 1），其余保持不变】删掉").chartId()).isNull();
-        assertThat(DataEaseTurn.of("c", "加一个明细表").chartId()).isNull();
-        assertThat(DataEaseTurn.of("c", null).chartId()).isNull();
+    void aTurnLimitedToAChartNeedsNoDataset() {
+        assertThat(new DataEaseTurn("c", "1333635684577185792", "900").datasetId()).isNull();
+        assertThat(new DataEaseTurn("c", " ", "900")).isEqualTo(new DataEaseTurn("c", null, "900"));
+        assertThat(new DataEaseTurn("c")).isEqualTo(new DataEaseTurn("c", null, null));
     }
 }

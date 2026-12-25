@@ -23,6 +23,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Facts the assistant uses to pick charts for a dataset when the user only says "make some
@@ -35,7 +36,25 @@ public final class DataEaseDatasetProfiler {
     private static final int EXAMPLE_CHARS = 24;
     private static final int REFERENCE_CHARTS = 20;
 
+    private static final Pattern PHONE =
+            Pattern.compile("(?<!\\d)(1[3-9]\\d)\\d{4}(\\d{4})(?!\\d)");
+    private static final Pattern ID_CARD =
+            Pattern.compile(
+                    "(?<!\\d)(\\d{3})\\d{3}(?:19|20)\\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\\d|3[01])\\d{2}(\\d[\\dXx])(?![\\dXx])");
+    private static final Pattern EMAIL =
+            Pattern.compile("([\\w.+-])[\\w.+-]*@([\\w-]+(?:\\.[\\w-]+)+)");
+
     private DataEaseDatasetProfiler() {}
+
+    /**
+     * Examples only show the assistant what a value looks like, so phone numbers, identity cards
+     * and mail addresses keep their shape without naming anyone.
+     */
+    static String masked(String value) {
+        String out = ID_CARD.matcher(value).replaceAll("$1*************$2");
+        out = PHONE.matcher(out).replaceAll("$1****$2");
+        return EMAIL.matcher(out).replaceAll("$1***@$2");
+    }
 
     /**
      * Describes each chart field with what the preview sample shows.
@@ -77,7 +96,11 @@ public final class DataEaseDatasetProfiler {
         List<String> examples = new ArrayList<>();
         for (String v : distinct) {
             if (examples.size() == EXAMPLES) break;
-            examples.add(v.length() > EXAMPLE_CHARS ? v.substring(0, EXAMPLE_CHARS) + "…" : v);
+            String shown = masked(v);
+            examples.add(
+                    shown.length() > EXAMPLE_CHARS
+                            ? shown.substring(0, EXAMPLE_CHARS) + "…"
+                            : shown);
         }
         m.put("样例", examples);
         if ("日期".equals(type) && !values.isEmpty()) {
@@ -123,7 +146,7 @@ public final class DataEaseDatasetProfiler {
             m.put("type", type);
             if (!dims.isEmpty()) m.put("dimensions", dims);
             if (!measures.isEmpty()) m.put("measures", measures);
-            if ("custom".equals(view.path("resultMode").asText()))
+            if (DataEaseCanvasEditor.limited(view))
                 m.put("limit", view.path("resultCount").asInt());
             into.add(m);
         }

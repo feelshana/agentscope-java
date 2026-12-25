@@ -310,11 +310,17 @@ class DataEaseDashboardRendererTest {
         assertThat(sent).isEmpty();
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> blocks = (List<Map<String, Object>>) page.get("blocks");
-        assertThat(blocks.get(3).get("chart"))
-                .isEqualTo(
-                        Map.of("viewId", "v2", "type", "area", "title", "每日访问", "pending", true));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> pending = (Map<String, Object>) blocks.get(3).get("chart");
+        assertThat(pending)
+                .containsAllEntriesOf(
+                        Map.of("viewId", "v2", "type", "area", "title", "每日访问", "pending", true))
+                .hasSize(5);
 
         Map<String, Object> trend = renderer.chartData(dv, "v2", null, fetch);
+        // The key stands for exactly this request.
+        assertThat(pending.get("key"))
+                .isEqualTo(DataEaseDashboardRenderer.question(sent.get("v2")));
         assertThat(trend.get("rows"))
                 .isEqualTo(List.of(List.of("2026-12-19", 3310L), List.of("2026-12-20", 3392L)));
         assertThat(

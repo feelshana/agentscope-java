@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService;
+import io.agentscope.dataagent.dataset.dataease.DataEaseOutlineService;
 import io.agentscope.dataagent.dataset.dataease.DataEaseProperties;
 import io.agentscope.dataagent.web.share.AgentAccessGuard;
 import org.junit.jupiter.api.Test;
@@ -15,7 +16,10 @@ class DataEaseDashboardControllerIdentityTest {
 
     private DataEaseDashboardController controller(DataEaseProperties properties) {
         return new DataEaseDashboardController(
-                mock(DataEaseDashboardService.class), mock(AgentAccessGuard.class), properties);
+                mock(DataEaseDashboardService.class),
+                mock(DataEaseOutlineService.class),
+                mock(AgentAccessGuard.class),
+                properties);
     }
 
     private static DataEaseProperties selfReport() {

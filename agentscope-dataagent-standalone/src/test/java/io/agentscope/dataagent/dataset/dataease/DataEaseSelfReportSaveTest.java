@@ -91,7 +91,7 @@ class DataEaseSelfReportSaveTest {
     /** Records every DataEase call and answers like the self-report server. */
     private class FakeClient extends DataEaseClient {
         // Datasets are read from several threads.
-        final List<Call> calls = java.util.Collections.synchronizedList(new ArrayList<>());
+        final List<Call> calls = new java.util.concurrent.CopyOnWriteArrayList<>();
         JsonNode stored;
         boolean deleted;
         boolean changedByOthers;
@@ -138,12 +138,20 @@ class DataEaseSelfReportSaveTest {
                     case "/dataVisualization/updateCanvas" -> {
                         var o = (com.fasterxml.jackson.databind.node.ObjectNode) stored;
                         for (String f :
-                                List.of(
-                                        "name",
-                                        "canvasStyleData",
-                                        "componentData",
-                                        "canvasViewInfo",
-                                        "contentId")) if (node.has(f)) o.set(f, node.get(f));
+                                List.of("name", "canvasStyleData", "componentData", "contentId"))
+                            if (node.has(f)) o.set(f, node.get(f));
+                        // Like DataEase: stores the charts it is sent and leaves the others;
+                        // publishing drops those that are no longer on the canvas.
+                        var views =
+                                (com.fasterxml.jackson.databind.node.ObjectNode)
+                                        o.path("canvasViewInfo");
+                        node.path("canvasViewInfo")
+                                .fields()
+                                .forEachRemaining(v -> views.set(v.getKey(), v.getValue()));
+                        List<String> ids = new ArrayList<>();
+                        views.fieldNames().forEachRemaining(ids::add);
+                        String canvas = o.path("componentData").asText();
+                        ids.stream().filter(v -> !canvas.contains(v)).forEach(views::remove);
                         yield json.nullNode();
                     }
                     case "/dataVisualization/findById" -> {
@@ -235,13 +243,26 @@ class DataEaseSelfReportSaveTest {
              {"type":"bar","title":"各项目","dimensions":["项目名称"],"measures":[{"field":"累计访问次数","agg":"sum"}]}]}
             """;
 
-    /** The whole page made anew, the only way an existing dashboard may be saved as a whole. */
-    private static final String REBUILD =
-            SPEC.stripTrailing().replaceFirst("\\}$", ",\"rebuild\":true,\"drop\":[\"*\"]}");
+    private DataEaseDashboardService.Saved create(String conversation, String spec) {
+        return service.create(
+                "admin",
+                conversation,
+                DataEaseSpecReader.read(json, spec, DataEaseDashboardSpec.class),
+                false);
+    }
+
+    private DataEaseDashboardService.Edited edit(String chartId, String text) {
+        return service.edit(
+                "admin",
+                "c1",
+                chartId,
+                null,
+                DataEaseSpecReader.read(json, text, DataEaseDashboardEdit.class));
+    }
 
     @Test
     void newDashboardIsOneSaveCanvasWithDirectoryAndPermissionsThenPublished() throws Exception {
-        var saved = service.save(context, SPEC);
+        var saved = create("c1", SPEC);
 
         assertThat(saved.dashboardId()).isEqualTo("555");
         assertThat(client.paths())
@@ -277,10 +298,12 @@ class DataEaseSelfReportSaveTest {
     @Test
     @SuppressWarnings("unchecked")
     void currentDashboardListsChartsApartFromTheTitleAndFilter() {
-        service.save(context, SPEC);
+        create("c1", SPEC);
         Map<String, Object> current = service.current(context);
         List<Map<String, Object>> charts = (List<Map<String, Object>>) current.get("charts");
         assertThat(charts).hasSize(2).noneMatch(c -> "rich-text".equals(c.get("type")));
+        // The self-report's own ceiling of 1000 rows is not a "top 1000" somebody asked for.
+        assertThat(charts).noneMatch(c -> c.containsKey("limit"));
         assertThat(charts.get(1))
                 .containsEntry("title", "各项目")
                 .containsEntry("dataset", "租户_报表_相关信息")
@@ -302,11 +325,11 @@ class DataEaseSelfReportSaveTest {
 
     @Test
     void laterSaveChecksForEditsAndLeavesPermissionsAlone() {
-        service.save(context, SPEC);
+        create("c1", SPEC);
         String firstContent = client.stored.path("contentId").asText();
         client.calls.clear();
 
-        service.save(context, REBUILD);
+        edit(null, "{\"remove\":[\"%s\"]}".formatted(chartId("各项目")));
 
         assertThat(selfReport.paths).contains("/rest/dashboard/checkManagePermission/555");
         assertThat(client.paths())
@@ -345,7 +368,7 @@ class DataEaseSelfReportSaveTest {
 
     @Test
     void anEditWritesBackEverythingItDoesNotNameAndCanBeUndone() throws Exception {
-        service.save(context, SPEC);
+        create("c1", SPEC);
         String kept = chartId("累计访问");
         String target = chartId("各项目");
         JsonNode keptView = client.stored.path("canvasViewInfo").path(kept).deepCopy();
@@ -354,14 +377,14 @@ class DataEaseSelfReportSaveTest {
         client.calls.clear();
 
         var edited =
-                service.edit(
-                        context,
+                edit(
+                        null,
                         """
                         {"update":[{"id":"%s","type":"line","title":"项目走势"}]}
                         """
                                 .formatted(target));
 
-        assertThat(edited.changed()).containsExactly("「各项目」→「项目走势」：类型、标题");
+        assertThat(edited.changed()).containsExactly("「各项目」：换成折线图、标题改为「项目走势」");
         assertThat(client.stored.path("canvasViewInfo").path(kept)).isEqualTo(keptView);
         assertThat(component(kept)).isEqualTo(keptComponent);
         assertThat(client.stored.path("canvasViewInfo").path(target).path("type").asText())
@@ -380,70 +403,39 @@ class DataEaseSelfReportSaveTest {
 
     @Test
     void withAChartPickedNothingElseMayChange() {
-        service.save(context, SPEC);
+        create("c1", SPEC);
         String picked = chartId("各项目");
         String other = chartId("累计访问");
-        RuntimeContext scoped =
-                RuntimeContext.builder()
-                        .userId("admin")
-                        .sessionId("s")
-                        .put(
-                                DataEaseTurn.class,
-                                DataEaseTurn.of(
-                                        "c1", "【只改图表「各项目」（图表ID " + picked + "），其余保持不变】换成折线图"))
-                        .build();
         client.calls.clear();
-        for (String edit :
+        for (String text :
                 List.of(
                         "{\"update\":[{\"id\":\"%s\",\"title\":\"x\"}]}".formatted(other),
                         "{\"remove\":[\"%s\"]}".formatted(other),
                         "{\"update\":[{\"id\":\"%s\",\"title\":\"x\"}],\"title\":\"新名\"}"
                                 .formatted(picked),
                         "{\"add\":[{\"type\":\"indicator\",\"title\":\"x\",\"measures\":[{\"field\":\"累计访问次数\"}]}]}"))
-            assertThatThrownBy(() -> service.edit(scoped, edit))
-                    .as(edit)
+            assertThatThrownBy(() -> edit(picked, text))
+                    .as(text)
                     .isInstanceOf(DatasetException.class)
                     .hasMessageContaining("用户选中了图表「各项目」");
-        assertThatThrownBy(() -> service.save(scoped, REBUILD))
-                .isInstanceOf(DatasetException.class)
-                .hasMessageContaining("用户选中了图表");
         assertThat(client.paths()).doesNotContain("/dataVisualization/updateCanvas");
 
         assertThat(
-                        service.edit(
-                                        scoped,
+                        edit(
+                                        picked,
                                         "{\"update\":[{\"id\":\"%s\",\"type\":\"line\"}]}"
                                                 .formatted(picked))
                                 .changed())
-                .containsExactly("「各项目」：类型");
-    }
-
-    @Test
-    void savingAWholePageOverAnExistingOneMustBeAskedForAndNameWhatIsGivenUp() {
-        service.save(context, SPEC);
-        String kept = chartId("累计访问");
-        client.calls.clear();
-        assertThatThrownBy(() -> service.save(context, SPEC))
-                .isInstanceOf(DatasetException.class)
-                .hasMessageContaining("de_edit_dashboard");
-        String forgets = "{\"rebuild\":true,\"charts\":[{\"keep\":\"%s\"}]%s}";
-        assertThatThrownBy(() -> service.save(context, forgets.formatted(kept, "")))
-                .isInstanceOf(DatasetException.class)
-                .hasMessageContaining("还没有说明的：「各项目」");
-        assertThat(client.paths()).doesNotContain("/dataVisualization/updateCanvas");
-
-        var saved = service.save(context, forgets.formatted(kept, ",\"drop\":[\"*\"]"));
-        assertThat(saved.removed()).containsExactly("各项目");
-        assertThat(saved.chartIds()).containsExactly(kept);
+                .containsExactly("「各项目」：换成折线图");
     }
 
     @Test
     void aDashboardSavedByOthersMeanwhileIsNotOverwritten() {
-        service.save(context, SPEC);
+        create("c1", SPEC);
         String target = chartId("各项目");
         client.calls.clear();
         client.changedByOthers = true;
-        assertThatThrownBy(() -> service.edit(context, "{\"remove\":[\"%s\"]}".formatted(target)))
+        assertThatThrownBy(() -> edit(null, "{\"remove\":[\"%s\"]}".formatted(target)))
                 .isInstanceOf(DatasetException.class)
                 .hasMessageContaining("刚刚被别人改过");
         assertThat(client.paths()).doesNotContain("/dataVisualization/updateCanvas");
@@ -453,7 +445,7 @@ class DataEaseSelfReportSaveTest {
     @Test
     void refusesToCreateWithoutDirectoryOrOperators() {
         properties.setDirectoryId("");
-        assertThatThrownBy(() -> service.save(context, SPEC))
+        assertThatThrownBy(() -> create("c1", SPEC))
                 .isInstanceOf(DatasetException.class)
                 .hasMessageContaining("保存目录");
         assertThat(client.paths()).doesNotContain("/dataVisualization/saveCanvas");
@@ -461,11 +453,11 @@ class DataEaseSelfReportSaveTest {
 
     @Test
     void laterSaveStopsWhenSelfReportWithdrewManagePermission() {
-        service.save(context, SPEC);
+        create("c1", SPEC);
         client.calls.clear();
         selfReport.manageDenied = true;
 
-        assertThatThrownBy(() -> service.save(context, REBUILD))
+        assertThatThrownBy(() -> edit(null, "{\"remove\":[\"%s\"]}".formatted(chartId("各项目"))))
                 .isInstanceOf(DatasetException.class)
                 .hasMessageContaining("无权限");
         assertThat(client.paths()).doesNotContain("/dataVisualization/updateCanvas");
@@ -492,10 +484,16 @@ class DataEaseSelfReportSaveTest {
         assertThat(client.paths()).doesNotContain("/datasetTree/tree");
     }
 
+    private DataEaseDashboardService.Sampled sampled(
+            String userId, DataEaseDashboardService.DatasetRef ref) {
+        return new DataEaseDashboardService.Sampled(
+                client.chartFields(ref.id()), client.previewData(ref.id()));
+    }
+
     @Test
     @SuppressWarnings("unchecked")
     void fieldsCarryPreviewSampleAndUsageOfDashboardsOnTheSameDataset() {
-        Map<String, Object> facts = service.fields(context);
+        Map<String, Object> facts = service.fields(context, this::sampled);
 
         assertThat(facts.get("样本说明").toString()).contains("前 100 行");
         List<Map<String, Object>> datasets = (List<Map<String, Object>>) facts.get("数据集");
@@ -517,7 +515,7 @@ class DataEaseSelfReportSaveTest {
     void usageHintsCanBeTurnedOffSoOnlyFieldsAndSampleAreRead() {
         properties.setUsageDashboards(0);
 
-        Map<String, Object> facts = service.fields(context);
+        Map<String, Object> facts = service.fields(context, this::sampled);
 
         List<Map<String, Object>> datasets = (List<Map<String, Object>>) facts.get("数据集");
         assertThat(datasets)
@@ -529,14 +527,9 @@ class DataEaseSelfReportSaveTest {
 
     @Test
     void conversationsAreListedAndUndoPutsBackThePreviousVersion() {
-        service.save(context, SPEC);
+        create("c1", SPEC);
         String first = client.stored.path("componentData").asText();
-        service.save(
-                context,
-                """
-                {"title":"项目访问2","rebuild":true,"drop":["*"],"charts":[
-                 {"type":"bar","title":"各项目","dimensions":["项目名称"],"measures":[{"field":"累计访问次数","agg":"sum"}]}]}
-                """);
+        edit(null, "{\"title\":\"项目访问2\",\"remove\":[\"%s\"]}".formatted(chartId("累计访问")));
         assertThat(client.stored.path("componentData").asText()).isNotEqualTo(first);
 
         Map<String, Object> charts = service.charts("admin", "c1");
@@ -566,7 +559,7 @@ class DataEaseSelfReportSaveTest {
 
     @Test
     void thePageDrawsTheLayoutFirstThenEachChartAndRedrawsAfterASave() {
-        service.save(context, SPEC);
+        create("c1", SPEC);
         Map<String, Object> page = service.render("admin", "c1", null, null, false);
         assertThat(page).containsEntry("name", "项目访问").containsEntry("undoable", 0);
         @SuppressWarnings("unchecked")
@@ -580,6 +573,9 @@ class DataEaseSelfReportSaveTest {
                 .isNotEmpty()
                 .allSatisfy(c -> assertThat(c.get("pending")).isEqualTo(true));
         assertThat(client.paths()).doesNotContain("/chartData/getData");
+        assertThat(page.get("charts"))
+                .as("the list beside the page comes with it")
+                .isEqualTo(service.charts("admin", "c1").get("charts"));
 
         String viewId = (String) charts.get(0).get("viewId");
         Map<String, Object> one =
@@ -594,17 +590,16 @@ class DataEaseSelfReportSaveTest {
                 .hasMessageContaining("不能晚于");
 
         long reads = client.paths().stream().filter("/dataVisualization/findById"::equals).count();
+        service.chartData("admin", "c1", viewId, null, null);
+        assertThat(client.paths().stream().filter("/dataVisualization/findById"::equals).count())
+                .as("charts reuse the definition the page was laid out with")
+                .isEqualTo(reads);
         service.render("admin", "c1", null, null, false);
         assertThat(client.paths().stream().filter("/dataVisualization/findById"::equals).count())
-                .as("the definition is reused while unchanged")
-                .isEqualTo(reads);
+                .as("coming back from the editor shows what was changed there")
+                .isEqualTo(reads + 1);
 
-        service.save(
-                context,
-                """
-                {"title":"项目访问2","rebuild":true,"drop":["*"],"charts":[
-                 {"type":"bar","title":"各项目","dimensions":["项目名称"],"measures":[{"field":"累计访问次数","agg":"sum"}]}]}
-                """);
+        edit(null, "{\"title\":\"项目访问2\",\"remove\":[\"%s\"]}".formatted(chartId("累计访问")));
         assertThat(service.render("admin", "c1", null, null, false))
                 .as("a save drops the cached definition")
                 .containsEntry("name", "项目访问2");
@@ -614,13 +609,11 @@ class DataEaseSelfReportSaveTest {
 
     @Test
     void aDashboardDeletedInSelfReportIsReportedPlainlyAndTheNextSaveCreatesANewOne() {
-        service.save(context, SPEC);
-        service.save(
-                context,
-                """
-                {"title":"项目访问","rebuild":true,"drop":["*"],"charts":[
-                 {"type":"bar","title":"各项目","dimensions":["项目名称"],"measures":[{"field":"累计访问次数","agg":"sum"}]}]}
-                """);
+        create("c1", SPEC);
+        edit(null, "{\"title\":\"项目访问\",\"remove\":[\"%s\"]}".formatted(chartId("累计访问")));
+        // The page asks once after a save and may be given what was read right then; it is deleted
+        // after that.
+        service.render("admin", "c1", null, null, false);
         client.deleted = true;
         assertThatThrownBy(() -> service.render("admin", "c1", null, null, false))
                 .isInstanceOf(DatasetException.class)
@@ -633,7 +626,7 @@ class DataEaseSelfReportSaveTest {
 
         long creates =
                 client.paths().stream().filter("/dataVisualization/saveCanvas"::equals).count();
-        service.save(context, SPEC);
+        create("c1", SPEC);
         assertThat(client.paths().stream().filter("/dataVisualization/saveCanvas"::equals).count())
                 .as("a new dashboard is created instead of updating the deleted one")
                 .isGreaterThan(creates);
@@ -658,14 +651,6 @@ class DataEaseSelfReportSaveTest {
                 .doesNotContain("/chartData/getData", "/datasetData/previewData/902");
     }
 
-    private RuntimeContext conversation(String id) {
-        return RuntimeContext.builder()
-                .userId("admin")
-                .sessionId("s-" + id)
-                .put(DataEaseTurn.class, new DataEaseTurn(id))
-                .build();
-    }
-
     @Test
     void bindsAnyNumberOfDatasetsAndOnlyAddsOnceADashboardExists() {
         assertThat(service.bind("admin", "c5", List.of("900", "902", "903", "904")).datasets())
@@ -677,7 +662,7 @@ class DataEaseSelfReportSaveTest {
                 .extracting(DataEaseDashboardService.DatasetRef::name)
                 .containsExactly("租户_报表_相关信息", "Dify问答详情");
 
-        service.save(conversation("c5"), MULTI_SPEC);
+        create("c5", MULTI_SPEC);
         assertThatThrownBy(() -> service.bind("admin", "c5", List.of("902")))
                 .isInstanceOf(DatasetException.class)
                 .hasMessageContaining("只能追加");
@@ -698,7 +683,7 @@ class DataEaseSelfReportSaveTest {
     @Test
     void severalDatasetsGetAnOverviewThenOneBlockEachAndPerDatasetDateLinks() throws Exception {
         service.bind("admin", "c6", List.of("900", "902"));
-        service.save(conversation("c6"), MULTI_SPEC);
+        create("c6", MULTI_SPEC);
         JsonNode body = client.last("/dataVisualization/saveCanvas");
         JsonNode all = json.readTree(body.path("componentData").asText());
         JsonNode views = body.path("canvasViewInfo");
@@ -752,14 +737,10 @@ class DataEaseSelfReportSaveTest {
     @Test
     void chartsMustNameTheirDatasetWhenThereAreSeveral() {
         service.bind("admin", "c7", List.of("900", "902"));
-        assertThatThrownBy(() -> service.save(conversation("c7"), SPEC))
+        assertThatThrownBy(() -> create("c7", SPEC))
                 .isInstanceOf(DatasetException.class)
                 .hasMessageContaining("每个图表须写 dataset");
-        assertThatThrownBy(
-                        () ->
-                                service.save(
-                                        conversation("c7"),
-                                        MULTI_SPEC.replace("\"项目名称\"", "\"应用名称\"")))
+        assertThatThrownBy(() -> create("c7", MULTI_SPEC.replace("\"项目名称\"", "\"应用名称\"")))
                 .isInstanceOf(DatasetException.class)
                 .hasMessageContaining("没有字段「应用名称」");
     }
@@ -787,7 +768,7 @@ class DataEaseSelfReportSaveTest {
     @Test
     void aNewDashboardIsFiledInTheDirectoryChosenForTheConversation() {
         service.bind("admin", "c1", List.of("900"), "d-2");
-        service.save(context, SPEC);
+        create("c1", SPEC);
         assertThat(client.last("/dataVisualization/saveCanvas").path("parentIds").toString())
                 .isEqualTo("[\"d-2\"]");
         // Filed: picking another directory afterwards does not move it.
@@ -797,8 +778,8 @@ class DataEaseSelfReportSaveTest {
 
     @Test
     void deletingRemovesTheDashboardInSelfReportThenTheConversation() throws Exception {
-        String saved = json.writeValueAsString(service.save(context, SPEC));
-        service.save(context, REBUILD);
+        String saved = json.writeValueAsString(create("c1", SPEC));
+        edit(null, "{\"remove\":[\"%s\"]}".formatted(chartId("各项目")));
         assertThat(saved).contains("555").doesNotContain("resourceId", "editUrl");
         assertThat(service.current(context)).doesNotContainKey("editUrl");
         assertThat(service.undoable("admin", "c1")).isPositive();
@@ -816,7 +797,7 @@ class DataEaseSelfReportSaveTest {
         assertThat(service.session("admin", "c1")).isNull();
         assertThat(service.undoable("admin", "c1")).isZero();
         // A turn still running when the conversation was deleted must not bring it back.
-        assertThatThrownBy(() -> service.save(context, SPEC)).isInstanceOf(DatasetException.class);
+        assertThatThrownBy(() -> create("c1", SPEC)).isInstanceOf(DatasetException.class);
         assertThat(service.conversations("admin")).isEmpty();
         service.delete("admin", "c1");
         assertThat(selfReport.removed).hasSize(1);
@@ -824,7 +805,7 @@ class DataEaseSelfReportSaveTest {
 
     @Test
     void aRefusedDeleteKeepsTheConversationAndAnAlreadyDeletedDashboardOnlyLeavesTheList() {
-        service.save(context, SPEC);
+        create("c1", SPEC);
         selfReport.manageDenied = true;
         assertThatThrownBy(() -> service.delete("admin", "c1")).hasMessageContaining("无权限");
         selfReport.manageDenied = false;
@@ -841,7 +822,7 @@ class DataEaseSelfReportSaveTest {
 
     @Test
     void conversationsOfAnotherSelfReportProjectAreHiddenAndCannotBeUsed() {
-        service.save(context, SPEC);
+        create("c1", SPEC);
         assertThat(service.conversations("admin")).hasSize(1);
 
         assertThat(service.status("admin")).containsEntry("projectId", "58");
@@ -853,7 +834,7 @@ class DataEaseSelfReportSaveTest {
                 List.<Runnable>of(
                         () -> service.session("admin", "c1"),
                         () -> service.render("admin", "c1", null, null, false),
-                        () -> service.save(context, SPEC),
+                        () -> create("c1", SPEC),
                         () -> service.undo("admin", "c1"),
                         () -> service.delete("admin", "c1"),
                         () -> service.bind("admin", "c1", "900")))

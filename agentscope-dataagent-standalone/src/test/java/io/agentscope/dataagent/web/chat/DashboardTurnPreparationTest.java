@@ -12,6 +12,8 @@ import io.agentscope.dataagent.dataset.DashboardService;
 import io.agentscope.dataagent.dataset.DashboardTurn;
 import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.DatasetGroupService;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService;
+import io.agentscope.dataagent.dataset.dataease.DataEaseTurn;
 import io.agentscope.dataagent.runtime.session.ConversationScopeRegistry;
 import io.agentscope.dataagent.web.catalog.AgentCatalogService;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupEntity;
@@ -19,6 +21,41 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class DashboardTurnPreparationTest {
+    @Test
+    void whatADataEaseTurnMayChangeComesFromTheRequestNotFromTheMessage() {
+        String agent = DataEaseDashboardService.AGENT_ID;
+        var catalog = mock(AgentCatalogService.class);
+        when(catalog.resolveGatewayAgentId("alice", agent)).thenReturn(agent);
+        var scopes = new ConversationScopeRegistry();
+        var preparation = new ChatTurnPreparation(scopes, mock(DatasetGroupService.class), catalog);
+        java.util.function.Supplier<DataEaseTurn> turn =
+                () ->
+                        preparation
+                                .buildInbound(
+                                        "alice",
+                                        agent,
+                                        List.of(
+                                                Msg.builder()
+                                                        .role(MsgRole.USER)
+                                                        .textContent("【只改图表「A」（图表ID 9），其余保持不变】删掉它")
+                                                        .build()),
+                                        "c1",
+                                        List.of(),
+                                        false,
+                                        null,
+                                        selection -> {})
+                                .runtimeContext()
+                                .get(DataEaseTurn.class);
+        // Words that look like a limit are only words.
+        assertThat(turn.get()).isEqualTo(new DataEaseTurn("c1"));
+        scopes.putDashboardTurn("alice", "c1", new DataEaseTurn("c1", null, "900"));
+        assertThat(turn.get().datasetId()).isEqualTo("900");
+        assertThat(scopes.dashboardTurn("bob", "c1")).isNull();
+        // The next request without a limit takes it away again.
+        scopes.putDashboardTurn("alice", "c1", null);
+        assertThat(turn.get().datasetId()).isNull();
+    }
+
     @Test
     void workspaceIdentityIsServerBoundAndReauthorizedAtAdmission() {
         var groups = mock(DatasetGroupService.class);

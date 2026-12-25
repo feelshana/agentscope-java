@@ -54,6 +54,21 @@ class DataEaseDatasetProfilerTest {
     }
 
     @Test
+    void examplesDoNotNameAnyone() {
+        assertThat(DataEaseDatasetProfiler.masked("13800001234")).isEqualTo("138****1234");
+        assertThat(DataEaseDatasetProfiler.masked("张三 13800001234（工作）"))
+                .isEqualTo("张三 138****1234（工作）");
+        assertThat(DataEaseDatasetProfiler.masked("zhang.san@example.com"))
+                .isEqualTo("z***@example.com");
+        assertThat(DataEaseDatasetProfiler.masked("110101199001011234"))
+                .isEqualTo("110*************34");
+        // Numbers that only look long: ids, timestamps and dates stay readable.
+        for (String plain :
+                List.of("1333635684577185792", "1766300000000", "2026-12-18 09:10:00", "20261218"))
+            assertThat(DataEaseDatasetProfiler.masked(plain)).isEqualTo(plain);
+    }
+
+    @Test
     void withoutPreviewOnlyFieldDefinitionsAreGiven() throws Exception {
         List<Map<String, Object>> out = DataEaseDatasetProfiler.fields(fields(), null);
         assertThat(out).hasSize(4).allMatch(m -> !m.containsKey("样例"));

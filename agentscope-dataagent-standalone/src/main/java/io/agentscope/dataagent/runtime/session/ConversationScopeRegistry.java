@@ -101,6 +101,29 @@ public class ConversationScopeRegistry {
         return analysisTurns.get(ConversationDatasetScopeEntity.key(userId, sessionKey));
     }
 
+    /**
+     * What the latest request of a DataEase dashboard conversation may change (in memory). Every
+     * request replaces it, so a limit never leaks into the next turn.
+     */
+    private final ConcurrentHashMap<String, io.agentscope.dataagent.dataset.dataease.DataEaseTurn>
+            dashboardTurns = new ConcurrentHashMap<>();
+
+    public void putDashboardTurn(
+            String userId,
+            String sessionKey,
+            io.agentscope.dataagent.dataset.dataease.DataEaseTurn turn) {
+        if (userId == null || sessionKey == null || sessionKey.isBlank()) return;
+        String key = ConversationDatasetScopeEntity.key(userId, sessionKey);
+        if (turn == null) dashboardTurns.remove(key);
+        else dashboardTurns.put(key, turn);
+    }
+
+    public io.agentscope.dataagent.dataset.dataease.DataEaseTurn dashboardTurn(
+            String userId, String sessionKey) {
+        if (userId == null || sessionKey == null || sessionKey.isBlank()) return null;
+        return dashboardTurns.get(ConversationDatasetScopeEntity.key(userId, sessionKey));
+    }
+
     private ConversationDatasetScopeRepository repository;
 
     private final com.fasterxml.jackson.databind.ObjectMapper mapper =
@@ -233,6 +256,7 @@ public class ConversationScopeRegistry {
             scopes.remove(key);
             modelingPurposes.remove(key);
             analysisTurns.remove(key);
+            dashboardTurns.remove(key);
         }
     }
 }

@@ -79,12 +79,45 @@ public class DataEaseProperties {
      */
     private int usageDashboards = 3;
 
+    /** Queries of the dataset check that run at once, over all users. */
+    private int profileConcurrency = 8;
+
+    /** Longest wait for one query of the dataset check; what does not answer stays unknown. */
+    private int profileTimeoutSeconds = 15;
+
+    /** How long making an outline waits for dataset checks that are still running. */
+    private int outlineWaitSeconds = 20;
+
     public int getUsageDashboards() {
         return usageDashboards;
     }
 
     public void setUsageDashboards(int usageDashboards) {
         this.usageDashboards = usageDashboards;
+    }
+
+    public int getProfileConcurrency() {
+        return profileConcurrency;
+    }
+
+    public void setProfileConcurrency(int profileConcurrency) {
+        this.profileConcurrency = profileConcurrency;
+    }
+
+    public int getProfileTimeoutSeconds() {
+        return profileTimeoutSeconds;
+    }
+
+    public void setProfileTimeoutSeconds(int profileTimeoutSeconds) {
+        this.profileTimeoutSeconds = profileTimeoutSeconds;
+    }
+
+    public int getOutlineWaitSeconds() {
+        return outlineWaitSeconds;
+    }
+
+    public void setOutlineWaitSeconds(int outlineWaitSeconds) {
+        this.outlineWaitSeconds = outlineWaitSeconds;
     }
 
     public String getSdarUrl() {

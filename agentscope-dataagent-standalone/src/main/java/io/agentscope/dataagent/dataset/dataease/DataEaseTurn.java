@@ -15,26 +15,24 @@
  */
 package io.agentscope.dataagent.dataset.dataease;
 
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
-
 /**
  * Server-bound DataEase dashboard conversation, put into the runtime context by the chat layer.
  *
- * @param chartId the chart the user picked on the page; this turn may change nothing else. Null
- *     when no chart is picked.
+ * @param chartId the chart the user limited this turn to; it may change nothing else. Null when no
+ *     chart is picked.
+ * @param datasetId the dataset the user limited this turn to, null for the whole page
  */
-public record DataEaseTurn(String conversationId, String chartId) {
-    /** Written by the studio page (utils/dataeaseAssist#scoped) before the user's words. */
-    private static final Pattern PICKED =
-            Pattern.compile("^【只改图表「.+?」（图表ID ([0-9A-Za-z_-]+)），其余保持不变】");
-
-    public DataEaseTurn(String conversationId) {
-        this(conversationId, null);
+public record DataEaseTurn(String conversationId, String chartId, String datasetId) {
+    public DataEaseTurn {
+        chartId = blank(chartId) ? null : chartId.trim();
+        datasetId = blank(datasetId) || chartId != null ? null : datasetId.trim();
     }
 
-    public static DataEaseTurn of(String conversationId, String message) {
-        Matcher m = PICKED.matcher(message == null ? "" : message);
-        return new DataEaseTurn(conversationId, m.find() ? m.group(1) : null);
+    public DataEaseTurn(String conversationId) {
+        this(conversationId, null, null);
+    }
+
+    private static boolean blank(String s) {
+        return s == null || s.isBlank();
     }
 }

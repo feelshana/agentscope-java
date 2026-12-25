@@ -16,6 +16,25 @@ import org.junit.jupiter.api.Test;
 class SelfReportClientTest {
 
     @Test
+    void anUnreachableSelfReportIsSaidInPlainWords() throws Exception {
+        int closed;
+        try (var socket = new java.net.ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            closed = socket.getLocalPort();
+        }
+        DataEaseProperties properties = new DataEaseProperties();
+        properties.setSdarUrl("http://127.0.0.1:" + closed + "/sdar");
+        SelfReportClient client = new SelfReportClient(properties, new ObjectMapper());
+        assertThatThrownBy(() -> client.currentUser(new SelfReportIdentity("session-1", "token-1")))
+                .isInstanceOf(DatasetException.class)
+                .hasMessage("连不上自助报表，请检查网络后重试");
+        assertThat(
+                        DataEaseClient.unreachable(
+                                "自助报表",
+                                new java.net.http.HttpTimeoutException("request timed out")))
+                .hasMessage("自助报表响应超时，请稍后重试");
+    }
+
+    @Test
     void deleteIsAnEmptyPostWithTheUsersLoginAndARefusalIsReported() throws Exception {
         List<String> requests = new ArrayList<>();
         List<String> replies =

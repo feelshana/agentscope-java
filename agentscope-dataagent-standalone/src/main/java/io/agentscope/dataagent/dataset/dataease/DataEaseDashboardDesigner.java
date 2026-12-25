@@ -52,9 +52,28 @@ final class DataEaseDashboardDesigner {
     private static final String MUTED = "#8F959E";
     private static final String ACCENT = "#3370FF";
     private static final String CANVAS_BACKGROUND = "rgba(240, 242, 245, 1)";
-    private static final int HEADER_HEIGHT = 4;
-    private static final int SECTION_HEIGHT = 2;
+    // A row is 1/36 of the window height: five rows hold the date filter in one line, button
+    // included, from a 600px high window on.
+    private static final int HEADER_HEIGHT = 5;
+    static final int SECTION_HEIGHT = 2;
     private static final int FILTER_WIDTH = 24;
+
+    /** Width of each half of the date range box; the editor's 227 pushes the button off the card. */
+    private static final int DATE_BOX_WIDTH = 120;
+
+    /** Most KPI cards in one row. */
+    static final int KPIS_PER_ROW = 5;
+
+    /** Dataset names a subtitle still spells out. */
+    private static final int NAMED_SOURCES = 3;
+
+    /** Several names longer than this push the period out of the header. */
+    private static final int SOURCES_LENGTH = 20;
+
+    /** Days and months on charts narrower than this many columns are written at an angle. */
+    private static final int WIDE_CHART = 54;
+
+    private static final int DATE_LABEL_ANGLE = -30;
 
     static final String KPI = "核心指标";
     static final String TREND = "趋势";
@@ -84,9 +103,14 @@ final class DataEaseDashboardDesigner {
         PRESETS.put("lastYear", "去年");
     }
 
-    /** A chart ready to be placed: its component, its view id and layout preferences. */
+    /**
+     * A chart ready to be placed: its component, its view id and layout preferences.
+     *
+     * @param fresh the view of a chart drawn just now; null for one that keeps its settings
+     */
     record Item(
             ObjectNode component,
+            ObjectNode fresh,
             String type,
             String viewId,
             String tableId,
@@ -130,7 +154,8 @@ final class DataEaseDashboardDesigner {
         if ("indicator".equals(type)) return KPI;
         if (type.startsWith("table")) return DETAIL;
         if (datasetName != null) return datasetName;
-        if (Set.of("line", "area").contains(type) || ("bar".equals(type) && dateDimension))
+        String plain = DataEaseSeries.plain(type);
+        if (Set.of("line", "area").contains(plain) || ("bar".equals(plain) && dateDimension))
             return TREND;
         return COMPARE;
     }
@@ -152,7 +177,7 @@ final class DataEaseDashboardDesigner {
                 w = GRID;
                 h = 14;
             }
-            case "bar-horizontal" -> {
+            case "bar-horizontal", "bar-stack-horizontal" -> {
                 w = GRID / 2;
                 h = limit != null && limit > 10 ? 16 : 12;
             }
@@ -178,6 +203,7 @@ final class DataEaseDashboardDesigner {
             String subtitle,
             DateFilter dateFilter,
             List<Source> sources,
+            DataEaseLayout arrangement,
             String dashboardId,
             int firstDragId) {
         ArrayNode out = json.createArrayNode();
@@ -195,12 +221,7 @@ final class DataEaseDashboardDesigner {
                     subtitle != null && !subtitle.isBlank()
                             ? subtitle.trim()
                             : defaultSubtitle(
-                                    String.join(
-                                            "、",
-                                            sources.stream()
-                                                    .map(Source::name)
-                                                    .filter(n -> n != null && !n.isBlank())
-                                                    .toList()),
+                                    sourceText(sources.stream().map(Source::name).toList()),
                                     dateFilter);
             int titleWidth = dateFilter == null ? GRID : GRID - FILTER_WIDTH;
             ObjectNode header =
@@ -242,24 +263,31 @@ final class DataEaseDashboardDesigner {
                                             DataEaseDashboardDesigner::rank))
                             .toList();
             if (headings) {
-                out.add(
-                        richText(
-                                sectionHtml(section),
-                                section,
-                                1,
-                                y,
-                                GRID,
-                                SECTION_HEIGHT,
-                                false,
-                                dashboardId,
-                                views,
-                                ++dragId[0]));
+                out.add(heading(section, y, dashboardId, views, ++dragId[0]));
                 y += SECTION_HEIGHT;
             }
-            y = placeRows(inSection, y);
-            for (Item item : inSection) out.add(item.component());
+            y = arrangement.place(inSection, y);
+            for (Item item : inSection) {
+                if (item.fresh() != null) angleDates(item.fresh(), item.component());
+                out.add(item.component());
+            }
         }
         return new Page(out, views);
+    }
+
+    /** A section heading across the page. */
+    ObjectNode heading(String section, int y, String dashboardId, ObjectNode views, int dragId) {
+        return richText(
+                sectionHtml(section),
+                section,
+                1,
+                y,
+                GRID,
+                SECTION_HEIGHT,
+                false,
+                dashboardId,
+                views,
+                dragId);
     }
 
     /**
@@ -280,21 +308,24 @@ final class DataEaseDashboardDesigner {
 
     /** Within a section: KPI cards, then trends, then comparisons, then tables. */
     static int rank(Item item) {
-        String t = item.type();
+        return rank(item.type());
+    }
+
+    static int rank(String t) {
         if ("indicator".equals(t)) return 0;
         if (t.startsWith("table")) return 3;
-        if (Set.of("line", "area").contains(t)) return 1;
+        if (Set.of("line", "area", "area-stack").contains(t)) return 1;
         return 2;
     }
 
     /**
      * Greedy rows: a row closes when the next chart does not fit; leftover columns are spread over
      * the row's charts so every row is flush with both edges, and all charts in a row share the
-     * tallest height. KPI cards in one section split the width evenly (up to four per row).
+     * tallest height. KPI cards in one section split the width evenly (up to five per row).
      */
     static int placeRows(List<Item> items, int y) {
         long kpis = items.stream().filter(i -> "indicator".equals(i.type())).count();
-        int kpiPerRow = kpis <= 4 ? (int) Math.max(kpis, 1) : kpis <= 6 ? 3 : 4;
+        int kpiPerRow = kpis <= KPIS_PER_ROW ? (int) Math.max(kpis, 1) : kpis == 6 ? 3 : 4;
         List<Item> row = new ArrayList<>();
         int used = 0;
         List<int[]> rowWidths = new ArrayList<>();
@@ -322,7 +353,7 @@ final class DataEaseDashboardDesigner {
         int height = row.stream().mapToInt(Item::height).max().orElse(12);
         int x = 1;
         for (int i = 0; i < row.size(); i++) {
-            int w = widths.get(i)[0] + share + (i == row.size() - 1 ? remainder : 0);
+            int w = widths.get(i)[0] + share + (i < remainder ? 1 : 0);
             ObjectNode c = row.get(i).component();
             c.put("x", x);
             c.put("y", y);
@@ -396,6 +427,15 @@ final class DataEaseDashboardDesigner {
                 + "</strong></span></p>";
     }
 
+    /** Where the numbers come from: the datasets by name, or how many there are. */
+    static String sourceText(List<String> names) {
+        List<String> known = names.stream().filter(n -> n != null && !n.isBlank()).toList();
+        String all = String.join("、", known);
+        return known.size() <= 1 || known.size() <= NAMED_SOURCES && all.length() <= SOURCES_LENGTH
+                ? all
+                : "共 " + known.size() + " 个数据集";
+    }
+
     String defaultSubtitle(String datasetName, DateFilter filter) {
         List<String> parts = new ArrayList<>();
         if (datasetName != null && !datasetName.isBlank()) parts.add("数据来源：" + datasetName);
@@ -406,8 +446,29 @@ final class DataEaseDashboardDesigner {
     static String periodText(DateFilter f) {
         if (f.preset() != null && !f.preset().isBlank())
             return PRESETS.getOrDefault(f.preset().trim(), f.preset().trim());
-        if (f.recent() != null) return "近 " + f.recent() + ("month".equals(unit(f)) ? " 个月" : " 天");
+        if (f.recent() != null)
+            return recentText(
+                    f.recent(), "month".equals(unit(f)), Boolean.TRUE.equals(f.includeToday()));
         return f.from() + " 至 " + f.to();
+    }
+
+    /** The page's filter starts with one of two periods; readers can still pick any days. */
+    static void requireDays(DateFilter f) {
+        boolean plain =
+                (f.unit() == null || "day".equalsIgnoreCase(f.unit().trim()))
+                        && !Boolean.TRUE.equals(f.includeToday())
+                        && (f.preset() == null || f.preset().isBlank())
+                        && f.from() == null
+                        && f.to() == null;
+        if (!plain || f.recent() == null || !DataEaseChartFilter.DAYS.contains(f.recent()))
+            throw new DatasetException(
+                    DataEaseChartFilter.DAYS_ONLY
+                            + "，dateFilter 只能写 {\"recent\":7} 或 {\"recent\":30}",
+                    400);
+    }
+
+    private static String recentText(int n, boolean months, boolean today) {
+        return "近 " + n + (months ? " 个月" : today ? " 天（含今天）" : " 天（截至昨天）");
     }
 
     static String escape(String s) {
@@ -504,6 +565,10 @@ final class DataEaseDashboardDesigner {
         c.put("sizeY", h);
         if (dragIds) c.put("_dragId", dragId);
         card(c);
+        // The query component has its own space above the box: none is added on top.
+        ObjectNode padding = obj(obj(c, "commonBackground"), "innerPadding");
+        padding.put("mode", "per_edge");
+        padding.put("top", 0);
 
         ObjectNode cond = layout.path("VQuery").path("condition").deepCopy();
         cond.put("id", DataEaseCanvasBuilder.nextId());
@@ -513,6 +578,7 @@ final class DataEaseDashboardDesigner {
         cond.put("visible", true);
         cond.put("required", false);
         cond.put("defaultValueCheck", true);
+        cond.put("queryConditionWidth", DATE_BOX_WIDTH);
         cond.put("timeGranularity", "month".equals(unit) ? "month" : "date");
         cond.put("timeGranularityMultiple", "month".equals(unit) ? "monthrange" : "daterange");
         period(cond, filter);
@@ -551,51 +617,25 @@ final class DataEaseDashboardDesigner {
     /** Sets the default period of a date range condition; which charts it covers is untouched. */
     void period(ObjectNode cond, DateFilter filter) {
         String unit = unit(filter);
-        LocalDate today = LocalDate.now(clock.withZone(ZONE));
-        LocalDate[] range;
+        LocalDate[] range = range(filter, LocalDate.now(clock.withZone(ZONE)));
         cond.put("relativeToCurrent", "custom");
         cond.put("relativeToCurrentRange", "custom");
         if (filter.preset() != null && !filter.preset().isBlank()) {
-            String preset = filter.preset().trim();
-            if (!PRESETS.containsKey(preset))
-                throw new DatasetException(
-                        "dateFilter.preset 可选：" + String.join("、", PRESETS.keySet()), 400);
             cond.put("timeType", "dynamic");
-            cond.put("relativeToCurrentRange", preset);
-            range = presetRange(preset, today);
+            cond.put("relativeToCurrentRange", filter.preset().trim());
         } else if (filter.recent() != null) {
             int n = filter.recent();
-            if (n < 1 || n > 3660)
-                throw new DatasetException("dateFilter.recent 须在 1 到 3660 之间", 400);
             String type = "month".equals(unit) ? "month" : "date";
+            int end = lastDay(filter);
             cond.put("timeType", "dynamic");
-            cond.put("timeNum", n - 1);
+            cond.put("timeNum", n - 1 + end);
             cond.put("relativeToCurrentType", type);
             cond.put("around", "f");
-            cond.put("timeNumRange", 0);
+            cond.put("timeNumRange", end);
             cond.put("relativeToCurrentTypeRange", type);
             cond.put("aroundRange", "f");
-            range =
-                    "month".equals(unit)
-                            ? new LocalDate[] {
-                                today.minusMonths(n - 1L).withDayOfMonth(1),
-                                today.withDayOfMonth(today.lengthOfMonth())
-                            }
-                            : new LocalDate[] {today.minusDays(n - 1L), today};
-        } else if (filter.from() != null && filter.to() != null) {
-            try {
-                range =
-                        new LocalDate[] {
-                            LocalDate.parse(filter.from()), LocalDate.parse(filter.to())
-                        };
-            } catch (DateTimeParseException e) {
-                throw new DatasetException("dateFilter.from/to 须是 yyyy-MM-dd", 400);
-            }
-            if (range[0].isAfter(range[1]))
-                throw new DatasetException("dateFilter.from 不能晚于 to", 400);
-            cond.put("timeType", "fixed");
         } else {
-            throw new DatasetException("dateFilter 需要 recent、preset 或 from/to 之一", 400);
+            cond.put("timeType", "fixed");
         }
         ArrayNode value = json.createArrayNode();
         value.add(iso(range[0].atStartOfDay()));
@@ -604,21 +644,79 @@ final class DataEaseDashboardDesigner {
         cond.set("selectValue", value.deepCopy());
     }
 
+    /**
+     * Days end yesterday: today is still being loaded and would end every trend in a drop.
+     *
+     * @return how many days before today a "recent" period ends
+     */
+    private static int lastDay(DateFilter filter) {
+        return "month".equals(unit(filter)) || Boolean.TRUE.equals(filter.includeToday()) ? 0 : 1;
+    }
+
+    /** First and last day of a default period, as of today; refuses one the editor cannot hold. */
+    static LocalDate[] range(DateFilter filter, LocalDate today) {
+        if (filter.preset() != null && !filter.preset().isBlank()) {
+            String preset = filter.preset().trim();
+            if (!PRESETS.containsKey(preset))
+                throw new DatasetException(
+                        "dateFilter.preset 可选：" + String.join("、", PRESETS.keySet()), 400);
+            return presetRange(preset, today);
+        }
+        if (filter.recent() != null) {
+            int n = filter.recent();
+            if (n < 1 || n > 3660)
+                throw new DatasetException("dateFilter.recent 须在 1 到 3660 之间", 400);
+            if ("month".equals(unit(filter)))
+                return new LocalDate[] {
+                    today.minusMonths(n - 1L).withDayOfMonth(1),
+                    today.withDayOfMonth(today.lengthOfMonth())
+                };
+            int end = lastDay(filter);
+            return new LocalDate[] {today.minusDays(n - 1L + end), today.minusDays(end)};
+        }
+        if (filter.from() == null || filter.to() == null)
+            throw new DatasetException("dateFilter 需要 recent、preset 或 from/to 之一", 400);
+        LocalDate[] range;
+        try {
+            range = new LocalDate[] {LocalDate.parse(filter.from()), LocalDate.parse(filter.to())};
+        } catch (DateTimeParseException e) {
+            throw new DatasetException("dateFilter.from/to 须是 yyyy-MM-dd", 400);
+        }
+        if (range[0].isAfter(range[1])) throw new DatasetException("dateFilter.from 不能晚于 to", 400);
+        return range;
+    }
+
     /** What a stored date range condition defaults to, in the words the page uses. */
     static String periodOf(JsonNode cond) {
-        JsonNode value = cond.path("defaultValue");
-        if (!cond.path("defaultValueCheck").asBoolean(true) || value.isEmpty()) return "不限";
+        if (unlimited(cond)) return "不限";
+        DateFilter f = filterOf(cond);
+        return f == null ? "自定义动态范围" : periodText(f);
+    }
+
+    private static boolean unlimited(JsonNode cond) {
+        return !cond.path("defaultValueCheck").asBoolean(true)
+                || cond.path("defaultValue").isEmpty();
+    }
+
+    /** The default period of a stored condition; null without one, or for one only people make. */
+    static DateFilter filterOf(JsonNode cond) {
+        if (unlimited(cond)) return null;
         if ("dynamic".equals(cond.path("timeType").asText())) {
             String preset = cond.path("relativeToCurrentRange").asText("custom");
-            if (!"custom".equals(preset)) return PRESETS.getOrDefault(preset, preset);
-            if (cond.path("timeNumRange").asInt() == 0 && "f".equals(cond.path("around").asText()))
-                return "近 "
-                        + (cond.path("timeNum").asInt() + 1)
-                        + ("month".equals(cond.path("relativeToCurrentType").asText())
-                                ? " 个月"
-                                : " 天");
-            return "自定义动态范围";
+            if (!"custom".equals(preset))
+                return new DateFilter(null, null, null, null, null, preset, null, null);
+            boolean months = "month".equals(cond.path("relativeToCurrentType").asText());
+            int from = cond.path("timeNum").asInt();
+            int to = cond.path("timeNumRange").asInt();
+            String unit = months ? "month" : "day";
+            boolean past = "f".equals(cond.path("around").asText());
+            if (past && to == 0)
+                return new DateFilter(null, null, from + 1, !months, unit, null, null, null);
+            if (past && to == 1 && !months && "f".equals(cond.path("aroundRange").asText()))
+                return new DateFilter(null, null, from, null, unit, null, null, null);
+            return null;
         }
+        JsonNode value = cond.path("defaultValue");
         List<String> days = new ArrayList<>();
         for (JsonNode v : value)
             days.add(
@@ -628,7 +726,8 @@ final class DataEaseDashboardDesigner {
                                     .toLocalDate()
                                     .toString()
                             : day(v.asText()));
-        return String.join(" 至 ", days);
+        return new DateFilter(
+                null, null, null, null, null, null, days.get(0), days.get(days.size() - 1));
     }
 
     private static String day(String instant) {
@@ -719,12 +818,12 @@ final class DataEaseDashboardDesigner {
     }
 
     /** Page background of a new dashboard; an existing one keeps what people chose. */
-    static String canvasStyle(JsonNode template) {
+    static ObjectNode canvasStyle(JsonNode template) {
         ObjectNode style = template.deepCopy();
         style.put("backgroundColor", CANVAS_BACKGROUND);
         style.put("backgroundColorSelect", true);
         style.put("backgroundType", "backgroundColor");
-        return style.toString();
+        return style;
     }
 
     /**
@@ -757,7 +856,7 @@ final class DataEaseDashboardDesigner {
                 value.put("suffixIsBolder", false);
                 obj(attr, "indicatorName").put("show", false);
             }
-            case "line", "area" -> {
+            case "line", "area", "area-stack" -> {
                 basic.put("lineSmooth", true);
                 basic.put("lineWidth", 2);
                 basic.put("lineSymbolSize", 4);
@@ -769,6 +868,11 @@ final class DataEaseDashboardDesigner {
                 label.put("show", few || "bar-horizontal".equals(type));
                 label.put("position", "bar-horizontal".equals(type) ? "right" : "top");
                 basic.put("columnWidthRatio", "bar-horizontal".equals(type) ? 60 : 50);
+            }
+            case "bar-stack", "bar-group", "bar-stack-horizontal" -> {
+                // Numbers on every part of every bar are too many to read.
+                label.put("show", false);
+                basic.put("columnWidthRatio", "bar-stack-horizontal".equals(type) ? 60 : 50);
             }
             case "pie", "pie-donut" -> {
                 label.put("show", true);
@@ -791,7 +895,7 @@ final class DataEaseDashboardDesigner {
                 cell.put("enableTableCrossBG", true);
                 cell.put("tableItemSubBgColor", "#F9FAFB");
                 cell.put("showVerticalBorder", false);
-                if ("table-info".equals(type)) cell.put("tableItemAlign", "left");
+                if (type.startsWith("table-")) cell.put("tableItemAlign", "left");
             }
             default -> {}
         }
@@ -799,6 +903,91 @@ final class DataEaseDashboardDesigner {
             for (JsonNode f : view.path(axis)) {
                 if (f.isObject()) formatter((ObjectNode) f);
             }
+    }
+
+    private static final Set<String> DATE_AXIS =
+            Set.of("line", "area", "bar", "bar-stack", "bar-group", "area-stack");
+    private static final Set<String> SERIES = Set.of("line", "area", "bar", "bar-horizontal");
+    private static final Set<String> COARSE_DATES = Set.of("y", "y_Q");
+    private static final Set<String> SHORT_DATES = Set.of("y_M", "y_W");
+
+    /**
+     * Whether a legend tells people anything: one measure is already named by the title.
+     *
+     * @return null for charts whose template decides (pies name their slices in the labels)
+     */
+    static Boolean legend(JsonNode view, String type) {
+        if (DataEaseSeries.needed(type)) return true;
+        return SERIES.contains(type)
+                ? Boolean.valueOf(
+                        view.path("yAxis").size() > 1
+                                || !view.path(DataEaseSeries.slot(type)).isEmpty())
+                : null;
+    }
+
+    static void setLegend(ObjectNode view, String type) {
+        Boolean show = legend(view, type);
+        if (show != null) obj(obj(view, "customStyle"), "legend").put("show", show.booleanValue());
+    }
+
+    /**
+     * Number format of the data labels, one entry per measure as the editor's label panel keeps
+     * them; without entries the editor prints bare digits.
+     */
+    static void labelFormats(ObjectNode view, String type) {
+        ObjectNode label = obj(obj(view, "customAttr"), "label");
+        if (!SERIES.contains(type) || !label.path("show").asBoolean()) return;
+        if (!label.path("seriesLabelFormatter").isEmpty()) return;
+        ArrayNode formats = label.putArray("seriesLabelFormatter");
+        for (JsonNode measure : view.path("yAxis")) {
+            ObjectNode one = measure.deepCopy();
+            String name = measure.path("chartShowName").asText(measure.path("name").asText());
+            one.put("seriesId", measure.path("id").asText());
+            one.put("optionLabel", name);
+            one.put("optionShowName", name);
+            one.put("show", true);
+            one.set("color", label.path("color"));
+            one.set("fontSize", label.path("fontSize"));
+            one.set("position", label.path("position"));
+            one.put("showExtremum", false);
+            ObjectNode format = one.objectNode();
+            if (label.path("labelFormatter") instanceof ObjectNode standard)
+                format.setAll(standard);
+            if (measure.path("formatterCfg") instanceof ObjectNode own) format.setAll(own);
+            format.put("thousandSeparator", true);
+            one.set("formatterCfg", format);
+            formats.add(one);
+        }
+    }
+
+    /**
+     * Days and months on a narrow chart touch each other, because the editor only hides labels that
+     * overlap: they are written at an angle. An angle people chose stays.
+     */
+    static void angleDates(ObjectNode view, JsonNode component) {
+        boolean narrow = component.path("sizeX").asInt(GRID) < WIDE_CHART;
+        ObjectNode label = obj(obj(obj(view, "customStyle"), "xAxis"), "axisLabel");
+        int angle = label.path("rotate").asInt();
+        if (angle != 0 && angle != DATE_LABEL_ANGLE) return;
+        label.put("rotate", closeDates(view) && narrow ? DATE_LABEL_ANGLE : 0);
+    }
+
+    /**
+     * Whether level full dates would touch each other if this chart got narrower. Months are short
+     * enough to stay readable at half the width as long as there are not dozens of them.
+     */
+    static boolean needsWidth(JsonNode view) {
+        return closeDates(view)
+                && !SHORT_DATES.contains(view.at("/xAxis/0/dateStyle").asText())
+                && view.at("/customStyle/xAxis/axisLabel/rotate").asInt() == 0
+                && view.at("/customStyle/xAxis/axisLabel/show").asBoolean(true);
+    }
+
+    private static boolean closeDates(JsonNode view) {
+        JsonNode first = view.path("xAxis").path(0);
+        return DATE_AXIS.contains(view.path("type").asText())
+                && first.path("deType").asInt() == 1
+                && !COARSE_DATES.contains(first.path("dateStyle").asText("y_M_d"));
     }
 
     /** Thousands separators for a measure the platform puts on a chart. */

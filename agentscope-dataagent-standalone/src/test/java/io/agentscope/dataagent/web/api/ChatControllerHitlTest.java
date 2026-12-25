@@ -146,6 +146,32 @@ class ChatControllerHitlTest {
     }
 
     @Test
+    void aDashboardRequestCarriesWhatItMayChangeAndOnlyForThatAssistant() {
+        String agent = io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService.AGENT_ID;
+        var limited =
+                new ChatController.ChatRequest(
+                        "换成饼图",
+                        "c1",
+                        List.of(),
+                        false,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        new ChatController.ChatRequest.DashboardScope("c3", "900"));
+        assertThat(ChatController.dashboardTurn(agent, "c1", limited))
+                .isEqualTo(
+                        new io.agentscope.dataagent.dataset.dataease.DataEaseTurn(
+                                "c1", "c3", null));
+        assertThat(
+                        ChatController.dashboardTurn(
+                                agent, "c1", new ChatController.ChatRequest("改", "c1", List.of())))
+                .isEqualTo(new io.agentscope.dataagent.dataset.dataease.DataEaseTurn("c1"));
+        assertThat(ChatController.dashboardTurn("data-agent", "c1", limited)).isNull();
+    }
+
+    @Test
     void webSearchPermissionIsBoundToTheQueryRequestAndDoesNotCarryOver() {
         when(toolBus.subscribeRequest(anyString())).thenReturn(Flux.empty());
         var seen = new java.util.ArrayList<Boolean>();
@@ -550,6 +576,41 @@ class ChatControllerHitlTest {
                 .isEqualTo("decide_relation");
         assertThat(payload.path("toolCalls").get(0).path("input").path("relation_id").asText())
                 .isEqualTo("r1");
+    }
+
+    /** The first piece of a call may be empty, and the ones after it need not name the tool. */
+    @Test
+    void chartsOfAnOutlineAreAnnouncedWhileItIsWritten() throws Exception {
+        var outline =
+                new io.agentscope.dataagent.dataset.dataease.DataEaseOutlineProgress(
+                        new ObjectMapper());
+        var start =
+                new io.agentscope.core.event.ToolCallStartEvent(
+                        "r", "call-1", "de_propose_outline");
+        assertThat(controller.toAgentFrame(start, outline).collectList().block()).isEmpty();
+        assertThat(
+                        controller
+                                .toAgentFrame(
+                                        new io.agentscope.core.event.ModelCallStartEvent("r"),
+                                        outline)
+                                .blockFirst()
+                                .data())
+                .contains("thinking");
+        var piece =
+                new io.agentscope.core.event.ToolCallDeltaEvent(
+                        "r",
+                        "call-1",
+                        "__fragment__",
+                        "{\"outline\":{\"charts\":[{\"type\":\"line\",\"title\":\"趋势\",\"dataset\":\"日志\"}");
+        var frames = controller.toAgentFrame(piece, outline).collectList().block();
+        assertThat(frames).hasSize(1);
+        assertThat(frames.get(0).event()).isEqualTo("tool_progress");
+        JsonNode payload = new ObjectMapper().readTree(frames.get(0).data());
+        assertThat(payload.path("type").asText()).isEqualTo("tool_progress");
+        assertThat(payload.path("toolCallId").asText()).isEqualTo("call-1");
+        assertThat(payload.path("chart").path("title").asText()).isEqualTo("趋势");
+        // Other assistants' calls stay as quiet as before.
+        assertThat(controller.toAgentFrame(piece, null).collectList().block()).isEmpty();
     }
 
     @Test

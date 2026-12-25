@@ -36,6 +36,8 @@ import java.util.Map;
 import javax.crypto.Cipher;
 import javax.crypto.spec.IvParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 /**
@@ -44,6 +46,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class DataEaseClient {
+    private static final Logger log = LoggerFactory.getLogger(DataEaseClient.class);
     static final String API = "/de2api";
     private static final String PK_SEPARATOR =
             Base64.getUrlEncoder()
@@ -113,6 +116,16 @@ public class DataEaseClient {
      */
     public JsonNode chartFields(String datasetId) {
         return post("/chart/listByDQ/" + datasetId + "/-1", json.createObjectNode());
+    }
+
+    /** The same with the fields that belong to one chart only. */
+    public JsonNode chartFields(String datasetId, String chartId) {
+        return post("/chart/listByDQ/" + datasetId + "/" + chartId, json.createObjectNode());
+    }
+
+    /** Adds a field to one chart, as the editor does when people copy a field there. */
+    public void addChartField(ObjectNode field) {
+        post("/datasetField/save", field);
     }
 
     /** Creates an empty unpublished dashboard and returns its id. */
@@ -239,12 +252,38 @@ public class DataEaseClient {
         return BORROWED.get();
     }
 
+    /** Longest wait of the calls made inside {@link #within}; null keeps the usual limit. */
+    private static final ThreadLocal<Duration> PATIENCE = new ThreadLocal<>();
+
+    /** Runs calls that are worth waiting for only so long, e.g. a check nobody depends on. */
+    <T> T within(Duration limit, java.util.function.Supplier<T> action) {
+        Duration previous = PATIENCE.get();
+        PATIENCE.set(limit);
+        try {
+            return action.get();
+        } finally {
+            if (previous == null) PATIENCE.remove();
+            else PATIENCE.set(previous);
+        }
+    }
+
+    /** A failed call in words a page can show; whether the other side answered decides the advice. */
+    static DatasetException unreachable(String system, IOException e) {
+        if (e instanceof java.net.http.HttpConnectTimeoutException
+                || e instanceof java.net.ConnectException
+                || e instanceof java.net.UnknownHostException)
+            return new DatasetException("连不上" + system + "，请检查网络后重试", 502);
+        if (e instanceof java.net.http.HttpTimeoutException)
+            return new DatasetException(system + "响应超时，请稍后重试", 502);
+        return new DatasetException(system + "接口调用失败：" + e.getMessage(), 502);
+    }
+
     JsonNode post(String path, Object body) {
         requireEnabled();
         try {
             return send(path, body, true);
         } catch (IOException e) {
-            throw new DatasetException("DataEase 接口调用失败：" + e.getMessage(), 502);
+            throw unreachable(properties.selfReport() ? "自助报表" : "DataEase", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new DatasetException("DataEase 接口调用被中断", 502);
@@ -255,14 +294,17 @@ public class DataEaseClient {
             throws IOException, InterruptedException {
         String borrowed = BORROWED.get();
         String current = borrowed != null ? borrowed : token == null ? login() : token;
+        Duration patience = PATIENCE.get();
         HttpRequest request =
                 HttpRequest.newBuilder(URI.create(root() + API + path))
-                        .timeout(Duration.ofSeconds(60))
+                        .timeout(patience == null ? Duration.ofSeconds(60) : patience)
                         .header("Content-Type", "application/json")
                         .header("X-DE-TOKEN", current)
                         .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body)))
                         .build();
+        long started = System.nanoTime();
         HttpResponse<String> response = http().send(request, HttpResponse.BodyHandlers.ofString());
+        log.debug("DataEase {} took {} ms", path, (System.nanoTime() - started) / 1_000_000);
         if (response.statusCode() == 401 && borrowed != null)
             throw new DatasetException("自助报表登录已过期，请刷新自助报表页面后重试", 401);
         if (response.statusCode() == 401 && retry) {

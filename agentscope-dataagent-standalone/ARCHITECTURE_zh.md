@@ -901,6 +901,7 @@ spec 045 / ADR 0055：无已登记问题、无待确认原生 HITL 时，页面�
 | `dataagent.demo.enabled` / `samples-enabled` / `jdbc-url` / `username` / `password` | `false` / `true` / `jdbc:mysql://localhost:3306/demo_commerce_v1` / `demo_commerce_reader` / 空 | 示例文件随包，默认可用；显式设置的 `DATAAGENT_DEMO_ENABLED` 环境变量兼容控制文件开关，可用 `DATAAGENT_DEMO_SAMPLES_ENABLED` 覆盖。只读源需独立启用和密码。 |
 | `dataagent.dataease.enabled` / `base-url` / `public-url` / `username` / `password` / `folder-id` | `false` / `http://localhost:8100` / 空（同 base-url） / `admin` / 空 / `0` | DataEase 对话仪表盘演示（14.6a）；服务账号调用 DataEase，仅管理员可用。 |
 | `dataagent.dataease.usage-dashboards` | `3` | 每个数据集最多读取几个已有仪表盘作为口径参考；`0` 表示不读，只按字段定义和预览样本生成。环境变量 `DATAAGENT_DATAEASE_USAGE_DASHBOARDS`。 |
+| `dataagent.dataease.profile-concurrency` / `profile-timeout-seconds` / `outline-wait-seconds` | `8` / `15` / `20` | 数据集体检：同时查询数、单项查询上限（秒）、出大纲前最多等待（秒），到时没查完的按未知处理。环境变量 `DATAAGENT_DATAEASE_PROFILE_CONCURRENCY`、`DATAAGENT_DATAEASE_PROFILE_TIMEOUT_SECONDS`、`DATAAGENT_DATAEASE_OUTLINE_WAIT_SECONDS`。 |
 | `dataagent.dataease.templates` | `dataease/defaults-v2.10.15.json` | 图表模板，须从用户实际打开仪表盘的编辑器导出；自助报表二开编辑器用 `dataease/defaults-selfreport-20261219.json`。 |
 | `dataagent.dataease.save-mode` / `directory-id` / `operator-ids` / `check-version` | `standard` / 空 / 空 / `2.10.15` | `directory-id` 只供尚未选过目录的旧对话首次保存，新对话在页面按当前项目选目录。`selfreport` 按自助报表编辑器的请求保存：新建一次 saveCanvas 带自助报表目录与管理/查看用户，修改先 checkCanvasChange 再 updateCanvas（不带权限字段），最后发布。 |
 | `dataagent.dataease.sdar-url` / `bi-session-cookie` / `dev-bi-session` / `dev-de-token` | 空 / `easyBiSession` / 空 / 空 | 自助报表后端地址与登录 cookie。平台把用户的 cookie 转发给自助报表取当前用户、可选数据集与仪表盘管理权限，DataEase 调用用自助报表页面持有的令牌；`dev-*` 仅本地开发（非同域页面拿不到 cookie）经环境变量设置，不写入共享配置。 |
@@ -1157,14 +1158,69 @@ ${cwd}/shared/               ← 运行态共享层（SharedWorkspaceSeeder 物�
 - 看板Agent默认申请32768输出tokens，可通过上述配置调整，不依赖上游可能为8192的默认值；`SwitchingModel`仍固定本轮服务与连接配置。框架`ReasoningContext#processChunk`识别工具输出的length截断，正常结束时`validateCompleteArguments`拒绝残缺JSON，停止该轮而不执行空参数或重复调用；中断保存仍允许记录非执行的部分上下文。`model.output`/`model.tool_arguments`记录结束原因、参数字符/分片/调用计数，`model.start`记录输出预算，不记录参数内容或凭证。
 - 看板进度消费工具调用和结果，失败不再显示为页面已更新；真实写入、校验与发布仍分别确认。`ChatCapacity#execute`的绝对执行期限先正常触发截止信号以取消原生模型订阅，再向HTTP报告超时；工具事件收尾计时也用正常截止信号关闭订阅，避免只报错但后台继续运行。
 
-### 14.6a DataEase 对话仪表盘演示（未写 spec，待确认方向）
+### 14.6a 数据集建仪表盘（DataEase，spec176、ADR0182）
 
-- 目的：在外部 DataEase 2.10.x 已建好的数据集上按对话生成原生仪表盘并发布，页面不提供跳到 DataEase 编辑器的入口（从那里回不到 BI 页签），调整都经对话；与 14.6 的 GenBI 看板互不依赖，不读知识库、不走 Wren。
-- `DataAgentConfig#builderBootstrap` 注册免沙箱 `dataease-dashboard-agent`，`DataEaseDashboardToolkitRegistrar#register` 清空默认工具，只装 `de_dataset_fields`、`de_current_dashboard`、`de_save_dashboard`、`de_edit_dashboard`；`ChatTurnPreparation` 放入 `DataEaseTurn`（对话 id 与页面选中的图表 id）并让该 Agent 的知识库范围恒为空。
-- `DataEaseClient` 按 DataEase 前端同样的方式登录（`/dekey` 解出 RSA 公钥加密账号密码，`X-DE-TOKEN`），读数据集树、`/chart/listByDQ` 图表字段，整份描述校验通过后才 `saveCanvas` 建空仪表盘，再 `updateCanvas` 写入（与编辑器保存一致）；`updateCanvas` 会对计算字段表达式做 base64 解码，而 `findById` 读回的是明文，故保留旧图表前由 `DataEaseCanvasBuilder#encodeCalcFields` 重新编码；同一文件夹内重名会被 DataEase 拒绝保存，名称由 `DataEaseDashboardService#uniqueName` 自动加序号。
-- `DataEaseCanvasBuilder#build` 把助手写的精简描述（图表类型、维度、指标与聚合、排序、条数、尺寸）展开成 componentData/canvasViewInfo；每类图表以 `dataease/defaults-v2.10.15.json` 为模板，该文件由 `scripts/dataease/export-defaults.mjs` 重放 DataEase 前端“新建浅色仪表盘并拖入图表”流程导出；没有源码的二开编辑器（自助报表）改用 `export-online-defaults.js` 在线上编辑器新建不保存、拖入各类图表后从编辑器内存导出，再经 `normalize-online-defaults.py` 归一，模板文件由 `dataagent.dataease.templates` 选择。二开模板带 `_dragId` 时按保留组件的最大值顺延编号。`save-mode=selfreport` 时 `DataEaseDashboardService#saveSelfReport` 照编辑器请求保存：新建是一次 `saveCanvas`（`parentIds` 目录、`manageOperators/viewOperators`、`assets`、`ttl/unit`、`subcategory`、`checkVersion`），二开后端据此在自助报表建档；修改先 `checkCanvasChange`，它对旧版本返回 `Repeat` 而不报错，`DataEaseClient#checkCanvasChange` 据此以 409 拒绝，避免覆盖他人编辑，`updateCanvas` 不带权限字段，保留人在基本信息里改过的权限；每次保存后 `updatePublishStatus` 发布。自助报表模式下 DataEase 端所有人共用管理员，权限只由自助报表判断：`DataEaseDashboardController#identity` 取同域 cookie `easyBiSession` 与页面带来的 `X-DE-TOKEN`（本地开发回退 `dev-*`），`DataEaseDashboardService#remember` 按平台用户只在内存保留最近一次；`SelfReportClient` 转发 cookie 调 `auth/operator/get`（当前用户，新建时作管理/查看人）、`dataease/model/listForSelectToBi`（可选数据集，绑定时校验）、`dashboard/checkManagePermission`（修改前复核）；DataEase 调用经 `DataEaseClient#as` 使用该令牌，过期时提示刷新自助报表。用户只说“生成一些图”时，`de_dataset_fields` 经 `DataEaseDashboardService#fields` 给出数据集的维度与指标、DataEase 预览前 100 行的样本情况（`DataEaseDatasetProfiler#fields`：不同值数、空值、样例、日期样本范围）和同数据集已有仪表盘的图表用法（`SelfReportClient#dashboardsUsing` 加 `DataEaseDatasetProfiler#usage`，最多读 3 个、已发布优先）；不对数据集做全量统计查询。模型按维度、指标与已有用法分区块生成初稿（指标卡、趋势与对比、明细），口径做不到时不放该图。字段名、维度/指标角色、数值聚合按编辑器规则校验；整页重做时 `keep` 保留图表的全部配置，只重新排位置；生成的组件 `state` 为 `ready`，否则编辑器只显示占位图、不取数。整页由 `DataEaseDashboardDesigner` 排版与统一样式：标题卡（富文本）与右侧日期范围查询组件（VQuery，动态近 N 天/月、编辑器预设或固定区间，按日期字段 id 关联本数据集全部图表，可逐图排除），图表按区块（核心指标、趋势、对比与分布、明细，或助手自定 section）分行，每行铺满 72 列且等高，多于 3 个图表时加区块小标题；卡片白底圆角、指标卡大号数字、表格斑马纹、千分位、指标显示名（label）；设了 limit 未排序时按第一个指标降序。富文本与查询组件模板由 `scripts/dataease/add-layout-templates.py` 从同版本编辑器保存的看板中提取，开源模板没有时不生成标题和筛选；`de_current_dashboard` 把标题、筛选单列为 pageParts，不可 keep。一次对话可绑定一个或多个数据集，不设数量上限（`DataEaseDashboardService#bind`，有仪表盘后只能追加），`de_dataset_fields` 按数据集分别返回字段、样本与已有用法，图表须写 `dataset`；多数据集时指标卡同列“核心指标”，其余图表按数据集分区（区块名默认数据集名），表格放“明细”，日期筛选按各数据集自己的日期字段（`dateFilter.fields`）分别关联，没有日期字段的不关联。页面按“选数据 → 理解数据 → 生成并发布 → 对话修改”四步：选数据集时经 `DataEaseDashboardService#summary` 只读字段定义与自助报表看板列表（不读数据），生成后右侧嵌入 DataEase 查看页（`#/preview?dvId=…&dvType=dashboard`），编辑跳仪表盘配置。
-- 已有仪表盘只做局部修改：`DataEaseDashboardService#edit` 经 `DataEaseCanvasEditor#apply` 在原定义上只改 `DataEaseDashboardEdit` 写到的组件（update/add/remove/swap、标题、副标题、日期筛选默认范围），图表 id 不变，因此筛选关联、手动样式、位置都不受影响；改字段时保留的字段沿用原显示名与格式，换类型时把人改过的样式（与平台原样的差异）合并到新类型；新图放页面末尾，删除后不移动其他图；`DataEasePage` 读取含标签页、组合内的组件。页面选中图表时，`utils/dataeaseAssist#scoped` 把图表 id 写进消息前缀，`DataEaseTurn#of` 解析后，本轮改其他内容一律拒绝。描述由 `DataEaseSpecReader` 严格解析，平台没有的设置（图表级筛选、同环比、分组堆叠、单独改位置或样式等）在保存前拒绝，标题或显示名写环比、同比、增长率而所用字段没有时也拒绝，不生成名不副实的图。整页重做（`DataEaseDashboardService#save` 用于已有仪表盘）须写 `rebuild`，并逐个说明现有图表、文字、筛选的去留，漏写即拒绝；`keep` 的图沿用原分区与日期关联。
-- 使用范围：`standard` 模式所有调用使用配置的 DataEase 服务账号，故仅平台管理员可用（`KnowledgeBaseAccessService#isAdmin`）；`selfreport` 模式下凡能取到自助报表当前用户的平台用户都可使用，数据集与仪表盘权限由自助报表判断；对话与数据集、仪表盘的绑定经 `DataEaseSessionStore`（`JpaDataEaseSessionStore`，表 `dataagent_dataease_conversation`，按用户隔离，并记下对话开始时的自助报表项目 orgId 与保存目录；目录按项目划分，选数据时经 `DataEaseDashboardService#directories`（`SelfReportClient#directories` 读当前项目目录树，预选本项目上次用的目录）选择，`#bind` 校验目录属于当前项目，首次保存放入该目录，已生成后不再改目录；`#owned` 拒绝打开、保存、撤销其他项目的对话（409），`#conversations` 只列当前项目的；项目以自助报表会话的 orgId 为准（`#status` 返回 projectId），创作页用 `selfReportProjectName` 从同域 localStorage 查项目名显示在选择数据页，并可点“刷新”重读；生产 validate 前先执行 `docs/migrations/20261220-dataease-conversation-mysql.sql`，上线配置见 `docs/guides/dataease-dashboard-release.md`）持久化，`GET /api/dataease/sessions` 列出本人历史对话，`DELETE /api/dataease/sessions/{conversationId}`（`DataEaseDashboardService#delete`）先复核管理权限并经 `SelfReportClient#deleteDashboard`（`POST /rest/dashboard/delete/{id}`，无请求体；`standard` 模式用 DataEase `deleteLogic`）删除仪表盘原件，再删本人的对话绑定与撤销快照；自助报表拒绝时保留对话，原件已被删除时只清对话，消息正文复用框架会话历史；`DataEaseDashboardService#undo` 用进程内最近 10 版快照撤销上一轮保存（重启后不可撤销），`#charts` 列出图表供页面选定“只改某个图表”。侧栏“数据集建仪表盘”（`DataEaseDashboardsPage`，与“分析主题建仪表盘” `/dashboards` 并列）是本人仪表盘列表，新建与继续共用分析主题的 `openAuthenticatedTab`，在断开 opener 前继承同源标签页的登录状态，弹窗被拦截时在当前页打开。继续搭建保留 `?c=` 会话参数。全屏创作在 `/dataease-studio`（`DataEaseStudioPage`，在应用外壳之外）进行：选数据 → 理解数据（字段与推荐分析，建议问题由 `utils/dataeaseAssist` 只按日期与分类字段生成，指标交给助手）→ 生成（进度按工具事件显示）→ 对话调整（点选图表只改它、指令中心、撤销）。生成后的仪表盘不再用 iframe（第三方 iframe 的存储被浏览器分区，拿不到 DataEase 登录），而由 `DataEaseDashboardRenderer` 按查看页同样的 `/chartData/getData` 请求与查询组件的默认日期范围取数：`GET /sessions/{id}/render?data=false` 先给布局，前端再逐图请求 `GET /sessions/{id}/charts/{viewId}/data`，由 `DeCanvas` 按 72 列网格用 ECharts 绘制；页面可临时改查看范围，不改保存的默认值。仪表盘定义缓存 2 分钟，保存与撤销即失效；用户在自助报表里删掉的仪表盘返回 410 并在页面说明，下一次保存改为新建（旧的撤销记录一并清除）；“查看页 / 去编辑”在新标签打开 DataEase。
+目的：用户选自助报表里的 DataEase 数据集，先定大纲、看真实数据预览，点击“生成仪表盘”后得到一张可在自助报表继续编辑的原生仪表盘，之后按点名的图修改。与 14.6 的 GenBI 看板互不依赖，不读知识库、不走 Wren。
+
+**三条原则**：模型只写大纲，没有新建或整页保存仪表盘的工具；预览与生成用同一份大纲、同一段转换代码，生成时不再调用模型；生成前以大纲为准，生成后以仪表盘为准，大纲只留作记录。
+
+**对话与工具**
+
+- `DataAgentConfig#builderBootstrap` 注册免沙箱 `dataease-dashboard-agent`，`DataEaseDashboardToolkitRegistrar#register` 清空默认工具，只装 `de_dataset_fields`、`de_current_dashboard`、`de_propose_outline`、`de_edit_outline`、`de_edit_dashboard`。`de_propose_outline` 生成后拒绝，`de_edit_dashboard` 生成前拒绝，由 `DataEaseOutlineService` 检查，不靠提示词；生成后误用 `de_edit_outline` 时，`DataEaseOutlineEdit#forDashboard` 把大纲图 id 换成仪表盘图 id 后按 `de_edit_dashboard` 执行，只有大纲才有的内容（给谁看、数据集整体关联）仍拒绝。
+- 范围随请求字段 `dashboardScope`（`chartId` 或 `datasetId`）进入 `ChatController`，`ChatTurnPreparation` 放入 `DataEaseTurn` 并让该 Agent 的知识库范围恒为空；本轮改动超出所选图或数据集一律拒绝。
+- `DataEaseContextMiddleware` 每轮把阶段、范围、数据集体检摘要、现有图表放进系统提示（`DataEaseOutlineService#context`），通常一次调用就能提交大纲；不含人员字段的取值，也不含预览的查询结果。`#onModelCall` 另给用户最新一句话附一行说明（能做什么、图的现状以系统提示为准），只有模型看得到，不进对话记录：长对话里模型会沿用自己之前的说法。
+- 大纲写作期间，`ChatController` 用 SSE 帧 `tool_progress` 报告进度：模型开始思考时带 `stage`，`DataEaseOutlineProgress` 从工具参数的流式片段里解析出每张写完的图时带 `chart`（类型、标题、数据集）；页面据此逐张列出，片段解析不了时不影响结果。
+
+**数据体检**
+
+- `DataEaseProfiles#profile` 在选中数据集时开始，查字段、行数、每个日期字段的起止、分类取值数（最多数到 21）与空值占比；多数行为空的分类标为 `sparse`，不自动选作分组。单项超时、并行上限、大纲等待时间见第 12 章，没查完的按未知处理。结果按用户与登录会话隔离缓存 10 分钟。
+- `DataEaseFieldRules` 按字段名与类型判断日期角色（业务发生、创建、入库）、编号类与比率类数字、人员字段；`DataEaseDatasetProfiler#masked` 给样例里的手机号、身份证号、邮箱打码。`de_dataset_fields` 复用体检读到的字段与样例（`DataEaseProfiles#sampled`），另给出同数据集已有仪表盘的图表用法，读几个由 `usage-dashboards` 决定，`0` 为不参照。
+- `DataEaseDateLink#of` 给出日期关联状态：`LINKABLE` 默认关联；`CREATED_ONLY`（清单类，默认看累计）、`STALE`（停更）、`MONTHLY`（按月汇总）默认不关联但可打开；`NO_DATE_FIELD` 不能关联。可选的日期范围只有近 7 天和近 30 天，页面与单图一致；按月、按季、按年看的图默认显示全部时间。
+
+**大纲**
+
+- `DataEaseOutliner` 是唯一的修改入口，助手提交（`#propose`）、助手修改与页面点选（`#apply`）走同一套规则：字段须存在且属于同一数据集、编号不求和、比率不求和、趋势须有日期字段、分类过多不画环形图、指标卡与图的数量上限。一次修改要么全部生效要么全部拒绝；整份提交时画不了的图不进大纲并逐条说明原因。清单类数据关联日期后标题改为“新增…”，取消后还原；平台自拟的标题随图表类型、分组、条数变化，用户写的标题不动。
+- `DataEaseRuleOutline` 只按字段类型生成大纲，模型不可用或没给出可用大纲时由页面自动改用；每个分类只有一两行的已汇总数据集不数行数。
+- `DataEaseOutlineService#patch` 带版本号，与当前版本不一致返回 409；大纲按对话存 `dataagent_dataease_outline`（`JpaDataEaseOutlineStore`，保留最近 20 版供撤销），只存标题、字段名、日期设置与体检结论，不存数据、cookie 或令牌。生产 validate 前先执行 `docs/migrations/20261225-dataease-outline-mysql.sql`。
+- `DataEasePreview` 在内存里把大纲转成原生图表，用当前用户的身份取数，不写入自助报表；相同查询短时缓存，键含用户与登录会话。
+- 任何非日期字段都可计数或去重计数。编辑器要求这类指标是图表自己的指标字段，因此 `DataEaseCountedFields#settle` 在保存前按编辑器“转换为指标”的做法给图表建字段（`/datasetField/save`，只属于这张图，不改数据集）；建不成时保留原写法并记日志。
+
+**生成与局部修改**
+
+- `DataEaseOutlineService#build` 按用户看到的版本生成并发布，读回核对图表数量、数据集与日期关联；同一对话重复点击只有一张仪表盘，中断后重试继续写同一张；用户在自助报表里删掉后可按大纲重新生成。
+- 已生成的仪表盘只做局部修改：页面点选（`POST /edits`）与 `de_edit_dashboard` 都先经大纲同一套规则检查，再由 `DataEaseDashboardService#edit` 经 `DataEaseCanvasEditor#apply` 在原定义上只改 `DataEaseDashboardEdit` 写到的组件，图表 id 不变，筛选关联、手动样式和位置不受影响。换类型时把人改过的样式（与平台原样的差异）合并到新类型；增删图由 `DataEaseRows` 按行补位，没点名的图只改位置和大小；所在行有人手动排过时不重排。`DataEasePage` 读取含标签页、组合内的组件。
+- 描述由 `DataEaseSpecReader` 严格解析，平台没有的设置（自定义颜色、双轴、地图等）在保存前拒绝并说明。变更说明只列真正变了的内容，生成前后用同一套说法（`DataEaseWords`）。
+- 每次修改前的定义存 `dataagent_dataease_revision`（`JpaDataEaseRevisionStore`，每个对话最近 20 版），`DataEaseDashboardService#undo` 据此恢复并重新发布，重启后仍可撤销。生产 validate 前先执行 `docs/migrations/20261225-dataease-revision-mysql.sql`。
+
+**单图设置**（生成前后同一套规则，全部是编辑器里能改的原生配置）
+
+- 单图筛选：`DataEaseFilterRules` 按体检到的真实取值核对（取值从 `/filter-values` 接口取，错字给出相近的），`DataEaseChartFilter` 转成图表自己的 `customFilter`；单图时间只有近 7 天、近 30 天、跟随页面、全部时间。标题自动带上条件，标题里已写明个数时不重复。
+- 环比、同比用图表指标的 `compareCalc`：日、月、年可用，周、季没有；指标卡和汇总表里已放原值的同一字段不可用。按周、按季用原生日期格式。
+- 拆分：堆叠类用 `extStack`，分组柱状图和折线图用 `xAxisExt`。DataEase 的拆分图不能限制条数，“前 N”由平台查出当前最多的几个，写成固定名单并告诉用户。
+- 做不了的组合一律拒绝并说明原因；占比图筛到只剩一类时提醒。
+
+**外观与版式**
+
+- `DataEaseTheme` 有简洁白、商务蓝、深色三套，改的是页面、卡片、文字、坐标轴、表格、查询组件和图表色板；人自己给文字设的颜色不动。当前外观按页面底色识别，认不出的算“自定义”，新加的图按底色深浅配色。
+- `DataEaseLayout` 有总览、趋势、排名三种，整页重排但保留用户加的文字；按几何位置识别，人手动排过的算“自定义”，只有明确要求换版式才重排。趋势、排名版式增删图后自动补齐。
+- 换外观、换版式只能针对整页；已在屏幕上的数据按 `DataEaseDashboardRenderer#question` 的摘要复用，不重新查询。
+
+**转成原生配置**
+
+- `DataEaseCanvasBuilder#build` 把每张图展开成 componentData/canvasViewInfo，以编辑器导出的模板为底，由 `dataagent.dataease.templates` 选择：`dataease/defaults-v2.10.15.json` 由 `scripts/dataease/export-defaults.mjs` 导出；自助报表二开版用 `export-online-defaults.js` 从线上编辑器内存导出，再经 `normalize-online-defaults.py` 归一。富文本与查询组件模板由 `scripts/dataease/add-layout-templates.py` 提取，模板没有时不生成标题和筛选。计算字段回写前由 `#encodeCalcFields` 重新编码。
+- `DataEaseDashboardDesigner` 统一排版与默认样式，全部是编辑器里能改的原生配置：72 列网格、核心指标置顶、其余按数据集分区；日期范围查询组件按各数据集自己的日期字段分别关联，默认近 30 天截至昨天（`includeToday` 才含当天）；窄图的日期标签倾斜；单指标不显示图例；副标题写明默认统计周期与不随日期变化的部分。
+- `save-mode=selfreport` 时 `DataEaseDashboardService#saveSelfReport` 照自助报表编辑器的请求保存：新建是一次带目录与权限的 `saveCanvas`；修改先 `checkCanvasChange`（旧版本以 409 拒绝，避免覆盖他人编辑），`updateCanvas` 不带权限字段；每次保存后发布，后台死锁时自动重试一次。DataEase 逐张存图且不动没传的图，所以 `#changed` 只传有变化的图。
+- 读一次仪表盘定义要几秒，`#definition` 按用户缓存：修改从页面刚读过的版本开始，保存前由 `checkCanvasChange` 核对，版本不一致或因内容被拒时重读再试；保存后 `#readAhead` 在后台预读，只供页面紧接着的那一次刷新使用，之后每次打开布局都重读。
+
+**页面取数与显示**
+
+- 生成后由 `DataEaseDashboardRenderer` 按查看页同样的 `/chartData/getData` 请求取数，不用 iframe（第三方 iframe 拿不到 DataEase 登录）。`GET /sessions/{id}/render?data=false` 每次读最新定义，一次返回布局与图表设置清单，前端再逐图取数，由 `DeCanvas` 用 ECharts 绘制；页面可临时改查看范围，不改保存的默认值。
+- 侧栏“数据集建仪表盘”（`DataEaseDashboardsPage`）是本人列表；全屏创作 `/dataease-studio`（`DataEaseStudioPage`，应用外壳之外）分三步：选数据、定大纲、生成与修改，左侧 `OutlinePanel` 列图表与点选修改，输入框标明这句话针对整页、某个数据集或某张图。“在自助报表中编辑”在新标签打开编辑器，先提示怎么返回，切回时自动重读。
+
+**身份、权限与会话**
+
+- `standard` 模式使用配置的 DataEase 服务账号，仅平台管理员可用；`selfreport` 模式下凡能取到自助报表当前用户的平台用户都可使用，权限由自助报表判断。`DataEaseDashboardController#identity` 取同域 cookie `easyBiSession` 与页面带来的 `X-DE-TOKEN`（本地开发回退 `dev-*`），`DataEaseDashboardService#remember` 按平台用户只在内存保留最近一次；`SelfReportClient` 转发 cookie 取当前用户、可选数据集、管理权限；DataEase 调用经 `DataEaseClient#as` 使用该令牌。
+- 对话与数据集、仪表盘的绑定经 `DataEaseSessionStore`（表 `dataagent_dataease_conversation`，按用户隔离，并记项目 orgId 与保存目录）持久化。`#bind` 校验数据集与目录属于当前项目；`#owned` 拒绝其他用户和其他项目的对话；`#conversations` 只列当前项目的。`#delete` 先复核管理权限并删除仪表盘原件，再删本人的对话绑定与大纲；自助报表拒绝时保留对话。上线配置见 `docs/guides/dataease-dashboard-release.md`。
 
 ### 14.7 口径清单（spec149、ADR0155）
 

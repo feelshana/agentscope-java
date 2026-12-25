@@ -27,7 +27,8 @@ import java.time.LocalTime;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.HashSet;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -103,6 +104,12 @@ public final class DataEaseDashboardRenderer {
         out.put("name", dv.path("name").asText());
         out.put("columns", COLUMNS);
         out.put("background", background(style));
+        DataEaseTheme theme = DataEaseTheme.of(style);
+        // Null: people gave the page colours of their own.
+        out.put("theme", theme == null ? null : theme.id());
+        DataEaseTheme look = DataEaseTheme.near(style);
+        out.put("dark", look == DataEaseTheme.DARK);
+        out.put("look", look.colors());
         if (range != null) {
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("from", range.from().toString());
@@ -129,9 +136,13 @@ public final class DataEaseDashboardRenderer {
             JsonNode view = views.path(id);
             if ("VQuery".equals(inner)) {
                 b.put("kind", "query");
+                b.put("background", c.at("/commonBackground/backgroundColor").asText());
             } else if ("rich-text".equals(inner)
                     || "rich-text".equals(view.path("type").asText())) {
                 b.put("kind", "text");
+                JsonNode box = c.path("commonBackground");
+                if (box.path("backgroundColorSelect").asBoolean())
+                    b.put("background", box.path("backgroundColor").asText());
                 text(c.path("propValue").path("textValue").asText(""), b);
             } else if (view.isObject()
                     && !view.path("tableId").isNull()
@@ -140,6 +151,8 @@ public final class DataEaseDashboardRenderer {
                 if (executor == null) {
                     Map<String, Object> meta = meta(view);
                     meta.put("pending", true);
+                    // The same key later means the same answer: it need not be asked again.
+                    meta.put("key", question(request(view, condition, query, range)));
                     b.put("chart", meta);
                     blocks.add(b);
                     continue;
@@ -162,6 +175,22 @@ public final class DataEaseDashboardRenderer {
                                 : Integer.compare((int) a.get("x"), (int) z.get("x")));
         out.put("blocks", blocks);
         return out;
+    }
+
+    /** What decides a chart's data: its request without names, looks and made-up ids. */
+    static String question(JsonNode request) {
+        ObjectNode o = request.deepCopy();
+        o.remove(List.of("id", "title", "sceneId", "customAttr", "customStyle"));
+        for (JsonNode f : o.path("chartExtRequest").path("filter"))
+            if (f instanceof ObjectNode filter) filter.remove("componentId");
+        try {
+            byte[] hash =
+                    java.security.MessageDigest.getInstance("SHA-256")
+                            .digest(o.toString().getBytes(StandardCharsets.UTF_8));
+            return java.util.HexFormat.of().formatHex(hash, 0, 16);
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** One chart of the dashboard, read with the same date filter {@link #render} would use. */
@@ -191,11 +220,14 @@ public final class DataEaseDashboardRenderer {
                 return new Range(r[0], r[1]);
             }
             int n = Math.max(0, condition.path("timeNum").asInt(0));
-            if (month)
+            int end = Math.max(0, condition.path("timeNumRange").asInt(0));
+            if (month) {
+                LocalDate last = today.minusMonths(end);
                 return new Range(
                         today.minusMonths(n).withDayOfMonth(1),
-                        today.withDayOfMonth(today.lengthOfMonth()));
-            return new Range(today.minusDays(n), today);
+                        last.withDayOfMonth(last.lengthOfMonth()));
+            }
+            return new Range(today.minusDays(n), today.minusDays(end));
         }
         JsonNode value = condition.path("defaultValue");
         if (value.isArray() && value.size() == 2) {
@@ -259,18 +291,36 @@ public final class DataEaseDashboardRenderer {
         try {
             JsonNode result = fetch.apply(request);
             JsonNode data = result.path("data");
-            Set<String> dimensions = new HashSet<>();
-            for (JsonNode f : view.path("xAxis")) dimensions.add(f.path("id").asText());
-            for (JsonNode f : view.path("xAxisExt")) dimensions.add(f.path("id").asText());
+            Map<String, String> roles = new HashMap<>();
+            for (JsonNode f : view.path("xAxis")) roles.put(f.path("id").asText(), "dimension");
+            for (JsonNode f : view.path("xAxisExt")) roles.put(f.path("id").asText(), "dimension");
+            JsonNode split = DataEaseSeries.of(view);
+            if (split != null) roles.put(split.path("id").asText(), "series");
+            Map<String, JsonNode> formats = new HashMap<>();
+            for (JsonNode f : view.path("yAxis"))
+                formats.put(f.path("id").asText(), f.path("formatterCfg"));
             List<Map<String, Object>> columns = new ArrayList<>();
             List<String> keys = new ArrayList<>();
-            for (JsonNode f : data.path("fields")) {
+            List<JsonNode> fields = new ArrayList<>();
+            data.path("fields").forEach(fields::add);
+            // Groups, then parts, then numbers, whichever way they come back.
+            List<String> order = List.of("dimension", "series", "measure");
+            fields.sort(
+                    Comparator.comparingInt(
+                            f ->
+                                    order.indexOf(
+                                            roles.getOrDefault(f.path("id").asText(), "measure"))));
+            for (JsonNode f : fields) {
                 Map<String, Object> col = new LinkedHashMap<>();
                 String label = f.path("chartShowName").asText("");
                 col.put("label", label.isBlank() ? f.path("name").asText() : label);
-                col.put(
-                        "role",
-                        dimensions.contains(f.path("id").asText()) ? "dimension" : "measure");
+                String role = roles.getOrDefault(f.path("id").asText(), "measure");
+                col.put("role", role);
+                JsonNode format = formats.get(f.path("id").asText());
+                if ("measure".equals(role)
+                        && format != null
+                        && "percent".equals(format.path("type").asText()))
+                    col.put("percent", format.path("decimalCount").asInt(2));
                 columns.add(col);
                 keys.add(f.path("dataeaseName").asText());
             }
@@ -344,8 +394,7 @@ public final class DataEaseDashboardRenderer {
     }
 
     private static String background(JsonNode style) {
-        String color = style.path("backgroundColor").asText("");
-        if (color.isBlank()) color = style.path("dashboard").path("backgroundColor").asText("");
+        String color = DataEaseTheme.background(style);
         return color.isBlank() ? "rgba(240, 242, 245, 1)" : color;
     }
 
