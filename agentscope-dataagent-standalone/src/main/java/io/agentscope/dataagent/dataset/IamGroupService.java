@@ -12,10 +12,13 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 @Service
 public class IamGroupService {
@@ -140,6 +143,27 @@ public class IamGroupService {
     public SyncResult sync(String actor) {
         if (!access.isAdmin(actor)) throw new DatasetException("仅全局管理员可同步分析云群组", 403);
         if (!source.configured()) throw new DatasetException("尚未配置 IAM 只读连接", 409);
+        return refresh(actor);
+    }
+
+    @Scheduled(cron = "${dataagent.iam.sync-cron:0 0 3 * * *}", zone = "Asia/Shanghai")
+    public Mono<Void> syncDaily() {
+        // Spring subscribes to the same publisher on every tick. Defer all JDBC work.
+        return Mono.<Void>fromRunnable(
+                        () -> {
+                            if (!source.configured()) return;
+                            try {
+                                refresh("scheduler");
+                            } catch (DatasetException e) {
+                                log.warn(
+                                        "[iam-sync] scheduled refresh skipped or failed: {}",
+                                        e.getMessage());
+                            }
+                        })
+                .subscribeOn(Schedulers.boundedElastic());
+    }
+
+    private SyncResult refresh(String actor) {
         if (!syncing.compareAndSet(false, true)) throw new DatasetException("分析云群组正在同步", 409);
         try {
             var snapshot = source.read();
@@ -175,21 +199,21 @@ public class IamGroupService {
     }
 
     private void replaceDirectory(IamDirectorySource.Snapshot snapshot, Instant now) {
+        if (Boolean.TRUE.equals(
+                jdbc.queryForObject(
+                        "SELECT EXISTS (SELECT 1 FROM dataagent_knowledge_base_group_grant"
+                                + " WHERE id NOT LIKE ?)",
+                        Boolean.class,
+                        KnowledgeBaseGroupGrantEntity.RESOURCE_PREFIX + "%"))) {
+            throw new DatasetException("存在旧版群组授权，请核对并撤销旧授权后重新同步，原数据已保留", 409);
+        }
         jdbc.update("DELETE FROM dataagent_iam_group_member");
         jdbc.update("DELETE FROM dataagent_iam_group");
         jdbc.batchUpdate(
                 "INSERT INTO dataagent_iam_group (iam_group_id, group_name, project_id, enabled,"
-                        + " synced_at) VALUES (?, ?, ?, ?, ?)",
+                        + " synced_at) VALUES (?, ?, NULL, TRUE, ?)",
                 snapshot.groups().stream()
-                        .map(
-                                g ->
-                                        new Object[] {
-                                            g.id(),
-                                            g.name(),
-                                            g.projectId(),
-                                            g.enabled(),
-                                            Timestamp.from(now)
-                                        })
+                        .map(g -> new Object[] {g.id(), g.name(), Timestamp.from(now)})
                         .toList());
         if (!snapshot.members().isEmpty()) {
             jdbc.batchUpdate(

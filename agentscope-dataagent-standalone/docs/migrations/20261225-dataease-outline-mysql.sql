@@ -1,4 +1,4 @@
--- 数据集建仪表盘：大纲版本表（spec176、ADR0182，ARCHITECTURE 14.6a）。新版本启动前，在已有 MySQL 平台库执行。
+-- 数据集建仪表盘：大纲版本表（spec176、ADR0184，ARCHITECTURE 14.6a）。新版本启动前，在已有 MySQL 平台库执行。
 -- 平台库通常为 dataagent_platform；不在上传数据集库 data_agent 执行。整份脚本使用同一连接。
 -- 只在表不存在时创建，可重复执行；已有同名表不会重建或修改，请核对末尾的结构输出。
 -- 生产使用 DATAAGENT_JPA_DDL_AUTO=validate，缺这张表时应用启动校验会失败。

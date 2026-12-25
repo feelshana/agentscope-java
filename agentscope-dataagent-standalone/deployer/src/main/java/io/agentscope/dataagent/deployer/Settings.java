@@ -37,13 +37,17 @@ record Settings(
         for (String user : Users)
             if (!user.matches("[a-zA-Z0-9_.@-]{1,96}"))
                 throw new IllegalArgumentException("Invalid release account");
-        for (String pattern : Branches)
-            if (pattern.equals("*")
-                    || !valid(
-                            pattern.endsWith("*")
-                                    ? pattern.substring(0, pattern.length() - 1) + "x"
-                                    : pattern))
+        for (String pattern : Branches) {
+            if (pattern.equals("*")) {
+                if (Branches.size() != 1)
+                    throw new IllegalArgumentException("Invalid branch policy");
+            } else if (!valid(
+                    pattern.endsWith("*")
+                            ? pattern.substring(0, pattern.length() - 1) + "x"
+                            : pattern)) {
                 throw new IllegalArgumentException("Invalid branch policy");
+            }
+        }
         for (Path p : new Path[] {State, Repo, Base, Build, Control, SecretFile})
             if (!p.isAbsolute() || p.getParent() == null || !p.normalize().equals(p))
                 throw new IllegalArgumentException("Invalid directory");
@@ -66,12 +70,12 @@ record Settings(
     }
 
     boolean allows(String branch) {
-        return valid(branch)
-                && Branches.stream()
-                        .anyMatch(
-                                p ->
-                                        p.endsWith("*")
-                                                ? branch.startsWith(p.substring(0, p.length() - 1))
-                                                : branch.equals(p));
+        if (!valid(branch)) return false;
+        for (String pattern : Branches) {
+            if (pattern.equals("*") || pattern.equals(branch)) return true;
+            if (pattern.endsWith("*")
+                    && branch.startsWith(pattern.substring(0, pattern.length() - 1))) return true;
+        }
+        return false;
     }
 }

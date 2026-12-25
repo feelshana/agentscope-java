@@ -392,7 +392,7 @@ P2 中的单图筛选、按周、按季、堆叠和月环比，已在线上用�
 - **后端**：`dataset/dataease/`、`tools/data/DataEaseDashboardToolkit`、仪表盘控制器、`ChatTurnPreparation`；新增配置项为体检与预览的超时和并行上限。
 - **前端**：`DataEaseStudioPage`、`utils/dataeaseAssist.ts`、对应的 `api/` 文件。
 - **数据**：P1 新增 1 张表，P2 新增 1 张表，各带一份增量 SQL。
-- **文档**：ARCHITECTURE_zh.md 14.6a 和第 12 章、README 配置表、ADR 0182（见“关联”）。
+- **文档**：ARCHITECTURE_zh.md 14.6a 和第 12 章、README 配置表、ADR 0184（见“关联”）。
 
 ## 11. 测试要求
 
@@ -404,7 +404,7 @@ P2 中的单图筛选、按周、按季、堆叠和月环比，已在线上用�
 
 ## 12. 关联
 
-- ADR：确认后写 ADR 0182，记录“模型只写大纲、生成由用户触发、生成后以仪表盘为准”三项决定。
+- ADR：确认后写 ADR 0184，记录“模型只写大纲、生成由用户触发、生成后以仪表盘为准”三项决定。
 - 已有验证：[对话生成与修改的线上测试](../test-reports/20261224-dataease-dashboard-no-reference.md)。
 
 ## 13. P1 实现说明（2026-12-25）

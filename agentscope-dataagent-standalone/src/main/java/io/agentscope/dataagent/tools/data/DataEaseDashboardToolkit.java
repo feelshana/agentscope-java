@@ -28,7 +28,7 @@ import java.util.function.Supplier;
 /**
  * Tools of the DataEase dashboard assistant. Before the dashboard exists it can only write the
  * outline, afterwards only change named parts of the dashboard; there is no tool that makes one,
- * because that is for the user to decide (ADR0182).
+ * because that is for the user to decide (ADR0184).
  */
 public final class DataEaseDashboardToolkit {
     public static final String PROMPT =

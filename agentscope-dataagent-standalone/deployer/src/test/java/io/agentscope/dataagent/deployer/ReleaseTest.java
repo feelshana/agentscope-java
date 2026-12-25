@@ -19,23 +19,26 @@ class ReleaseTest {
 
     @BeforeEach
     void setup() throws Exception {
-        config =
-                new Settings(
-                        "127.0.0.1:18090",
-                        root.resolve("secret"),
-                        root,
-                        root,
-                        "origin",
-                        root,
-                        root,
-                        root,
-                        root,
-                        Set.of("alice", "bob", "carol"),
-                        List.of(MAIN, "feature/*"),
-                        false,
-                        1);
+        config = settings(List.of(MAIN, "feature/*"));
         logs = new LogReader(config, new Host(config));
         questions = Files.createDirectory(root.resolve("logs")).resolve("LLM.log");
+    }
+
+    private Settings settings(List<String> branches) {
+        return new Settings(
+                "127.0.0.1:18090",
+                root.resolve("secret"),
+                root,
+                root,
+                ".",
+                root,
+                root,
+                root,
+                root,
+                Set.of("alice", "bob", "carol"),
+                branches,
+                false,
+                1);
     }
 
     @Test
@@ -139,6 +142,126 @@ class ReleaseTest {
         Files.delete(file);
         assertFalse(journal.latest().has("HasStartupLog"));
         assertThrows(ReleaseServer.Failure.class, () -> logs.read(request.put("id", "../" + ssh)));
+    }
+
+    @Test
+    void allRemoteBranchesStillRequireValidNamesAndExplicitPoliciesRemainRestricted() {
+        var all = settings(List.of("*"));
+        assertTrue(all.allows("main"));
+        assertTrue(all.allows("codex/architecture-phase1"));
+        assertTrue(all.allows("wangchao_dev"));
+        assertFalse(settings(List.of(MAIN)).allows("feature/metric-ontology"));
+        assertThrows(IllegalArgumentException.class, () -> settings(List.of(MAIN, "*")));
+        assertThrows(IllegalArgumentException.class, () -> settings(List.of()));
+        for (String bad :
+                List.of(
+                        "",
+                        "HEAD",
+                        "*",
+                        "--help",
+                        ".git",
+                        "a/b.lock",
+                        "a//b",
+                        "../main",
+                        "a..b",
+                        "a:b",
+                        "a;cmd",
+                        "a b",
+                        "a\nb")) {
+            assertFalse(all.allows(bad), bad);
+        }
+    }
+
+    private Host gitFixture() throws Exception {
+        var host = new Host(config);
+        host.git("init", "-b", MAIN);
+        host.git("remote", "add", "origin", ".");
+        host.git(
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.org",
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "--allow-empty",
+                "-m",
+                "fixture");
+        host.git("tag", "test-tag");
+        host.git("branch", "codex/architecture-phase1");
+        host.git("update-ref", "refs/remotes/origin/" + MAIN, "HEAD");
+        host.git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/" + MAIN);
+        host.git("update-ref", "refs/remotes/elsewhere/ignored", "HEAD");
+        return host;
+    }
+
+    @Test
+    void openingUsesOnlyTrackingRefsAndManualCheckFetchesAnUnlistedBranch() throws Exception {
+        var host = gitFixture();
+        var source = new Source(config, host);
+        var ops = new Operations(config, host);
+        String feature = "feature/not-listed";
+        host.git("branch", feature);
+        assertEquals(
+                JSON.valueToTree(List.of(MAIN)),
+                ops.branches(JSON.createObjectNode()).get("branches"));
+        assertFalse(Files.exists(root.resolve(".git/FETCH_HEAD")));
+        assertEquals(host.git("rev-parse", "HEAD"), source.fetchTarget(feature));
+        assertEquals(
+                JSON.valueToTree(List.of(MAIN, feature)), source.branches(false).get("branches"));
+        assertThrows(IOException.class, () -> source.fetchTarget("codex/architecture-phase1"));
+        host.git("branch", "-D", feature);
+        var failure = assertThrows(Host.GitFailure.class, () -> source.fetchTarget(feature));
+        assertTrue(failure.getMessage().contains("分支不存在"), failure.getMessage());
+        assertEquals(
+                host.git("rev-parse", "HEAD"),
+                host.git("rev-parse", "refs/remotes/origin/" + feature));
+    }
+
+    private com.fasterxml.jackson.databind.node.ObjectNode refresh(Operations ops)
+            throws Exception {
+        var result = ops.branches(JSON.createObjectNode().put("refresh", true));
+        long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (result.path("refreshing").asBoolean()) {
+            assertTrue(System.nanoTime() < deadline, "branch refresh did not finish");
+            Thread.sleep(20);
+            result = ops.branches(JSON.createObjectNode().put("poll", true));
+        }
+        return result;
+    }
+
+    @Test
+    void refreshingBranchesReflectsRemoteHeadsWithoutTagsOrExtraFetches() throws Exception {
+        var all = settings(List.of("*"));
+        var host = gitFixture();
+        var ops = new Operations(all, host);
+        assertEquals(
+                JSON.valueToTree(List.of(MAIN, "codex/architecture-phase1")),
+                refresh(ops).get("branches"));
+        host.git("branch", "feature/metric-ontology");
+        host.git("branch", "-D", "codex/architecture-phase1");
+        assertEquals(
+                JSON.valueToTree(List.of(MAIN, "feature/metric-ontology")),
+                refresh(ops).get("branches"));
+        assertEquals(
+                JSON.valueToTree(List.of(MAIN)),
+                new Source(settings(List.of(MAIN)), host).branches(true).get("branches"));
+        host.git("remote", "set-url", "origin", "unavailable");
+        assertTrue(refresh(ops).has("error"));
+        assertEquals(
+                JSON.valueToTree(List.of(MAIN, "feature/metric-ontology")),
+                ops.branches(JSON.createObjectNode()).get("branches"));
+        assertFalse(Files.exists(root.resolve(".git/FETCH_HEAD")));
+    }
+
+    @Test
+    void remoteErrorsAreActionableWithoutReturningGitOutput() {
+        assertTrue(
+                Host.gitFailure("fatal: Authentication failed for https://example")
+                        .getMessage()
+                        .contains("认证"));
+        assertTrue(Host.gitFailure("Could not resolve host: example").getMessage().contains("DNS"));
+        assertFalse(Host.gitFailure("fatal: https://example").getMessage().contains("example"));
     }
 
     @Test

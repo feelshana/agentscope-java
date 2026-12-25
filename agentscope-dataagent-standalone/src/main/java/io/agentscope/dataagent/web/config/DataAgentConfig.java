@@ -775,7 +775,7 @@ public class DataAgentConfig {
                 });
 
         // DataEase dashboards: agrees on an outline over existing DataEase datasets, then changes
-        // the dashboard the user made from it (ADR0182). Its only tools are installed by
+        // the dashboard the user made from it (ADR0184). Its only tools are installed by
         // DataEaseDashboardToolkitRegistrar.
         Path dataEaseWorkspace =
                 DataAgentBootstrap.DEFAULT_WORKSPACE_ROOT.resolveSibling(

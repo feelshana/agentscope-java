@@ -113,13 +113,13 @@ const files=['frontend/src/components/SessionsSidebar.tsx','web/session/SessionH
 const sqlFile='docs/migrations/017x-example-release.sql',sqlText='-- 离线演示，以下为注释示例，请勿执行\n-- ALTER TABLE example_session ADD COLUMN custom_title VARCHAR(120);'
 let tab,scene,current,prev,branch,checked,ack,historyRows,job,clock,refreshTimer,checkTimer,filter='全部',auto=true,timeoutID,seq=0,appTimer,logCount=0
 const busy=()=>job?.active,off=()=>scene=='down',target=()=>branch===feature?extra.at(-1)[0]:changes.at(-1)[0],idx=v=>graph.findIndex(t=>t[0]===v),sql=()=>scene==='sql',risk=()=>sql()||branch===feature||branch!==current.branch
-const row=(date,rev,name,by,duration,result,b=main,method='页面',kind='发布')=>({date,rev,name,by,duration,result,branch:b,method,kind})
+const row=(date,rev,name,by,result,b=main,method='页面',kind='发布')=>({date,rev,name,by,result,branch:b,method,kind})
 function resetDemo(s='normal'){
  clearTimeout(timeoutID);$('toast').hidden=true
  clearInterval(clock);clearTimeout(checkTimer);clearTimeout(refreshTimer);clearInterval(appTimer);$('modal').close();scene=s;$('scene').value=s;tab=0;branch=main;checked=true;ack=false;job=null;filter='全部';seq=0;logCount=0;auto=true
- historyRows=[row('12/17 18:30',base,graph[1][1],'李雨繁','05:12','成功'),row('12/16 14:12',previous,graph[0][1],'命令行','04:36','成功',main,'SSH'),row('12/16 13:49','95913ce5','调整指标取值提示','feelshana','02:01','失败'),row('12/14 16:25','81e22daa','更新业务规则编辑器','李雨繁','06:05','成功')]
+ historyRows=[row('12/17 18:30',base,graph[1][1],'李雨繁','成功'),row('12/16 14:12',previous,graph[0][1],'命令行','成功',main,'SSH'),row('12/16 13:49','95913ce5','调整指标取值提示','feelshana','失败'),row('12/14 16:25','81e22daa','更新业务规则编辑器','李雨繁','成功')]
  current=historyRows[0];prev=historyRows[1]
- if(scene==='new'){prev=current;current=row('12/20 11:35',target(),changes.at(-1)[1],'李雨繁','04:29','成功');historyRows.unshift(current)}
+ if(scene==='new'){prev=current;current=row('12/20 11:35',target(),changes.at(-1)[1],'李雨繁','成功');historyRows.unshift(current)}
  if(s==='busy'){start('发布','feelshana');return}
  draw()
 }
@@ -199,7 +199,7 @@ function tick(){
 }
 function finish(ok,msg){
  clearInterval(clock);const j=job;j.active=false;j.result=ok?'成功':'失败';j.note=msg;j.reconnect=false
- const data=row('12/20 11:36',j.rev,graph[idx(j.rev)][1],j.by,'00:'+String(j.n).padStart(2,'0'),j.result,j.b,'页面',j.kind);data.lines=j.lines;data.note=msg;historyRows.unshift(data)
+ const data=row('12/20 11:36',j.rev,graph[idx(j.rev)][1],j.by,j.result,j.b,'页面',j.kind);data.lines=j.lines;data.note=msg;historyRows.unshift(data)
  if(ok&&j.kind!=='重启'){prev=current;current=data;branch=current.branch}
  if(ok||scene==='restore')current.restarted=true
  ack=false;checked=true
@@ -214,11 +214,11 @@ function progress(){
  ${!j.active?`<div class="actions spaced" style="justify-content:flex-end">${btn('查看历史','changeTab(1)')+btn('返回版本更新','back()','','primary')}</div>`:''}</section>`
 }
 
-function table(records){return `<div class="tablewrap"><table><thead><tr>${['时间','操作','分支 / 版本','操作人','耗时','结果','操作'].map(c=>'<th>'+c+'</th>').join('')}</tr></thead><tbody>${records.map(r=>`<tr><td>${r.date}</td><td>${r.kind}</td><td><div class="row"><span class="mono">${r.branch}</span>${hash(r.rev)}${r===current?tag('当前','accent'):''}</div></td><td>${r.by}</td><td>${r.duration}</td><td>${tag(r.result,r.result==='成功'?'ok':'bad')}</td><td>${link('详情',`details(${historyRows.indexOf(r)})`)} ${r===prev&&!busy()?link('回退',"confirmAction('回退')"):''}</td></tr>`).join('')}</tbody></table></div>`}
+function table(records){return `<div class="tablewrap"><table><thead><tr>${['时间','操作','分支 / 版本','操作人','结果','操作'].map(c=>'<th>'+c+'</th>').join('')}</tr></thead><tbody>${records.map(r=>`<tr><td>${r.date}</td><td>${r.kind}</td><td><div class="row"><span class="mono">${r.branch}</span>${hash(r.rev)}${r===current?tag('当前','accent'):''}</div></td><td>${r.by}</td><td>${tag(r.result,r.result==='成功'?'ok':'bad')}</td><td>${link('详情',`details(${historyRows.indexOf(r)})`)} ${r===prev&&!busy()?link('回退',"confirmAction('回退')"):''}</td></tr>`).join('')}</tbody></table></div>`}
 function historyView(){let rows=historyRows.filter(r=>filter==='全部'||r.result===filter);$('content').innerHTML=`<div class="box"><div class="split pad"><h2>操作记录 <small>· ${rows.length} 条</small></h2><select aria-label="按结果筛选" onchange="filter=this.value;historyView()">${['全部','成功','失败'].map(v=>`<option value="${v}" ${v==filter?'selected':''}>${v=='全部'?'全部结果':v}</option>`).join('')}</select></div>${table(rows)}<div class="foot"><p>仅支持回退至已验证可用的上一镜像。命令行记录可能缺少操作人和分支。</p></div></div>`}
 function details(i){let r=historyRows[i],ok=r.result==='成功'
  modal('操作详情',`<div class="split"><h3>${r.name}</h3>${tag(r.kind+r.result,ok?'ok':'bad')}</div>
- ${pair('提交',r.branch+' '+hash(r.rev))+pair('来源',r.method+' · '+r.by)+pair('时间 / 耗时',r.date+' · '+r.duration)}<div class="spaced stack"><h3>部署日志</h3>${terminal(r.lines||['18:30:00  环境检查通过','18:30:05  核对提交 '+r.rev,ok?'18:34:08  镜像构建通过':'18:31:50  单元测试失败，未替换应用',ok?'18:35:12  发布成功，健康检查通过':'18:31:51  原应用仍在运行'].map((x,k)=>r.date.slice(-5)+':'+String(k*12).padStart(2,'0')+x.slice(8)),'pastlog')}</div>`,btn('关闭','closeBox()')+btn('复制日志',"copyText('pastlog')",'copy'),true)
+ ${pair('提交',r.branch+' '+hash(r.rev))+pair('来源',r.method+' · '+r.by)+pair('时间',r.date)}<div class="spaced stack"><h3>部署日志</h3>${terminal(r.lines||['18:30:00  环境检查通过','18:30:05  核对提交 '+r.rev,ok?'18:34:08  镜像构建通过':'18:31:50  单元测试失败，未替换应用',ok?'18:35:12  发布成功，健康检查通过':'18:31:51  原应用仍在运行'].map((x,k)=>r.date.slice(-5)+':'+String(k*12).padStart(2,'0')+x.slice(8)),'pastlog')}</div>`,btn('关闭','closeBox()')+btn('复制日志',"copyText('pastlog')",'copy'),true)
 }
 const appLines=['11:36:23 INFO   应用健康检查通过','11:36:09 INFO   会话历史加载完成，用时 83 ms','11:35:40 WARN   数据库连接持有时间超过告警阈值','11:34:16 INFO   已加载业务规则','11:28:15 ERROR  数据源连接超时','11:25:32 INFO   调度任务完成，写入 4 行','11:14:23 INFO   服务处于运行状态','11:05:32 WARN   外部数据源响应较慢','10:55:07 INFO   连接池状态正常']
 const logExamples={

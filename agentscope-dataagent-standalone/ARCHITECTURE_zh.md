@@ -719,7 +719,9 @@ manifest 尚不存在时（首次升级到该策略）执行一次性「采纳�
 
 ## 10. 认证、权限、审计与用量
 
-分析云群组授权（ADR0162）在主题「成员与权限」维护。列表先用后端登录账号查群组授权，再在数据库分页，全局管理员直接查主题。单主题、列表和批量角色读取群组授权失败时告警，只使用原有个人和公开权限。权限按最高角色合并，排队后仍复核。全局管理员可手动刷新快照，远端读取在平台事务外，查询失败保留旧快照。缺失账号的成员关系跳过并记录数量，群组名称异常时显示群组 ID。用户状态字段不参与判断。
+分析云群组授权（ADR0162、ADR0183）在主题「成员与权限」维护。列表先用后端登录账号查群组授权，再在数据库分页，全局管理员直接查主题。单主题、列表和批量角色读取群组授权失败时告警，只使用原有个人和公开权限。权限按最高角色合并，排队后仍复核。
+
+`IamDirectorySource#readSnapshot` 读取 `iam.resource_permission_group`，经 `iam.group_user_relation` 和 `iam.user` 解析登录账号。群组存在即启用，项目 ID 为空。缺失、空白、超长或有歧义的账号跳过并计数，异常群名显示群组 ID。用户状态字段不参与判断。`IamGroupService#syncDaily` 与全局管理员手动同步共用单实例互斥。远端只读事务完成后才在平台事务内替换快照，失败保留旧快照。存在旧版项目群组授权时拒绝替换，避免同号群组误继承。授权独立保存，移出成员或删除群组在成功同步后收回相应继承权限。
 
 ### 知识库共享（ADR 0077、0116）
 
@@ -881,7 +883,8 @@ spec 045 / ADR 0055：无已登记问题、无待确认原生 HITL 时，页面�
 | `spring.datasource.hikari.maximum-pool-size` / `minimum-idle` | `10` / `5` | 平台数据库单进程连接池。环境变量 `DATAAGENT_DB_POOL_MAX`、`DATAAGENT_DB_POOL_MIN_IDLE`。 |
 | `spring.datasource.hikari.connection-timeout` / `leak-detection-threshold` | `30000` / `15000` ms | 连接获取等待上限和长持有告警阈值。环境变量 `DATAAGENT_DB_POOL_CONN_TIMEOUT_MS`、`DATAAGENT_DB_POOL_LEAK_MS`。66 的应用环境变量由 `runtime.env` 传入容器。 |
 | `dataagent.jwt.secret` | dev 占位 | 生产必须覆盖（≥32 字符）。JWT 签发起固定有效 24 小时，到期重新认证。 |
-| `dataagent.iam.jdbc-url` / `username` / `password` | 空 | 手动同步的 IAM 只读 MySQL 连接，由 `DATAAGENT_IAM_JDBC_URL`、`DATAAGENT_IAM_USERNAME`、`DATAAGENT_IAM_PASSWORD` 设置。 |
+| `dataagent.iam.jdbc-url` / `username` / `password` | 空 | IAM 资源群组只读 MySQL 连接，由 `DATAAGENT_IAM_JDBC_URL`、`DATAAGENT_IAM_USERNAME`、`DATAAGENT_IAM_PASSWORD` 设置。未配置地址或账号时定时任务跳过。 |
+| `dataagent.iam.sync-cron` | `0 0 3 * * *` | `DATAAGENT_IAM_SYNC_CRON` 按 Asia/Shanghai 调度，`-` 关闭定时同步，仍可手动同步。 |
 | `dataagent.report.url-prefix` | `https://dc.migu.cn/sdar/#/reportView?id=` | 相关报表地址前缀，后接报表 ID（spec172）；环境变量 `DATAAGENT_REPORT_URL_PREFIX`，留空则只显示报表名称、不带链接。 |
 | `dataagent.workspace` | JVM cwd | 运行态工作目录 |
 | `dataagent.agent.name` | `data-agent` | 自动生成 `agentscope.json` 时的 agent 名；系统提示词默认用内置常量，覆盖用 `DATAAGENT_AGENT_SYS_PROMPT`（见 4.5） |
@@ -1158,7 +1161,7 @@ ${cwd}/shared/               ← 运行态共享层（SharedWorkspaceSeeder 物�
 - 看板Agent默认申请32768输出tokens，可通过上述配置调整，不依赖上游可能为8192的默认值；`SwitchingModel`仍固定本轮服务与连接配置。框架`ReasoningContext#processChunk`识别工具输出的length截断，正常结束时`validateCompleteArguments`拒绝残缺JSON，停止该轮而不执行空参数或重复调用；中断保存仍允许记录非执行的部分上下文。`model.output`/`model.tool_arguments`记录结束原因、参数字符/分片/调用计数，`model.start`记录输出预算，不记录参数内容或凭证。
 - 看板进度消费工具调用和结果，失败不再显示为页面已更新；真实写入、校验与发布仍分别确认。`ChatCapacity#execute`的绝对执行期限先正常触发截止信号以取消原生模型订阅，再向HTTP报告超时；工具事件收尾计时也用正常截止信号关闭订阅，避免只报错但后台继续运行。
 
-### 14.6a 数据集建仪表盘（DataEase，spec176、ADR0182）
+### 14.6a 数据集建仪表盘（DataEase，spec176、ADR0184）
 
 目的：用户选自助报表里的 DataEase 数据集，先定大纲、看真实数据预览，点击“生成仪表盘”后得到一张可在自助报表继续编辑的原生仪表盘，之后按点名的图修改。与 14.6 的 GenBI 看板互不依赖，不读知识库、不走 Wren。
 
@@ -1249,4 +1252,4 @@ ${cwd}/shared/               ← 运行态共享层（SharedWorkspaceSeeder 物�
 
 ## 15. 正式环境发布
 
-[ADR0179](docs/adr/0179-release-container.md) 和 [spec175](docs/specs/175-version-release.md)。版本发布通过 DeploymentController 复核 JWT 对应账号是否在发布名单内。独立 Java 发布容器在应用专用网络接受带内部密钥的 HTTP 请求。分支动态加载，按确认提交和安装时控制脚本部署，与 SSH 共用正式锁。任务在应用替换期间继续，启动失败先按批次保存候选容器日志，再尝试恢复原镜像。日志原文分页，服务日志默认 500 行并支持时间范围。文件摘要有界，不新增业务表。见[手册](docs/guides/66-web-release.md)。
+[ADR0179](docs/adr/0179-release-container.md)、[ADR0182](docs/adr/0182-release-branches.md) 和 [spec175](docs/specs/175-version-release.md)。版本发布通过 DeploymentController 复核 JWT 对应账号是否在发布名单内。独立 Java 发布容器在应用专用网络接受带内部密钥的 HTTP 请求。Source#branches 默认读本地跟踪分支，手动刷新异步读取远端并在内存保留最近成功的候选列表。手输和选择分支共用 Settings#allows 校验，Source#fetchTarget 单独从远端拉取，列表不参与准入。安装默认开放全部合规分支，可按环境收窄。按确认提交和安装时控制脚本部署，与 SSH 共用正式锁。任务在应用替换期间继续，启动失败先按批次保存候选容器日志，再尝试恢复原镜像。日志原文分页，服务日志默认 500 行并支持时间范围。文件摘要有界，不新增业务表。见[手册](docs/guides/66-web-release.md)。

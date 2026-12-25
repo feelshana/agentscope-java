@@ -33,7 +33,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * The stage before a dashboard exists: check the datasets, agree on an outline while looking at
- * real data, and make the dashboard once the user asks for it (ADR0182). Afterwards the dashboard
+ * real data, and make the dashboard once the user asks for it (ADR0184). Afterwards the dashboard
  * itself is what counts and the outline is only a record.
  */
 @Service

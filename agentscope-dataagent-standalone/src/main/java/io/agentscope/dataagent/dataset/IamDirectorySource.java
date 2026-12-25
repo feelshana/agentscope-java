@@ -37,7 +37,7 @@ class IamDirectorySource {
         return !jdbcUrl.isBlank() && !username.isBlank();
     }
 
-    record Group(long id, String name, Long projectId, boolean enabled) {}
+    record Group(long id, String name) {}
 
     record Member(long groupId, long userId, String accountName) {
         String key() {
@@ -78,20 +78,16 @@ class IamDirectorySource {
     private static List<Group> readGroups(Statement statement) throws SQLException {
         List<Group> groups = new ArrayList<>();
         try (var rows =
-                statement.executeQuery("SELECT id, name, project_id, enabled FROM iam.`group`")) {
+                statement.executeQuery(
+                        "SELECT id, group_name FROM iam.resource_permission_group")) {
             while (rows.next()) {
                 long id = rows.getLong("id");
-                String name = rows.getString("name");
+                String name = rows.getString("group_name");
                 if (name == null || name.isBlank() || name.length() > 255) {
                     log.warn("[iam-sync] group={} has an invalid name; using its ID", id);
                     name = "群组 " + id;
                 }
-                groups.add(
-                        new Group(
-                                id,
-                                name,
-                                rows.getObject("project_id", Long.class),
-                                rows.getInt("enabled") == 1));
+                groups.add(new Group(id, name));
             }
         }
         if (groups.isEmpty()) throw new DatasetException("IAM 群组清单为空，原数据已保留", 502);
@@ -109,8 +105,8 @@ class IamDirectorySource {
                         """
                         SELECT ug.group_id, ug.user_id, u.id AS account_id, u.account_name,
                                duplicates.account_key IS NOT NULL AS ambiguous
-                        FROM iam.user_group ug
-                        JOIN iam.`group` g ON g.id = ug.group_id AND g.enabled = 1
+                        FROM iam.group_user_relation ug
+                        JOIN iam.resource_permission_group g ON g.id = ug.group_id
                         LEFT JOIN iam.`user` u ON u.id = ug.user_id
                         LEFT JOIN (
                             SELECT LOWER(TRIM(account_name)) AS account_key

@@ -90,6 +90,7 @@ dataagent:
     jdbc-url: ${DATAAGENT_IAM_JDBC_URL:}
     username: ${DATAAGENT_IAM_USERNAME:}
     password: ${DATAAGENT_IAM_PASSWORD:}
+    sync-cron: "${DATAAGENT_IAM_SYNC_CRON:0 0 3 * * *}"
   model-services:
     encryption-key: ${DATAAGENT_MODEL_ENCRYPTION_KEY:}
 

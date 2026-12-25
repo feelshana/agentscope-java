@@ -22,11 +22,19 @@ record Source(Settings cfg, Host host) {
                         && host.git("status", "--porcelain", "--ignored").isEmpty());
     }
 
-    ObjectNode branches() throws Exception {
+    ObjectNode branches(boolean remote) throws Exception {
         require(cfg.Origin().equals(host.git("config", "--get", "remote.origin.url")));
+        String refs =
+                remote
+                        ? host.git("ls-remote", "--heads", "origin")
+                        : host.git(
+                                "for-each-ref",
+                                "--format=%(objectname)%09%(refname)",
+                                "refs/remotes/origin/");
+        String prefix = remote ? "\trefs/heads/" : "\trefs/remotes/origin/";
         var names = new java.util.TreeSet<String>();
-        for (String line : host.git("ls-remote", "--heads", "origin").lines().toList()) {
-            String[] parts = line.split("\trefs/heads/", 2);
+        for (String line : refs.lines().toList()) {
+            String[] parts = line.split(prefix, 2);
             if (parts.length == 2 && parts[0].matches(SHA) && cfg.allows(parts[1]))
                 names.add(parts[1]);
         }
@@ -58,16 +66,21 @@ record Source(Settings cfg, Host host) {
         }
     }
 
-    void compare(ObjectNode p) throws Exception {
-        var app = host.app();
-        String branch = p.path("Branch").asText(), base = app.Revision();
+    String fetchTarget(String branch) throws Exception {
         require(
                 cfg.allows(branch)
                         && cfg.Origin().equals(host.git("config", "--get", "remote.origin.url")));
         String ref = "refs/remotes/origin/" + branch;
         host.git("fetch", "--no-tags", "origin", "+refs/heads/" + branch + ":" + ref);
-        String target = host.git("rev-parse", ref);
+        String target = host.git("rev-parse", "--verify", ref);
         require(target.matches(SHA));
+        return target;
+    }
+
+    void compare(ObjectNode p) throws Exception {
+        var app = host.app();
+        String branch = p.path("Branch").asText(), base = app.Revision();
+        String target = fetchTarget(branch);
         host.git("merge-base", base, target);
         String add = host.git("log", "--format=%H %s", base + ".." + target);
         String remove = host.git("log", "--format=%H %s", target + ".." + base);

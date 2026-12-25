@@ -17,8 +17,8 @@ exec 7>>"$base/.deploy.lock"
 flock -n 7 || fail '正在发布，请稍后重试'
 [[ $# == 1 && "$1" =~ ^[a-zA-Z0-9_.@-]{1,96}(,[a-zA-Z0-9_.@-]{1,96})*$ ]] || fail '参数为发布人的平台登录名，逗号分隔'
 users="$1"
-patterns="${DATAAGENT_RELEASE_BRANCHES:-develop-2.0,feature/*,fix/*,hotfix/*,release/*}"
-[[ "$patterns" =~ ^[a-zA-Z0-9_./,*-]+$ ]] || fail '无效分支范围'
+patterns="${DATAAGENT_RELEASE_BRANCHES-*}"
+[[ "$patterns" == '*' || "$patterns" =~ ^[a-zA-Z0-9_./-]+\*?(,[a-zA-Z0-9_./-]+\*?)*$ ]] || fail '无效分支范围'
 fetch_timeout="${DATAAGENT_INSTALL_FETCH_TIMEOUT:-1800}"
 [[ "$fetch_timeout" =~ ^[0-9]+$ ]] && (( fetch_timeout >= 60 )) || fail '无效拉取超时时间'
 d() { sudo docker "$@"; }
@@ -112,4 +112,5 @@ sed '/^DATAAGENT_RELEASE_\(URL\|SECRET_FILE\|USERS\|STORE\|PASSWORD_FILE\)=/d' "
 printf '\nDATAAGENT_RELEASE_USERS=%s\nDATAAGENT_RELEASE_URL=http://dataagent-deployer:18090\nDATAAGENT_RELEASE_SECRET_FILE=%s/secret\n' "$users" "$private" >> "$tmp"
 mv -T -- "$tmp" "$base/runtime.env"
 printf '%s\n' "$stage" > "$root/current-worker"
+printf '发布分支范围：%s\n' "$patterns"
 echo '发布程序已启动。应用配置在下一次重建应用容器时生效，本次没有重启智能分析。'
