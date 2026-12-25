@@ -719,7 +719,9 @@ manifest 尚不存在时（首次升级到该策略）执行一次性「采纳�
 
 ## 10. 认证、权限、审计与用量
 
-分析云群组授权（ADR0162）在主题「成员与权限」维护。列表先用后端登录账号查群组授权，再在数据库分页，全局管理员直接查主题。单主题、列表和批量角色读取群组授权失败时告警，只使用原有个人和公开权限。权限按最高角色合并，排队后仍复核。全局管理员可手动刷新快照，远端读取在平台事务外，查询失败保留旧快照。缺失账号的成员关系跳过并记录数量，群组名称异常时显示群组 ID。用户状态字段不参与判断。
+分析云群组授权（ADR0162、ADR0183）在主题「成员与权限」维护。列表先用后端登录账号查群组授权，再在数据库分页，全局管理员直接查主题。单主题、列表和批量角色读取群组授权失败时告警，只使用原有个人和公开权限。权限按最高角色合并，排队后仍复核。
+
+`IamDirectorySource#readSnapshot` 读取 `iam.resource_permission_group`，经 `iam.group_user_relation` 和 `iam.user` 解析登录账号。群组存在即启用，项目 ID 为空。缺失、空白、超长或有歧义的账号跳过并计数，异常群名显示群组 ID。用户状态字段不参与判断。`IamGroupService#syncDaily` 与全局管理员手动同步共用单实例互斥。远端只读事务完成后才在平台事务内替换快照，失败保留旧快照。存在旧版项目群组授权时拒绝替换，避免同号群组误继承。授权独立保存，移出成员或删除群组在成功同步后收回相应继承权限。
 
 ### 知识库共享（ADR 0077、0116）
 
@@ -881,7 +883,8 @@ spec 045 / ADR 0055：无已登记问题、无待确认原生 HITL 时，页面�
 | `spring.datasource.hikari.maximum-pool-size` / `minimum-idle` | `10` / `5` | 平台数据库单进程连接池。环境变量 `DATAAGENT_DB_POOL_MAX`、`DATAAGENT_DB_POOL_MIN_IDLE`。 |
 | `spring.datasource.hikari.connection-timeout` / `leak-detection-threshold` | `30000` / `15000` ms | 连接获取等待上限和长持有告警阈值。环境变量 `DATAAGENT_DB_POOL_CONN_TIMEOUT_MS`、`DATAAGENT_DB_POOL_LEAK_MS`。66 的应用环境变量由 `runtime.env` 传入容器。 |
 | `dataagent.jwt.secret` | dev 占位 | 生产必须覆盖（≥32 字符）。JWT 签发起固定有效 24 小时，到期重新认证。 |
-| `dataagent.iam.jdbc-url` / `username` / `password` | 空 | 手动同步的 IAM 只读 MySQL 连接，由 `DATAAGENT_IAM_JDBC_URL`、`DATAAGENT_IAM_USERNAME`、`DATAAGENT_IAM_PASSWORD` 设置。 |
+| `dataagent.iam.jdbc-url` / `username` / `password` | 空 | IAM 资源群组只读 MySQL 连接，由 `DATAAGENT_IAM_JDBC_URL`、`DATAAGENT_IAM_USERNAME`、`DATAAGENT_IAM_PASSWORD` 设置。未配置地址或账号时定时任务跳过。 |
+| `dataagent.iam.sync-cron` | `0 0 3 * * *` | `DATAAGENT_IAM_SYNC_CRON` 按 Asia/Shanghai 调度，`-` 关闭定时同步，仍可手动同步。 |
 | `dataagent.report.url-prefix` | `https://dc.migu.cn/sdar/#/reportView?id=` | 相关报表地址前缀，后接报表 ID（spec172）；环境变量 `DATAAGENT_REPORT_URL_PREFIX`，留空则只显示报表名称、不带链接。 |
 | `dataagent.workspace` | JVM cwd | 运行态工作目录 |
 | `dataagent.agent.name` | `data-agent` | 自动生成 `agentscope.json` 时的 agent 名；系统提示词默认用内置常量，覆盖用 `DATAAGENT_AGENT_SYS_PROMPT`（见 4.5） |

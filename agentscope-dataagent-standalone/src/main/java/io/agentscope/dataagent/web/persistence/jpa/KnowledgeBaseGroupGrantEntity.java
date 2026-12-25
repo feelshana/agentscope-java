@@ -19,9 +19,12 @@ import java.util.UUID;
                         name = "uq_kb_iam_group",
                         columnNames = {"group_id", "iam_group_id"}))
 public class KnowledgeBaseGroupGrantEntity {
+    // Legacy project groups and resource groups have overlapping numeric IDs.
+    public static final String RESOURCE_PREFIX = "resource:";
+
     @Id
     @Column(length = 64)
-    private String id = UUID.randomUUID().toString();
+    private String id = RESOURCE_PREFIX + UUID.randomUUID();
 
     @Column(name = "group_id", length = 64, nullable = false)
     private String groupId;
