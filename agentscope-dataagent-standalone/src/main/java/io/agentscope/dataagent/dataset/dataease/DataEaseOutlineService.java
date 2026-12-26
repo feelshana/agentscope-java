@@ -10,6 +10,7 @@ import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService.Edited;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService.Session;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Filter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Reading;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Sort;
 import io.agentscope.dataagent.dataset.dataease.DataEaseOutline.Item;
 import io.agentscope.dataagent.dataset.dataease.DataEaseOutline.Part;
@@ -20,12 +21,14 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiFunction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -180,6 +183,28 @@ public class DataEaseOutlineService {
 
     private DataEaseOutliner outliner(List<Data> data) {
         return new DataEaseOutliner(json, builder, data, today());
+    }
+
+    /**
+     * The outline's rules for one change, able to read what its charts show now.
+     *
+     * @param said the user's own words, null when the change was made by clicking
+     */
+    private DataEaseOutliner outliner(String userId, List<Data> data, String said) {
+        return outliner(data).reading(reader(userId, data), said);
+    }
+
+    /** Reads one chart of an outline; the same question again is answered from memory. */
+    private BiFunction<DataEaseOutline, String, Map<String, Object>> reader(
+            String userId, List<Data> data) {
+        String owner = dashboards.dataOwner(userId);
+        return (o, id) ->
+                preview.data(
+                        owner,
+                        preview.page(o, sources(data)),
+                        id,
+                        null,
+                        request -> dashboards.asUser(userId, () -> client.chartData(request)));
     }
 
     private static List<DataEaseCanvasBuilder.Source> sources(List<Data> data) {
@@ -354,13 +379,13 @@ public class DataEaseOutlineService {
                     List<Data> data = data(userId, session);
                     DataEaseOutline o = draft(userId, session, data);
                     if (o.version() != version) throw conflict();
-                    var done = outliner(data).apply(o, edit, Scope.PAGE);
+                    var done = outliner(userId, data, null).apply(o, edit, Scope.PAGE);
                     return view(
                             session,
                             data,
                             save(userId, session, o, done.outline()),
                             done.changed(),
-                            List.of());
+                            done.refused());
                 });
     }
 
@@ -537,7 +562,7 @@ public class DataEaseOutlineService {
                 conversationId,
                 turn.chartId(),
                 turn.datasetId(),
-                now -> checked(data, now, turn, edit));
+                now -> checked(userId, data, now, turn, edit));
     }
 
     /**
@@ -546,6 +571,7 @@ public class DataEaseOutlineService {
      * change names, and what must follow from it, goes on to the dashboard.
      */
     private DataEaseDashboardService.Checked checked(
+            String userId,
             List<Data> data,
             DataEaseDashboardService.Present present,
             DataEaseTurn turn,
@@ -553,32 +579,40 @@ public class DataEaseOutlineService {
         List<DataEaseDashboardEdit.Update> updates = list(edit.update());
         List<DataEaseDashboardEdit.Add> adds = list(edit.add());
         Set<String> notes = new LinkedHashSet<>();
-        Map<String, Item> now = new LinkedHashMap<>();
-        for (Map<String, Object> facts : present.charts()) {
-            Item i = item(facts);
-            if (i != null && data.stream().anyMatch(d -> d.id().equals(i.dataset())))
-                now.put(i.id(), i);
-        }
+        Set<String> refused = new LinkedHashSet<>();
         DataEaseOutline page =
-                outliner(data)
-                        .blank()
-                        .charts(new ArrayList<>(now.values()))
-                        .period(edit.dateFilter() != null ? edit.dateFilter() : present.period());
+                asOutline(
+                        data,
+                        present,
+                        edit.dateFilter() != null ? edit.dateFilter() : present.period());
+        Set<String> own = unread(present);
         List<DataEaseDashboardEdit.Update> outUpdates = new ArrayList<>();
         for (DataEaseDashboardEdit.Update u : updates) {
-            Item old = u == null ? null : now.get(u.id());
+            Item old = u == null || u.id() == null ? null : page.item(u.id());
             boolean mine = turn.chartId() == null || u != null && turn.chartId().equals(u.id());
             outUpdates.add(
                     old == null || !mine || !meaningful(u)
                             ? u
-                            : checked(data, page, old, u, notes));
+                            : checked(
+                                    outliner(userId, data, turn.said()).unread(own),
+                                    page,
+                                    old,
+                                    u,
+                                    notes,
+                                    refused));
         }
         List<DataEaseDashboardEdit.Add> outAdds = new ArrayList<>();
         for (DataEaseDashboardEdit.Add a : adds)
             outAdds.add(
                     a == null || turn.chartId() != null
                             ? a
-                            : checked(data, page, a, turn.datasetId(), notes));
+                            : checked(
+                                    outliner(userId, data, turn.said()),
+                                    page,
+                                    a,
+                                    turn.datasetId(),
+                                    notes,
+                                    refused));
         boolean slicesKnown =
                 outAdds.stream()
                                 .allMatch(
@@ -590,10 +624,11 @@ public class DataEaseOutlineService {
                                                                 a.type(),
                                                                 a.dimensions()))
                         && outUpdates.stream()
-                                .filter(u -> u != null && now.containsKey(u.id()))
+                                .filter(u -> u != null && u.id() != null)
+                                .filter(u -> page.item(u.id()) != null)
                                 .allMatch(
                                         u -> {
-                                            Item old = now.get(u.id());
+                                            Item old = page.item(u.id());
                                             return slicesKnown(
                                                     data,
                                                     old.dataset(),
@@ -614,7 +649,107 @@ public class DataEaseOutlineService {
                         edit.theme(),
                         edit.layout()),
                 List.copyOf(notes),
+                List.copyOf(refused),
                 slicesKnown);
+    }
+
+    /** The finished dashboard in the outline's words, without the charts the platform cannot make. */
+    private DataEaseOutline asOutline(
+            List<Data> data,
+            DataEaseDashboardService.Present present,
+            DataEaseDashboardSpec.DateFilter period) {
+        List<Item> charts = new ArrayList<>();
+        for (Map<String, Object> facts : present.charts()) {
+            Item i = item(facts);
+            if (i != null && data.stream().anyMatch(d -> d.id().equals(i.dataset()))) charts.add(i);
+        }
+        return outliner(data).blank().charts(charts).period(period);
+    }
+
+    /** Charts with conditions somebody set in the editor and the platform cannot read. */
+    private static Set<String> unread(DataEaseDashboardService.Present present) {
+        Set<String> out = new HashSet<>();
+        for (Map<String, Object> facts : present.charts())
+            if (facts.containsKey("note")) out.add(String.valueOf(facts.get("id")));
+        return out;
+    }
+
+    /**
+     * What people can say about the page, one of its datasets or one of its charts: a few sentences
+     * worth saying now, and all of them with the reason for those that do not fit.
+     */
+    public Map<String, Object> asks(
+            String userId, String conversationId, String chartId, String datasetId) {
+        Session session = session(userId, conversationId);
+        DataEaseTurn turn = new DataEaseTurn(conversationId, chartId, datasetId);
+        Scope scope = scope(turn, session);
+        List<Data> data = data(userId, session);
+        DataEaseOutline o = latest(userId, session, data);
+        DataEaseAbilities.Page page;
+        if (built(session, o)) {
+            var present = dashboards.present(userId, session);
+            page =
+                    new DataEaseAbilities.Page(
+                            asOutline(data, present, present.period()),
+                            present.theme(),
+                            present.layout(),
+                            unread(present));
+        } else {
+            DataEaseOutline now = o == null ? outliner(data).blank() : o;
+            page =
+                    new DataEaseAbilities.Page(
+                            now,
+                            DataEaseTheme.named(now.theme()).label(),
+                            DataEaseLayout.named(now.layout()).label(),
+                            Set.of());
+        }
+        Item item = scope.chartId() == null ? null : page.outline().item(scope.chartId());
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (scope.chartId() != null && item == null) {
+            // Made in the editor with something the platform does not know.
+            out.put("recommended", List.of());
+            out.put("all", List.of());
+            return out;
+        }
+        List<DataEaseAbilities.Ask> all =
+                new DataEaseAbilities(
+                                json,
+                                page,
+                                data,
+                                today(),
+                                () -> outliner(userId, data, null).unread(page.unread()),
+                                reader(userId, data))
+                        .asks(scope);
+        out.put("recommended", DataEaseAbilities.recommended(all).stream().map(this::ask).toList());
+        out.put("all", all.stream().map(this::ask).toList());
+        if (item != null)
+            for (Data d : data)
+                if (d.id().equals(item.dataset())) out.put("aids", DataEaseAbilities.aids(d, item));
+        return out;
+    }
+
+    /** What an assistant may once have refused and can do now. */
+    public static String newlyPossible() {
+        return DataEaseAbilities.now();
+    }
+
+    /** The reading aids and the limits as the assistant is told about them. */
+    public static String readingPrompt() {
+        return DataEaseAbilities.READING_PROMPT;
+    }
+
+    public static String limitsPrompt() {
+        return DataEaseAbilities.limitsPrompt();
+    }
+
+    private Map<String, Object> ask(DataEaseAbilities.Ask a) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ability", a.ability().name().toLowerCase(java.util.Locale.ROOT));
+        out.put("kind", a.ability().kind.label);
+        out.put("say", a.say());
+        if (a.edit() != null) out.put("edit", a.edit());
+        if (a.why() != null) out.put("why", a.why());
+        return out;
     }
 
     /** Whether a chart is no pie, or one whose number of slices the dataset's check has found. */
@@ -635,15 +770,17 @@ public class DataEaseOutlineService {
                         || u.granularity() != null
                         || u.dateFilter() != null
                         || u.series() != null
-                        || u.filter() != null);
+                        || u.filter() != null
+                        || u.reading().any());
     }
 
     private DataEaseDashboardEdit.Update checked(
-            List<Data> data,
+            DataEaseOutliner rules,
             DataEaseOutline page,
             Item old,
             DataEaseDashboardEdit.Update u,
-            Set<String> notes) {
+            Set<String> notes,
+            Set<String> refused) {
         var change =
                 new DataEaseOutlineEdit.Update(
                         old.id(),
@@ -657,12 +794,16 @@ public class DataEaseOutlineService {
                         u.granularity(),
                         u.dateFilter(),
                         u.series(),
-                        u.filter());
+                        u.filter(),
+                        u.axis(),
+                        u.axisRight(),
+                        u.extremes(),
+                        u.average(),
+                        u.targets());
         DataEaseOutline after;
         try {
             after =
-                    outliner(data)
-                            .refusing("没有保存")
+                    rules.refusing("没有保存")
                             .apply(
                                     page,
                                     new DataEaseOutlineEdit(
@@ -684,6 +825,9 @@ public class DataEaseOutlineService {
         }
         Item next = after.item(old.id());
         notes.addAll(after.notes());
+        refused.addAll(rules.refusals());
+        // The count of a field in place of the plain row count, for the sake of an average line.
+        boolean recounted = rules.recounted(old.id());
         boolean converted = !next.type().equals(old.type());
         boolean regrouped = !next.dimensions().equals(old.dimensions());
         return new DataEaseDashboardEdit.Update(
@@ -692,8 +836,8 @@ public class DataEaseOutlineService {
                 next.title().equals(old.title()) ? u.title() : next.title(),
                 u.dataset(),
                 u.dimensions() != null || regrouped || converted ? next.dimensions() : null,
-                u.measures() != null || converted ? next.measures() : null,
-                u.sort() != null || (regrouped || converted) && next.sort() != null
+                u.measures() != null || converted || recounted ? next.measures() : null,
+                u.sort() != null || (regrouped || converted || recounted) && next.sort() != null
                         ? next.sort()
                         : null,
                 Objects.equals(next.limit(), old.limit())
@@ -707,16 +851,24 @@ public class DataEaseOutlineService {
                 Objects.equals(next.series(), old.series())
                         ? null
                         : next.series() == null ? "" : next.series(),
-                u.filter() != null || !next.filter().equals(old.filter()) ? next.filter() : null);
+                u.filter() != null || !next.filter().equals(old.filter()) ? next.filter() : null,
+                u.axis(),
+                u.axisRight(),
+                u.extremes(),
+                u.average(),
+                u.targets(),
+                old.reading().equals(Reading.NONE) && next.reading().equals(Reading.NONE)
+                        ? null
+                        : next.reading());
     }
 
     private DataEaseDashboardEdit.Add checked(
-            List<Data> data,
+            DataEaseOutliner rules,
             DataEaseOutline page,
             DataEaseDashboardEdit.Add a,
             String datasetId,
-            Set<String> notes) {
-        DataEaseOutliner rules = outliner(data);
+            Set<String> notes,
+            Set<String> refused) {
         Item i =
                 rules.draft(
                         page,
@@ -735,8 +887,14 @@ public class DataEaseOutlineService {
                                 a.dateFilter(),
                                 null,
                                 a.series(),
-                                a.filter()));
+                                a.filter(),
+                                a.axis(),
+                                a.axisRight(),
+                                a.extremes(),
+                                a.average(),
+                                a.targets()));
         notes.addAll(rules.notes());
+        refused.addAll(rules.refusals());
         return new DataEaseDashboardEdit.Add(
                 i.type(),
                 i.title(),
@@ -753,7 +911,13 @@ public class DataEaseOutlineService {
                 i.dateFilter() ? a.dateFilter() : Boolean.FALSE,
                 a.dateField(),
                 i.series(),
-                i.filter());
+                i.filter(),
+                a.axis(),
+                a.axisRight(),
+                a.extremes(),
+                a.average(),
+                a.targets(),
+                i.reading());
     }
 
     /** A chart of the dashboard in the outline's words, null for one the platform cannot make. */
@@ -785,7 +949,8 @@ public class DataEaseOutlineService {
                 null,
                 null,
                 text(facts.get("series")),
-                (List<Filter>) facts.get("filter"));
+                (List<Filter>) facts.get("filter"),
+                (Reading) facts.get(DataEaseDashboardService.READING));
     }
 
     private static String text(Object value) {
@@ -809,7 +974,8 @@ public class DataEaseOutlineService {
     public Map<String, Object> propose(RuntimeContext context, String proposalJson) {
         Session session = dashboards.turn(context);
         String userId = context.getUserId();
-        Scope scope = scope(context.get(DataEaseTurn.class), session);
+        DataEaseTurn turn = context.get(DataEaseTurn.class);
+        Scope scope = scope(turn, session);
         var proposal =
                 DataEaseSpecReader.read(json, proposalJson, DataEaseOutlineEdit.Proposal.class);
         return dashboards.exclusively(
@@ -818,7 +984,9 @@ public class DataEaseOutlineService {
                 () -> {
                     List<Data> data = data(userId, session);
                     DataEaseOutline o = draft(userId, session, data);
-                    var made = outliner(data).propose(o, proposal, scope, DataEaseOutline.MODEL);
+                    var made =
+                            outliner(userId, data, words(turn))
+                                    .propose(o, proposal, scope, DataEaseOutline.MODEL);
                     return report(save(userId, session, o, made.outline()), made);
                 });
     }
@@ -827,7 +995,8 @@ public class DataEaseOutlineService {
     public Object editOutline(RuntimeContext context, String editJson) {
         Session session = dashboards.turn(context);
         String userId = context.getUserId();
-        Scope scope = scope(context.get(DataEaseTurn.class), session);
+        DataEaseTurn turn = context.get(DataEaseTurn.class);
+        Scope scope = scope(turn, session);
         var edit = DataEaseSpecReader.read(json, editJson, DataEaseOutlineEdit.class);
         if (session.dashboardId() != null) {
             // After a long talk about the outline the assistant may reach for this tool once more.
@@ -837,7 +1006,7 @@ public class DataEaseOutlineService {
                     made == null || unfinished(made) ? null : edit.forDashboard(made);
             if (same != null) {
                 try {
-                    return edit(userId, session, context.get(DataEaseTurn.class), same);
+                    return edit(userId, session, spoken(turn), same);
                 } catch (DatasetException e) {
                     // Deleted in self-report: it is the outline's turn again.
                     if (e.status() != 410) throw e;
@@ -850,9 +1019,19 @@ public class DataEaseOutlineService {
                 () -> {
                     List<Data> data = data(userId, session);
                     DataEaseOutline o = draft(userId, session, data);
-                    var done = outliner(data).apply(o, edit, scope);
+                    var done = outliner(userId, data, words(turn)).apply(o, edit, scope);
                     return report(save(userId, session, o, done.outline()), done);
                 });
+    }
+
+    /** What the user said; for the assistant's changes never "nobody has to have said it". */
+    private static String words(DataEaseTurn turn) {
+        return turn.said() == null ? "" : turn.said();
+    }
+
+    private static DataEaseTurn spoken(DataEaseTurn turn) {
+        return new DataEaseTurn(
+                turn.conversationId(), turn.chartId(), turn.datasetId(), words(turn));
     }
 
     /** The user's dashboard conversations; one without a dashboard goes by its outline's title. */
@@ -874,7 +1053,7 @@ public class DataEaseOutlineService {
         return edit(
                 context.getUserId(),
                 session,
-                turn,
+                spoken(turn),
                 DataEaseSpecReader.read(json, editJson, DataEaseDashboardEdit.class));
     }
 
@@ -906,6 +1085,7 @@ public class DataEaseOutlineService {
             if (i.limit() != null) c.put("limit", i.limit());
             if (i.granularity() != null) c.put("granularity", i.granularity());
             c.put("dateFilter", i.dateFilter());
+            DataEaseReading.describe(i.reading(), c);
             String seen = check.apply(i.id());
             if (seen != null) c.put("数据", seen);
             out.add(c);
@@ -968,8 +1148,9 @@ public class DataEaseOutlineService {
         out.append("本轮范围：").append(scopeText(turn, session, charts)).append('\n');
         // Next to the question: the assistant tends to repeat what it said earlier in the
         // conversation, also after the platform has learned to do it.
-        out.append("现在能做：单图筛选（只看某些取值）、环比和同比、按周和按季、按第二个字段拆分、单图固定近 7 天或近 30 天、换整页外观和版式。")
-                .append("之前的对话里如果说过这些做不到，那是旧情况，本轮直接照做。\n");
+        out.append("现在能做：")
+                .append(DataEaseAbilities.now())
+                .append("。之前的对话里如果说过这些做不到，那是旧情况，本轮直接照做。\n");
         if (drafting && o != null) {
             out.append("看板名称：").append(o.title());
             if (o.audience() != null) out.append("；给谁看：").append(o.audience());

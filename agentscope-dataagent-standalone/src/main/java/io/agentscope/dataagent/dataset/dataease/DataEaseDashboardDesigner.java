@@ -155,8 +155,8 @@ final class DataEaseDashboardDesigner {
         if (type.startsWith("table")) return DETAIL;
         if (datasetName != null) return datasetName;
         String plain = DataEaseSeries.plain(type);
-        if (Set.of("line", "area").contains(plain) || ("bar".equals(plain) && dateDimension))
-            return TREND;
+        if (Set.of("line", "area", DataEaseDualAxis.TYPE).contains(plain)
+                || ("bar".equals(plain) && dateDimension)) return TREND;
         return COMPARE;
     }
 
@@ -314,7 +314,7 @@ final class DataEaseDashboardDesigner {
     static int rank(String t) {
         if ("indicator".equals(t)) return 0;
         if (t.startsWith("table")) return 3;
-        if (Set.of("line", "area", "area-stack").contains(t)) return 1;
+        if (Set.of("line", "area", "area-stack", DataEaseDualAxis.TYPE).contains(t)) return 1;
         return 2;
     }
 
@@ -869,6 +869,14 @@ final class DataEaseDashboardDesigner {
                 label.put("position", "bar-horizontal".equals(type) ? "right" : "top");
                 basic.put("columnWidthRatio", "bar-horizontal".equals(type) ? 60 : 50);
             }
+            case DataEaseDualAxis.TYPE -> {
+                // Bars and a line on top of each other leave no room for numbers.
+                label.put("show", false);
+                basic.put("columnWidthRatio", 50);
+                basic.put("lineWidth", 2);
+                basic.put("lineSymbolSize", 4);
+                basic.put("lineSmooth", true);
+            }
             case "bar-stack", "bar-group", "bar-stack-horizontal" -> {
                 // Numbers on every part of every bar are too many to read.
                 label.put("show", false);
@@ -906,7 +914,14 @@ final class DataEaseDashboardDesigner {
     }
 
     private static final Set<String> DATE_AXIS =
-            Set.of("line", "area", "bar", "bar-stack", "bar-group", "area-stack");
+            Set.of(
+                    "line",
+                    "area",
+                    "bar",
+                    "bar-stack",
+                    "bar-group",
+                    "area-stack",
+                    DataEaseDualAxis.TYPE);
     private static final Set<String> SERIES = Set.of("line", "area", "bar", "bar-horizontal");
     private static final Set<String> COARSE_DATES = Set.of("y", "y_Q");
     private static final Set<String> SHORT_DATES = Set.of("y_M", "y_W");
@@ -917,7 +932,7 @@ final class DataEaseDashboardDesigner {
      * @return null for charts whose template decides (pies name their slices in the labels)
      */
     static Boolean legend(JsonNode view, String type) {
-        if (DataEaseSeries.needed(type)) return true;
+        if (DataEaseSeries.needed(type) || DataEaseDualAxis.is(type)) return true;
         return SERIES.contains(type)
                 ? Boolean.valueOf(
                         view.path("yAxis").size() > 1

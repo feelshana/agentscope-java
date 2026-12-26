@@ -1,9 +1,12 @@
 package io.agentscope.dataagent.dataset.dataease;
 
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Axis;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.DateFilter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Filter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Sort;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Target;
+import io.agentscope.dataagent.dataset.dataease.DataEaseReading.Wanted;
 import java.util.List;
 
 /**
@@ -84,7 +87,13 @@ public record DataEaseOutlineEdit(
                                         u.dateFilter(),
                                         null,
                                         u.series(),
-                                        u.filter())),
+                                        u.filter(),
+                                        u.axis(),
+                                        u.axisRight(),
+                                        u.extremes(),
+                                        u.average(),
+                                        u.targets(),
+                                        null)),
                 each(
                         add,
                         a ->
@@ -103,7 +112,13 @@ public record DataEaseOutlineEdit(
                                         a.dateFilter(),
                                         null,
                                         a.series(),
-                                        a.filter())),
+                                        a.filter(),
+                                        a.axis(),
+                                        a.axisRight(),
+                                        a.extremes(),
+                                        a.average(),
+                                        a.targets(),
+                                        null)),
                 each(remove, id),
                 each(swap, pair -> each(pair, id)),
                 title,
@@ -143,7 +158,52 @@ public record DataEaseOutlineEdit(
             /* Field to split by; empty puts the parts together again. */
             String series,
             /* All conditions of this chart; an empty list takes them off. */
-            List<Filter> filter) {
+            List<Filter> filter,
+            /* Bounds of the value axis; {} lets the chart find its own again. */
+            Axis axis,
+            Axis axisRight,
+            Boolean extremes,
+            /* Every measure to draw an average of; an empty list takes the lines off. */
+            List<String> average,
+            /* Every target line; an empty list takes them off. */
+            List<Target> targets) {
+        Wanted reading() {
+            return new Wanted(axis, axisRight, extremes, average, targets);
+        }
+
+        public Update(
+                String id,
+                String type,
+                String title,
+                String question,
+                List<String> dimensions,
+                List<Measure> measures,
+                Sort sort,
+                Integer limit,
+                String granularity,
+                Boolean dateFilter,
+                String series,
+                List<Filter> filter) {
+            this(
+                    id,
+                    type,
+                    title,
+                    question,
+                    dimensions,
+                    measures,
+                    sort,
+                    limit,
+                    granularity,
+                    dateFilter,
+                    series,
+                    filter,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null);
+        }
+
         public Update(
                 String id,
                 String type,
@@ -188,7 +248,16 @@ public record DataEaseOutlineEdit(
             Boolean dateFilter,
             String section,
             String series,
-            List<Filter> filter) {
+            List<Filter> filter,
+            Axis axis,
+            Axis axisRight,
+            Boolean extremes,
+            List<String> average,
+            List<Target> targets) {
+        Wanted reading() {
+            return new Wanted(axis, axisRight, extremes, average, targets);
+        }
+
         public Add(
                 String type,
                 String title,
@@ -211,6 +280,11 @@ public record DataEaseOutlineEdit(
                     limit,
                     granularity,
                     dateFilter,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
                     null,
                     null,
                     null);

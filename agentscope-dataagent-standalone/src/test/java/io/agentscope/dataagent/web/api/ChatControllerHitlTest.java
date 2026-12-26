@@ -163,11 +163,13 @@ class ChatControllerHitlTest {
         assertThat(ChatController.dashboardTurn(agent, "c1", limited))
                 .isEqualTo(
                         new io.agentscope.dataagent.dataset.dataease.DataEaseTurn(
-                                "c1", "c3", null));
+                                "c1", "c3", null, "换成饼图"));
         assertThat(
                         ChatController.dashboardTurn(
                                 agent, "c1", new ChatController.ChatRequest("改", "c1", List.of())))
-                .isEqualTo(new io.agentscope.dataagent.dataset.dataease.DataEaseTurn("c1"));
+                .isEqualTo(
+                        new io.agentscope.dataagent.dataset.dataease.DataEaseTurn(
+                                "c1", null, null, "改"));
         assertThat(ChatController.dashboardTurn("data-agent", "c1", limited)).isNull();
     }
 

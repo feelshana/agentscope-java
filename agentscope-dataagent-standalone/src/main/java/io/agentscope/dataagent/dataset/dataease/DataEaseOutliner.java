@@ -6,6 +6,7 @@ import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.DateFilter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Filter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Reading;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Sort;
 import io.agentscope.dataagent.dataset.dataease.DataEaseOutline.Item;
 import io.agentscope.dataagent.dataset.dataease.DataEaseOutline.Part;
@@ -17,12 +18,14 @@ import io.agentscope.dataagent.dataset.dataease.DataEaseOutlineEdit.Update;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.UnaryOperator;
 
 /**
@@ -109,6 +112,42 @@ final class DataEaseOutliner {
     private List<Item> items = new ArrayList<>();
     private final Set<String> changed = new LinkedHashSet<>();
     private final Set<String> notes = new LinkedHashSet<>();
+
+    /** Reading aids that were asked for and not drawn, while the rest of the change was made. */
+    private final Set<String> refusals = new LinkedHashSet<>();
+
+    /** Charts whose plain row count became the count of a field, which shows the same number. */
+    private final Set<String> recounted = new HashSet<>();
+
+    private BiFunction<DataEaseOutline, String, Map<String, Object>> reader;
+    private String said;
+
+    /**
+     * @param reader reads one chart of an outline as it would be drawn
+     * @param said the user's own words, null when the change was made by clicking
+     */
+    DataEaseOutliner reading(
+            BiFunction<DataEaseOutline, String, Map<String, Object>> reader, String said) {
+        this.reader = reader;
+        this.said = said;
+        return this;
+    }
+
+    /** Charts with conditions the platform cannot read: it does not know what they show. */
+    DataEaseOutliner unread(Set<String> ids) {
+        var usual = reader;
+        reader =
+                (o, id) ->
+                        ids.contains(id)
+                                ? Map.of("error", "有人在自助报表里给它设了平台读不懂的过滤条件")
+                                : usual.apply(o, id);
+        return this;
+    }
+
+    /** Whether the chart now counts a field instead of plain rows. */
+    boolean recounted(String id) {
+        return recounted.contains(id);
+    }
 
     /** What a refusal says about the state things are in. */
     private String untouched = "大纲没有改动";
@@ -202,8 +241,24 @@ final class DataEaseOutliner {
         return out;
     }
 
+    /** What a chart tells: the same numbers as bars instead of a line are no other chart. */
     private static String shape(Item i) {
-        return i.type() + i.dimensions() + i.series() + i.filter() + counted(i.measures());
+        String kind =
+                "indicator".equals(i.type()) || i.type().startsWith("table") ? i.type() : "chart";
+        // Rows counted by a field that is never empty are still the rows: see countedLike.
+        List<Measure> told =
+                i.measures().stream()
+                        .map(
+                                m ->
+                                        "count".equals(m.agg())
+                                                ? new Measure(
+                                                        DataEaseProfiles.ROWS,
+                                                        m.agg(),
+                                                        null,
+                                                        m.compare())
+                                                : m)
+                        .toList();
+        return kind + i.dimensions() + i.series() + i.filter() + counted(told);
     }
 
     /** What was corrected or left to know since the outline was loaded. */
@@ -267,9 +322,16 @@ final class DataEaseOutliner {
         } catch (DatasetException e) {
             throw new DatasetException(e.getMessage() + "（" + untouched + "）", e.status());
         }
+        if (changed.isEmpty() && !refusals.isEmpty())
+            throw new DatasetException(String.join("；", refusals) + "（" + untouched + "）", 400);
         if (changed.isEmpty()) throw new DatasetException("这次描述和当前大纲一致，没有任何改动", 400);
         crowded();
-        return new Result(outline(), List.copyOf(changed), List.of());
+        return new Result(outline(), List.copyOf(changed), refusals());
+    }
+
+    /** What was asked for and could not be drawn, one line each. */
+    List<String> refusals() {
+        return List.copyOf(refusals);
     }
 
     private void requireScope(DataEaseOutlineEdit e, Scope scope) {
@@ -730,7 +792,8 @@ final class DataEaseOutliner {
                         null,
                         null,
                         blankText(a.series()) ? null : a.series().trim(),
-                        filter);
+                        filter,
+                        Reading.NONE);
         if (a.dimensions() == null && a.measures() == null) i = started(d, i);
         boolean ranked = i.limit() == null;
         i = settle(d, i, correct, true);
@@ -759,7 +822,181 @@ final class DataEaseOutliner {
             if (DataEaseFieldRules.identifier(by))
                 notes.add("「" + i.title() + "」按编号「" + by + "」分组，图上只显示编号，看不出是哪一个");
         }
-        return entitled(d, i, i.title());
+        i = entitled(d, i, i.title());
+        Set<String> before = Set.copyOf(refusals);
+        i = aided(d, null, i, a.reading());
+        if (correct) {
+            // The chart itself is there; that a line is missing is something to know, no failure.
+            notes.addAll(refusals.stream().filter(r -> !before.contains(r)).toList());
+            refusals.retainAll(before);
+        }
+        return i;
+    }
+
+    // ---- reading aids ----
+
+    static DataEaseReading.Shape shape(Data d, Item i) {
+        boolean dated = dateFirst(d, i);
+        return new DataEaseReading.Shape(
+                i.type(),
+                i.series() != null || DataEaseSeries.needed(i.type()),
+                dated,
+                dated ? i.granularity() : null,
+                i.limit(),
+                i.measures());
+    }
+
+    /** Whether two versions of a chart show the same numbers under the same names. */
+    private static boolean sameNumbers(Item a, Item b) {
+        return a.type().equals(b.type())
+                && a.dimensions().equals(b.dimensions())
+                && a.measures().equals(b.measures())
+                && a.dateFilter() == b.dateFilter()
+                && a.filter().equals(b.filter())
+                && java.util.Objects.equals(a.limit(), b.limit())
+                && java.util.Objects.equals(a.granularity(), b.granularity())
+                && java.util.Objects.equals(a.series(), b.series());
+    }
+
+    /** Lines, marks and bounds: those asked for, and what is left of those there were. */
+    private Item aided(Data d, Item old, Item now, DataEaseReading.Wanted wanted) {
+        Reading had = old == null ? Reading.NONE : old.reading();
+        if (!wanted.any() && (had.equals(Reading.NONE) || sameNumbers(old, now))) return now;
+        DataEaseReading rules =
+                new DataEaseReading(shape(d, now), reader == null ? null : () -> read(now), said);
+        Reading r =
+                old == null
+                        ? had
+                        : rules.carry(
+                                had, shape(d, old), old.dimensions(), now.dimensions(), wanted);
+        r = rules.apply(r, wanted);
+        List<Measure> measures = new ArrayList<>(now.measures());
+        List<String> average = new ArrayList<>();
+        Sort sort = now.sort();
+        for (String name : r.average()) {
+            int at = DataEaseReading.position(measures, name);
+            if (at < 0) continue;
+            Measure m = measures.get(at);
+            JsonNode field = d.byName().get(m.field());
+            if (field != null && field.path("agg").asBoolean(false)) {
+                rules.failed.add("「" + m.field() + "」是算好的汇总字段，自助报表画不出它的平均线");
+                continue;
+            }
+            if (DataEaseProfiles.ROWS.equals(m.field())) {
+                Measure same = countedLike(d, now, m);
+                if (same == null) {
+                    rules.failed.add(
+                            "没有加平均线：自助报表画不出“记录数”的平均线，数据集「" + d.name() + "」里也没有找到和它相等的编号可以改数");
+                    continue;
+                }
+                if (sort != null && sort.field().equals(m.field()))
+                    sort = new Sort(same.field(), sort.order());
+                measures.set(at, same);
+                m = same;
+                recounted.add(now.id());
+            }
+            average.add(DataEaseReading.key(m));
+        }
+        Item counted = now;
+        if (recounted.contains(now.id())) {
+            Sort by = sort;
+            counted =
+                    now.with(
+                            s -> {
+                                s.measures = List.copyOf(measures);
+                                s.sort = by;
+                            });
+        }
+        r =
+                rules.finish(
+                        had,
+                        new Reading(
+                                r.axis(),
+                                r.axisRight(),
+                                r.extremes(),
+                                average,
+                                r.targets(),
+                                null,
+                                null));
+        String title = "「" + now.title() + "」";
+        for (String n : rules.notes) notes.add(title + n);
+        for (String f : rules.failed) refusals.add(title + f);
+        Reading settled = r;
+        return counted.with(s -> s.reading = settled);
+    }
+
+    /** The chart's present numbers, without the aids themselves. */
+    private Map<String, Object> read(Item i) {
+        Item plain = i.with(s -> s.reading = Reading.NONE);
+        return reader.apply(outline().charts(List.of(plain)), i.id());
+    }
+
+    /** Fields compared with the row count, all in one query. */
+    private static final int TRIED = 5;
+
+    /**
+     * DataEase draws no average of its built-in row count, but it does for the count of a field.
+     * An identifier that is never empty counts the same; whether it does is checked group by group.
+     */
+    private Measure countedLike(Data d, Item i, Measure rows) {
+        if (reader == null) return null;
+        List<String> tried =
+                d.byName().entrySet().stream()
+                        .filter(
+                                e ->
+                                        DataEaseFieldRules.identifier(e.getKey())
+                                                && !d.profile().sparse().contains(e.getKey())
+                                                && e.getValue().path("deType").asInt() != 1
+                                                && !e.getValue().path("agg").asBoolean(false))
+                        .map(Map.Entry::getKey)
+                        // The table's own key is the one that is never empty; the others point
+                        // to something a row may do without. One about people comes last: a phone
+                        // number is only counted here, but anything else will do as well.
+                        .sorted(
+                                Comparator.comparing((String n) -> DataEaseFieldRules.person(n))
+                                        .thenComparing(n -> !"id".equalsIgnoreCase(n.trim())))
+                        .limit(TRIED)
+                        .toList();
+        String same = tried.isEmpty() ? null : equal(i, rows, tried);
+        if (same == null) return null;
+        String label = rows.label();
+        return new Measure(
+                same, "count", blankText(label) ? DataEaseFieldRules.plain(rows.field()) : label);
+    }
+
+    /** The first field counted like the rows in every group; null when none is. */
+    private String equal(Item i, Measure rows, List<String> fields) {
+        List<Measure> asked = new ArrayList<>();
+        asked.add(new Measure(rows.field(), rows.agg(), "行数"));
+        for (String f : fields) asked.add(new Measure(f, "count", "计数" + asked.size()));
+        Item probe =
+                i.with(
+                        s -> {
+                            s.type = "bar";
+                            s.measures = List.copyOf(asked);
+                            s.series = null;
+                            s.sort = null;
+                            s.limit = null;
+                            s.reading = Reading.NONE;
+                        });
+        Map<String, Object> read = reader.apply(outline().charts(List.of(probe)), i.id());
+        if (read == null || read.get("error") != null) return null;
+        if (!(read.get("rows") instanceof List<?> groups) || groups.isEmpty()) return null;
+        for (int f = 0; f < fields.size(); f++) {
+            int back = fields.size() - f;
+            if (groups.stream().allMatch(g -> sameCount(g, fields.size() + 1, back)))
+                return fields.get(f);
+        }
+        return null;
+    }
+
+    /** Whether the row count, {@code first} from the end, equals the count {@code other} from it. */
+    private static boolean sameCount(Object group, int first, int other) {
+        return group instanceof List<?> row
+                && row.size() >= first
+                && row.get(row.size() - first) instanceof Number n
+                && row.get(row.size() - other) instanceof Number m
+                && Double.compare(n.doubleValue(), m.doubleValue()) == 0;
     }
 
     private static void requireOneRange(Boolean dateFilter) {
@@ -902,6 +1139,7 @@ final class DataEaseOutliner {
             notes.add("「" + now.title() + "」改为不随日期筛选变化，显示全部数据：" + fewPoints(now.granularity()));
             now = now.linked(false, now.title(), null);
         }
+        now = aided(d, old, now, u.reading());
         if (!now.equals(old)) {
             put(now);
             changed.add(difference(d, old, now));
@@ -1027,7 +1265,7 @@ final class DataEaseOutliner {
         if (!old.type().equals(now.type())) parts.add(DataEaseWords.turnedInto(now.type()));
         if (!old.dimensions().equals(now.dimensions()))
             parts.add(DataEaseWords.groupedBy(now.type(), now.dimensions()));
-        if (!old.measures().equals(now.measures()))
+        if (!old.measures().equals(now.measures()) && !recounted.contains(now.id()))
             parts.add(
                     DataEaseWords.measuring(
                             now.measures().stream()
@@ -1045,7 +1283,10 @@ final class DataEaseOutliner {
         if (!java.util.Objects.equals(old.granularity(), now.granularity())
                 && now.granularity() != null)
             parts.add(DataEaseWords.every(now.granularity()) + "一个点");
-        if (!java.util.Objects.equals(old.sort(), now.sort())) parts.add("排序");
+        if (!java.util.Objects.equals(old.sort(), now.sort()) && !recounted.contains(now.id()))
+            parts.add("排序");
+        parts.addAll(
+                DataEaseReading.said(old.reading(), now.reading(), shape(d, old), shape(d, now)));
         if (old.dateFilter() != now.dateFilter())
             parts.add(now.dateFilter() ? "随日期筛选变化" : "不随日期筛选变化");
         if (!old.title().equals(now.title())) parts.add("标题改为「" + now.title() + "」");
@@ -1061,9 +1302,11 @@ final class DataEaseOutliner {
         String granularity = i.granularity();
         if (!dimensionsGiven) {
             boolean dated = dateFirst(d, i);
-            if ("indicator".equals(type)) {
+            if (DataEaseDualAxis.is(type) && !dated && !dims.isEmpty()) {
+                requireDual(d, i, type);
+            } else if ("indicator".equals(type)) {
                 dims = List.of();
-            } else if (TRENDS.contains(type)) {
+            } else if (TRENDS.contains(type) || DataEaseDualAxis.is(type)) {
                 if (!dated) {
                     requireTrend(d);
                     dims = List.of(link(d).field());
@@ -1170,6 +1413,7 @@ final class DataEaseOutliner {
         List<Filter> filter = i.filter();
 
         boolean dated = !dims.isEmpty() && !"table-info".equals(type) && d.date(dims.get(0));
+        if (DataEaseDualAxis.is(type)) requireDual(d, i, type);
         if (TRENDS.contains(type) && !dated) {
             requireTrend(d);
             throw new DatasetException(
@@ -1246,6 +1490,10 @@ final class DataEaseOutliner {
             }
         }
         if (sort != null) sort = sorted(sort, dims, measures, title, correct);
+        if (sort != null && DataEaseDualAxis.is(type) && !dims.contains(sort.field())) {
+            notes.add((title == null ? "双轴图" : "「" + title + "」") + "按日期先后排列：自助报表的双轴图不能按数值排序");
+            sort = null;
+        }
         if (sort == null
                 && !measures.isEmpty()
                 && !dated
@@ -1276,6 +1524,14 @@ final class DataEaseOutliner {
                 d.byName(),
                 null);
         return out;
+    }
+
+    /** Two value axes only over time, one measure on each. */
+    private static void requireDual(Data d, Item i, String type) {
+        String no =
+                DataEaseReading.unable(
+                        DataEaseReading.Aid.DUAL, shape(d, i.with(s -> s.type = type)));
+        if (no != null) throw new DatasetException(no, 400);
     }
 
     private static String splitType(String type) {
@@ -1503,6 +1759,8 @@ final class DataEaseOutliner {
         theme = o.theme();
         layout = o.layout();
         lastId = o.lastId();
+        refusals.clear();
+        recounted.clear();
         parts.clear();
         for (Part p : o.datasets()) parts.put(p.id(), p);
         items = new ArrayList<>(o.charts());

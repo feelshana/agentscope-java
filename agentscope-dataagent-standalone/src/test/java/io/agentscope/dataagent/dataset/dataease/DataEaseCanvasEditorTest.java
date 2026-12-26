@@ -370,7 +370,8 @@ class DataEaseCanvasEditorTest {
                 "{\"update\":[{\"id\":\"%s\",\"granularity\":\"hour\"}]}",
                 id("每日访问"));
         refuses("没有日期维度", "{\"update\":[{\"id\":\"%s\",\"granularity\":\"month\"}]}", top);
-        refuses("不支持的图表类型", "{\"update\":[{\"id\":\"%s\",\"type\":\"chart-mix\"}]}", top);
+        refuses("需要且只能有 1 个日期维度", "{\"update\":[{\"id\":\"%s\",\"type\":\"chart-mix\"}]}", top);
+        refuses("不支持的图表类型", "{\"update\":[{\"id\":\"%s\",\"type\":\"radar\"}]}", top);
         refuses("只能有 1 个指标，不能有维度", "{\"update\":[{\"id\":\"%s\",\"type\":\"indicator\"}]}", top);
         refuses("没有字段", "{\"update\":[{\"id\":\"%s\",\"dimensions\":[\"岗位\"]}]}", top);
         refuses("不能直接换数据集", "{\"update\":[{\"id\":\"%s\",\"dataset\":\"访问明细\",\"limit\":3}]}", top);

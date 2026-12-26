@@ -566,7 +566,7 @@ class DataEaseOutlinerTest {
                 "{\"update\":[{\"id\":\"%s\",\"granularity\":\"hour\"}]}"
                         .formatted(chart("每日操作次数").id()));
         refuses(
-                "chart-mix",
+                "双轴只能用在按时间画的图上",
                 "{\"update\":[{\"id\":\"%s\",\"type\":\"chart-mix\"}]}".formatted(ranked));
     }
 
@@ -751,6 +751,43 @@ class DataEaseOutlinerTest {
                             .outline();
         }
         assertThat(outline.charts()).hasSize(before + suggested.size());
+
+        // Drawn as something else a chart still tells the same.
+        Item trend =
+                outline.of("1").stream()
+                        .filter(i -> "area".equals(i.type()))
+                        .findFirst()
+                        .orElseThrow();
+        outline =
+                outliner()
+                        .apply(
+                                outline,
+                                DataEaseSpecReader.read(
+                                        json,
+                                        "{\"update\":[{\"id\":\""
+                                                + trend.id()
+                                                + "\",\"type\":\"bar\"}]}",
+                                        DataEaseOutlineEdit.class),
+                                Scope.PAGE)
+                        .outline();
+        assertThat(outliner().suggest(outline, "1"))
+                .noneMatch(s -> s.title().equals(trend.title()));
+
+        // Nor is it another chart once its rows are counted by a number that is never empty.
+        outline =
+                outliner()
+                        .apply(
+                                outline,
+                                DataEaseSpecReader.read(
+                                        json,
+                                        "{\"update\":[{\"id\":\""
+                                                + trend.id()
+                                                + "\",\"title\":\"走势\",\"measures\":[{\"field\":\"订单编号\",\"agg\":\"count\"}]}]}",
+                                        DataEaseOutlineEdit.class),
+                                Scope.PAGE)
+                        .outline();
+        assertThat(outliner().suggest(outline, "1"))
+                .noneMatch(s -> s.add().dimensions().equals(List.of("操作时间")));
     }
 
     // ---- the page's look and layout ----

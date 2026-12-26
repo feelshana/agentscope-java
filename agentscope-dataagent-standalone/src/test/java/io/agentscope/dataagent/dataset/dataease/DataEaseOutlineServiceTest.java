@@ -636,6 +636,118 @@ class DataEaseOutlineServiceTest {
         assertThat(client.stored).isEqualTo(saved);
     }
 
+    /** Reading aids go to the chart that was named; what people set in the editor meanwhile stays. */
+    @Test
+    void readingAidsChangeOneChartAndKeepWhatTheEditorHas() throws Exception {
+        outlines.build("alice", "c1", rules().outline().version());
+        DataEaseOutline done = outlines.outline("alice", "c1").outline();
+        String trend = titled(outlines.outline("alice", "c1"), "每日平台操作次数").viewId();
+        ObjectNode before = client.stored.deepCopy();
+        RuntimeContext said =
+                turn("alice", new DataEaseTurn("c1", trend, null, "加一条目标线 50，纵轴最大 100，再标出最高最低"));
+        JsonNode did =
+                json.readTree(
+                        tools.edit(
+                                said,
+                                "{\"update\":[{\"id\":\"%s\",\"targets\":[{\"value\":50}],\"axis\":{\"max\":100},\"extremes\":true}]}"
+                                        .formatted(trend)));
+        assertThat(did.path("changed").toString()).contains("目标线", "100", "最高");
+        JsonNode view = client.stored.path("canvasViewInfo").path(trend);
+        assertThat(view.path("customStyle").path("yAxis").path("axisValue").path("max").asInt())
+                .isEqualTo(100);
+        ObjectNode line =
+                (ObjectNode) view.path("senior").path("assistLineCfg").path("assistLine").path(0);
+        assertThat(line.path("value").asInt()).isEqualTo(50);
+        for (Item i : done.charts())
+            if (!i.viewId().equals(trend))
+                assertThat(client.stored.path("canvasViewInfo").path(i.viewId()))
+                        .isEqualTo(before.path("canvasViewInfo").path(i.viewId()));
+        assertThat(client.stored.path("componentData")).isEqualTo(before.path("componentData"));
+
+        // Somebody moves the target in the editor; the next change here leaves it there.
+        line.put("value", "60");
+        client.stored.put("contentId", "v2");
+        assertThat(
+                        tools.edit(
+                                turn("alice", new DataEaseTurn("c1", trend, null, "标题改成操作走势")),
+                                "{\"update\":[{\"id\":\"%s\",\"title\":\"操作走势\"}]}"
+                                        .formatted(trend)))
+                .contains("操作走势");
+        JsonNode after = client.stored.path("canvasViewInfo").path(trend).path("senior");
+        assertThat(after.path("assistLineCfg").path("assistLine").path(0).path("value").asInt())
+                .isEqualTo(60);
+        assertThat(outlines.context("alice", new DataEaseTurn("c1"))).contains("\"value\":60");
+    }
+
+    /** What the page offers can be done, in the outline and on the dashboard made from it. */
+    @Test
+    void everythingOfferedWorksInBothStages() throws Exception {
+        rules();
+        int tried = 0;
+        for (boolean built : new boolean[] {false, true}) {
+            if (built)
+                outlines.build("alice", "c1", outlines.outline("alice", "c1").outline().version());
+            List<String> about = new ArrayList<>();
+            about.add(null);
+            for (Item i : outlines.outline("alice", "c1").outline().charts())
+                about.add(built ? i.viewId() : i.id());
+            for (String chart : about)
+                for (JsonNode ask :
+                        json.valueToTree(outlines.asks("alice", "c1", chart, null)).path("all")) {
+                    if (!ask.has("edit")) continue;
+                    tried++;
+                    String edit = ask.path("edit").toString();
+                    if (built) {
+                        ObjectNode before = client.stored.deepCopy();
+                        DataEaseDashboardService.Edited done;
+                        try {
+                            done =
+                                    outlines.edit(
+                                            "alice",
+                                            "c1",
+                                            DataEaseSpecReader.read(
+                                                    json, edit, DataEaseDashboardEdit.class));
+                        } catch (DatasetException e) {
+                            throw new AssertionError(ask + " → " + e.getMessage(), e);
+                        }
+                        assertThat(done.refused()).as(ask.toString()).isEmpty();
+                        assertThat(client.stored).as(ask.toString()).isNotEqualTo(before);
+                        dashboards.undo("alice", "c1");
+                    } else {
+                        int version = outlines.outline("alice", "c1").outline().version();
+                        View v = outlines.patch("alice", "c1", version, edit(edit));
+                        assertThat(v.changed()).as(ask.toString()).isNotEmpty();
+                        assertThat(v.refused()).as(ask.toString()).isEmpty();
+                        outlines.undo("alice", "c1", v.outline().version());
+                    }
+                }
+        }
+        assertThat(tried).isGreaterThan(60);
+    }
+
+    @Test
+    void whatCanBeAskedIsForTheOwnerOnly() {
+        rules();
+        assertThat(status(() -> outlines.asks("bob", "c1", null, null))).isEqualTo(404);
+        assertThat(status(() -> outlines.asks("alice", "c1", null, "903"))).isEqualTo(400);
+        assertThat(outlines.asks("alice", "c1", "gone", null)).containsEntry("all", List.of());
+    }
+
+    /** The number of a target is the user's to say, also over several turns. */
+    @Test
+    void aTargetNobodyNamedIsNotDrawn() throws Exception {
+        outlines.build("alice", "c1", rules().outline().version());
+        String trend = titled(outlines.outline("alice", "c1"), "每日平台操作次数").viewId();
+        ObjectNode before = client.stored.deepCopy();
+        String made =
+                "{\"update\":[{\"id\":\"%s\",\"targets\":[{\"value\":45}]}]}".formatted(trend);
+        DataEaseTurn asked = new DataEaseTurn("c1", trend, null, "加一条目标线");
+        assertThat(tools.edit(turn("alice", asked), made)).startsWith("error:").contains("目标");
+        assertThat(client.stored).isEqualTo(before);
+        DataEaseTurn answered = new DataEaseTurn("c1", trend, null, "45").after(asked);
+        assertThat(tools.edit(turn("alice", answered), made)).contains("目标线");
+    }
+
     // ---- the assistant ----
 
     @Test

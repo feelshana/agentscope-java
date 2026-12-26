@@ -53,7 +53,10 @@ enum DataEaseTheme {
                     "#1F2329",
                     "#BBBFC4",
                     "#3370FF",
-                    "rgba(0, 0, 0, 0.15)"),
+                    "rgba(0, 0, 0, 0.15)",
+                    "#D9780F",
+                    "#C2255C",
+                    "#63686C"),
             List.of()),
     BLUE(
             "blue",
@@ -77,7 +80,10 @@ enum DataEaseTheme {
                     "#1F2329",
                     "#BFD0EA",
                     "#4C8DF6",
-                    "rgba(0, 0, 0, 0.15)"),
+                    "rgba(0, 0, 0, 0.15)",
+                    "#D9780F",
+                    "#C2255C",
+                    "#63686C"),
             List.of(
                     "#1F5FBF", "#2BA7B8", "#E8982E", "#6C63C7", "#D9573F", "#5AA6E6", "#8A9A3B",
                     "#6B7A99", "#C9A227")),
@@ -93,7 +99,7 @@ enum DataEaseTheme {
                     "#E6EBF5",
                     "#A9B4C8",
                     "#8592A8",
-                    "#5B8FF9",
+                    "#4C80F0",
                     "#2C384F",
                     "#2C384F",
                     "#243049",
@@ -103,9 +109,12 @@ enum DataEaseTheme {
                     "#E6EBF5",
                     "#3C4A66",
                     "#3D6FE0",
-                    "rgba(255, 255, 255, 0.2)"),
+                    "rgba(255, 255, 255, 0.2)",
+                    "#F2B04A",
+                    "#FF7AA8",
+                    "#A9B4C8"),
             List.of(
-                    "#5B8FF9", "#35C2A5", "#F2B04A", "#A58BFA", "#F0716B", "#4FC3F7", "#E27BB1",
+                    "#4C80F0", "#35C2A5", "#F2B04A", "#A58BFA", "#F0716B", "#4FC3F7", "#E27BB1",
                     "#A9B665", "#8E9BB8"));
 
     /**
@@ -119,6 +128,8 @@ enum DataEaseTheme {
      * @param stripe every other table row
      * @param tooltip box shown over a chart
      * @param input box of a filter
+     * @param right line read on the right value axis
+     * @param target line at a number people set, average line at an average
      */
     record Colors(
             String page,
@@ -139,7 +150,10 @@ enum DataEaseTheme {
             String inputText,
             String inputBorder,
             String button,
-            String scroll) {}
+            String scroll,
+            String right,
+            String target,
+            String average) {}
 
     private static final double READABLE = 3;
 
@@ -265,6 +279,20 @@ enum DataEaseTheme {
             set(view, "customStyle/" + axis + "/axisLine/lineStyle/color", colors.line);
             set(view, "customStyle/" + axis + "/splitLine/lineStyle/color", colors.line);
         }
+        if (DataEaseDualAxis.is(type)
+                && view.at("/customAttr/basicStyle") instanceof ObjectNode b) {
+            b.putArray("subColors").add(colors.right);
+            if (b.path("subSeriesColor").size() > 0) b.putArray("subSeriesColor");
+        }
+        for (JsonNode one : view.at("/senior/assistLineCfg/assistLine"))
+            if (one instanceof ObjectNode line) {
+                int[] is = rgb(line.path("color").asText());
+                // A colour people gave a line means something to them.
+                for (DataEaseTheme t : values()) {
+                    if (is != null && same(is, t.colors.target)) line.put("color", colors.target);
+                    if (is != null && same(is, t.colors.average)) line.put("color", colors.average);
+                }
+            }
         if ("indicator".equals(type)) {
             set(view, "customAttr/indicator/color", colors.text);
             set(view, "customAttr/indicator/suffixColor", colors.muted);

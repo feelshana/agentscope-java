@@ -23,6 +23,7 @@ import io.agentscope.dataagent.dataset.DatasetException;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -52,21 +53,22 @@ final class DataEaseCountedFields {
      * @param saved charts that are stored already and may have such fields from before
      */
     void settle(ObjectNode views, JsonNode saved) {
-        for (JsonNode view : views) {
-            if (!(view.path("yAxis") instanceof ArrayNode measures)) continue;
-            boolean any = false;
-            for (JsonNode f : measures) any |= counted(f);
-            if (!any) continue;
-            try {
-                settle(view, measures, saved.has(view.path("id").asText()));
-            } catch (DatasetException e) {
-                // The chart shows the right number all the same.
-                log.warn(
-                        "DataEase chart {} keeps counting a dimension: {}",
-                        view.path("id").asText(),
-                        e.getMessage());
+        for (JsonNode view : views)
+            for (String axis : List.of("yAxis", "yAxisExt")) {
+                if (!(view.path(axis) instanceof ArrayNode measures)) continue;
+                boolean any = false;
+                for (JsonNode f : measures) any |= counted(f);
+                if (!any) continue;
+                try {
+                    settle(view, measures, saved.has(view.path("id").asText()));
+                } catch (DatasetException e) {
+                    // The chart shows the right number all the same.
+                    log.warn(
+                            "DataEase chart {} keeps counting a dimension: {}",
+                            view.path("id").asText(),
+                            e.getMessage());
+                }
             }
-        }
     }
 
     private static boolean counted(JsonNode field) {
@@ -96,11 +98,29 @@ final class DataEaseCountedFields {
                             e -> {
                                 if (!mine.has(e.getKey())) now.set(e.getKey(), e.getValue());
                             });
-            for (String kept :
-                    java.util.List.of("summary", "sort", "chartShowName", "formatterCfg"))
+            for (String kept : List.of("summary", "sort", "chartShowName", "formatterCfg"))
                 if (f.has(kept)) now.set(kept, f.get(kept));
             measures.set(i, now);
+            follow(view, f.path("id").asText(), now);
         }
+    }
+
+    /** Lines and labels of the chart name their measure by id, so they move to the copy as well. */
+    private static void follow(JsonNode view, String from, ObjectNode measure) {
+        String to = measure.path("id").asText();
+        for (JsonNode l : view.at("/senior/assistLineCfg/assistLine"))
+            if (l instanceof ObjectNode line && from.equals(line.path("fieldId").asText())) {
+                line.put("fieldId", to);
+                line.set("curField", measure.deepCopy());
+            }
+        for (String part : List.of("label/seriesLabelFormatter", "tooltip/seriesTooltipFormatter"))
+            for (JsonNode s : view.at("/customAttr/" + part)) {
+                if (!(s instanceof ObjectNode series) || !from.equals(series.path("id").asText()))
+                    continue;
+                if (series.has("seriesId"))
+                    series.put("seriesId", series.path("seriesId").asText().replace(from, to));
+                series.put("id", to);
+            }
     }
 
     /** What a copy of this field is made from, as DataEase writes it. */

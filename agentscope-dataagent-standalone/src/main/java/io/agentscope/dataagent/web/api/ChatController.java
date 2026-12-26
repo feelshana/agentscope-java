@@ -308,7 +308,8 @@ public class ChatController {
         return new io.agentscope.dataagent.dataset.dataease.DataEaseTurn(
                 conversation,
                 scope == null ? null : scope.chartId(),
-                scope == null ? null : scope.datasetId());
+                scope == null ? null : scope.datasetId(),
+                req.message());
     }
 
     static final String CALIBER_ATTRIBUTION_REFUSAL =

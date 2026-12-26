@@ -6,6 +6,7 @@ import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Chart;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.DateFilter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Filter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Reading;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Sort;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -103,6 +104,7 @@ public record DataEaseOutline(
      * @param viewId id of the chart on the finished dashboard
      * @param series category field that splits every bar or line, null for none
      * @param filter conditions of this chart alone, empty for none
+     * @param reading axis bounds, marked points and lines
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Item(
@@ -120,9 +122,12 @@ public record DataEaseOutline(
             String unlinkedTitle,
             String viewId,
             String series,
-            List<Filter> filter) {
+            List<Filter> filter,
+            Reading reading) {
+        /** Outlines from before there were reading aids have none. */
         public Item {
             filter = filter == null ? List.of() : List.copyOf(filter);
+            reading = Reading.of(reading);
         }
 
         @JsonIgnore
@@ -169,7 +174,8 @@ public record DataEaseOutline(
                     dateFilter,
                     dataset,
                     series,
-                    filter);
+                    filter,
+                    reading);
         }
     }
 
@@ -190,6 +196,7 @@ public record DataEaseOutline(
         String viewId;
         String series;
         List<Filter> filter;
+        Reading reading;
 
         private Settings(Item i) {
             id = i.id();
@@ -207,6 +214,7 @@ public record DataEaseOutline(
             viewId = i.viewId();
             series = i.series();
             filter = i.filter();
+            reading = i.reading();
         }
 
         private Item item() {
@@ -225,7 +233,8 @@ public record DataEaseOutline(
                     unlinkedTitle,
                     viewId,
                     series,
-                    filter);
+                    filter,
+                    reading);
         }
     }
 

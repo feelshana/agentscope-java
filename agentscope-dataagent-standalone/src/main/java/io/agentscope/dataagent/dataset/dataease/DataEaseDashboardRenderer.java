@@ -181,6 +181,9 @@ public final class DataEaseDashboardRenderer {
     static String question(JsonNode request) {
         ObjectNode o = request.deepCopy();
         o.remove(List.of("id", "title", "sceneId", "customAttr", "customStyle"));
+        // Lines at an average are worked out with the data; names, colours and targets are not.
+        if (o.path("senior") instanceof ObjectNode senior && senior.has("assistLineCfg"))
+            senior.set("assistLineCfg", DataEaseReading.asked(request));
         for (JsonNode f : o.path("chartExtRequest").path("filter"))
             if (f instanceof ObjectNode filter) filter.remove("componentId");
         try {
@@ -291,13 +294,17 @@ public final class DataEaseDashboardRenderer {
         try {
             JsonNode result = fetch.apply(request);
             JsonNode data = result.path("data");
+            Map<String, Object> averages = DataEaseReading.answered(data);
+            if (!averages.isEmpty()) out.put("lineValues", averages);
+            boolean dual = DataEaseDualAxis.is(view);
+            if (dual) data = DataEaseDualAxis.merged(data);
             Map<String, String> roles = new HashMap<>();
             for (JsonNode f : view.path("xAxis")) roles.put(f.path("id").asText(), "dimension");
             for (JsonNode f : view.path("xAxisExt")) roles.put(f.path("id").asText(), "dimension");
             JsonNode split = DataEaseSeries.of(view);
             if (split != null) roles.put(split.path("id").asText(), "series");
             Map<String, JsonNode> formats = new HashMap<>();
-            for (JsonNode f : view.path("yAxis"))
+            for (JsonNode f : DataEaseDualAxis.measures(view))
                 formats.put(f.path("id").asText(), f.path("formatterCfg"));
             List<Map<String, Object>> columns = new ArrayList<>();
             List<String> keys = new ArrayList<>();
@@ -313,7 +320,8 @@ public final class DataEaseDashboardRenderer {
             for (JsonNode f : fields) {
                 Map<String, Object> col = new LinkedHashMap<>();
                 String label = f.path("chartShowName").asText("");
-                col.put("label", label.isBlank() ? f.path("name").asText() : label);
+                label = label.isBlank() ? f.path("name").asText() : label;
+                col.put("label", dual ? DataEaseDualAxis.plain(label) : label);
                 String role = roles.getOrDefault(f.path("id").asText(), "measure");
                 col.put("role", role);
                 JsonNode format = formats.get(f.path("id").asText());
@@ -328,7 +336,10 @@ public final class DataEaseDashboardRenderer {
             for (JsonNode r : data.path("tableRow")) {
                 if (rows.size() >= MAX_ROWS) break;
                 List<Object> row = new ArrayList<>();
-                for (String k : keys) row.add(value(r.path(k)));
+                for (int c = 0; c < keys.size(); c++) {
+                    JsonNode v = r.path(keys.get(c));
+                    row.add("measure".equals(columns.get(c).get("role")) ? measured(v) : value(v));
+                }
                 rows.add(row);
             }
             out.put("columns", columns);
@@ -342,8 +353,8 @@ public final class DataEaseDashboardRenderer {
         return out;
     }
 
-    /** What a chart is, before its data: id, kind, title and its own colours. */
-    private Map<String, Object> meta(JsonNode view) {
+    /** What a chart is, before its data: id, kind, title, reading aids and its own colours. */
+    Map<String, Object> meta(JsonNode view) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("viewId", view.path("id").asText());
         out.put("type", view.path("type").asText());
@@ -357,6 +368,11 @@ public final class DataEaseDashboardRenderer {
             colors.forEach(c -> list.add(c.asText()));
             out.put("colors", list);
         }
+        if (DataEaseDualAxis.is(view)) {
+            String right = view.at("/customAttr/basicStyle/subColors/0").asText("");
+            if (!right.isBlank()) out.put("rightColor", right);
+        }
+        DataEaseReading.drawn(view, out);
         return out;
     }
 
@@ -385,12 +401,22 @@ public final class DataEaseDashboardRenderer {
 
     private static Object value(JsonNode v) {
         if (v == null || v.isMissingNode() || v.isNull()) return null;
-        if (v.isNumber()) {
-            java.math.BigDecimal d = v.decimalValue();
-            if (d.signum() == 0 || d.stripTrailingZeros().scale() <= 0) return d.longValue();
-            return d.doubleValue();
+        return v.isNumber() ? number(v.decimalValue()) : v.asText();
+    }
+
+    /** DataEase counts a text field in text: "1140" is a number all the same. */
+    private static Object measured(JsonNode v) {
+        if (!v.isTextual()) return value(v);
+        try {
+            return number(new java.math.BigDecimal(v.asText().strip()));
+        } catch (NumberFormatException e) {
+            return v.asText();
         }
-        return v.asText();
+    }
+
+    private static Object number(java.math.BigDecimal d) {
+        if (d.signum() == 0 || d.stripTrailingZeros().scale() <= 0) return d.longValue();
+        return d.doubleValue();
     }
 
     private static String background(JsonNode style) {

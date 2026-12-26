@@ -6,7 +6,6 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -36,6 +35,9 @@ final class DataEasePreview {
         this.renderer = new DataEaseDashboardRenderer(json, clock);
         this.clock = clock;
     }
+
+    /** What a read brings, as opposed to how the chart is drawn. */
+    private static final List<String> ANSWER = List.of("columns", "rows", "total", "lineValues");
 
     /** The canvas under the outline's own chart ids, so a chart stays the same one on the page. */
     ObjectNode page(DataEaseOutline outline, List<DataEaseCanvasBuilder.Source> sources) {
@@ -77,7 +79,7 @@ final class DataEasePreview {
             Map<String, Object> known = known(key);
             if (known == null) continue;
             chart.remove("pending");
-            for (String part : List.of("columns", "rows", "total"))
+            for (String part : ANSWER)
                 if (known.containsKey(part)) chart.put(part, known.get(part));
         }
         return page;
@@ -114,10 +116,12 @@ final class DataEasePreview {
                 throw e;
             }
         }
-        Map<String, Object> out = new LinkedHashMap<>(answer.data().join());
-        JsonNode view = dv.path("canvasViewInfo").path(id);
+        // The same numbers may be drawn in another way now: only the answer itself is reused.
+        Map<String, Object> read = answer.data().join();
+        Map<String, Object> out = renderer.meta(dv.path("canvasViewInfo").path(id));
+        for (String part : ANSWER) if (read.containsKey(part)) out.put(part, read.get(part));
+        if (read.containsKey("error")) out.put("error", read.get("error"));
         out.put("viewId", id);
-        out.put("title", view.path("title").asText(""));
         out.put("key", key.substring(key.lastIndexOf('|') + 1));
         return out;
     }

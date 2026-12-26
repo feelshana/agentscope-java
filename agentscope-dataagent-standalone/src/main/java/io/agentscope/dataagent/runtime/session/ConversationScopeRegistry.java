@@ -115,7 +115,8 @@ public class ConversationScopeRegistry {
         if (userId == null || sessionKey == null || sessionKey.isBlank()) return;
         String key = ConversationDatasetScopeEntity.key(userId, sessionKey);
         if (turn == null) dashboardTurns.remove(key);
-        else dashboardTurns.put(key, turn);
+        // Only the limit is of this request; what was said earlier in the conversation stays said.
+        else dashboardTurns.compute(key, (k, before) -> turn.after(before));
     }
 
     public io.agentscope.dataagent.dataset.dataease.DataEaseTurn dashboardTurn(

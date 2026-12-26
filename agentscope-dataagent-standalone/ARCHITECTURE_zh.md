@@ -1192,7 +1192,7 @@ ${cwd}/shared/               ← 运行态共享层（SharedWorkspaceSeeder 物�
 
 - `DataEaseOutlineService#build` 按用户看到的版本生成并发布，读回核对图表数量、数据集与日期关联；同一对话重复点击只有一张仪表盘，中断后重试继续写同一张；用户在自助报表里删掉后可按大纲重新生成。
 - 已生成的仪表盘只做局部修改：页面点选（`POST /edits`）与 `de_edit_dashboard` 都先经大纲同一套规则检查，再由 `DataEaseDashboardService#edit` 经 `DataEaseCanvasEditor#apply` 在原定义上只改 `DataEaseDashboardEdit` 写到的组件，图表 id 不变，筛选关联、手动样式和位置不受影响。换类型时把人改过的样式（与平台原样的差异）合并到新类型；增删图由 `DataEaseRows` 按行补位，没点名的图只改位置和大小；所在行有人手动排过时不重排。`DataEasePage` 读取含标签页、组合内的组件。
-- 描述由 `DataEaseSpecReader` 严格解析，平台没有的设置（自定义颜色、双轴、地图等）在保存前拒绝并说明。变更说明只列真正变了的内容，生成前后用同一套说法（`DataEaseWords`）。
+- 描述由 `DataEaseSpecReader` 严格解析，平台没有的设置（自定义颜色、地图等）在保存前拒绝并说明。变更说明只列真正变了的内容，生成前后用同一套说法（`DataEaseWords`）。
 - 每次修改前的定义存 `dataagent_dataease_revision`（`JpaDataEaseRevisionStore`，每个对话最近 20 版），`DataEaseDashboardService#undo` 据此恢复并重新发布，重启后仍可撤销。生产 validate 前先执行 `docs/migrations/20261225-dataease-revision-mysql.sql`。
 
 **单图设置**（生成前后同一套规则，全部是编辑器里能改的原生配置）
@@ -1201,6 +1201,13 @@ ${cwd}/shared/               ← 运行态共享层（SharedWorkspaceSeeder 物�
 - 环比、同比用图表指标的 `compareCalc`：日、月、年可用，周、季没有；指标卡和汇总表里已放原值的同一字段不可用。按周、按季用原生日期格式。
 - 拆分：堆叠类用 `extStack`，分组柱状图和折线图用 `xAxisExt`。DataEase 的拆分图不能限制条数，“前 N”由平台查出当前最多的几个，写成固定名单并告诉用户。
 - 做不了的组合一律拒绝并说明原因；占比图筛到只剩一类时提醒。
+
+**读数能力与提问引导**（spec177）
+
+- 轴范围、最高最低点、平均线、目标线由 `DataEaseReading` 检查、写入和读回，存在图表自己的 `axisValue`、`showExtremum`、`assistLineCfg` 里，不另存一份；人在编辑器里改过的值以仪表盘为准，人加的其他线不动。一次提多项时逐项处理，做不到的放进 `refused`，不影响其余。
+- 会误导的设置由平台拦住：柱、面积、条形图的轴从 0 开始；固定范围要包住现有数据；目标线超出时放宽轴；平均线写明算的范围（“日均”“前 10 平均”）。目标数值只能是用户说过的数，由 `DataEaseSaid` 对照本轮原话（`DataEaseTurn#said`），页面上直接填的不用核对。换指标、换粒度后不再成立的设置由平台去掉并说明。
+- 双轴图（`DataEaseDualAxis`，`chart-mix`）从柱状图模板派生：按日期分组，正好两个指标，左轴柱、右轴线；助手只在用户要求时使用。“记录数”画不了平均线，`DataEaseOutliner#countedLike` 找每一组都与行数相等的编号字段改为计数（主键优先，个人信息字段最后），找不到就说明做不到。
+- `DataEaseAbilities` 是唯一的能力清单，系统提示里的读数写法和做不到的事、每轮的现状提醒、页面的推荐与“/”清单、左侧面板的置灰原因都取自它。没有空位的说法先用同一套规则试跑，能成才给；`GET /sessions/{id}/asks` 按范围返回，只给对话本人。
 
 **外观与版式**
 
@@ -1218,7 +1225,7 @@ ${cwd}/shared/               ← 运行态共享层（SharedWorkspaceSeeder 物�
 **页面取数与显示**
 
 - 生成后由 `DataEaseDashboardRenderer` 按查看页同样的 `/chartData/getData` 请求取数，不用 iframe（第三方 iframe 拿不到 DataEase 登录）。`GET /sessions/{id}/render?data=false` 每次读最新定义，一次返回布局与图表设置清单，前端再逐图取数，由 `DeCanvas` 用 ECharts 绘制；页面可临时改查看范围，不改保存的默认值。
-- 侧栏“数据集建仪表盘”（`DataEaseDashboardsPage`）是本人列表；全屏创作 `/dataease-studio`（`DataEaseStudioPage`，应用外壳之外）分三步：选数据、定大纲、生成与修改，左侧 `OutlinePanel` 列图表与点选修改，输入框标明这句话针对整页、某个数据集或某张图。“在自助报表中编辑”在新标签打开编辑器，先提示怎么返回，切回时自动重读。
+- 侧栏“数据集建仪表盘”（`DataEaseDashboardsPage`）是本人列表；全屏创作 `/dataease-studio`（`DataEaseStudioPage`，应用外壳之外）分三步：选数据、定大纲、生成与修改，左侧 `OutlinePanel` 列图表与点选修改，输入框标明这句话针对整页、某个数据集或某张图，上方给出三条能用的说法，按“/”打开 `AskCatalogue`；每次修改后逐项列出做了什么、什么没做。“在自助报表中编辑”在新标签打开编辑器，先提示怎么返回，切回时自动重读。
 
 **身份、权限与会话**
 

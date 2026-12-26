@@ -336,4 +336,24 @@ class DataEaseDashboardRendererTest {
                         () -> renderer.chartData(dv, "t1", null, fetch))
                 .isInstanceOf(DatasetException.class);
     }
+
+    @Test
+    void countsOfTextFieldsComeBackAsTextAndAreNumbersAllTheSame() throws Exception {
+        Function<JsonNode, JsonNode> fetch =
+                r -> {
+                    JsonNode result = answer(r);
+                    ArrayNode rows = (ArrayNode) result.at("/data/tableRow");
+                    ((ObjectNode) rows.get(0)).put("*", "1140");
+                    ((ObjectNode) rows.get(1)).put("*", "0.25").put("f_a", "2026");
+                    rows.addObject().put("f_a", "2026-12-21").put("*", "未知");
+                    return result;
+                };
+        // The group stays the text it is, whatever it looks like.
+        assertThat(renderer.chartData(dashboard(dynamic(29)), "v2", null, fetch).get("rows"))
+                .isEqualTo(
+                        List.of(
+                                List.of("2026-12-19", 1140L),
+                                List.of("2026", 0.25),
+                                List.of("2026-12-21", "未知")));
+    }
 }

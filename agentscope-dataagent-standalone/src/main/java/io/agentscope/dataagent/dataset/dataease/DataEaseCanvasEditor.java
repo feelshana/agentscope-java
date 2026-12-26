@@ -26,6 +26,7 @@ import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardEdit.Update;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Chart;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.DateFilter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Reading;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -347,8 +348,11 @@ final class DataEaseCanvasEditor {
 
         List<String> what = new ArrayList<>();
         ArrayNode x = array(view, "xAxis");
-        ArrayNode y = array(view, "yAxis");
+        boolean dual = DataEaseDualAxis.is(from);
+        ArrayNode y = dual ? DataEaseDualAxis.measures(view) : array(view, "yAxis");
         JsonNode measuresBefore = y.deepCopy();
+        DataEaseReading.Shape shapeWas = DataEaseReading.shape(view);
+        Reading readingWas = DataEaseReading.read(view);
         List<String> groupsWere = shown(x);
         String daysWere = x.path(0).path("dateStyle").asText();
         String sortWas = sorting(x, y);
@@ -389,6 +393,7 @@ final class DataEaseCanvasEditor {
         if (u.sort() != null || u.limit() != null || refielded)
             DataEaseCanvasBuilder.order(
                     x, y, u.sort(), u.limit() == null ? limited(view) : u.limit() > 0);
+        if (converted || refielded) DataEaseReading.unset(view);
         if (converted) {
             convert(
                     view,
@@ -399,7 +404,8 @@ final class DataEaseCanvasEditor {
             what.add("类型");
         }
         view.set("xAxis", x);
-        view.set("yAxis", y);
+        if (converted || refielded || u.sort() != null || !dual)
+            DataEaseDualAxis.put(view, type, y);
         if (resplit && DataEaseSeries.possible(type)) {
             view.putArray(DataEaseSeries.slot(type));
             if (split != null) DataEaseCanvasBuilder.series(view, type, split);
@@ -437,6 +443,14 @@ final class DataEaseCanvasEditor {
             } else DataEaseCanvasBuilder.limit(view, u.limit());
             what.add("条数");
         }
+        // Last: what a line is called depends on everything above.
+        if (u.settled() != null) {
+            DataEaseReading.write(view, u.settled(), look);
+            if (u.reading().any()) what.add("辅助线和刻度");
+        } else if (u.reading().any())
+            throw new DatasetException(label + "是平台不认识的图，不能设轴的范围和辅助线，请让用户在自助报表里设", 400);
+        else if (converted || refielded || resplit || u.limit() != null || !blank(u.granularity()))
+            DataEaseReading.carry(view, readingWas, shapeWas, groupsWere, shown(x), look);
         String now = before;
         if (!blank(u.title())) {
             now = u.title().trim();
@@ -468,6 +482,12 @@ final class DataEaseCanvasEditor {
             said.add(u.filter().isEmpty() ? "去掉筛选条件" : "只看" + DataEaseWords.conditions(u.filter()));
         if (u.limit() != null) said.add(DataEaseWords.showing(u.limit()));
         else if (!converted && !sorting(x, y).equals(sortWas)) said.add("排序");
+        said.addAll(
+                DataEaseReading.said(
+                        readingWas,
+                        DataEaseReading.read(view),
+                        shapeWas,
+                        DataEaseReading.shape(view)));
         if (!now.equals(before)) said.add("标题改为「" + now + "」");
         if (u.dateFilter() != null || !blank(u.dateField()))
             said.add(Boolean.FALSE.equals(u.dateFilter()) ? "不随日期筛选变化" : "随日期筛选变化");
@@ -1176,7 +1196,7 @@ final class DataEaseCanvasEditor {
         List<String> dims = new ArrayList<>();
         view.path("xAxis").forEach(f -> dims.add(f.path("name").asText()));
         List<Measure> measures = new ArrayList<>();
-        view.path("yAxis")
+        DataEaseDualAxis.measures(view)
                 .forEach(f -> measures.add(new Measure(f.path("name").asText(), null, null)));
         Chart chart =
                 new Chart(

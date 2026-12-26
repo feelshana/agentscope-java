@@ -105,6 +105,9 @@ public class DataEaseCanvasBuilder {
         for (String split : SPLIT_TYPES)
             if (!types.has(split) && types.has(DataEaseSeries.plain(split)))
                 types.set(split, split(types.path(DataEaseSeries.plain(split)).deepCopy(), split));
+        if (!types.has(DataEaseDualAxis.TYPE) && types.has("bar"))
+            types.set(
+                    DataEaseDualAxis.TYPE, DataEaseDualAxis.template(types.path("bar").deepCopy()));
     }
 
     private static final List<String> SPLIT_TYPES =
@@ -327,6 +330,8 @@ public class DataEaseCanvasBuilder {
         DataEaseCompare.axis(view);
         DataEaseDashboardDesigner.setLegend(view, type);
         DataEaseDashboardDesigner.labelFormats(view, type);
+        if (chart.reading() != null)
+            DataEaseReading.write(view, chart.reading(), DataEaseTheme.LIGHT);
         return new Drawn(id, type, view, component);
     }
 
@@ -408,7 +413,7 @@ public class DataEaseCanvasBuilder {
         refuseMislabelled(label, chart.title(), measures, x, y);
         order(x, y, chart.sort(), chart.limit() != null);
         view.set("xAxis", x);
-        view.set("yAxis", y);
+        DataEaseDualAxis.put(view, type, y);
         boolean split = chart.series() != null && !chart.series().isBlank();
         checkSplit(type, split, x, y, limited(chart.limit()), label);
         if (split) series(view, type, dimension(byName, chart.series()));
@@ -454,6 +459,11 @@ public class DataEaseCanvasBuilder {
             require(
                     y.size() == 1 || !DataEaseCompare.any(y),
                     label + "看环比或同比时只能放这 1 个指标：百分比和原值差得太远，画在一起看不清；请另加一张图");
+        } else if (DataEaseDualAxis.is(type)) {
+            require(
+                    x.size() == 1 && x.get(0).path("deType").asInt() == 1,
+                    label + "是双轴图，需要且只能有 1 个日期维度");
+            require(y.size() == 2, label + "是双轴图，正好要 2 个指标：第一个用左轴，第二个用右轴");
         } else if (PIE_CHARTS.contains(type)) {
             require(x.size() == 1 && y.size() == 1, label + "需要 1 个维度和 1 个指标");
         } else if ("indicator".equals(type)) {

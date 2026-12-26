@@ -17,6 +17,8 @@ package io.agentscope.dataagent.dataset.dataease;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import java.math.BigDecimal;
 import java.util.List;
 
 /**
@@ -85,7 +87,42 @@ public record DataEaseDashboardSpec(
             /* Category field that splits every bar or line into one part per value. */
             String series,
             /* Conditions of this chart alone, all of which must hold. */
-            List<Filter> filter) {
+            List<Filter> filter,
+            /* Axis bounds, marked points and lines; null for none. */
+            Reading reading) {
+        public Chart(
+                String type,
+                String title,
+                List<String> dimensions,
+                List<Measure> measures,
+                Sort sort,
+                Integer limit,
+                Integer width,
+                Integer height,
+                String granularity,
+                String section,
+                Boolean dateFilter,
+                String dataset,
+                String series,
+                List<Filter> filter) {
+            this(
+                    type,
+                    title,
+                    dimensions,
+                    measures,
+                    sort,
+                    limit,
+                    width,
+                    height,
+                    granularity,
+                    section,
+                    dateFilter,
+                    dataset,
+                    series,
+                    filter,
+                    null);
+        }
+
         public Chart(
                 String type,
                 String title,
@@ -112,6 +149,7 @@ public record DataEaseDashboardSpec(
                     section,
                     dateFilter,
                     dataset,
+                    null,
                     null,
                     null);
         }
@@ -142,4 +180,71 @@ public record DataEaseDashboardSpec(
                     List<String> values) {}
 
     public record Sort(String field, String order) {}
+
+    /** Where a value axis starts and ends; without either, the chart finds its own scale. */
+    public record Axis(BigDecimal min, BigDecimal max) {
+        public Axis {
+            min = plain(min);
+            max = plain(max);
+        }
+
+        boolean automatic() {
+            return min == null && max == null;
+        }
+    }
+
+    /**
+     * A line at a number people named.
+     *
+     * @param axis left, or right on a chart with two value axes
+     */
+    public record Target(BigDecimal value, String name, String axis) {
+        public Target {
+            value = plain(value);
+        }
+    }
+
+    /**
+     * What helps people to read a chart.
+     *
+     * @param axis bounds of the value axis, null when the chart finds its own scale
+     * @param axisRight the same for the right one
+     * @param extremes marks the highest and the lowest point
+     * @param average measures with a line at their average, by the name the chart shows
+     * @param decimals places the value axis is written with, null for as many as there are; the
+     *     platform sets it so that an average does not end in a dozen digits
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Reading(
+            Axis axis,
+            Axis axisRight,
+            boolean extremes,
+            List<String> average,
+            List<Target> targets,
+            Integer decimals,
+            Integer decimalsRight) {
+        static final Reading NONE = new Reading(null, null, false, null, null, null, null);
+
+        public Reading {
+            axis = axis == null || axis.automatic() ? null : axis;
+            axisRight = axisRight == null || axisRight.automatic() ? null : axisRight;
+            average = average == null ? List.of() : List.copyOf(average);
+            targets = targets == null ? List.of() : List.copyOf(targets);
+        }
+
+        static Reading of(Reading r) {
+            return r == null ? NONE : r;
+        }
+
+        boolean lines() {
+            return !average.isEmpty() || !targets.isEmpty();
+        }
+    }
+
+    /** 2000 however it was written: 2E+3, 2000.0. */
+    private static BigDecimal plain(BigDecimal n) {
+        if (n == null) return null;
+        BigDecimal s = n.stripTrailingZeros();
+        return s.scale() < 0 ? s.setScale(0) : s;
+    }
 }

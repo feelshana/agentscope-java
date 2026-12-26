@@ -93,7 +93,8 @@ public class DataEaseDashboardService {
             List<String> added,
             List<String> removed,
             List<String> notes,
-            List<String> advice) {}
+            List<String> advice,
+            List<String> refused) {}
 
     private final DataEaseClient client;
     private final DataEaseCanvasBuilder builder;
@@ -753,9 +754,11 @@ public class DataEaseDashboardService {
     @SuppressWarnings("unchecked")
     private static Map<String, Object> forAssistant(Map<String, Object> dashboard) {
         for (Map<String, Object> chart :
-                (List<Map<String, Object>>) dashboard.getOrDefault("charts", List.of()))
+                (List<Map<String, Object>>) dashboard.getOrDefault("charts", List.of())) {
             chart.computeIfPresent(
                     "filter", (k, own) -> DataEaseFilterRules.hidden((List<Filter>) own));
+            chart.remove(READING);
+        }
         return dashboard;
     }
 
@@ -856,7 +859,7 @@ public class DataEaseDashboardService {
         }
         item.put("dimensions", dimensions);
         List<Map<String, Object>> measures = new ArrayList<>();
-        for (JsonNode f : view.path("yAxis")) {
+        for (JsonNode f : DataEaseDualAxis.measures(view)) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("field", f.path("name").asText());
             m.put("agg", f.path("summary").asText());
@@ -878,6 +881,9 @@ public class DataEaseDashboardService {
                                     "field", f.path("name").asText(),
                                     "order", f.path("sort").asText()));
         if (DataEaseCanvasEditor.limited(view)) item.put("limit", view.path("resultCount").asInt());
+        DataEaseDashboardSpec.Reading reading = DataEaseReading.read(view);
+        DataEaseReading.describe(reading, item);
+        item.put(READING, reading);
         Boolean dated = page.dateFiltered(id);
         if (dated != null) item.put("dateFilter", dated);
         if (DataEaseChartFilter.filtered(view)) {
@@ -950,7 +956,7 @@ public class DataEaseDashboardService {
                 conversationId,
                 chartId,
                 datasetId,
-                now -> new Checked(edit, List.of(), false));
+                now -> new Checked(edit, List.of(), List.of(), false));
     }
 
     /**
@@ -958,13 +964,30 @@ public class DataEaseDashboardService {
      *
      * @param period what the page's date filter opens with, null without one
      */
-    record Present(List<Map<String, Object>> charts, DataEaseDashboardSpec.DateFilter period) {}
+    record Present(
+            List<Map<String, Object>> charts,
+            DataEaseDashboardSpec.DateFilter period,
+            String theme,
+            String layout) {}
+
+    /** The finished dashboard as the page shows it, to find out what could be changed next. */
+    Present present(String userId, Session session) {
+        return present(userId, session, definition(userId, session.dashboardId()));
+    }
+
+    /** Key of a chart's reading aids among its facts, whole and as the rules know them. */
+    static final String READING = "reading";
 
     /**
      * @param notes what the check changed or people should know
+     * @param refused what was asked for and left out, with the reason
      * @param slicesKnown the check knows how many slices a pie gets, so nobody need be warned
      */
-    record Checked(DataEaseDashboardEdit edit, List<String> notes, boolean slicesKnown) {}
+    record Checked(
+            DataEaseDashboardEdit edit,
+            List<String> notes,
+            List<String> refused,
+            boolean slicesKnown) {}
 
     /**
      * The same, with the change still to be checked against the charts that are there: both see the
@@ -1060,15 +1083,19 @@ public class DataEaseDashboardService {
                 result.added(),
                 result.removed(),
                 notes,
-                result.advice());
+                result.advice(),
+                checked.refused());
     }
 
     @SuppressWarnings("unchecked")
     private Present present(String userId, Session session, JsonNode dashboard) {
         List<ObjectNode> dates = DataEasePage.of(json, dashboard).dateConditions();
+        Map<String, Object> now = contents(userId, session, dashboard);
         return new Present(
-                (List<Map<String, Object>>) contents(userId, session, dashboard).get("charts"),
-                dates.isEmpty() ? null : DataEaseDashboardDesigner.filterOf(dates.get(0)));
+                (List<Map<String, Object>>) now.get("charts"),
+                dates.isEmpty() ? null : DataEaseDashboardDesigner.filterOf(dates.get(0)),
+                String.valueOf(now.get("theme")),
+                String.valueOf(now.get("layout")));
     }
 
     static void requireShort(String name) {

@@ -67,6 +67,8 @@ final class DataEaseWords {
     static String title(Item i, String dataset, boolean dateFirst) {
         String what =
                 i.measures().isEmpty() ? rows(dataset) : measure(i.measures().get(0), dataset);
+        if (DataEaseDualAxis.is(i.type()) && i.measures().size() == 2)
+            what += "与" + measure(i.measures().get(1), dataset);
         if (i.kpi()) return what;
         String by = i.dimensions().isEmpty() ? "" : i.dimensions().get(0);
         if ("table-info".equals(i.type())) return dataset.endsWith("明细") ? dataset : dataset + "明细";
@@ -248,6 +250,7 @@ final class DataEaseWords {
                     case "bar-group" -> "分组柱状图";
                     case "bar-stack-horizontal" -> "堆叠条形图";
                     case "area-stack" -> "堆叠面积图";
+                    case DataEaseDualAxis.TYPE -> "双轴图";
                     default -> type;
                 };
     }
@@ -320,5 +323,15 @@ final class DataEaseWords {
         if (!kpi) return base + "（新增）";
         base = base.replaceAll("总(数|量)$", "$1").replaceAll("^总", "");
         return "新增" + base;
+    }
+
+    /** 1857 as "1,857", at most two decimals. */
+    static String number(Number n) {
+        java.text.DecimalFormat f =
+                new java.text.DecimalFormat(
+                        "#,##0.##",
+                        java.text.DecimalFormatSymbols.getInstance(java.util.Locale.ROOT));
+        f.setRoundingMode(java.math.RoundingMode.HALF_UP);
+        return f.format(n);
     }
 }

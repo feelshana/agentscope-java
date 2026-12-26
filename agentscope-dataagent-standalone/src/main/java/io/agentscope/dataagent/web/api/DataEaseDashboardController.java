@@ -216,6 +216,22 @@ public class DataEaseDashboardController {
                 () -> outlines.values((String) auth.getPrincipal(), datasetId, field));
     }
 
+    /** What people can say about the page, a dataset or a chart, and why the rest does not fit. */
+    @GetMapping("/sessions/{conversationId}/asks")
+    public Mono<Map<String, Object>> asks(
+            Authentication auth,
+            ServerWebExchange exchange,
+            @PathVariable String conversationId,
+            @RequestParam(required = false) String chartId,
+            @RequestParam(required = false) String datasetId) {
+        return run(
+                auth,
+                exchange,
+                () ->
+                        outlines.asks(
+                                (String) auth.getPrincipal(), conversationId, chartId, datasetId));
+    }
+
     @GetMapping("/sessions/{conversationId}/outline")
     public Mono<DataEaseOutlineService.View> outline(
             Authentication auth, ServerWebExchange exchange, @PathVariable String conversationId) {
