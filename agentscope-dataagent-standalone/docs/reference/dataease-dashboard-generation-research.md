@@ -122,13 +122,51 @@ WorkBuddy：官方概览页只说明自主规划和执行；分析、版式、�
 - 同一组数据集让 Claude、Codex、WorkBuddy 各生成一份 HTML，只比较“选了什么指标、讲了什么、怎么排”，作为大纲的参考答案。
 - **前提**：本机还没有配置模型，平台助手的真实效果从未测过。这是目前最大的未知，应在第二步之前补上。
 
-## 7. 资料来源
+## 7. 下一步优化（2026-12-26）
+
+依据：参考仪表盘“冷启节目看板”逐个组件对照、三张验收仪表盘的线上页面、已有的 26 份大纲、同类产品文档。按“对看的人有多大用”排序，第 1 项已写成方案，其余待用户决定。
+
+### 7.1 先做
+
+| 顺序 | 做什么 | 为什么 | 大小 |
+|---|---|---|---|
+| 1 | **第一屏带走势和对比**：[spec178](../specs/178-dataease-indicator-trend.md) | 现在的指标卡只有一个数，看不出好坏 | 中 |
+| 2 | **数据集说明**：每个数据集记一份可编辑的说明，写明必须先选的条件、字段的业务名称、常用指标；生成和修改时都照着做 | 参考仪表盘 11 张图里有 8 张固定筛了“分组 id”，漏筛会算错，而且看不出来 | 中 |
+| 3 | **字段说人话**：分组字段的英文名换成业务名称，空分类显示“未填写” | 26 份大纲里 150 处分组有 67 处是英文字段名，发布出去的标题是“各 jg_name 的分析云用户数”，分类里有 `null` | 小，名称存在第 2 项里 |
+| 4 | **页面查询条件**：日期之外，再加部门、类型这类下拉条件 | 参考仪表盘有 5 个查询条件，我们只有日期。看的人想看自己部门时，现在只能找人改图 | 中 |
+
+第 2 项最值得尽早做。Databricks 的[知识库](https://docs.databricks.com/aws/genie/knowledge-store)和 Power BI 的 [AI 说明](https://learn.microsoft.com/power-bi/create-reports/copilot-prepare-data-ai)都让懂数据的人先写好业务含义和规则，再让模型用。我们现在每次都让模型从字段名猜。
+
+### 7.2 再做
+
+| 做什么 | 说明 |
+|---|---|
+| 占比、比率指标 | 条形图显示占比；没有现成公式时，在图里建“人均”这类计算字段 |
+| 条件颜色 | 低于目标标红。规则由用户给，平台不猜涨跌好坏 |
+| 数字能追到来源 | 点一张图，看到用了哪个字段、怎么统计、筛了什么、数据到哪天 |
+| 口径说明文字、双折线双轴图 | 参考仪表盘里有，我们做不了 |
+| 异常提醒和定期推送 | Tableau Pulse 会推送摘要，ThoughtSpot 对指标做异常检测。要先查自助报表有没有推送能力 |
+
+### 7.3 上线前必须补的把关
+
+- 用普通账号走一遍完整流程。
+- 固定题集放进仓库，每次改动后自动打分。
+- 查清 CI 从 12 月 7 日起没有运行的原因。
+
+### 7.4 不建议做
+
+- 自动写进仪表盘的结论文字：数据每天变，写死的文字第二天就过时。结论可以放在对话里回答。
+- 追图表数量，或者让模型自由选颜色和排版。
+- 手机上的编辑页。手机上看仪表盘由自助报表负责。
+
+## 8. 资料来源
 
 - AWS Quick：[对话修改](https://aws.amazon.com/blogs/machine-learning/build-and-refine-dashboards-through-conversation-in-aws-quick/)、[生成与大纲](https://aws.amazon.com/blogs/machine-learning/generate-dashboards-from-natural-language-prompts-in-amazon-quick/)
 - [Databricks Genie Code](https://docs.databricks.com/aws/en/dashboards/manage/dashboard-agent)、[Power BI Copilot](https://learn.microsoft.com/en-us/power-bi/create-reports/copilot-create-reports)、[SpotterViz](https://docs.thoughtspot.com/cloud/latest/spotter-viz)、[Grafana Assistant](https://grafana.com/docs/grafana-cloud/machine-learning/assistant/guides/dashboarding/)
 - [Superset MCP](https://superset.apache.org/user-docs/using-superset/using-ai-with-superset/)、[Metabase 61](https://dev.to/metabase/metabase-61-ai-fun-police-build-questions-and-dashboards-with-mcp-and-much-more-4850)、[Lightdash](https://docs.lightdash.com/guides/ai-agents)、[Vizro-MCP](https://vizro.readthedocs.io/projects/vizro-mcp/en/latest/pages/API-reference/API-reference/)、[SQLBot 发布记录](https://github.com/dataease/SQLBot/releases)
 - Claude 数据技能：[build-dashboard](https://raw.githubusercontent.com/anthropics/knowledge-work-plugins/main/data/skills/build-dashboard/SKILL.md)、[explore-data](https://raw.githubusercontent.com/anthropics/knowledge-work-plugins/main/data/skills/explore-data/SKILL.md)、[data-visualization](https://raw.githubusercontent.com/anthropics/knowledge-work-plugins/main/data/skills/data-visualization/SKILL.md)
 - Codex：[数据插件说明](https://help.openai.com/en/articles/20001518-using-the-data-plugin-in-chatgpt-work-and-codex)、[插件源码](https://github.com/openai/plugins/tree/main/plugins/data-analytics)
+- 2026-12-26 补充：[Quick BI 指标趋势图](https://help.aliyun.com/zh/quick-bi/user-guide/configure-an-indicator-trend-chart)、[Tableau Pulse 指标](https://help.tableau.com/current/online/en-us/pulse_create_metrics.htm)、[Metabase 时间对比](https://www.metabase.com/learn/metabase-basics/querying-and-dashboards/time-series/time-series-comparisons)、[Databricks Genie 知识库](https://docs.databricks.com/aws/genie/knowledge-store)、[Power BI 为 AI 准备数据](https://learn.microsoft.com/power-bi/create-reports/copilot-prepare-data-ai)、[ThoughtSpot KPI 图](https://docs.thoughtspot.com/cloud/latest/chart-kpi)和[异常摘要](https://docs.thoughtspot.com/cloud/latest/liveboard-ai-highlights)
 - WorkBuddy：[官方概览](https://www.codebuddy.cn/docs/workbuddy/Overview)
 
 没有查到可靠资料：帆软、观远、火山 DataWind 的对话搭建细节（只有营销文章）；DashChat 论文文件过大未读。上述产品除阿里 Quick BI 外都只读了文档，没有实测。

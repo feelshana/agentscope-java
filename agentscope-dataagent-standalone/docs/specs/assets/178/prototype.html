@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>指标趋势图 · 原型</title>
+<style>
+:root{--p:#1664ff;--p-soft:#e8f3ff;--t:#1d2129;--t2:#4e5969;--m:#6b7585;--line:#e5e6eb;--fill:#f2f3f5;--bg:#f7f8fa;--ok:#0a7d35;--ok-soft:#e8f7ee;--warn:#a34a06;--warn-soft:#fff6e6}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{font:14px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--t);background:var(--bg);overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}button:disabled{cursor:not-allowed}
+:focus-visible{outline:2px solid var(--p);outline-offset:1px}[hidden]{display:none!important}
+.app{height:100%;display:flex;flex-direction:column}
+.top{height:52px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px;background:#fff;border-bottom:1px solid var(--line)}
+.top b{font-size:15px}.top .sp{margin-left:auto}
+.pill{font-size:12.5px;border-radius:14px;padding:3px 11px;background:var(--fill);color:var(--t2)}
+.btn{height:32px;padding:0 13px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px}
+.btn.pri{background:var(--p);border-color:var(--p);color:#fff}.btn:disabled{opacity:.45}
+.work{flex:1;min-height:0;display:flex}
+.side{width:392px;flex:none;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+.scroll{flex:1;min-height:0;overflow:auto;padding:12px 14px}
+.sec{font-size:12.5px;color:var(--m);margin:10px 2px 4px}
+.it{display:block;width:100%;text-align:left;border:0;border-radius:8px;background:none;padding:7px 9px}
+.it:hover{background:var(--bg)}.it.on{background:var(--p-soft)}
+.it b{font-weight:500;font-size:13.5px;display:block}.it small{color:var(--m);font-size:12px}
+.tag{font-size:11.5px;color:var(--p);background:var(--p-soft);border-radius:5px;padding:1px 6px;margin-left:6px;font-weight:400}
+.ed{border:1px solid #cfe1ff;background:#f7fbff;border-radius:9px;padding:11px 12px;margin:4px 0 8px;display:grid;gap:10px}
+.f{display:grid;grid-template-columns:60px 1fr;gap:8px;align-items:start;font-size:13px}.f>span{color:var(--t2);padding-top:4px}
+.seg{display:flex;flex-wrap:wrap;gap:5px}
+.seg button{min-height:27px;padding:0 9px;border:1px solid var(--line);background:#fff;border-radius:7px;font-size:12.5px}
+.seg button.on{border-color:var(--p);color:var(--p);background:var(--p-soft);font-weight:500}
+.seg button:disabled{color:#717b8a;background:var(--fill)}
+.why{grid-column:2;font-size:12px;color:var(--m)}
+.res{margin:0 14px 8px;padding:9px 11px;border-radius:9px;background:var(--bg);border:1px solid var(--line);font-size:12.5px;display:grid;gap:5px}
+.res div::before{content:"✓";color:var(--ok);margin-right:6px;font-weight:700}.res .n::before{content:"!";color:var(--warn);margin-right:8px}
+.res small{display:block;color:var(--m);font-size:12px;margin-left:17px}
+.ask{padding:0 14px 7px;display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:#fff;border-radius:14px;padding:3px 11px;font-size:12.5px}.chip:hover{border-color:var(--p);color:var(--p)}
+.comp{margin:0 14px 14px;border:1px solid #c9cdd4;border-radius:12px;padding:8px 10px}
+.comp:focus-within{border-color:var(--p);box-shadow:0 0 0 3px rgba(22,100,255,.12)}
+.comp small{color:var(--t2);font-size:12px}
+.comp textarea{width:100%;border:0;outline:0;resize:none;height:42px;background:none;padding:2px}
+.cvs{flex:1;min-width:0;overflow:auto;padding:16px 18px 70px;background:var(--c-bg);color:var(--c-ink);--c-bg:#f0f2f5;--c-card:#fff;--c-ink:#1f2329;--c-ink2:#63686c;--c-line:#eaedf1;--c-sep:#dee0e3;--c-head:#fff;--c-hink:#1f2329;--c-hink2:#63686c;--s0:#3370ff;--s1:#04a5af;--s2:#7a5af0;--s3:#3b8f4e}
+.cvs.th1{--c-bg:#eaf1fb;--c-head:#1f4e9c;--c-hink:#fff;--c-hink2:#c9d8f2;--c-line:#e3eaf4;--s0:#1f5fbf;--s1:#168a9c}
+.cvs.th2{--c-bg:#111827;--c-card:#1b2436;--c-ink:#e6ebf5;--c-ink2:#a9b4c8;--c-line:#2c384f;--c-sep:rgba(255,255,255,.16);--c-head:#1b2436;--c-hink:#e6ebf5;--c-hink2:#a9b4c8;--s0:#5b8ff9;--s1:#35c2a5;--s2:#a78bfa;--s3:#7cc38a}
+.pg{max-width:1240px;margin:0 auto;display:grid;gap:12px}
+.card{background:var(--c-card);border-radius:8px;padding:12px 14px;border:1.5px solid transparent;min-width:0}
+.card.pick{cursor:pointer}.card.pick:hover{border-color:#a9c8ff}.card.on{border-color:var(--p)}
+.card h3{margin:0;font-size:13.5px;font-weight:600}
+.hd{background:var(--c-head);color:var(--c-hink);display:flex;align-items:center;gap:14px}.hd h2{font-size:18px;margin:0}.hd p{margin:1px 0 0;font-size:12.5px;color:var(--c-hink2)}.hd span{margin-left:auto;font-size:13px;white-space:nowrap}
+.first{display:grid;gap:12px}.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.cells{display:grid;margin-top:8px}
+.cell{padding:0 14px;border-left:1px solid var(--c-sep);min-width:0}.cell:first-child{border-left:0;padding-left:0}.cell:last-child{padding-right:0}
+.cell .nm{font-size:12.5px;display:flex;gap:4px;align-items:center}.cell .nm i{font-style:normal;font-size:11px;width:14px;height:14px;border:1px solid var(--c-ink2);color:var(--c-ink2);border-radius:50%;display:inline-grid;place-items:center;cursor:help}
+.cell .v,.kpi{font-size:26px;font-weight:700;line-height:1.3}
+.cell .cmp{font-size:12px;display:flex;flex-wrap:wrap;gap:0 12px;min-height:18px}
+.cell .cmp span{white-space:nowrap}.tight .cmp{display:grid}
+.cell svg{display:block;width:100%;height:42px;margin-top:4px}
+.cell .ends{display:flex;justify-content:space-between;font-size:11.5px;color:var(--c-ink2)}
+.kpi{display:grid;place-items:center;height:118px}
+.plot{height:190px;margin-top:6px}.plot svg{display:block;width:100%;height:100%}.plot text{font-size:11px;fill:var(--c-ink2)}
+.bad{margin-top:8px;font-size:12px;color:var(--warn);background:var(--warn-soft);border-radius:6px;padding:3px 8px}
+.demo{position:fixed;right:14px;bottom:12px;background:#1d2129;color:#fff;border-radius:10px;padding:6px 8px 6px 12px;font-size:12px;display:flex;gap:5px;align-items:center;z-index:9}
+.demo button{border:0;background:#3a4150;color:#fff;border-radius:6px;padding:3px 9px;font-size:12px}.demo button.on{background:var(--p)}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top"><b>平台使用情况</b><span class="pill">大纲 · 还没写入自助报表</span><span class="sp"></span><button class="btn" id="undo">撤销</button><button class="btn pri" id="build">生成仪表盘</button></div>
+  <div class="work">
+    <aside class="side"><div class="scroll" id="list"></div><div class="res" id="res" aria-live="polite"></div><div class="ask" id="ask"></div>
+      <div class="comp"><small id="scope"></small><textarea id="tx" aria-label="说说怎么改" placeholder="说说这张图怎么改，按 Enter 发送"></textarea></div></aside>
+    <main class="cvs" id="cvs"></main>
+  </div>
+</div>
+<div class="demo" id="demo"></div>
+<script>
+'use strict';
+(() => {
+/* 可点击原型：数据由固定算法生成，不连接任何服务。对话只认下面几种说法。 */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const DAY = 864e5, LAST = Date.parse('2026-12-25T00:00:00Z');
+const wave = (i, k) => (Math.sin(i * 2.3 + k) + Math.sin(i * 1.1 + k * 2)) / 2;
+const iso = t => new Date(t).toISOString().slice(0, 10);
+/* 800 天，按月也够算年同比 */
+const all = Array.from({ length: 800 }, (_, i) => {
+  const t = LAST - (799 - i) * DAY, n = i - 400, off = [0, 6].includes(new Date(t).getUTCDay()), g = 0.75 + n / 1600;
+  const a = Math.round((off ? 170 + 28 * wave(n, 1) : 1330 + 260 * wave(n, 1)) * g), b = Math.round((off ? 70 + 8 * wave(n, 2) : 480 + 50 * wave(n, 2)) * g);
+  return { t, 访问次数: a, 使用人数: b, 查询成功率: 0.955 + 0.03 * wave(n, 5), 人均访问次数: a / b, 报表打开次数: Math.round(a * .62), 报表使用人数: Math.round(b * .55) };
+});
+const METRIC = { 访问次数: 'n', 使用人数: 'n', 查询成功率: 'p', 人均访问次数: 'd', 报表打开次数: 'n', 报表使用人数: 'n' };
+const TOTAL = { 使用人数: 1111, 报表使用人数: 742 };
+const HAVE = ['访问次数', '使用人数', '查询成功率', '人均访问次数'];
+const show = (m, v) => v == null ? '-' : METRIC[m] === 'p' ? (v * 100).toFixed(1) + '%' : METRIC[m] === 'd' ? v.toFixed(1) : Math.round(v).toLocaleString('en-US');
+const pct = v => { if (v == null) return '-'; const n = Math.round(v * 1000) / 10 || 0; return (n > 0 ? '+' : '') + n.toFixed(1) + '%'; };
+const mean = (l, m) => l.reduce((s, r) => s + r[m], 0) / l.length;
+const months = (() => { const by = new Map(); all.forEach(r => { const k = iso(r.t).slice(0, 7); by.set(k, [...(by.get(k) ?? []), r]); }); return [...by].filter(([k, l]) => l.length > 27 && k < '2026-12').map(([k, l]) => { const o = { x: k }; Object.keys(METRIC).forEach(m => { o[m] = METRIC[m] === 'n' ? Math.round(mean(l, m) * (/人数/.test(m) ? 2.4 : l.length)) : mean(l, m); }); return o; }); })();
+const NAME = { day_mom: '日环比', month_yoy: '月同比', year_yoy: '年同比', month_mom: '月环比' };
+const CAN = { day: ['day_mom', 'month_yoy', 'year_yoy'], month: ['month_mom', 'year_yoy'] };
+const series = c => c.gran === 'day' ? all.slice(-30).map(r => ({ ...r, x: iso(r.t), at: all.indexOf(r) })) : months.map((r, i) => ({ ...r, at: i })).slice(-12);
+const before = (c, r, k) => {
+  if (c.gran === 'month') return months[r.at - (k === 'month_mom' ? 1 : 12)];
+  if (k === 'day_mom') return all[r.at - 1];
+  const d = new Date(r.t); k === 'month_yoy' ? d.setUTCMonth(d.getUTCMonth() - 1) : d.setUTCFullYear(d.getUTCFullYear() - 1);
+  return all[r.at - Math.round((r.t - d) / DAY)];
+};
+const change = (c, r, m, k) => { const b = before(c, r, k); return b ? r[m] / b[m] - 1 : null; };
+
+const fresh = () => ({ theme: 0, sel: 't1', split: false, asCards: false, last: null, hist: [],
+  charts: [{ id: 't1', src: '仪表盘访问明细', ms: ['访问次数', '使用人数', '查询成功率'], have: HAVE, gran: 'day', value: 'latest', cmp: ['day_mom', 'month_yoy'] }] });
+let S = fresh();
+const cur = () => S.charts.find(c => c.id === S.sel) ?? S.charts[0];
+const title = c => (c.id === 't2' ? '报表使用' : '核心指标') + (c.value === 'total' ? '（所选时间合计）' : c.gran === 'day' ? '（最新一天）' : '（最新一个月）');
+
+/* ---- 规则：与方案 4.5、4.6、4.7 一致 ---- */
+const T = {
+  add: (c, m) => c.ms.includes(m) ? { no: `已经有「${m}」了` } : (c.ms.push(m), { ok: `加上了「${m}」`, why: /率|人均/.test(m) ? '用的是数据集里定义好的公式。' : null }),
+  drop: (c, m) => c.ms.length === 1 ? { no: '没有去掉', why: '至少要留 1 个指标。' } : (c.ms = c.ms.filter(x => x !== m), { ok: `去掉了「${m}」` }),
+  total: c => { const had = c.cmp.length; c.value = 'total'; c.cmp = []; return { ok: '大数改成所选时间的合计', why: had ? '环比、同比只能算最后一天的，和合计放一起会误导，已一起去掉。' : null }; },
+  latest: c => { c.value = 'latest'; if (!c.cmp.length) c.cmp = CAN[c.gran].slice(0, 2); return { ok: c.gran === 'day' ? '大数改成最新一天，截止到昨天' : '大数改成最新一个月' }; },
+  gran: (c, g) => { c.gran = g; if (c.value === 'latest') c.cmp = CAN[g].slice(0, 2); return { ok: g === 'day' ? '改成按天' : '改成按月', why: g === 'month' ? (c.cmp.length ? '对比换成月环比和年同比；' : '') + '截止到上个月，不随页面日期变化。' : null }; },
+  cmp: (c, k, on) => {
+    if (c.value === 'total' && on) return { no: `没有加${NAME[k]}`, why: '现在显示的是合计。自助报表的环比仍是最后一天的，放在合计旁边会让人误以为合计在涨跌。', alt: ['改看最新一天', () => { c.value = 'latest'; c.cmp = [k]; }] };
+    if (!on) { c.cmp = c.cmp.filter(x => x !== k); return { ok: `去掉了${NAME[k]}` }; }
+    if (!CAN[c.gran].includes(k)) return { no: `没有加${NAME[k]}`, why: `${c.gran === 'day' ? '按天' : '按月'}只能选${CAN[c.gran].map(x => NAME[x]).join('、')}。` };
+    if (c.cmp.includes(k)) return { no: `已经有${NAME[k]}了` };
+    const out = c.cmp.length === 2 ? c.cmp.pop() : null; c.cmp.push(k);
+    return { ok: `加上了${NAME[k]}`, why: out ? `最多放 2 个对比，换掉了${NAME[out]}。` : null };
+  },
+};
+function understand(t) {
+  const c = cur(), out = [], off = /去掉|不要|删掉|取消/.test(t);
+  if (/指标卡/.test(t)) return [() => { S.asCards = true; return { ok: `换成了 ${c.ms.length} 张指标卡`, why: '指标卡没有对比和走势，说“带上走势”可以换回来。' }; }];
+  if (/带上走势|指标趋势/.test(t)) return [() => { S.asCards = false; return { ok: '核心指标换成了指标趋势图' }; }];
+  if (/合计|总数/.test(t)) out.push(() => T.total(c));
+  if (/最新/.test(t)) out.push(() => T.latest(c));
+  if (/按月/.test(t)) out.push(() => T.gran(c, 'month'));
+  if (/按天/.test(t)) out.push(() => T.gran(c, 'day'));
+  c.have.filter(m => t.includes(m) || (m === '查询成功率' && /成功率/.test(t)) || (m === '人均访问次数' && /人均/.test(t))).filter(m => !(m === '访问次数' && /人均访问次数/.test(t))).forEach(m => out.push(() => off ? T.drop(c, m) : T.add(c, m)));
+  if (/周同比/.test(t)) out.push(() => ({ no: '没有加周同比', why: '自助报表没有这种对比。可以在下面的大趋势图里看上周同一天。' }));
+  Object.entries(NAME).forEach(([k, n]) => { if (t.includes(n)) out.push(() => T.cmp(c, k, !off)); });
+  if (/平均线|目标线|最高|最低/.test(t)) out.push(() => ({ no: '没有加在这张图上', why: '小走势线没有刻度，加了也读不出数。', alt: ['加到下面的趋势图', () => { S.avg = true; }] }));
+  if (/标红|标绿|红色|绿色/.test(t)) out.push(() => ({ no: '没有按涨跌标颜色', why: '目前还不能在对话里设颜色，生成后可以在自助报表的编辑器里设。' }));
+  if (/深色/.test(t)) out.push(() => { S.theme = 2; return { ok: '整页换成深色' }; });
+  return out.length ? out : [() => ({ no: '示例没听懂这句话', why: '可以点上面推荐的说法试试。' })];
+}
+const snap = () => { const { last, hist, ...k } = S; return JSON.stringify(k); };
+function act(...fns) { const b = snap(), r = fns.map(f => f()); if (snap() !== b) S.hist.push(b); S.last = r; $('#tx').value = ''; draw(); }
+
+/* ---- 画图 ---- */
+const COL = m => `var(--s${Math.max(0, ['访问次数', '使用人数', '查询成功率', '人均访问次数'].indexOf(m.replace('报表打开', '访问').replace('报表使用', '使用')))})`;
+function spark(l, m, at) {
+  const v = l.map(r => r[m]), lo = Math.min(...v), hi = Math.max(...v), X = i => 3 + 194 * i / (l.length - 1), Y = x => 37 - 32 * (x - lo) / (hi - lo || 1);
+  return `<svg viewBox="0 0 200 42" preserveAspectRatio="none" aria-hidden="true"><line x1="${X(at)}" x2="${X(at)}" y1="2" y2="40" stroke="var(--c-ink2)" stroke-dasharray="3 3" stroke-width="1" vector-effect="non-scaling-stroke"/><polyline points="${v.map((x, i) => `${X(i).toFixed(1)},${Y(x).toFixed(1)}`).join(' ')}" fill="none" stroke="${COL(m)}" stroke-width="2" stroke-linejoin="round" vector-effect="non-scaling-stroke"/></svg>`;
+}
+const REMARK = c => ({ 访问次数: c.gran === 'day' && c.cmp.includes('day_mom') ? '周末访问少，周六和周一的日环比会大起大落。' : '', 查询成功率: c.cmp.length ? '环比是相对变化：80% 到 90% 显示 +12.5%。' : '' });
+function cell(c, m, l, at) {
+  const r = l[at], big = c.value === 'total' && at === l.length - 1 ? (TOTAL[m] ?? (METRIC[m] === 'n' ? l.reduce((s, x) => s + x[m], 0) : mean(l, m))) : r[m], k = REMARK(c)[m];
+  return `<div class="nm">${esc(m)}${k ? `<i tabindex="0" title="${esc(k)}" aria-label="${esc(k)}">i</i>` : ''}</div><div class="v">${show(m, big)}</div><div class="cmp">${c.cmp.map(x => `<span>${NAME[x]} ${pct(change(c, r, m, x))}</span>`).join('')}</div>${spark(l, m, at)}<div class="ends"><span>${l[0].x}</span><span>${at === l.length - 1 ? '' : r.x + ' ← '}${l[l.length - 1].x}</span></div>`;
+}
+function trend(c) {
+  const l = series(c);
+  return `<section class="card pick ${S.sel === c.id ? 'on' : ''}" data-pick="${c.id}"><h3>${title(c)}</h3><div class="cells" style="grid-template-columns:repeat(${c.ms.length},1fr)">${c.ms.map(m => `<div class="cell" data-c="${c.id}" data-m="${m}">${cell(c, m, l, l.length - 1)}</div>`).join('')}</div></section>`;
+}
+function big(el) {
+  const l = series({ gran: 'day' }), W = el.clientWidth, H = el.clientHeight, L = 46, B = H - 22, mx = 2000, X = i => L + (W - L - 12) * i / (l.length - 1), Y = v => B - (B - 12) * v / mx, a = mean(l, '访问次数');
+  el.innerHTML = `<svg role="img" aria-label="每日访问次数">${[0, 500, 1000, 1500, 2000].map(v => `<line x1="${L}" x2="${W - 12}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--c-line)"/><text x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${v.toLocaleString('en-US')}</text>`).join('')}${l.map((r, i) => i % 5 ? '' : `<text x="${X(i)}" y="${H - 4}" text-anchor="middle">${r.x.slice(5)}</text>`).join('')}<polyline points="${l.map((r, i) => X(i).toFixed(1) + ',' + Y(r.访问次数).toFixed(1)).join(' ')}" fill="none" stroke="var(--s0)" stroke-width="2"/>${S.avg ? `<line x1="${L}" x2="${W - 12}" y1="${Y(a)}" y2="${Y(a)}" stroke="var(--c-ink2)" stroke-dasharray="6 5"/><text x="${L + 6}" y="${Y(a) - 5}">日均 ${Math.round(a).toLocaleString('en-US')}</text>` : ''}</svg>`;
+}
+const DEPT = ['数据部', '市场部', '运营部', '内容部', '产品部', '客服部'];
+function canvas() {
+  const c0 = S.charts[0], l0 = series(c0), card = `<section class="card"><h3>平台用户数（累计）</h3><div class="kpi">2,025</div></section>`;
+  const cards = S.asCards ? c0.ms.map(m => `<section class="card"><h3>${m}</h3><div class="kpi">${show(m, TOTAL[m] ?? (METRIC[m] === 'n' ? l0.reduce((s, r) => s + r[m], 0) : mean(l0, m)))}</div></section>`) : null;
+  const cols = cards ? cards.map(() => '1fr').concat('1fr') : S.charts.map(c => `minmax(0,${c.ms.length}fr)`).concat(S.split ? [] : 'minmax(0,1fr)');
+  $('#cvs').className = 'cvs th' + S.theme;
+  $('#cvs').innerHTML = `<div class="pg"><section class="card hd"><div><h2>平台使用情况</h2><p>仪表盘访问明细、${S.split ? '报表访问明细' : '用户清单'}　|　默认近 30 天，截至昨天</p></div><span>2026-11-26 至 2026-12-25</span></section>
+  <div class="first ${!cards && S.charts.reduce((n, c) => n + c.ms.length, S.split ? 0 : 1) > 4 ? 'tight' : ''}" style="grid-template-columns:${cols.join(' ')}">${cards ? cards.join('') + card : S.charts.map(trend).join('') + (S.split ? '' : card)}</div>
+  <section class="card"><h3>每日访问次数</h3><div class="plot" id="big"></div></section>
+  <div class="two"><section class="card"><h3>部门访问次数前 6</h3><div class="plot"><svg viewBox="0 0 500 190" preserveAspectRatio="none">${DEPT.map((d, i) => `<rect x="70" y="${8 + i * 30}" width="${Math.round(400 * Math.pow(.72, i))}" height="16" rx="3" fill="var(--s0)"/><text x="62" y="${21 + i * 30}" text-anchor="end">${d}</text>`).join('')}</svg></div></section>
+  <section class="card"><h3>用户类型</h3><div class="plot"><svg viewBox="0 0 500 190" preserveAspectRatio="none"><rect x="70" y="50" width="370" height="26" rx="3" fill="var(--s0)"/><rect x="70" y="104" width="128" height="26" rx="3" fill="var(--s0)"/><text x="62" y="68" text-anchor="end">自有</text><text x="62" y="122" text-anchor="end">外协</text></svg></div></section></div></div>`;
+  big($('#big'));
+  document.querySelectorAll('.cell').forEach(e => {
+    const c = S.charts.find(x => x.id === e.dataset.c), l = series(c), last = l.length - 1; let at = last;
+    const to = i => { if (i !== at) { at = i; e.innerHTML = cell(c, e.dataset.m, l, i); } };
+    e.onmousemove = ev => { const s = e.querySelector('svg').getBoundingClientRect(); to(ev.clientY < s.top - 4 ? last : Math.max(0, Math.min(last, Math.round((ev.clientX - s.left) / s.width * last)))); };
+    e.onmouseleave = () => to(last);
+  });
+}
+function side() {
+  const c = cur(), b = (on, txt, a, dis) => `<button class="${on ? 'on' : ''}" aria-pressed="${!!on}" data-a="${a}" ${dis ? 'disabled' : ''}>${txt}</button>`;
+  const ed = `<div class="ed"><div class="f"><span>指标</span><div class="seg">${c.have.map(m => b(c.ms.includes(m), m, 'm:' + m)).join('')}</div><div class="why">成功率、人均是数据集里定义好的公式。</div></div>
+  <div class="f"><span>大数</span><div class="seg">${b(c.value === 'latest', c.gran === 'day' ? '最新一天' : '最新一个月', 'v:latest')}${b(c.value === 'total', '所选时间合计', 'v:total')}</div></div>
+  <div class="f"><span>对比</span><div class="seg">${CAN[c.gran].map(k => b(c.cmp.includes(k), NAME[k], 'c:' + k, c.value === 'total')).join('')}</div><div class="why">${c.value === 'total' ? '合计没有可比的上一段，看最新一天时才能选。' : '最多选 2 个。'}</div></div>
+  <div class="f"><span>粒度</span><div class="seg">${b(c.gran === 'day', '按天', 'g:day')}${b(c.gran === 'month', '按月', 'g:month')}</div></div></div>`;
+  $('#list').innerHTML = `<div class="sec">第一屏</div>` + (S.asCards ? c.ms.map(m => `<div class="it"><b>${m}</b><small>指标卡</small></div>`).join('') : S.charts.map(x => `<button class="it ${x.id === S.sel ? 'on' : ''}" data-pick="${x.id}"><b>${title(x)}<span class="tag">指标趋势图</span></b><small>${x.src} · ${x.ms.join('、')}</small></button>${x.id === S.sel ? ed : ''}`).join('')) + (S.split ? '' : `<div class="it"><b>平台用户数（累计）</b><small>用户清单 · 指标卡，看累计总数，不比较</small></div>`) + `<div class="sec">仪表盘访问明细</div><div class="it"><b>每日访问次数</b><small>面积图</small></div><div class="it"><b>部门访问次数前 6</b><small>条形排行</small></div><div class="it"><b>用户类型</b><small>条形排行</small></div>`;
+  $('#scope').textContent = `对「${title(c)}」说`;
+  $('#res').hidden = !S.last; $('#res').innerHTML = (S.last ?? []).map((r, i) => `<div class="${r.no ? 'n' : ''}">${esc(r.no ?? r.ok)}${r.why ? `<small>${esc(r.why)}</small>` : ''}${r.alt ? `<small><button class="chip" data-alt="${i}">${r.alt[0]}</button></small>` : ''}</div>`).join('');
+  const tips = S.asCards ? ['核心指标带上走势'] : [!c.ms.includes('人均访问次数') && c.have.includes('人均访问次数') && '加上人均访问次数', c.value === 'latest' ? '改成看合计' : '改成看最新一天', c.gran === 'day' ? '按月看' : '按天看', c.gran === 'day' && c.value === 'latest' && !c.cmp.includes('year_yoy') && '加上年同比'].filter(Boolean).slice(0, 3);
+  $('#ask').innerHTML = tips.map(t => `<button class="chip" data-say="${t}">${t}</button>`).join('');
+  $('#undo').disabled = !S.hist.length;
+}
+function draw() { side(); canvas(); }
+
+const FIRST = { ok: '拟好了大纲：第一屏看昨天怎么样、比前一天和上个月同一天是多是少', why: '周末访问很少，周六和周一的日环比会大起大落，已在指标名旁注明。' };
+const SCENE = [['默认大纲', () => { S.last = [FIRST]; }], ['看合计', () => act(() => T.total(cur()))], ['按月', () => act(() => T.gran(cur(), 'month'))],
+  ['两个数据集', () => { S.split = true; S.charts.push({ id: 't2', src: '报表访问明细', ms: ['报表打开次数', '报表使用人数'], have: ['报表打开次数', '报表使用人数'], gran: 'day', value: 'latest', cmp: ['day_mom', 'month_yoy'] }); S.last = [{ ok: '两个数据集各一张，排成一行', why: '一张图只能用一个数据集的指标。' }]; }],
+  ['做不到时', () => act(...understand('加上周同比，再加一条平均线，涨了标红'))]];
+$('#demo').innerHTML = '场景' + SCENE.map((s, i) => `<button data-scene="${i}">${s[0]}</button>`).join('') + '外观' + ['白', '蓝', '深'].map((n, i) => `<button data-theme="${i}">${n}</button>`).join('');
+const scene = i => { const th = S.theme; S = fresh(); S.theme = th; SCENE[i][1](); document.querySelectorAll('[data-scene]').forEach((b, k) => b.classList.toggle('on', k === i)); draw(); };
+document.addEventListener('click', e => {
+  const q = k => e.target.closest(`[data-${k}]`)?.dataset[k]; let v;
+  if ((v = q('scene'))) scene(+v);
+  else if ((v = q('theme'))) { S.theme = +v; draw(); }
+  else if ((v = q('alt'))) act(() => { const a = S.last[+v].alt; a[1](); return { ok: a[0] }; });
+  else if ((v = q('say'))) act(...understand(v));
+  else if ((v = q('a'))) { const [k, x] = [v[0], v.slice(2)], c = cur(); act(() => k === 'm' ? (c.ms.includes(x) ? T.drop(c, x) : T.add(c, x)) : k === 'v' ? T[x](c) : k === 'c' ? T.cmp(c, x, !c.cmp.includes(x)) : T.gran(c, x)); }
+  else if ((v = q('pick'))) { S.sel = v; draw(); }
+  else if (e.target.id === 'undo') { const b = S.hist.pop(), h = S.hist; S = { ...JSON.parse(b), hist: h, last: [{ ok: '已撤销' }] }; draw(); }
+  else if (e.target.id === 'build') { S.last = [{ ok: '原型不写入自助报表', why: '正式版会按这份大纲生成，不再调用模型。' }]; draw(); }
+});
+$('#tx').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (e.target.value.trim()) act(...understand(e.target.value.trim())); } });
+addEventListener('resize', () => big($('#big')));
+scene(0);
+})();
+</script>
+</body>
+</html>
