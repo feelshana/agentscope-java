@@ -12,7 +12,9 @@ export interface ChartAxis { min?: number | null; max?: number | null }
 export interface ChartLine { name: string; value?: number; key?: string; right?: boolean; color?: string; type?: string }
 export interface ChartInput {
   type: string; title: string; colors?: string[];
-  columns?: ChartColumn[]; rows?: (string | number | null)[][]; total?: number; error?: string;
+  columns?: ChartColumn[]; rows?: (string | number | null)[][]; cut?: boolean; error?: string;
+  /** Every bar carries its number. */
+  labels?: boolean;
   /** Colour of the line on the right axis. */
   rightColor?: string;
   axis?: ChartAxis; axisRight?: ChartAxis; extremes?: boolean; lines?: ChartLine[];
@@ -115,7 +117,8 @@ export function trendCell(chart: ChartInput, n: number, at: number | null = null
     // A change as the dashboard writes it, always with two decimals.
     compares: (cell?.compares ?? []).map(c => {
       const v = toNumber(c.points[row]);
-      return { label: c.label, text: v === null ? '-' : `${(v * 100).toFixed(2)}%` };
+      const never = v === null && c.points.every(p => toNumber(p) === null);
+      return { label: c.label, text: v !== null ? `${(v * 100).toFixed(2)}%` : never ? '没有更早的数据' : '-' };
     }),
     note: chart.trend?.notes[n] ?? '',
     day: total ? '' : String(rows[row]?.[0] ?? ''),
@@ -327,7 +330,7 @@ export function chartOption(chart: ChartInput, look: ChartLook = PLAIN): Record<
         { offset: 0, color: hexAlpha(colors[i % colors.length], 0.28) }, { offset: 1, color: hexAlpha(colors[i % colors.length], 0.02) }] } } : undefined,
       barMaxWidth: horizontal ? 18 : 28,
       itemStyle: line ? undefined : stack ? { borderColor: CARD, borderWidth: 1 } : { borderRadius: horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] },
-      label: horizontal && !legend ? { show: true, position: 'right', color: LABEL, fontSize: small, formatter: (p: { value: number }) => short(p.value) } : undefined,
+      label: !legend && !line && (horizontal || chart.labels && !stack && !chart.extremes) ? { show: true, position: horizontal ? 'right' : 'top', color: LABEL, fontSize: small, formatter: (p: { value: number }) => short(p.value) } : undefined,
       emphasis: { focus: 'series' }, ...reading(i),
     })),
   };

@@ -74,6 +74,8 @@ test('a cell shows the last day, the day pointed at, or the total', () => {
   const pointed = trendCell(chart, 0, 1);
   assert.deepEqual([pointed.value, pointed.day, pointed.compares[0].text, pointed.late], ['1,500', '2026-12-23', '25.00%', false]);
   assert.equal(trendCell(chart, 0, 0).compares[0].text, '-');
+  const young = { ...chart, cells: [{ compares: [{ kind: 'year_yoy', label: '年同比', points: [null, null, null] }] }, { compares: [] }] };
+  assert.equal(trendCell(young, 0).compares[0].text, '没有更早的数据');
   assert.equal(trendCell(chart, 1).value, '98.5%');
   assert.equal(trendCell(chart, 1, 1).value, '-');
 
@@ -124,6 +126,14 @@ test('split charts name their parts, whichever kind they are', () => {
   assert.equal(flat.series[0].label, undefined);
   // One part left is still named: the bars show that part, not everything.
   assert.ok(chartOption({ type: 'line', title: 't', columns, rows: [['A', '自有', 3]] }).legend);
+});
+
+test('upright bars carry their number when the dashboard shows it', () => {
+  const chart = { viewId: 'v', type: 'bar', title: 't', columns: [{ label: '耗时区间', role: 'dimension' }, { label: '次数', role: 'measure' }], rows: [['0-1s', 9], ['>5s', 3]] };
+  assert.equal(chartOption(chart).series[0].label, undefined);
+  assert.equal(chartOption({ ...chart, labels: true }).series[0].label.position, 'top');
+  assert.equal(chartOption({ ...chart, labels: true, extremes: true }).series[0].label, undefined, 'the ends are marked already');
+  assert.deepEqual(chartOption({ ...chart, labels: true }).xAxis.data, ['0-1s', '>5s'], 'the order the dashboard has');
 });
 
 test('a change is a percentage on the axis, in the tooltip and in tables', () => {

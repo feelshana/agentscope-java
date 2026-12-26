@@ -77,24 +77,39 @@ function Table({ chart }: { chart: DeChartData }) {
   const cols = chart.columns ?? [];
   const rows = chart.rows ?? [];
   if (!rows.length) return <div className="des-empty-chart">当前时间范围内没有数据</div>;
+  // As wide as in the dashboard: with set widths a long text is cut, without them it pushes the rest aside.
+  const widths = chart.widths?.length === cols.length ? chart.widths : null;
+  const whole = widths ? Math.max(100, widths.reduce((sum, w) => sum + w, 0)) : 100;
   return (
     <div className="des-table-wrap">
-      <table className="des-table">
+      <table className={`des-table ${widths ? 'is-fixed' : ''}`} style={widths ? { width: `${whole}%` } : undefined}>
+        {widths && <colgroup>{widths.map((w, i) => <col key={i} style={{ width: `${(w / whole) * 100}%` }} />)}</colgroup>}
         <thead><tr>{cols.map((c, i) => <th key={i} className={c.role === 'measure' ? 'num' : ''}>{c.label}</th>)}</tr></thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={i}>{r.map((v, j) => <td key={j} className={cols[j]?.role === 'measure' ? 'num' : ''}>{cols[j]?.role === 'measure' ? shown(v, cols[j]) : (v === null || v === '' ? '-' : v)}</td>)}</tr>
+            <tr key={i}>{r.map((v, j) => <td key={j} className={cols[j]?.role === 'measure' ? 'num' : ''} title={typeof v === 'string' && v.length > 12 ? v : undefined}>{cols[j]?.role === 'measure' ? shown(v, cols[j]) : (v === null || v === '' ? '-' : v)}</td>)}</tr>
           ))}
         </tbody>
       </table>
-      {chart.total !== undefined && chart.total > rows.length && <div className="des-table-more">共 {chart.total} 行，这里显示前 {rows.length} 行</div>}
+      {chart.cut && <div className="des-table-more">这里只显示前 {rows.length} 行，在自助报表里往下滚动可以看更多</div>}
     </div>
   );
 }
 
-function ChartBody({ chart }: { chart: DeChartData }) {
-  if (chart.pending) return <div className="des-chart-pending"><i /><i /><i /></div>;
-  if (chart.error) return <div className="des-chart-error"><b>图表读取失败</b><span>{chart.error}</span></div>;
+/** A chart on its way; one that takes long says so, or its card looks like it has nothing to show. */
+function Pending() {
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setLong(true), 6000);
+    return () => window.clearTimeout(t);
+  }, []);
+  return <div className="des-chart-pending"><i /><i /><i />{long && <span role="status">取数时间较长，请稍候</span>}</div>;
+}
+
+function ChartBody({ chart, onRetry }: { chart: DeChartData; onRetry?: (viewId: string) => void }) {
+  if (chart.pending) return <Pending />;
+  if (chart.error) return <div className="des-chart-error"><b>{chart.late ? '取数超时' : '图表读取失败'}</b><span>{chart.late ? '这个数据集查询很慢，一分钟内没有返回' : chart.error}</span>
+    {onRetry && <button type="button" className="des-link" onClick={e => { e.stopPropagation(); onRetry(chart.viewId); }} onKeyDown={e => e.stopPropagation()}>重试</button>}</div>;
   const kind = chartKind(chart.type);
   if (kind === 'indicator') return <Indicator chart={chart} />;
   if (kind === 'table') return <Table chart={chart} />;
@@ -139,13 +154,23 @@ function RangeControl({ range, onChange, disabled, note = '只改变这里的查
   );
 }
 
-function Block({ block, range, selected, onSelect, onRange, onUnbound, note, loading }: {
-  block: DeBlock; range: DeRange | null; selected: boolean; loading: boolean;
+function Block({ block, range, selected, spot, onSelect, onRange, onUnbound, onRetry, note, loading }: {
+  block: DeBlock; range: DeRange | null; selected: boolean; spot: { id: string } | null; loading: boolean; onRetry?: (viewId: string) => void;
   onSelect?: (c: PickedChart | null) => void; onRange?: (r: { from: string; to: string }) => void; onUnbound?: (viewId: string, right: boolean) => void; note?: string;
 }) {
   const card = useRef<HTMLDivElement | null>(null);
   // Picked in the list: bring it into view.
   useEffect(() => { if (selected) card.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [selected]);
+  // Just changed: go where it is now, and point it out for a moment.
+  const here = spot !== null && spot.id === block.chart?.viewId;
+  const [flash, setFlash] = useState(false);
+  useEffect(() => {
+    if (!here) return;
+    card.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    setFlash(true);
+    const t = window.setTimeout(() => setFlash(false), 2400);
+    return () => { window.clearTimeout(t); setFlash(false); };
+  }, [here, spot]);
   if (block.kind === 'text') {
     const size = block.fontSize ?? 14;
     const title = size >= 20;
@@ -169,7 +194,7 @@ function Block({ block, range, selected, onSelect, onRange, onUnbound, note, loa
     const picked = { viewId: chart.viewId, title: chart.title };
     const kpi = chartKind(chart.type) === 'indicator';
     return (
-      <div ref={card} className={`des-card des-chart ${selected ? 'is-selected' : ''} ${onSelect ? 'is-selectable' : ''}`}
+      <div ref={card} className={`des-card des-chart ${selected ? 'is-selected' : ''} ${flash ? 'is-changed' : ''} ${onSelect ? 'is-selectable' : ''}`}
         role={onSelect ? 'button' : undefined} tabIndex={onSelect ? 0 : undefined} aria-pressed={onSelect ? selected : undefined}
         aria-label={onSelect ? `选中图表：${chart.title}` : undefined}
         onClick={() => onSelect?.(selected ? null : picked)}
@@ -180,7 +205,7 @@ function Block({ block, range, selected, onSelect, onRange, onUnbound, note, loa
             {onUnbound && <button type="button" className="des-link" onClick={e => { e.stopPropagation(); onUnbound(chart.viewId, c.right); }} onKeyDown={e => e.stopPropagation()}>恢复自动</button>}
           </div>
         ))}
-        <div className="des-chart-body"><ChartBody chart={chart} /></div>
+        <div className="des-chart-body"><ChartBody chart={chart} onRetry={onRetry} /></div>
       </div>
     );
   }
@@ -198,8 +223,12 @@ function colours(look?: DeLook): CSSProperties {
 }
 
 /** The dashboard as DataEase lays it out: a 72-column grid, rows about 1.5 columns tall. */
-export default function DeCanvas({ page, loading = false, selected, onSelect, onRange, onUnbound, note }: {
+export default function DeCanvas({ page, loading = false, selected, spot = null, onSelect, onRange, onUnbound, onRetry, note }: {
   page: DeRender; loading?: boolean; selected?: string | null;
+  /** A chart that was just changed; a new object each time, to go there once more. */
+  spot?: { id: string } | null;
+  /** Asks again for the data of a chart that did not get any. */
+  onRetry?: (viewId: string) => void;
   onSelect?: (c: PickedChart | null) => void; onRange?: (r: { from: string; to: string }) => void;
   /** Gives an axis its own scale back, where the data has outgrown the fixed one. */
   onUnbound?: (viewId: string, right: boolean) => void;
@@ -225,7 +254,7 @@ export default function DeCanvas({ page, loading = false, selected, onSelect, on
         {page.blocks.map(b => (
           <div key={b.id} className="des-slot" style={{ left: (b.x - 1) * cell, top: (b.y - 1) * row, width: b.w * cell, height: b.h * row }}>
             <Block block={b} range={page.range} loading={loading} selected={!!selected && b.chart?.viewId === selected}
-              onSelect={onSelect} onRange={onRange} onUnbound={onUnbound} note={note} />
+              spot={spot} onSelect={onSelect} onRange={onRange} onUnbound={onUnbound} onRetry={onRetry} note={note} />
           </div>
         ))}
       </div>
