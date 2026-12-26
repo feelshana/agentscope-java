@@ -97,11 +97,19 @@ class CaliberQueryGateTest {
         near.put("scope", List.of(Map.of("mention", "篮球", "value", "篮球")));
         assertThat(CaliberQueryGate.prepare(published, near, null, (e, g) -> {}).refusal())
                 .contains("本表没有口径「篮球」", "篮球通");
-        // groupBy is named when it is what does not fit.
+        // groupBy means this table's dimensions; a name it does not have lists those it has.
+        Map<String, Object> split = new java.util.HashMap<>(args(List.of(), List.of()));
+        split.put("groupBy", List.of("口径", "日期"));
+        assertThat(
+                        CaliberList.texts(
+                                CaliberQueryGate.prepare(published, split, null, (e, g) -> {})
+                                        .args()
+                                        .get("dimensions")))
+                .contains("caliber", "period");
         Map<String, Object> grouped = new java.util.HashMap<>(args(List.of(), List.of()));
         grouped.put("groupBy", List.of("省份"));
         assertThat(CaliberQueryGate.prepare(published, grouped, null, (e, g) -> {}).refusal())
-                .contains("groupBy 不适用", "dimensions");
+                .contains("「省份」不是本表的维度", "caliber（口径）", "period（日期）");
     }
 
     @Test
@@ -217,14 +225,14 @@ class CaliberQueryGateTest {
         var month = new CaliberList.Time("period_id", "month", "yyyymm");
         var date = new CaliberList.Time("dayid", "day", "date");
         var monthDate = new CaliberList.Time("month_start", "month", "date");
-        assertThat(CaliberQueryGate.defaultPeriod(day, today))
-                .isEqualTo(new CaliberQueryGate.DefaultPeriod("day", "20251212", "20260110"));
-        assertThat(CaliberQueryGate.defaultPeriod(month, today))
-                .isEqualTo(new CaliberQueryGate.DefaultPeriod("month", "202512", "202512"));
-        assertThat(CaliberQueryGate.defaultPeriod(date, today))
-                .isEqualTo(new CaliberQueryGate.DefaultPeriod("day", "2025-12-12", "2026-01-10"));
-        assertThat(CaliberQueryGate.defaultPeriod(monthDate, today))
-                .isEqualTo(new CaliberQueryGate.DefaultPeriod("month", "2025-12-01", "2025-12-01"));
+        assertThat(CaliberQueryGate.defaultPeriod(day, today, null, false).to())
+                .isEqualTo("20260108");
+        assertThat(CaliberQueryGate.defaultPeriod(month, today, null, false).to())
+                .isEqualTo("202512");
+        assertThat(CaliberQueryGate.defaultPeriod(date, today, null, false).to())
+                .isEqualTo("2026-01-08");
+        assertThat(CaliberQueryGate.defaultPeriod(monthDate, today, null, false).to())
+                .isEqualTo("2025-12-01");
     }
 
     /** spec160 §17: summary sentences quote the platform's per-state counts. */

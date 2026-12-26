@@ -100,6 +100,93 @@ public class RowCatalogs {
             if (found.stream().anyMatch(i -> "error".equals(i.severity()))) continue;
             store(target, e.getKey(), catalog, rows);
         }
+        issues.addAll(writeDetails(groupId, project, target));
+        writeValues(groupId, project, target);
+        return issues;
+    }
+
+    /**
+     * spec178: ships the sampled values of every table read by SQL. Tables with a caliber list or
+     * a declaration have their own catalog; columns the model leaves out are not shipped.
+     */
+    private void writeValues(String groupId, Path project, Path target) {
+        Set<String> governed = CaliberCompiler.governedModels(project);
+        Map<String, String> models = new LinkedHashMap<>();
+        CaliberService.datasetMapping(project.resolveSibling("workspace"))
+                .forEach((model, id) -> models.put(id, model));
+        CaliberService.datasetMapping(project).forEach((model, id) -> models.put(id, model));
+        for (DatasetEntity d : repository.findByGroupId(groupId)) {
+            String model = models.getOrDefault(d.getId(), d.getTableName());
+            if (model == null || governed.contains(model.toLowerCase(java.util.Locale.ROOT)))
+                continue;
+            DatasetSampling.Summary sample = DatasetSampling.decode(d.getSampleSummaryJson());
+            CaliberCompiler.ModelColumns columns = CaliberCompiler.modelColumns(project, model);
+            if (sample == null || columns == null) continue;
+            // An uploaded table cannot be sampled again, and reading it here is cheap.
+            ColumnValues read =
+                    sample.values() == null && !"datasource".equals(d.getOrigin())
+                            ? datasets.columnValues(d, sample)
+                            : sample.values();
+            if (read == null) continue;
+            ColumnValues values = read.only(columns.types().keySet());
+            if (!values.isEmpty()) ColumnValues.store(target, model, values);
+        }
+    }
+
+    /**
+     * Reads the values of every object statistics table. They only help write conditions, so a
+     * table that cannot be read ships without them and is reported.
+     */
+    private List<MdlIssue> writeDetails(String groupId, Path project, Path target) {
+        List<MdlIssue> issues = new ArrayList<>();
+        for (Map.Entry<String, DetailDeclaration> e :
+                DetailDeclaration.compiled(project).entrySet()) {
+            DetailDeclaration d = e.getValue();
+            DatasetEntity table =
+                    repository.findByGroupId(groupId).stream()
+                            .filter(t -> d.model().equalsIgnoreCase(t.getTableName()))
+                            .findFirst()
+                            .orElse(null);
+            CaliberCompiler.ModelColumns model = CaliberCompiler.modelColumns(project, d.model());
+            // spec177: the type is decided by the data the release will query.
+            if (table != null && !TableMix.kept(project.resolveSibling("workspace"), d.model())) {
+                TableMix mix =
+                        datasets.tableMix(
+                                table,
+                                new CaliberList.Time(
+                                        d.time().column(),
+                                        "yyyymm".equals(d.time().format()) ? "month" : "day",
+                                        d.time().format()),
+                                d.fixed());
+                if (mix != null && mix.isMixed()) {
+                    issues.add(
+                            issue(
+                                    "error",
+                                    e.getKey()
+                                            + "：同一列里既有汇总值又有明细："
+                                            + mix.describe()
+                                            + "，不能按对象统计表查询。请在口径页点“改为组合表”，或点“保持现状”后再发布"));
+                    continue;
+                }
+            }
+            List<String> columns =
+                    model == null ? List.of() : DetailValues.textColumns(d, model.types());
+            if (columns.isEmpty()) continue;
+            DetailValues values =
+                    table == null
+                            ? null
+                            : datasets.detailValues(table, d, columns, LocalDate.now(ZONE));
+            if (values == null || values.period() == null)
+                issues.add(
+                        issue(
+                                "warning",
+                                e.getKey()
+                                        + (values == null
+                                                ? "：读取取值失败，问数时看不到各列实际取值，可稍后重新发布"
+                                                : "：日表最近 7 天（从前天起）、月表最近 3"
+                                                        + " 个月（从上个月起）都没有数据，问数时看不到各列实际取值")));
+            else DetailValues.store(target, e.getKey(), values);
+        }
         return issues;
     }
 

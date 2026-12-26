@@ -189,7 +189,10 @@ public class DimensionDictionaryService {
                 values.add(
                         new Value(
                                 v,
-                                scope != null && v.equals(scope.total()),
+                                scope != null
+                                        ? v.equals(scope.total())
+                                        : list.lookup() != null
+                                                && list.lookup().totals().contains(v),
                                 List.copyOf(written.getOrDefault(v, Set.of())),
                                 known == null ? null : known.contains(v),
                                 e == null ? List.of() : e.aliases(),
@@ -211,7 +214,7 @@ public class DimensionDictionaryService {
                             role,
                             scope == null ? null : scope.name(),
                             scope == null ? null : scope.total(),
-                            scope == null ? null : scope.defaultValue(),
+                            defaultOf(list, scope, column),
                             skip,
                             status,
                             entry == null ? List.of() : entry.words(),
@@ -276,7 +279,7 @@ public class DimensionDictionaryService {
                     String before = CaliberCompiler.lists(root).get(listPath);
                     String after = withScope(before, list, settings);
                     CaliberCompiler.Compiled compiled =
-                            CaliberCompiler.compile(root, listPath, after);
+                            CaliberCompiler.compile(root, listPath, after, dict);
                     if (!compiled.ok())
                         throw new DatasetException(
                                 "未保存：" + String.join("；", compiled.errors()), 400);
@@ -621,11 +624,47 @@ public class DimensionDictionaryService {
         }
         if (scope.isEmpty()) scenario.remove("scope");
         else scenario.set("scope", scope);
+        if (root.get("lookup") instanceof ObjectNode lookup) withDefaults(lookup, list, body);
         try {
             return YAML.writeValueAsString(root);
         } catch (IOException e) {
             throw new DatasetException("生成口径清单失败：" + e.getMessage(), e);
         }
+    }
+
+    /**
+     * What a column means when the question does not say. A table answered by value combinations
+     * reads its lookup defaults only, for scope columns too, and otherwise the summary value.
+     */
+    static String defaultOf(CaliberList list, CaliberList.Scope scope, String column) {
+        if (list.lookup() == null) return scope == null ? null : scope.defaultValue();
+        for (Map.Entry<String, String> e : list.lookup().defaults().entrySet())
+            if (e.getKey().equalsIgnoreCase(column)) return e.getValue();
+        return scope == null ? null : scope.total();
+    }
+
+    /** The lookup defaults as the page set them; a summary value needs none. */
+    private static void withDefaults(
+            ObjectNode lookup, CaliberList list, List<ColumnSetting> body) {
+        ObjectNode defaults =
+                lookup.get("defaults") instanceof ObjectNode o ? o : lookup.objectNode();
+        for (ColumnSetting c : body) {
+            boolean scope = ROLE_SCOPE.equals(c.role());
+            String value = blank(c.defaultValue());
+            boolean total =
+                    value != null
+                            && (scope
+                                    ? value.equals(blank(c.total()))
+                                    : list.lookup().totals().contains(value));
+            boolean usable = scope || DimensionDictionary.ROLE_CONDITION.equals(c.role());
+            String key = c.column();
+            for (String k : list.lookup().defaults().keySet())
+                if (k.equalsIgnoreCase(c.column())) key = k;
+            if (value == null || total || !usable) defaults.remove(key);
+            else defaults.put(key, value);
+        }
+        if (defaults.isEmpty()) lookup.remove("defaults");
+        else lookup.set("defaults", defaults);
     }
 
     /** A Cube dimension name for a new scope column: lower-case, not the column name, unique. */
@@ -657,6 +696,14 @@ public class DimensionDictionaryService {
             if (scope.defaultValue() != null && !scope.defaultValue().equals(scope.total()))
                 out.computeIfAbsent(scope.defaultValue(), k -> new LinkedHashSet<>()).add("默认值");
         }
+        if (list.lookup() != null)
+            list.lookup()
+                    .defaults()
+                    .forEach(
+                            (col, v) -> {
+                                if (col.equalsIgnoreCase(column))
+                                    out.computeIfAbsent(v, k -> new LinkedHashSet<>()).add("默认值");
+                            });
         for (CaliberList.Caliber c : list.calibers())
             c.where()
                     .forEach(

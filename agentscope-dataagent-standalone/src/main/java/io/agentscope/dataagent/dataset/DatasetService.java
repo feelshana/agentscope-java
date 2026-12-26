@@ -271,7 +271,18 @@ public class DatasetService implements DatasetContextProvider {
                                             provisioner.dateRange(tableName, "`" + column + "`"))));
             entity.setRowCount(importResult.totalRows());
             if (importResult.sampling() != null)
-                entity.setSampleSummaryJson(DatasetSampling.encode(importResult.sampling()));
+                entity.setSampleSummaryJson(
+                        DatasetSampling.encode(
+                                withValues(
+                                        entity,
+                                        DatasetSampling.withMix(
+                                                importResult.sampling(),
+                                                tableMix(
+                                                        entity,
+                                                        TableMix.timeOf(
+                                                                importResult.sampling(),
+                                                                lowerTypes(importResult.columns())),
+                                                        Map.of())))));
             entity.setSourceFileName(fileName);
             entity.setCreatedAt(Instant.now());
             entity.setUpdatedAt(Instant.now());
@@ -549,7 +560,13 @@ public class DatasetService implements DatasetContextProvider {
             List<String> columnTypes = new ArrayList<>();
             Map<String, String> jdbcComments = new LinkedHashMap<>();
             DatasetSampling.Summary sample =
-                    DatasetSampling.read(introspector, source, schema, table, columns, sampling);
+                    withMix(
+                            source,
+                            schema,
+                            table,
+                            columns,
+                            DatasetSampling.read(
+                                    introspector, source, schema, table, columns, sampling));
             Map<String, List<String>> columnSamples = DatasetSampling.examples(sample);
             for (DataSourceIntrospector.ColumnInfo column : columns) {
                 columnNames.add(column.name());
@@ -762,6 +779,7 @@ public class DatasetService implements DatasetContextProvider {
                         true);
         if (!"SUCCESS".equals(sampled.status()))
             throw new DatasetException("样本采集失败，已保留上次成功摘要", 503);
+        var profiled = withMix(source, pre.getSchemaName(), pre.getTableName(), columns, sampled);
         return inTransaction(
                 () -> {
                     var currentSource =
@@ -792,7 +810,7 @@ public class DatasetService implements DatasetContextProvider {
                     }
                     var summary =
                             DatasetSampling.withRole(
-                                    sampled,
+                                    profiled,
                                     DatasetSampling.role(previous),
                                     previous != null && previous.tableRoleConfirmed());
                     entity.setSampleSummaryJson(DatasetSampling.encode(summary));
@@ -804,6 +822,144 @@ public class DatasetService implements DatasetContextProvider {
                         markDraftChanged(entity.getGroupId());
                     else markMdlDirty(entity.getGroupId());
                     return entity;
+                });
+    }
+
+    /** spec177: the sample with whether the table mixes summary and detail rows. */
+    private DatasetSampling.Summary withMix(
+            ExternalDataSourceEntity source,
+            String schema,
+            String table,
+            List<DataSourceIntrospector.ColumnInfo> columns,
+            DatasetSampling.Summary sample) {
+        if (!"SUCCESS".equals(sample.status())) return sample;
+        Map<String, String> types = TableMix.types(columns);
+        Map<String, String> lower = new HashMap<>();
+        types.forEach((c, t) -> lower.put(c.toLowerCase(java.util.Locale.ROOT), t));
+        String quote = "postgresql".equalsIgnoreCase(source.getKind()) ? "\"" : "`";
+        String name = quote + schema + quote + "." + quote + table + quote;
+        CaliberList.Time time = TableMix.timeOf(sample, lower);
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"));
+        TableMix mix;
+        ColumnValues values = null;
+        try (java.sql.Connection c = introspector.open(source)) {
+            mix = TableMix.read(c, name, quote, types, time, Map.of(), today);
+            values = columnValues(c, name, quote, types, sample, time, today);
+        } catch (java.sql.SQLException | RuntimeException e) {
+            log.warn("Summary values of {}.{} unavailable: {}", schema, table, e.getMessage());
+            mix = null;
+        }
+        return DatasetSampling.withValues(
+                DatasetSampling.withMix(sample, mix == null ? TableMix.unknown() : mix), values);
+    }
+
+    /** spec178: the values help write conditions, so a failure never fails the sample. */
+    private static ColumnValues columnValues(
+            java.sql.Connection c,
+            String table,
+            String quote,
+            Map<String, String> types,
+            DatasetSampling.Summary sample,
+            CaliberList.Time time,
+            java.time.LocalDate today) {
+        try {
+            return ColumnValues.read(c, table, quote, types, sample, time, today);
+        } catch (java.sql.SQLException | RuntimeException e) {
+            log.warn("Column values of {} unavailable: {}", table, e.getMessage());
+            return null;
+        }
+    }
+
+    /** The sample of an uploaded table with the values of its text columns. */
+    private DatasetSampling.Summary withValues(
+            DatasetEntity entity, DatasetSampling.Summary sample) {
+        return DatasetSampling.withValues(sample, columnValues(entity, sample));
+    }
+
+    /** The values of a table's text columns, read now; null when they cannot be read. */
+    ColumnValues columnValues(DatasetEntity entity, DatasetSampling.Summary sample) {
+        if (!"SUCCESS".equals(sample.status())) return null;
+        Map<String, String> types = new LinkedHashMap<>();
+        for (ColumnSchema c : readColumns(entity))
+            if (c.name() != null) types.put(c.name(), c.sqlType());
+        try (java.sql.Connection c = openFor(entity)) {
+            return columnValues(
+                    c,
+                    qualifiedTable(entity),
+                    quoteOf(entity),
+                    types,
+                    sample,
+                    TableMix.timeOf(sample, lowerTypes(readColumns(entity))),
+                    java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")));
+        } catch (java.sql.SQLException | RuntimeException e) {
+            log.warn("Column values of {} unavailable: {}", entity.getTableName(), e.getMessage());
+            return null;
+        }
+    }
+
+    private static Map<String, String> lowerTypes(List<ColumnSchema> columns) {
+        Map<String, String> out = new HashMap<>();
+        for (ColumnSchema c : columns)
+            if (c.name() != null) out.put(c.name().toLowerCase(java.util.Locale.ROOT), c.sqlType());
+        return out;
+    }
+
+    /**
+     * spec177: whether the table mixes summary and detail rows, read now. {@code time} null reads
+     * the whole table; {@code fixed} limits it to the rows a declaration keeps. Status UNKNOWN
+     * when it cannot be read.
+     */
+    TableMix tableMix(DatasetEntity entity, CaliberList.Time time, Map<String, String> fixed) {
+        Map<String, String> types = new LinkedHashMap<>();
+        for (ColumnSchema c : readColumns(entity))
+            if (c.name() != null) types.put(c.name(), c.sqlType());
+        try (java.sql.Connection c = openFor(entity)) {
+            TableMix mix =
+                    TableMix.read(
+                            c,
+                            qualifiedTable(entity),
+                            quoteOf(entity),
+                            types,
+                            time,
+                            fixed,
+                            java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")));
+            return mix == null ? TableMix.unknown() : mix;
+        } catch (java.sql.SQLException | RuntimeException e) {
+            log.warn("Summary values of {} unavailable: {}", entity.getTableName(), e.getMessage());
+            return TableMix.unknown();
+        }
+    }
+
+    /**
+     * spec177: reads and stores the finding of a table associated before it was detected. Nothing
+     * else of the sample changes, so the draft is not marked.
+     */
+    TableMix detectMix(String actor, DatasetEntity dataset) {
+        access.requireManage(actor, dataset.getGroupId());
+        DatasetSampling.Summary sample = DatasetSampling.decode(dataset.getSampleSummaryJson());
+        if (sample == null || !"SUCCESS".equals(sample.status())) return TableMix.unknown();
+        TableMix mix =
+                tableMix(
+                        dataset,
+                        TableMix.timeOf(sample, lowerTypes(readColumns(dataset))),
+                        Map.of());
+        if (TableMix.UNKNOWN.equals(mix.status())) return mix;
+        return inTransaction(
+                () -> {
+                    DatasetEntity entity =
+                            repository
+                                    .lockById(dataset.getId())
+                                    .orElseThrow(() -> new DatasetException("数据集不存在", 404));
+                    // Re-check after the read: access may have been revoked meanwhile.
+                    access.requireManage(actor, entity.getGroupId());
+                    DatasetSampling.Summary latest =
+                            DatasetSampling.decode(entity.getSampleSummaryJson());
+                    if (latest != null) {
+                        entity.setSampleSummaryJson(
+                                DatasetSampling.encode(DatasetSampling.withMix(latest, mix)));
+                        repository.save(entity);
+                    }
+                    return mix;
                 });
     }
 
@@ -954,7 +1110,7 @@ public class DatasetService implements DatasetContextProvider {
     public record TimeWindow(String column, String grain, String format) {}
 
     /** Daily tables are profiled on one day: the day before yesterday, or up to this many days older. */
-    static final int PROFILE_DAYS = 7;
+    static final int PROFILE_DAYS = DefaultPeriods.DAYS;
 
     private static final java.time.format.DateTimeFormatter FMT_YYYYMM =
             java.time.format.DateTimeFormatter.ofPattern("yyyyMM");
@@ -1212,9 +1368,6 @@ public class DatasetService implements DatasetContextProvider {
         }
     }
 
-    /** Months tried for monthly tables, newest first: the last one, then older ones. */
-    private static final int RECENT_MONTHS = 3;
-
     /**
      * spec165: the rows of one period of a large external table: the day before yesterday of a
      * daily table, last month of a monthly one, or the nearest earlier period that has rows. Null
@@ -1234,10 +1387,69 @@ public class DatasetService implements DatasetContextProvider {
                         .findFirst()
                         .orElse(null);
         for (String period : recentPeriods(time, quoteOf(entity), today, type)) {
-            List<List<String>> rows = rows(entity, columns, where, period, limit);
+            List<List<String>> rows = rows(entity, columns, where, period, limit, false);
             if (rows == null || !rows.isEmpty()) return rows;
         }
         return List.of();
+    }
+
+    /**
+     * The values of an object statistics table's text columns in one period, chosen as in {@link
+     * #recentRows}. Only distinct values are read, never whole rows. Null when the table cannot
+     * be read; {@code period} is null when none of the periods has rows.
+     */
+    DetailValues detailValues(
+            DatasetEntity entity,
+            DetailDeclaration d,
+            List<String> columns,
+            java.time.LocalDate today) {
+        CaliberList.Time time =
+                new CaliberList.Time(
+                        d.time().column(),
+                        "yyyymm".equals(d.time().format()) ? "month" : "day",
+                        d.time().format());
+        String type =
+                readColumns(entity).stream()
+                        .filter(c -> time.column().equalsIgnoreCase(c.name()))
+                        .map(ColumnSchema::sqlType)
+                        .findFirst()
+                        .orElse(null);
+        for (String period : recentPeriods(time, quoteOf(entity), today, type)) {
+            List<List<String>> any =
+                    rows(entity, List.of(time.column()), d.fixed(), period, 100_000, true);
+            if (any == null) return null;
+            if (any.isEmpty()) continue;
+            List<String> listed = new ArrayList<>();
+            List<String> wide = new ArrayList<>();
+            Map<String, List<List<String>>> single = new java.util.LinkedHashMap<>();
+            for (String c : columns) {
+                List<List<String>> values =
+                        rows(entity, List.of(c), d.fixed(), period, DetailValues.MAX_VALUES, true);
+                if (values == null) wide.add(c);
+                else {
+                    listed.add(c);
+                    single.put(c, values);
+                }
+            }
+            List<List<String>> combos =
+                    listed.isEmpty()
+                            ? List.of()
+                            : rows(entity, listed, d.fixed(), period, DetailValues.MAX_ROWS, true);
+            if (combos == null) {
+                // Too many combinations: keep the first column only, the rest are searched.
+                wide.addAll(listed.subList(1, listed.size()));
+                listed = List.of(listed.get(0));
+                combos = single.get(listed.get(0));
+            }
+            List<List<String>> named =
+                    combos.stream()
+                            .map(r -> r.stream().map(v -> v == null || v.isBlank() ? "（空）" : v))
+                            .map(java.util.stream.Stream::toList)
+                            .toList();
+            return new DetailValues(
+                    any.get(0).get(0), List.copyOf(listed), DetailValues.sorted(named), wide);
+        }
+        return new DetailValues(null, List.of(), List.of(), List.of());
     }
 
     /** Conditions selecting one period each, newest first. */
@@ -1253,8 +1465,7 @@ public class DatasetService implements DatasetContextProvider {
             }
             return out;
         }
-        for (int back = 1; back <= RECENT_MONTHS; back++) {
-            java.time.LocalDate first = today.withDayOfMonth(1).minusMonths(back);
+        for (java.time.LocalDate first : DefaultPeriods.candidates("month", today)) {
             if ("yyyymm".equals(time.format()))
                 out.add(column + " = '" + CaliberCompiler.periodValue(time, first) + "'");
             else
@@ -1285,7 +1496,7 @@ public class DatasetService implements DatasetContextProvider {
 
     List<List<String>> rows(
             DatasetEntity entity, List<String> columns, Map<String, String> where, int limit) {
-        return rows(entity, columns, where, null, limit);
+        return rows(entity, columns, where, null, limit, false);
     }
 
     /**
@@ -1298,7 +1509,8 @@ public class DatasetService implements DatasetContextProvider {
             List<String> columns,
             Map<String, String> where,
             String period,
-            int limit) {
+            int limit,
+            boolean distinct) {
         Set<String> known = new java.util.HashSet<>();
         for (ColumnSchema c : readColumns(entity))
             if (c.name() != null) known.add(c.name().toLowerCase(java.util.Locale.ROOT));
@@ -1312,7 +1524,7 @@ public class DatasetService implements DatasetContextProvider {
         if (period != null) filters.add(period);
         where.keySet().forEach(c -> filters.add(quote + c + quote + " = ?"));
         String sql =
-                "SELECT "
+                (distinct ? "SELECT DISTINCT " : "SELECT ")
                         + String.join(", ", columns.stream().map(c -> quote + c + quote).toList())
                         + " FROM "
                         + qualifiedTable(entity)
@@ -1526,9 +1738,7 @@ public class DatasetService implements DatasetContextProvider {
 
     /** Days tried for daily tables, newest first: the day before yesterday, then older ones. */
     static java.util.List<java.time.LocalDate> profileDays(java.time.LocalDate today) {
-        java.util.List<java.time.LocalDate> days = new java.util.ArrayList<>();
-        for (int back = 2; back < 2 + PROFILE_DAYS; back++) days.add(today.minusDays(back));
-        return days;
+        return DefaultPeriods.candidates("day", today);
     }
 
     /** {@code col = <day>} for a daily window, quoted unless the column is numeric. */

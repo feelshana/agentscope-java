@@ -323,9 +323,23 @@ public record DetailDeclaration(
         return sql.toString();
     }
 
-    /** The date "latest" means: today minus the declared lag, in the column's format. */
+    /** A daily table's lag: the one the document states, else the platform's (spec178). */
+    private static int lag(Time t) {
+        return t.latestLagDays() == 0 ? DefaultPeriods.DAY_LAG : t.latestLagDays();
+    }
+
+    /** What the default date of a table is called. */
+    static String latestText(Time t) {
+        if ("yyyymm".equals(t.format())) return "上月";
+        return lag(t) == DefaultPeriods.DAY_LAG ? "前日" : lag(t) + " 天前";
+    }
+
+    /** The date a question without one means, in the column's format. */
     public static String latest(Time t, LocalDate today) {
-        LocalDate day = today.minusDays(t.latestLagDays());
+        LocalDate day =
+                "yyyymm".equals(t.format())
+                        ? DefaultPeriods.expected("month", today)
+                        : today.minusDays(lag(t));
         return switch (t.format()) {
             case "yyyymmdd" -> day.format(DateTimeFormatter.BASIC_ISO_DATE);
             case "yyyymm" -> day.format(DateTimeFormatter.ofPattern("yyyyMM"));
@@ -384,9 +398,7 @@ public record DetailDeclaration(
                         + "（"
                         + d.time().format()
                         + "），没说日期时取 "
-                        + (d.time().latestLagDays() == 0
-                                ? "当天"
-                                : d.time().latestLagDays() + " 天前"));
+                        + latestText(d.time()));
         return String.join("；", out);
     }
 

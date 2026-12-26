@@ -150,10 +150,8 @@ class DataAgentConfigTest {
     @Test
     void caliberPromptUsesThePlatformDefaultPeriodAndReportsTheAppliedRange() {
         assertThat(DataAgentConfig.QUERY_EFFICIENCY_RULES)
-                .contains(
-                        "省略 period 筛选，由平台在本次查询直接补条件",
-                        "日表取含当天的最近 30 天并逐日列出，月表取上个月",
-                        "按查询回执说明默认查询时间");
+                .contains("日表查前日（昨天的前一天），月表查上月", "省略 period 筛选，由平台按上面的规则补条件", "按查询回执写明所用日期")
+                .doesNotContain("含当天的最近 30 天");
     }
 
     @Test

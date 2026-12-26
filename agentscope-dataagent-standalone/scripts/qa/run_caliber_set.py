@@ -5,7 +5,8 @@ usage: python scripts/qa/run_caliber_set.py <set.json> <group id> <token file> <
 
 Grading is literal: a number counts when the answer shows it (with or without thousands
 separators, rounded to the shown precision, or as a percentage of a ratio); "no_number" passes
-when the answer gives none of the digits a refusal would hide behind. Failures are for a person
+when the answer gives none of the digits a refusal would hide behind; "table" checks which table
+a colloquial question read, not the number. Failures are for a person
 to read: the out file keeps every answer and tool call.
 """
 import concurrent.futures as cf
@@ -91,6 +92,21 @@ def shows(answer, value):
     return False
 
 
+def read_tables(r):
+    """Names of the tables whose queries came back with a receipt."""
+    out = []
+    for c in r['calls']:
+        if '[WREN_QUERY_RECEIPT]' not in (c.get('result') or ''):
+            continue
+        raw = c.get('input')
+        try:
+            args = raw if isinstance(raw, dict) else json.loads(raw or '{}')
+        except ValueError:
+            args = {}
+        out.append(str(args.get('cube') or args.get('sql') or ''))
+    return out
+
+
 def grade(r):
     a, kind, want = r['answer'], r['kind'], r.get('expect')
     if r['error'] and not a:
@@ -101,6 +117,11 @@ def grade(r):
         return all(shows(a, v) for v in want)
     if kind == 'contains':
         return want in a
+    if kind == 'table':
+        # A colloquial question: the first table read is one of those that can answer it; ASK
+        # accepts an answer without reading any.
+        first = read_tables(r)[:1]
+        return any(t in first[0] for t in r['tables']) if first else 'ASK' in r['tables']
     if kind == 'no_number':
         return not re.search(r'\d{3,}', re.sub(r'20\d{2}\s*年|\d{1,2}\s*月\s*\d{1,2}\s*日|\d{4}-\d{2}-\d{2}|\d{6,8}', '', a.replace(',', '')))
     return False

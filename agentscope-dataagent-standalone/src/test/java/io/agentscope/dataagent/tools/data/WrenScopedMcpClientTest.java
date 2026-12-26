@@ -558,6 +558,56 @@ class WrenScopedMcpClientTest {
                 .hasMessageContaining("当前知识库不提供 open_table");
     }
 
+    /** spec178: values are searched within the QUERY permission, checked on every call. */
+    @Test
+    void ordinaryKnowledgeBasesSearchTheirShippedValues(
+            @org.junit.jupiter.api.io.TempDir java.nio.file.Path published) throws Exception {
+        grant("alice", "a");
+        doReturn(List.of(named("run_sql"))).when(gateway).listTools("a");
+        when(projects.publishedRoot("a")).thenReturn(published);
+        var client = client("alice", "a");
+        assertThat(client.listTools().block())
+                .extracting(McpSchema.Tool::name)
+                .doesNotContain("find_names");
+        java.nio.file.Files.createDirectories(published.resolve("name-catalogs"));
+        java.nio.file.Files.writeString(
+                published.resolve("name-catalogs/values.sales.json"),
+                """
+                {"period":"202611","time":{"column":"period","grain":"month","format":"yyyymm"},
+                 "columns":[{"name":"area","values":["华东","华南"]}]}
+                """);
+        assertThat(client.listTools().block())
+                .extracting(McpSchema.Tool::name)
+                .contains("find_names")
+                .doesNotContain("open_table");
+        Map<String, Object> words = Map.of("table", "sales", "words", List.of("华东区"));
+        assertThat(text(client.callTool("find_names", words).block())).contains("华东（area）");
+
+        // A total of nothing names the values that exist.
+        Map<String, Object> sum =
+                Map.of("sql", "SELECT SUM(uv) uv FROM sales WHERE period='202611' AND area='华东区'");
+        when(gateway.call("a", "run_sql", sum))
+                .thenReturn(
+                        new WrenQueryGateway.WrenCallResult(
+                                true, "{\"columns\":[\"uv\"],\"rows\":[[null]]}"));
+        assertThat(text(client.callTool("run_sql", sum).block())).contains("取值核对", "「华东区」");
+        assertThatThrownBy(
+                        () ->
+                                client.callTool(
+                                                "run_sql",
+                                                Map.of("sql", "SELECT SUM(uv) FROM sales"))
+                                        .block())
+                .hasMessageContaining("统计表")
+                .hasMessageContaining("period = '");
+
+        // Others never see the values, and neither does the user once access is gone.
+        assertThatThrownBy(() -> client("bob", "a").callTool("find_names", words).block())
+                .isInstanceOf(DatasetException.class);
+        when(groups.queryGroups("alice", List.of("a"))).thenReturn(List.of());
+        assertThatThrownBy(() -> client.callTool("find_names", words).block())
+                .isInstanceOf(DatasetException.class);
+    }
+
     private static McpSchema.Tool named(String name) {
         return new McpSchema.Tool(
                 name,
@@ -739,14 +789,9 @@ class WrenScopedMcpClientTest {
                         "filters",
                         List.of("caliber:eq:App"));
         var expected = new LinkedHashMap<>(original);
-        String from = daily ? "20261111" : "202611";
-        String to = daily ? "20261210" : "202611";
-        expected.put(
-                "filters",
-                daily
-                        ? List.of("caliber:eq:App", "period:gte:" + from, "period:lte:" + to)
-                        : List.of("caliber:eq:App", "period:eq:" + from));
-        if (daily) expected.put("dimensions", List.of("period"));
+        String from = daily ? "20261208" : "202611";
+        String to = from;
+        expected.put("filters", List.of("caliber:eq:App", "period:eq:" + from));
         when(gateway.call(eq("a"), eq("query_cube"), anyMap()))
                 .thenReturn(
                         new WrenQueryGateway.WrenCallResult(
@@ -765,15 +810,48 @@ class WrenScopedMcpClientTest {
         assertThat(receipt.path("defaultPeriod").path("grain").asText()).isEqualTo(grain);
         assertThat(receipt.path("defaultPeriod").path("from").asText()).isEqualTo(from);
         assertThat(receipt.path("defaultPeriod").path("to").asText()).isEqualTo(to);
-        assertThat(content).contains(daily ? "最近 30 天（20261111 至 20261210）" : "上月（202611）");
+        assertThat(content).contains(daily ? "前日（20261208）" : "上月（202611）");
 
         var explicit = client.callTool("query_cube", expected).block();
         String explicitContent = ((McpSchema.TextContent) explicit.content().get(0)).text();
         assertThat(explicitContent)
                 .contains("[WREN_QUERY_RECEIPT]")
-                .doesNotContain("defaultPeriod", "未指定时间");
-        verify(gateway).call(eq("a"), eq("query_cube"), anyMap());
+                .doesNotContain("defaultPeriod", "用户没说日期");
+        // One point query finds the newest period, then the question itself runs once.
+        verify(gateway, org.mockito.Mockito.times(2)).call(eq("a"), eq("query_cube"), anyMap());
         verify(gateway).call("a", "query_cube", expected);
+
+        // spec178: a period without rows is an aggregate over nothing, not several rows.
+        var none = new LinkedHashMap<>(original);
+        none.put(
+                "filters",
+                List.of("caliber:eq:App", "period:eq:" + (daily ? "20261209" : "202612")));
+        stubRegrouped(none, "[]");
+        var empty = client.callTool("query_cube", none).block();
+        assertThat(((McpSchema.TextContent) empty.content().get(0)).text())
+                .contains("没有返回记录", "本表最新一期是 " + from)
+                .doesNotContain("对应了多行");
+        // Rows are there but no single value: still refused.
+        var several = new LinkedHashMap<>(none);
+        several.put("limit", 5);
+        stubRegrouped(several, "[[null,\"x\"]]");
+        assertThatThrownBy(() -> client.callTool("query_cube", several).block())
+                .hasMessageContaining("对应了多行");
+    }
+
+    /** The query answers one row of nulls; grouped by period it answers {@code rows}. */
+    private void stubRegrouped(Map<String, Object> query, String rows) {
+        var grouped = new LinkedHashMap<>(query);
+        grouped.put("dimensions", List.of("period"));
+        when(gateway.call("a", "query_cube", query))
+                .thenReturn(
+                        new WrenQueryGateway.WrenCallResult(
+                                true, "{\"columns\":[\"users\"],\"rows\":[[null]]}"));
+        when(gateway.call("a", "query_cube", grouped))
+                .thenReturn(
+                        new WrenQueryGateway.WrenCallResult(
+                                true,
+                                "{\"columns\":[\"users\",\"period\"],\"rows\":" + rows + "}"));
     }
 
     /** spec149 P4: a caliber Cube query that would add calibers or guess a name never runs. */

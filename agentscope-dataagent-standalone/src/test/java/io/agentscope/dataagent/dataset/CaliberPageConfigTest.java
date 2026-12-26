@@ -296,6 +296,95 @@ class CaliberPageConfigTest {
         assertThat(root.resolve("dimensions/vip.yml")).doesNotExist();
     }
 
+    private static DimensionDictionaryService.ColumnSetting condition(
+            String column, String role, String defaultValue) {
+        return new DimensionDictionaryService.ColumnSetting(
+                column, role, null, List.of(), null, defaultValue, null, null, List.of());
+    }
+
+    private CaliberList savedList() throws Exception {
+        return CaliberList.parse(
+                        "calibers/vip.yml", Files.readString(root.resolve("calibers/vip.yml")))
+                .list();
+    }
+
+    @Test
+    void dimensionsPageSetsWhatACombinationTableReadsWhenTheQuestionDoesNotSay() throws Exception {
+        String lookup =
+                WHOLE.replace(
+                                "  measures:",
+                                "  time: {column: period_id, grain: month, format: yyyyMM}\n"
+                                        + "  measures:")
+                        + "lookup:\n  totals: [全部]\n  read: full\n";
+        write(
+                "models/vip_m/metadata.yml",
+                Files.readString(root.resolve("models/vip_m/metadata.yml"))
+                        + "  - {name: period_id, type: VARCHAR}\n");
+        write("calibers/vip.yml", lookup);
+        String role = DimensionDictionary.ROLE_CONDITION;
+        var view =
+                dimensions.save(
+                        "alice",
+                        "g",
+                        "calibers/vip.yml",
+                        List.of(
+                                condition("vip_type_6", role, "足球通"),
+                                new DimensionDictionaryService.ColumnSetting(
+                                        "channel_type",
+                                        DimensionDictionaryService.ROLE_SCOPE,
+                                        null,
+                                        List.of(),
+                                        "全部",
+                                        "省专渠道",
+                                        null,
+                                        null,
+                                        List.of())));
+        // Such a table answers from its lookup defaults, so scope columns are written there too.
+        assertThat(savedList().lookup().defaults())
+                .isEqualTo(Map.of("vip_type_6", "足球通", "channel_type", "省专渠道"));
+        assertThat(savedList().lookup().read()).isEqualTo("full");
+        assertThat(view.columns())
+                .extracting(DimensionDictionaryService.Column::defaultValue)
+                .containsExactlyInAnyOrder("足球通", "省专渠道");
+
+        // The calibers page sends no defaults, so it never writes back what it showed before.
+        service.saveLookup(
+                "alice",
+                "g",
+                "calibers/vip.yml",
+                new CaliberList.Lookup(List.of("全部", "合计"), null, null, null));
+        assertThat(savedList().lookup().totals()).containsExactly("全部", "合计");
+        assertThat(savedList().lookup().defaults())
+                .isEqualTo(Map.of("vip_type_6", "足球通", "channel_type", "省专渠道"));
+
+        // Summary values need no default, and a column no longer used for filtering keeps none.
+        dimensions.save(
+                "alice",
+                "g",
+                "calibers/vip.yml",
+                List.of(condition("vip_type_6", role, "全部"), scope("channel_type", "全部")));
+        assertThat(savedList().lookup().defaults()).isEmpty();
+        dimensions.save(
+                "alice", "g", "calibers/vip.yml", List.of(condition("vip_type_6", role, "足球通")));
+        dimensions.save(
+                "alice",
+                "g",
+                "calibers/vip.yml",
+                List.of(condition("vip_type_6", DimensionDictionaryService.ROLE_UNSET, "足球通")));
+        assertThat(savedList().lookup().defaults()).isEmpty();
+
+        // A filter column without a default saves like any other.
+        dimensions.save(
+                "alice", "g", "calibers/vip.yml", List.of(condition("vip_type_6", role, null)));
+        assertThat(savedList().lookup().defaults()).isEmpty();
+
+        // A table answered by its calibers has no such defaults.
+        write("calibers/vip.yml", WHOLE);
+        dimensions.save(
+                "alice", "g", "calibers/vip.yml", List.of(condition("vip_type_6", role, "足球通")));
+        assertThat(savedList().lookup()).isNull();
+    }
+
     @Test
     void savingTheScopeKeepsAReviewedTableDescriptionReviewedByTheSaver() throws Exception {
         CaliberList list = CaliberList.parse("calibers/vip.yml", WHOLE).list();

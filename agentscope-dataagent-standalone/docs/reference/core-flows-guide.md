@@ -60,7 +60,7 @@
 | 3 核对条件 | 条件值必须是本表精确维度值或业务叫法；不对时附最近的真实名称 | `RowChoices#resolve` |
 | 4 再读一遍 | 已删除 | — |
 | 5 定位一行 | 见第 3 节；分组名与取值同名时仍按取值筛选（14df6395） | `RowQuery#prepare`、`RowQuery#own` |
-| 6 拼查询 | `scope`/`groupBy` 结构化参数；没说时间时逐期点查默认账期 | `CaliberQueryGate`、`WrenScopedMcpClient#latest` |
+| 6 拼查询 | `scope`/`groupBy` 结构化参数；没说时间时取前日或上月（`DefaultPeriods`），没有数据再逐期往前点查 | `CaliberQueryGate`、`WrenScopedMcpClient#latest` |
 | 7 执行与回执 | 回执带 `Grounding`（每个条件的原词、列、原值与来源类型），答案数字带角标、可点开看来源 | `WrenScopedMcpClient`、`Grounding`（spec170、ADR0173） |
 | 8 沉淀与召回 | 未做：点赞存结构化参数、召回 | — |
 
