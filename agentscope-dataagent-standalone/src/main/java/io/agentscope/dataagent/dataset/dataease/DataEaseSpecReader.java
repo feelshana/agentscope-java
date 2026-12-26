@@ -80,6 +80,8 @@ final class DataEaseSpecReader {
             return "轴的范围要写成 {\"min\":0,\"max\":2000}，恢复自动写 {}";
         if (type == DataEaseDashboardSpec.Target.class)
             return "目标线要写成 {\"value\":1500,\"name\":\"目标\"}，数值只能是用户说的";
+        if (type == DataEaseDashboardSpec.Sort.class)
+            return "排序要写成 {\"field\":\"字段名\",\"order\":\"desc\"}";
         if (type == String.class) return "这里要写一段文字";
         if (type == DataEaseDashboardSpec.Filter.class)
             return "条件要写成 {\"field\":\"字段名\",\"op\":\"in\",\"values\":[\"取值\"]}";

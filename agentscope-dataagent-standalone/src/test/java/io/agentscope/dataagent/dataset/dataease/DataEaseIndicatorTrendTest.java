@@ -54,13 +54,7 @@ class DataEaseIndicatorTrendTest {
                 data(
                         "1",
                         "任务执行日志",
-                        List.of(
-                                new DateField(
-                                        "开始时间",
-                                        DateRole.BUSINESS,
-                                        "2026-10-20",
-                                        "2026-12-24",
-                                        false)),
+                        List.of(new DateField("开始时间", DateRole.BUSINESS, false)),
                         "{\"dimensionList\":[{\"id\":\"11\",\"name\":\"开始时间\",\"groupType\":\"d\",\"deType\":1,\"dateStyle\":\"y_M_d\",\"sort\":\"none\"},"
                             + "{\"id\":\"12\",\"name\":\"类型\",\"groupType\":\"d\",\"deType\":0,\"sort\":\"none\"},"
                             + "{\"id\":\"13\",\"name\":\"操作人ID\",\"groupType\":\"d\",\"deType\":0,\"sort\":\"none\"}],"
@@ -87,22 +81,14 @@ class DataEaseIndicatorTrendTest {
                 data(
                         "2",
                         "用户维表",
-                        List.of(
-                                new DateField(
-                                        "创建时间",
-                                        DateRole.CREATED,
-                                        "2024-01-01",
-                                        "2026-12-20",
-                                        false)),
+                        List.of(new DateField("创建时间", DateRole.CREATED, false)),
                         "{\"dimensionList\":[{\"id\":\"21\",\"name\":\"创建时间\",\"groupType\":\"d\",\"deType\":1,\"dateStyle\":\"y_M_d\",\"sort\":\"none\"}],"
                             + "\"quotaList\":[{\"id\":\"-1\",\"name\":\"记录数*\",\"groupType\":\"q\",\"deType\":2,\"summary\":\"count\",\"sort\":\"none\"}]}");
         income =
                 data(
                         "3",
                         "收入汇总",
-                        List.of(
-                                new DateField(
-                                        "账期", DateRole.BUSINESS, "2025-01-01", "2026-11-01", true)),
+                        List.of(new DateField("账期", DateRole.BUSINESS, true)),
                         "{\"dimensionList\":[{\"id\":\"31\",\"name\":\"账期\",\"groupType\":\"d\",\"deType\":1,\"dateStyle\":\"y_M_d\",\"sort\":\"none\"}],"
                             + "\"quotaList\":[{\"id\":\"32\",\"name\":\"收入\",\"groupType\":\"q\",\"deType\":3,\"summary\":\"sum\",\"sort\":\"none\"},"
                             + "{\"id\":\"33\",\"name\":\"成本\",\"groupType\":\"q\",\"deType\":3,\"summary\":\"sum\",\"sort\":\"none\"},"
@@ -121,7 +107,7 @@ class DataEaseIndicatorTrendTest {
                 id,
                 name,
                 json.readTree(fields),
-                new DataEaseDatasetProfile(id, name, true, 500L, dates, List.of(), Map.of()));
+                new DataEaseDatasetProfile(id, name, true, dates, List.of(), Map.of()));
     }
 
     private DataEaseOutliner outliner() {
@@ -133,7 +119,7 @@ class DataEaseIndicatorTrendTest {
                 outliner()
                         .propose(
                                 outline,
-                                DataEaseRuleOutline.of(chosen, null, TODAY),
+                                DataEaseRuleOutline.of(chosen, null),
                                 Scope.PAGE,
                                 DataEaseOutline.RULES)
                         .outline();
@@ -233,13 +219,7 @@ class DataEaseIndicatorTrendTest {
                 data(
                         "4",
                         "任务分析",
-                        List.of(
-                                new DateField(
-                                        "开始时间",
-                                        DateRole.BUSINESS,
-                                        "2026-03-23",
-                                        "2026-12-25",
-                                        false)),
+                        List.of(new DateField("开始时间", DateRole.BUSINESS, false)),
                         "{\"dimensionList\":[{\"id\":\"41\",\"name\":\"开始时间\",\"groupType\":\"d\",\"deType\":1,\"dateStyle\":\"y_M_d\",\"sort\":\"none\"}],"
                             + "\"quotaList\":["
                                 + formula("用户数", 2, "count(distinct [42])")
@@ -454,7 +434,6 @@ class DataEaseIndicatorTrendTest {
         rules();
         String id = trend("1").id();
         refuses("没有周同比", "{\"update\":[{\"id\":\"%s\",\"compares\":[\"week_yoy\"]}]}", id);
-        refuses("还没有可以对比的去年同期", "{\"update\":[{\"id\":\"%s\",\"compares\":[\"年同比\"]}]}", id);
         refuses("算不出按周和按季", "{\"update\":[{\"id\":\"%s\",\"granularity\":\"week\"}]}", id);
         edit("{\"update\":[{\"id\":\"%s\",\"compares\":[]}]}", id);
         assertThat(trend("1").trend().compares()).isEmpty();
@@ -463,7 +442,7 @@ class DataEaseIndicatorTrendTest {
 
         // By month there are other comparisons, and too few points for the page's thirty days.
         edit("{\"update\":[{\"id\":\"%s\",\"granularity\":\"month\"}]}", id);
-        assertThat(trend("1").trend().compares()).containsExactly("month_mom");
+        assertThat(trend("1").trend().compares()).containsExactly("month_mom", "year_yoy");
         assertThat(trend("1").title()).isEqualTo("核心指标（最新一个月）");
         assertThat(trend("1").dateFilter()).isFalse();
         edit("{\"update\":[{\"id\":\"%s\",\"granularity\":\"day\"}]}", id);

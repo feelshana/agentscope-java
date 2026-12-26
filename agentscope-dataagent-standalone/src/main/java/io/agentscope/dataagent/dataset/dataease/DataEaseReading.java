@@ -370,7 +370,10 @@ final class DataEaseReading {
         if (w.extremes() != null) {
             String no = w.extremes() ? unable(Aid.EXTREMES, shape) : null;
             if (no != null) failed.add(no);
-            else extremes = w.extremes();
+            else {
+                if (w.extremes() && !now.extremes()) oneOnly();
+                extremes = w.extremes();
+            }
         }
         if (w.targets() != null)
             targets = attempt(() -> targets(w.targets(), now.targets()), targets);
@@ -379,6 +382,18 @@ final class DataEaseReading {
             axisRight = attempt(() -> wantedAxis(w.axisRight(), true), axisRight);
         return new Reading(axis, axisRight, extremes, average, targets, null, null);
     }
+
+    /** DataEase has one switch for both marks; whoever named one of them is told about the other. */
+    private void oneOnly() {
+        if (said == null) return;
+        boolean high = HIGH.matcher(said).find();
+        boolean low = LOW.matcher(said).find();
+        if (high == low) return;
+        notes.add((high ? "的最低点" : "的最高点") + "也会一起标出来：自助报表里最高和最低是同一个开关，不能只标一个");
+    }
+
+    private static final Pattern HIGH = Pattern.compile("最高|最大|最多|峰值|高点");
+    private static final Pattern LOW = Pattern.compile("最低|最小|最少|谷值|低点");
 
     private <T> T attempt(Supplier<T> change, T otherwise) {
         try {

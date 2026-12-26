@@ -2,6 +2,7 @@ package io.agentscope.dataagent.dataset.dataease;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Chart;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Filter;
@@ -14,28 +15,35 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.PriorityBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
-import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
- * Checks datasets in the background while people are still choosing: rows, date range and number
- * of values per category, each read through DataEase's own chart query with the user's login. One
- * query takes seconds, so results are kept for ten minutes, per user because rows people may see
- * differ.
+ * Reads the fields and a sample of datasets in the background while people are still choosing.
+ * Nothing here counts a dataset: the sample is DataEase's own first hundred rows, and what a field
+ * holds is only looked up when somebody asks, among the last thirty days and without counting.
+ * One read takes seconds, so results are kept for ten minutes, per user because rows people may
+ * see differ.
  */
 final class DataEaseProfiles {
     private static final Duration KEEP = Duration.ofMinutes(10);
-    private static final int CATEGORY_FIELDS = 5;
-    private static final int DATE_FIELDS = 3;
+
+    /** Days within which the values of a field are looked up. */
+    private static final String RECENT = "30";
+
     private static final int VALUES = 500;
     private static final int ALIKE = 50;
     static final String ROWS = "记录数*";
@@ -85,10 +93,7 @@ final class DataEaseProfiles {
     private enum Rank {
         /** Opening an outline waits for the fields of all its datasets, and for nothing else. */
         FIELDS,
-        SAMPLE,
-        ROWS_AND_LATEST,
-        CATEGORIES,
-        EARLIEST
+        SAMPLE
     }
 
     private record Job(Rank rank, long number, Runnable work) implements Runnable, Comparable<Job> {
@@ -106,17 +111,13 @@ final class DataEaseProfiles {
 
     private <T> CompletableFuture<T> submit(Rank rank, String userId, Supplier<T> query) {
         CompletableFuture<T> out = new CompletableFuture<>();
-        Duration limit = Duration.ofSeconds(client.properties().getProfileTimeoutSeconds());
-        // Fields and the sample decide what is asked next, so they get the usual patience.
-        Supplier<T> timed =
-                rank.compareTo(Rank.SAMPLE) <= 0 ? query : () -> client.within(limit, query);
         pool.execute(
                 new Job(
                         rank,
                         sequence.incrementAndGet(),
                         () -> {
                             try {
-                                out.complete(asUser.run(userId, timed));
+                                out.complete(asUser.run(userId, query));
                             } catch (Throwable e) {
                                 out.completeExceptionally(e);
                             }
@@ -124,7 +125,7 @@ final class DataEaseProfiles {
         return out;
     }
 
-    /** A check under way: answers fill in as DataEase gives them. */
+    /** A dataset being read: answers fill in as DataEase gives them. */
     private final class Live {
         final Instant started = clock.instant();
         final String userId;
@@ -132,14 +133,8 @@ final class DataEaseProfiles {
         final CompletableFuture<JsonNode> fields;
         final CompletableFuture<JsonNode> preview;
         final CompletableFuture<Void> done;
-        volatile Long rows;
         volatile Instant awaited;
-        final Map<String, String> latest = new ConcurrentHashMap<>();
-        final Map<String, String> earliest = new ConcurrentHashMap<>();
-        final Map<String, Boolean> monthly = new ConcurrentHashMap<>();
-        final Map<String, Integer> categories = new ConcurrentHashMap<>();
-        final Map<String, Long> blanks = new ConcurrentHashMap<>();
-        final Map<String, CompletableFuture<Values.Found>> values = new ConcurrentHashMap<>();
+        final Map<String, CompletableFuture<List<String>>> recent = new ConcurrentHashMap<>();
 
         Live(String userId, DataEaseDashboardService.DatasetRef ref) {
             this.userId = userId;
@@ -148,145 +143,63 @@ final class DataEaseProfiles {
             preview =
                     submit(Rank.SAMPLE, userId, () -> client.previewData(ref.id()))
                             .exceptionally(e -> null);
-            done =
-                    fields.thenCombine(preview, this::ask)
-                            .thenCompose(Function.identity())
-                            .exceptionally(e -> null);
+            // A read that fails leaves its answer unknown, nothing more.
+            done = CompletableFuture.allOf(fields, preview).exceptionally(e -> null);
         }
 
-        private CompletableFuture<Void> ask(JsonNode f, JsonNode sample) {
-            DataEaseCanvasBuilder.Source source =
-                    new DataEaseCanvasBuilder.Source(ref.id(), ref.name(), f);
-            Measure count = new Measure(ROWS, "count", null);
-            List<CompletableFuture<?>> all = new ArrayList<>();
-            if (DataEaseCanvasBuilder.fieldsByName(f).containsKey(ROWS))
-                all.add(
-                        submit(
-                                        Rank.ROWS_AND_LATEST,
-                                        userId,
-                                        () ->
-                                                read(
-                                                        source,
-                                                        chart(
-                                                                "indicator",
-                                                                List.of(),
-                                                                count,
-                                                                null,
-                                                                null)))
-                                .thenAccept(r -> rows = number(r)));
-            else return CompletableFuture.completedFuture(null);
-            for (String date : dates(f).stream().limit(DATE_FIELDS).toList()) {
-                all.add(
-                        submit(
-                                        Rank.ROWS_AND_LATEST,
-                                        userId,
-                                        () -> read(source, days(date, count, "desc")))
-                                .thenAccept(
-                                        r -> {
-                                            List<String> d = daysOf(r);
-                                            if (d.isEmpty()) return;
-                                            latest.put(date, d.get(0));
-                                            monthly.put(
-                                                    date,
-                                                    d.size() > 1
-                                                            && d.stream()
-                                                                    .allMatch(
-                                                                            x ->
-                                                                                    x.endsWith(
-                                                                                            "-01")));
-                                        }));
-                all.add(
-                        submit(Rank.EARLIEST, userId, () -> read(source, days(date, count, "asc")))
-                                .thenAccept(
-                                        r -> {
-                                            List<String> d = daysOf(r);
-                                            if (!d.isEmpty()) earliest.put(date, d.get(0));
-                                        }));
-            }
-            for (String category :
-                    categoryFields(f, sample).stream().limit(CATEGORY_FIELDS).toList())
-                all.add(
-                        submit(
-                                        Rank.CATEGORIES,
-                                        userId,
-                                        () ->
-                                                read(
-                                                        source,
-                                                        chart(
-                                                                "bar",
-                                                                List.of(category),
-                                                                count,
-                                                                new Sort(ROWS, "desc"),
-                                                                DataEaseDatasetProfile.MANY)))
-                                .thenAccept(
-                                        r -> {
-                                            blanks.put(category, blank(r));
-                                            categories.put(category, r.size());
-                                            if (r.size() < DataEaseDatasetProfile.MANY)
-                                                values.put(
-                                                        category,
-                                                        CompletableFuture.completedFuture(
-                                                                new Values.Found(texts(r), true)));
-                                        }));
-            // One query that fails or times out leaves its answer unknown, nothing more.
-            return CompletableFuture.allOf(
-                    all.stream()
-                            .map(q -> q.handle((v, e) -> null))
-                            .toArray(CompletableFuture[]::new));
+        /**
+         * What a field holds: the values of the last thirty days, then those of the sample. Without
+         * a date to go by there are only the latter, as anything else would read the whole dataset.
+         */
+        List<String> values(String field) {
+            List<String> sampled = sampled(field);
+            List<String> now = recent(field);
+            if (now == null) return sampled.isEmpty() ? null : sampled;
+            // The common ones first, as far as the sample tells.
+            Set<String> out = new LinkedHashSet<>(sampled);
+            out.retainAll(Set.copyOf(now));
+            out.addAll(now);
+            out.addAll(sampled);
+            return List.copyOf(out);
         }
 
-        /** Reads a field's values once; a reading that failed is tried again. */
-        Values.Found values(String field) {
-            if (!countable()) return null;
-            CompletableFuture<Values.Found> found =
-                    values.compute(
+        /** Reads a field's recent values once; a reading that failed is tried again. */
+        private List<String> recent(String field) {
+            if (dates(fields()).isEmpty()) return null;
+            return answer(
+                    recent.compute(
                             field,
                             (k, had) ->
                                     had != null && !had.isCompletedExceptionally()
                                             ? had
-                                            : ask(field, List.of(), VALUES)
-                                                    .thenApply(
-                                                            r ->
-                                                                    new Values.Found(
-                                                                            texts(r),
-                                                                            r.size() < VALUES)));
-            return answer(found);
+                                            : lookUp(field, List.of(), VALUES)));
         }
 
+        /** Recent values that contain a text; null when nobody can say. */
         List<String> like(String field, String text) {
-            if (!countable()) return null;
+            if (dates(fields()).isEmpty()) return null;
             return answer(
-                    ask(field, List.of(new Filter(field, "contains", List.of(text))), ALIKE)
-                            .thenApply(DataEaseProfiles::texts));
+                    lookUp(field, List.of(new Filter(field, "contains", List.of(text))), ALIKE));
         }
 
-        List<String> top(String field, Measure by, List<Filter> filter, int count) {
-            // Two more than asked for: a group without a name cannot be picked by its name.
-            return answer(
-                    ask(field, by, filter, count + 2)
-                            .thenApply(r -> texts(r).stream().limit(count).toList()));
-        }
-
-        private boolean countable() {
-            return DataEaseCanvasBuilder.fieldsByName(fields()).containsKey(ROWS);
-        }
-
-        /** People wait for this one, so it goes before the checks still queued. */
-        private CompletableFuture<List<List<Object>>> ask(
+        /**
+         * The different values of a field within the last thirty days: a summary table with its
+         * numbers taken away groups the rows and counts nothing.
+         */
+        private CompletableFuture<List<String>> lookUp(
                 String field, List<Filter> filter, int limit) {
-            return ask(field, new Measure(ROWS, "count", null), filter, limit);
-        }
-
-        private CompletableFuture<List<List<Object>>> ask(
-                String field, Measure by, List<Filter> filter, int limit) {
-            var source = new DataEaseCanvasBuilder.Source(ref.id(), ref.name(), fields());
+            JsonNode f = fields();
+            if (!DataEaseCanvasBuilder.fieldsByName(f).containsKey(ROWS))
+                return CompletableFuture.failedFuture(new DatasetException("没有可以分组的数据", 400));
+            List<Filter> all = new ArrayList<>(filter);
+            all.add(new Filter(dates(f).get(0), DataEaseChartFilter.RECENT, List.of(RECENT)));
             Chart chart =
                     new Chart(
-                            "bar",
+                            "table-normal",
                             "取值",
                             List.of(field),
-                            List.of(by),
-                            new Sort(by.field(), "desc"),
+                            List.of(new Measure(ROWS, "count", null)),
+                            new Sort(field, "asc"),
                             limit,
                             null,
                             null,
@@ -295,42 +208,101 @@ final class DataEaseProfiles {
                             null,
                             null,
                             null,
+                            all);
+            var source = new DataEaseCanvasBuilder.Source(ref.id(), ref.name(), f);
+            Duration most = Duration.ofSeconds(client.properties().getProfileTimeoutSeconds());
+            // People wait for this one, so it goes before the samples still queued.
+            return submit(
+                    Rank.FIELDS,
+                    userId,
+                    () -> client.within(most, () -> texts(read(source, chart, false))));
+        }
+
+        /** The sample's values of a field, most frequent first. */
+        List<String> sampled(String field) {
+            Map<String, Integer> times = new LinkedHashMap<>();
+            for (String v : DataEaseDatasetProfiler.values(sample(), field))
+                times.merge(v, 1, Integer::sum);
+            return times.entrySet().stream()
+                    .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
+                    .map(Map.Entry::getKey)
+                    .toList();
+        }
+
+        private JsonNode sample() {
+            return preview.isDone() ? preview.join() : null;
+        }
+
+        /** The groups a chart of the user's would put first, by the chart's own query. */
+        List<String> top(String field, Measure by, List<Filter> filter, int count) {
+            var source = new DataEaseCanvasBuilder.Source(ref.id(), ref.name(), fields());
+            Chart chart =
+                    new Chart(
+                            "bar",
+                            "取值",
+                            List.of(field),
+                            List.of(by),
+                            new Sort(by.field(), "desc"),
+                            // Two more than asked for: a group without a name cannot be picked.
+                            count + 2,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
+                            null,
                             filter);
-            return submit(Rank.FIELDS, userId, () -> read(source, chart));
+            return answer(
+                    submit(
+                            Rank.FIELDS,
+                            userId,
+                            () -> texts(read(source, chart, true)).stream().limit(count).toList()));
         }
 
         DataEaseDatasetProfile snapshot() {
             JsonNode f = fields();
+            JsonNode sample = sample();
             List<DataEaseDatasetProfile.DateField> dates = new ArrayList<>();
             for (String d : dates(f))
                 dates.add(
                         new DataEaseDatasetProfile.DateField(
                                 d,
                                 DataEaseFieldRules.dateRole(d),
-                                earliest.get(d),
-                                latest.get(d),
-                                monthly.getOrDefault(d, false)));
-            JsonNode sample = preview.isDone() ? preview.join() : null;
-            // Answers arrive in any order; the most telling field still comes first.
-            Map<String, Integer> counted = new LinkedHashMap<>();
+                                monthly(d, DataEaseDatasetProfiler.values(sample, d))));
+            int rows = DataEaseDatasetProfiler.rows(sample);
+            Map<String, Integer> held = new LinkedHashMap<>();
             List<String> sparse = new ArrayList<>();
-            Long all = rows;
+            boolean summarized = false;
             for (String name : categoryFields(f, sample)) {
-                if (!categories.containsKey(name)) continue;
-                if (all != null && blanks.getOrDefault(name, 0L) * 2 > all) sparse.add(name);
-                else counted.put(name, categories.get(name));
+                List<String> values = DataEaseDatasetProfiler.values(sample, name);
+                // A field the sample does not show is one nobody knows anything about.
+                if (rows == 0 || !DataEaseDatasetProfiler.shown(sample, name)) continue;
+                if (values.size() * 2 < rows) {
+                    sparse.add(name);
+                    continue;
+                }
+                int kinds = Set.copyOf(values).size();
+                held.put(name, Math.min(kinds, DataEaseDatasetProfile.MANY));
+                summarized |= kinds < DataEaseDatasetProfile.MANY && kinds >= rows;
             }
             // A ranking led by "no value" tells little, so these are the last to be picked.
-            for (String name : sparse) counted.put(name, categories.get(name));
+            for (String name : sparse)
+                held.put(
+                        name,
+                        Math.min(
+                                Set.copyOf(DataEaseDatasetProfiler.values(sample, name)).size(),
+                                DataEaseDatasetProfile.MANY));
             return new DataEaseDatasetProfile(
                     ref.id(),
                     ref.name(),
                     done.isDone(),
-                    rows,
                     dates,
                     textDates(f, sample),
-                    counted,
-                    sparse);
+                    held,
+                    sparse,
+                    summarized,
+                    steps(f, sample));
         }
 
         JsonNode fields() {
@@ -345,47 +317,19 @@ final class DataEaseProfiles {
 
     // ---- what is asked ----
 
-    private static Chart chart(
-            String type, List<String> dimensions, Measure measure, Sort sort, Integer limit) {
-        return new Chart(
-                type,
-                "体检",
-                dimensions,
-                List.of(measure),
-                sort,
-                limit,
-                null,
-                null,
-                null,
-                null,
-                null,
-                null);
-    }
-
-    private static Chart days(String date, Measure count, String order) {
-        return new Chart(
-                "bar",
-                "体检",
-                List.of(date),
-                List.of(count),
-                new Sort(date, order),
-                3,
-                null,
-                null,
-                "day",
-                null,
-                null,
-                null);
-    }
-
-    private List<List<Object>> read(DataEaseCanvasBuilder.Source source, Chart chart) {
-        JsonNode view =
+    /**
+     * @param counted whether the chart's numbers are wanted; without them it only groups
+     */
+    private List<List<Object>> read(
+            DataEaseCanvasBuilder.Source source, Chart chart, boolean counted) {
+        ObjectNode view =
                 builder.draw(
                                 chart,
                                 source,
                                 DataEaseCanvasBuilder.fieldsByName(source.fields()),
                                 "0")
                         .view();
+        if (!counted) view.putArray("yAxis");
         Map<String, Object> out =
                 renderer.chart(view, client::chartData, renderer.request(view, null, null, null));
         if (out.get("error") != null) throw new DatasetException(out.get("error").toString(), 502);
@@ -410,37 +354,21 @@ final class DataEaseProfiles {
         }
     }
 
-    private static Long number(List<List<Object>> rows) {
-        if (rows.isEmpty() || rows.get(0).isEmpty()) return null;
-        Object v = rows.get(0).get(rows.get(0).size() - 1);
-        if (v instanceof Number n) return n.longValue();
-        try {
-            return v == null ? null : new java.math.BigDecimal(v.toString()).longValue();
-        } catch (NumberFormatException e) {
-            return null;
-        }
-    }
+    private static final Pattern MONTH = Pattern.compile("月|(?i)month");
+    private static final Pattern DAY = Pattern.compile("(\\d{4})[-/](\\d{2})(?:[-/](\\d{2}))?.*");
 
-    /** Rows without a value for the category they were counted by. */
-    private static long blank(List<List<Object>> rows) {
-        long out = 0;
-        for (List<Object> r : rows) {
-            if (r.isEmpty() || r.get(0) != null && !r.get(0).toString().isBlank()) continue;
-            Long n = number(List.of(r.subList(1, r.size())));
-            if (n != null) out += n;
+    /**
+     * Whether a date field holds months: every day in the sample is the first of one, and there is
+     * more than one of them or the field is called a month.
+     */
+    private static boolean monthly(String field, List<String> sample) {
+        Set<String> days = new HashSet<>();
+        for (String v : sample) {
+            Matcher m = DAY.matcher(v);
+            if (!m.matches() || m.group(3) != null && !"01".equals(m.group(3))) return false;
+            days.add(m.group(1) + m.group(2));
         }
-        return out;
-    }
-
-    private static List<String> daysOf(List<List<Object>> rows) {
-        List<String> out = new ArrayList<>();
-        for (List<Object> r : rows) {
-            Object v = r.isEmpty() ? null : r.get(0);
-            String day = v == null ? "" : v.toString().replace('/', '-');
-            if (day.length() >= 10 && DataEaseDateLink.day(day.substring(0, 10)) != null)
-                out.add(day.substring(0, 10));
-        }
-        return out;
+        return days.size() > 1 || !days.isEmpty() && MONTH.matcher(field).find();
     }
 
     // ---- which fields ----
@@ -475,6 +403,21 @@ final class DataEaseProfiles {
         }
         out.sort(Comparator.comparingInt(Candidate::order));
         return out.stream().map(Candidate::name).toList();
+    }
+
+    /** Fields whose groups follow one another, as far as the sample shows them. */
+    private static Map<String, List<String>> steps(JsonNode fields, JsonNode preview) {
+        Map<String, List<String>> out = new LinkedHashMap<>();
+        for (JsonNode f : fields.path("dimensionList")) {
+            String name = f.path("name").asText();
+            if (f.path("deType").asInt() == 1
+                    || DataEaseFieldRules.identifier(name)
+                    || DataEaseFieldRules.person(name)) continue;
+            List<String> found =
+                    DataEaseSteps.ordered(DataEaseDatasetProfiler.values(preview, name));
+            if (found != null) out.put(name, found);
+        }
+        return out;
     }
 
     @SuppressWarnings("unchecked")
@@ -513,7 +456,7 @@ final class DataEaseProfiles {
                 });
     }
 
-    /** Starts a check, or finds the one under way; what is known so far comes back at once. */
+    /** Starts reading, or finds what is under way; what is known so far comes back at once. */
     DataEaseDatasetProfile profile(
             String owner, String userId, DataEaseDashboardService.DatasetRef ref) {
         return live(owner, userId, ref).snapshot();
@@ -523,7 +466,7 @@ final class DataEaseProfiles {
     Values values(String owner, String userId, DataEaseDashboardService.DatasetRef ref) {
         return new Values() {
             @Override
-            public Found of(String field) {
+            public List<String> of(String field) {
                 return live(owner, userId, ref).values(field);
             }
 
@@ -539,12 +482,10 @@ final class DataEaseProfiles {
         };
     }
 
-    /** All values of a field if the check has seen them; asks nothing. */
+    /** The sample's values of a field, most frequent first; asks nothing. */
     List<String> seen(
             String owner, String userId, DataEaseDashboardService.DatasetRef ref, String field) {
-        var found = live(owner, userId, ref).values.get(field);
-        Values.Found all = found == null || !found.isDone() ? null : answer(found);
-        return all == null || !all.complete() ? null : all.values();
+        return live(owner, userId, ref).sampled(field);
     }
 
     JsonNode fields(String owner, String userId, DataEaseDashboardService.DatasetRef ref) {
@@ -565,7 +506,7 @@ final class DataEaseProfiles {
     }
 
     /**
-     * Starts every check, then waits until all are done or the time is up. The time counts from
+     * Starts reading them all, then waits until all are done or the time is up. The time counts from
      * the first wait for a dataset, so asking again does not wait all over again.
      */
     void await(

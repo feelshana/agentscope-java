@@ -71,14 +71,7 @@ class DataEaseReadingTest {
                                 "1",
                                 "访问日志",
                                 true,
-                                5000L,
-                                List.of(
-                                        new DateField(
-                                                "访问时间",
-                                                DateRole.BUSINESS,
-                                                "2025-01-02",
-                                                "2026-12-24",
-                                                false)),
+                                List.of(new DateField("访问时间", DateRole.BUSINESS, false)),
                                 List.of(),
                                 new LinkedHashMap<>(Map.of("部门", 30, "用户类型", 3))),
                         null);
@@ -93,7 +86,7 @@ class DataEaseReadingTest {
                                          {"dataset":"访问日志","type":"line","title":"每日时长","dimensions":["访问时间"],"measures":[{"field":"时长","agg":"sum"}]},
                                          {"dataset":"访问日志","type":"bar","title":"每日访问次数","dimensions":["访问时间"],"measures":[{"field":"记录数*","label":"访问次数"}]},
                                          {"dataset":"访问日志","type":"bar","title":"部门访问前 10","dimensions":["部门"],"measures":[{"field":"访问编号","agg":"count","label":"访问次数"}],"limit":10},
-                                         {"dataset":"访问日志","type":"bar-horizontal","title":"部门排行","dimensions":["部门"],"measures":[{"field":"访问编号","agg":"count","label":"访问次数"}],"limit":10},
+                                         {"dataset":"访问日志","type":"bar-horizontal","title":"部门排行前 10","dimensions":["部门"],"measures":[{"field":"访问编号","agg":"count","label":"访问次数"}],"limit":10},
                                          {"dataset":"访问日志","type":"bar","title":"次数和人数","dimensions":["访问时间"],"measures":[{"field":"访问编号","agg":"count","label":"访问次数"},{"field":"用户编号","agg":"count_distinct","label":"使用人数"}]},
                                          {"dataset":"访问日志","type":"pie-donut","title":"类型占比","dimensions":["用户类型"],"measures":[{"field":"访问编号","agg":"count"}]},
                                          {"dataset":"访问日志","type":"indicator","title":"总次数","measures":[{"field":"访问编号","agg":"count"}]}]}
@@ -199,9 +192,9 @@ class DataEaseReadingTest {
         assertThat(DataEaseReading.read(view(bars)).axis()).isEqualTo(axis(0, 2000));
 
         // Sideways bars keep their numbers on the other axis.
-        String ranking = id("部门排行");
+        String ranking = id("部门排行前 10");
         r = edit(ranking, "\"axis\":{\"max\":3000}");
-        assertThat(r.changed()).containsExactly("「部门排行」：横轴固定在 0 到 3,000");
+        assertThat(r.changed()).containsExactly("「部门排行前 10」：横轴固定在 0 到 3,000");
         assertThat(view(ranking).at("/customStyle/xAxis/axisValue/max").asInt()).isEqualTo(3000);
         assertThat(view(ranking).at("/customStyle/yAxis/axisValue/auto").asBoolean()).isTrue();
 
@@ -217,7 +210,7 @@ class DataEaseReadingTest {
         refuses(bars, "\"axis\":{\"min\":50}", "长短就不再代表数的大小", "换成折线图");
         refuses(bars, "\"axis\":{\"min\":0,\"max\":1500}", "1,857（第2组）", "至少要设到 2,000");
         refuses(bars, "\"axis\":{\"min\":0,\"max\":0}", "小于最大值");
-        refuses(id("部门排行"), "\"axis\":{\"min\":100}", "2 条低于它");
+        refuses(id("部门排行前 10"), "\"axis\":{\"min\":100}", "2 条低于它");
 
         String line = id("每日时长");
         edit(line, "\"axis\":{\"min\":7,\"max\":13}");
@@ -286,8 +279,27 @@ class DataEaseReadingTest {
         edit(line, "\"extremes\":false");
         assertThat(view(line).at("/customAttr/label/show").asBoolean()).isFalse();
 
-        refuses(id("部门排行"), "\"extremes\":true", "头尾两条就是");
+        refuses(id("部门排行前 10"), "\"extremes\":true", "头尾两条就是");
         refuses(id("类型占比"), "\"extremes\":true", "没有坐标轴");
+    }
+
+    /** One switch in DataEase: who asks for the highest learns that the lowest comes with it. */
+    @Test
+    void whoNamesOnlyOneEndIsToldAboutTheOther() {
+        String line = id("每日时长");
+        said = "标出最高的那个月";
+        assertThat(edit(line, "\"extremes\":true").outline().notes())
+                .anyMatch(n -> n.contains("最低点也会一起标出来"));
+        // It is there already, so there is nothing to tell.
+        assertThat(edit(line, "\"extremes\":true,\"title\":\"时长\"").outline().notes())
+                .noneMatch(n -> n.contains("一起标出来"));
+        edit(line, "\"extremes\":false");
+        for (String both : new String[] {"标出最高和最低点", "标一下极值", null}) {
+            said = both;
+            assertThat(edit(line, "\"extremes\":true").outline().notes())
+                    .noneMatch(n -> n.contains("一起标出来"));
+            edit(line, "\"extremes\":false");
+        }
     }
 
     @Test
@@ -338,7 +350,7 @@ class DataEaseReadingTest {
                 .isEqualTo("月均");
 
         refuses(bars, "\"average\":[\"金额\"]", "没有指标「金额」", "访问次数");
-        refuses(id("部门排行"), "\"average\":true", "换成柱状图");
+        refuses(id("部门排行前 10"), "\"average\":true", "换成柱状图");
         refuses(id("次数和人数"), "\"average\":[\"访问次数\",\"使用人数\"]", "最多 1 条");
     }
 

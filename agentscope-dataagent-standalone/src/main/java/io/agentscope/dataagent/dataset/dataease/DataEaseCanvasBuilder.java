@@ -331,10 +331,11 @@ public class DataEaseCanvasBuilder {
         // the chart area (and requests data) once the component is "ready".
         component.put("state", "ready");
         component.remove("_dragId"); // numbered by the page it goes onto
-        DataEaseDashboardDesigner.style(view, component, type, chart.limit());
+        DataEaseDashboardDesigner.style(view, component, type, groups(chart.limit(), chart.sort()));
         DataEaseCompare.axis(view);
         DataEaseDashboardDesigner.setLegend(view, type);
         DataEaseDashboardDesigner.labelFormats(view, type);
+        if (DataEaseColumns.table(view)) DataEaseColumns.fit(view);
         if (chart.reading() != null)
             DataEaseReading.write(view, chart.reading(), DataEaseTheme.LIGHT);
         if (DataEaseIndicatorTrend.is(type)) {
@@ -350,7 +351,7 @@ public class DataEaseCanvasBuilder {
                 ? chart.trend()
                 : new Trend(
                         DataEaseIndicatorTrend.LATEST,
-                        DataEaseIndicatorTrend.usual(chart.granularity(), null, null));
+                        DataEaseIndicatorTrend.usual(chart.granularity()));
     }
 
     /** Template of a chart type; refuses types the platform cannot make. */
@@ -555,16 +556,26 @@ public class DataEaseCanvasBuilder {
         }
     }
 
+    /** How many groups a chart will show at most, null when nobody can say. */
+    static Integer groups(Integer limit, DataEaseDashboardSpec.Sort sort) {
+        if (limit != null && limit > 0) return limit;
+        return sort == null || sort.values().isEmpty() ? null : (Integer) sort.values().size();
+    }
+
     /** Sorts by the named field; "Top N" without an order ranks by the first measure. */
     static void order(ArrayNode x, ArrayNode y, DataEaseDashboardSpec.Sort sort, boolean limited) {
         if (sort != null && sort.field() != null) {
+            if (sort.inSequence()) {
+                sequence(x, y, sort, limited);
+                return;
+            }
             String order = sort.order() == null ? "desc" : sort.order();
             if (!Set.of("asc", "desc").contains(order))
-                throw new DatasetException("排序方向只能是 asc 或 desc", 400);
+                throw new DatasetException("排序方向只能是 desc、asc 或 sequence（按先后）", 400);
             JsonNode by = shown(x, y, sort.field().trim());
             for (JsonNode f : (Iterable<JsonNode>) () -> concat(x, y))
-                if (f == by) ((ObjectNode) f).put("sort", order);
-                else if (sorted(f)) ((ObjectNode) f).put("sort", "none");
+                if (f == by) sorted((ObjectNode) f, order);
+                else if (sorted(f)) sorted((ObjectNode) f, "none");
             return;
         }
         if (!limited || y.isEmpty() || (!x.isEmpty() && x.get(0).path("deType").asInt() == 1))
@@ -573,6 +584,37 @@ public class DataEaseCanvasBuilder {
         // "Top N" without an order returns arbitrary rows; rank by the first measure.
         ((ObjectNode) y.get(0)).put("sort", "desc");
     }
+
+    /**
+     * The editor's own "custom sort": it is applied to the rows that came back, so together with
+     * "the first five" it would put five arbitrary groups in order.
+     */
+    private static void sequence(
+            ArrayNode x, ArrayNode y, DataEaseDashboardSpec.Sort sort, boolean limited) {
+        if (limited) throw new DatasetException("按先后排列时不能只显示前几个", 400);
+        String wanted = sort.field().trim();
+        ObjectNode by = null;
+        for (JsonNode f : x)
+            if (by == null && wanted.equals(f.path("name").asText())) by = (ObjectNode) f;
+        if (by == null) throw new DatasetException("按先后排列只能用图上的分组字段，图上没有「" + wanted + "」", 400);
+        boolean had = CUSTOM.equals(by.path("sort").asText());
+        if (sort.values().isEmpty() && !had)
+            throw new DatasetException("按「" + wanted + "」先后排列要在 values 里按顺序写出取值", 400);
+        for (JsonNode f : (Iterable<JsonNode>) () -> concat(x, y))
+            if (f != by && sorted(f)) sorted((ObjectNode) f, "none");
+        by.put("sort", CUSTOM);
+        if (sort.values().isEmpty()) return;
+        ArrayNode values = by.putArray("customSort");
+        sort.values().forEach(values::add);
+    }
+
+    private static void sorted(ObjectNode field, String order) {
+        if (CUSTOM.equals(field.path("sort").asText())) field.putArray("customSort");
+        field.put("sort", order);
+    }
+
+    /** What the self-report calls an order written out value by value. */
+    static final String CUSTOM = "custom_sort";
 
     /** The field on the chart a sort means: by its name, else by what the chart calls it. */
     private static JsonNode shown(ArrayNode x, ArrayNode y, String wanted) {
@@ -591,7 +633,7 @@ public class DataEaseCanvasBuilder {
     }
 
     static boolean sorted(JsonNode field) {
-        return Set.of("asc", "desc").contains(field.path("sort").asText());
+        return Set.of("asc", "desc", CUSTOM).contains(field.path("sort").asText());
     }
 
     private static java.util.Iterator<JsonNode> concat(ArrayNode a, ArrayNode b) {

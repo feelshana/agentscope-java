@@ -51,6 +51,7 @@ final class DataEaseAbilities {
         ADD(Kind.CHART, "加图"),
         TYPE(Kind.CHART, "换图的类型"),
         LIMIT(Kind.CHART, "只看前几名"),
+        SORT(Kind.CHART, "排序（从大到小、从小到大、按先后）"),
         SPLIT(Kind.CHART, "按第二个字段拆分"),
         CELLS(Kind.CHART, "指标趋势图（核心指标带走势、日环比、月同比）"),
         COMPARE(Kind.CHART, "环比和同比"),
@@ -81,6 +82,7 @@ final class DataEaseAbilities {
     /** Once refused: an assistant that reads its own old answers has to be told. */
     private static final Set<Ability> NEWER =
             EnumSet.of(
+                    Ability.SORT,
                     Ability.SPLIT,
                     Ability.CELLS,
                     Ability.COMPARE,
@@ -137,7 +139,7 @@ final class DataEaseAbilities {
             """
             - 读数：和其他属性一样写在这张图里，一句话提了几项就一起写，平台逐项检查，能做的做，做不到的在 refused 里说明原因。
               "axis":{"min":0,"max":2000} 固定纵轴范围（条形排行是横轴），只说了一头就只写一头；"axis":{} 恢复自动。柱状图、面积图、条形排行要从 0 开始，范围要包得住现有数据。
-              "extremes":true 标出最高和最低点，false 去掉。
+              "extremes":true 标出最高和最低点，false 去掉。自助报表里这是同一个开关：用户只说最高或只说最低时照样写 true，并在回复里说明另一个也会标出来；用户明说只要其中一个、不要另一个时做不到，图保持原样。
               "average":["使用人数"] 给这个指标加平均线，[] 去掉。线名由平台写，如“日均”“前 10 平均”。
               "targets":[{"value":1500,"name":"目标"}] 加目标线，最多 2 条；会替换原有的，要保留的一起写上，[] 去掉。
               目标是多少只能用用户说过的数。用户没说数值时不要写 targets，也不要自己估一个，请用户给一个数；这是唯一可以追问的事。
@@ -273,6 +275,7 @@ final class DataEaseAbilities {
         if (i.trend() != null) cells(i);
         else {
             limits(i, d, dated);
+            sorts(i, d, dated);
             splits(i, d, dated);
             compares(i, dated);
         }
@@ -330,19 +333,54 @@ final class DataEaseAbilities {
         for (int n : List.of(5, 10)) {
             if (Integer.valueOf(n).equals(i.limit())) continue;
             boolean crowded = i.limit() == null && groups != null && groups > MANY_GROUPS;
-            if (groups != null && groups <= n)
-                refused(
-                        Ability.LIMIT,
-                        "只看前 " + n + " 名",
-                        "「" + i.dimensions().get(0) + "」一共只有 " + groups + " 个");
-            else
-                direct(
-                        Ability.LIMIT,
-                        n == 10 && crowded ? 20 : 0,
-                        "只看前 " + n + " 名",
-                        update(i, "limit", n));
+            direct(
+                    Ability.LIMIT,
+                    n == 10 && crowded ? 20 : 0,
+                    "只看前 " + n + " 名",
+                    update(i, "limit", n));
         }
         if (i.limit() != null) direct(Ability.LIMIT, 0, "全部显示", update(i, "limit", 0));
+    }
+
+    private void sorts(Item i, Data d, boolean dated) {
+        if (dated || i.dimensions().isEmpty()) return;
+        if ("table-info".equals(i.type())) {
+            i.dimensions().stream()
+                    .filter(d::date)
+                    .findFirst()
+                    .ifPresent(
+                            c -> {
+                                boolean newest =
+                                        i.sort() != null && "desc".equals(i.sort().order());
+                                direct(
+                                        Ability.SORT,
+                                        0,
+                                        newest ? "最早的排在前面" : "最新的排在前面",
+                                        update(i, "sort", sort(c, newest ? "asc" : "desc")));
+                            });
+            return;
+        }
+        if (i.measures().isEmpty()) return;
+        String by = i.measures().get(0).field();
+        // An order somebody wrote is not the one the groups have by themselves.
+        boolean own =
+                DataEaseOutliner.inOrder(d, i.dimensions(), i.sort())
+                        && (!i.sort().inSequence() || DataEaseOutliner.open(i));
+        String group = i.dimensions().get(0);
+        // A scale ranked by size is what people stumble over first.
+        if (!own && d.profile().inOrder(group) != null)
+            direct(
+                    Ability.SORT,
+                    i.limit() == null ? 15 : 0,
+                    "按「" + group + "」的先后排",
+                    update(i, "sort", sort(group, DataEaseDashboardSpec.Sort.SEQUENCE)));
+        boolean down = !own && i.sort() != null && "desc".equals(i.sort().order());
+        if (!down) direct(Ability.SORT, 0, "从大到小排", update(i, "sort", sort(by, "desc")));
+        if (own || down) direct(Ability.SORT, 0, "从小到大排", update(i, "sort", sort(by, "asc")));
+    }
+
+    private static Map<String, String> sort(String field, String order) {
+        return Map.of("field", field, "order", order);
     }
 
     private void splits(Item i, Data d, boolean dated) {
@@ -410,16 +448,12 @@ final class DataEaseAbilities {
     }
 
     /** What the big number and the comparisons can be, for the settings beside the page. */
-    static Map<String, Object> cells(Data d, Item i, LocalDate today) {
-        var date = d.profile().date(i.dimensions().get(0));
-        LocalDate earliest = date == null ? null : DataEaseDateLink.day(date.earliest());
+    static Map<String, Object> cellChoices(Item i) {
         List<Map<String, Object>> compares = new ArrayList<>();
         for (String c : DataEaseIndicatorTrend.possible(i.granularity())) {
             Map<String, Object> one = new LinkedHashMap<>();
             one.put("kind", c);
             one.put("label", DataEaseIndicatorTrend.name(c));
-            if (!DataEaseIndicatorTrend.covered(c, earliest, today))
-                one.put("why", "数据从 " + earliest + " 才开始，还没有可以对比的数");
             compares.add(one);
         }
         return Map.of("compares", compares, "most", DataEaseIndicatorTrend.COMPARES);
@@ -650,7 +684,7 @@ final class DataEaseAbilities {
             List<Item> own = outline.of(d.id());
             if (own.stream().anyMatch(i -> i.trend() != null)
                     || own.stream().noneMatch(i -> i.kpi() && i.filter().isEmpty())) continue;
-            if (DataEaseRuleOutline.trending(d, link(d), today))
+            if (DataEaseRuleOutline.trending(d, link(d)))
                 trends.add(Map.of("type", DataEaseIndicatorTrend.TYPE, "dataset", d.id()));
         }
         if (!trends.isEmpty()) direct(Ability.CELLS, 12, "把核心指标换成带走势和对比的", Map.of("add", trends));
@@ -850,10 +884,10 @@ final class DataEaseAbilities {
 
     private DataEaseDateLink link(Data d) {
         var part = outline.part(d.id());
-        return DataEaseDateLink.of(d.profile(), part == null ? null : part.dateField(), today);
+        return DataEaseDateLink.of(d.profile(), part == null ? null : part.dateField());
     }
 
-    /** Different values of a field; null while unknown. */
+    /** Different values of a field in the sample; null while unknown. */
     private static Integer groups(Data d, String field) {
         return d.profile().categories().get(field);
     }

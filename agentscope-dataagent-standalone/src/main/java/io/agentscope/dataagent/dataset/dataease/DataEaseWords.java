@@ -18,7 +18,7 @@ final class DataEaseWords {
             Pattern.compile("(?i)(?<=(?:前|top) ?)\\d+|(?<![\\d.])\\d+(?= ?个)");
 
     private static final Pattern TOP =
-            Pattern.compile("(?i)\\s*[（(]?(前|top)\\s*\\d+\\s*(名|位|个)?[）)]?");
+            Pattern.compile("(?i)\\s*[（(]?(前|top)\\s*\\d+\\s*(名|位|个|条)?[）)]?");
     private static final Pattern RECORDS = Pattern.compile("(日志|记录|流水|明细|详情)?(表|数据集|数据)?$");
     private static final Pattern LIST = Pattern.compile("(清单|列表|名单|信息|台账|维度|维)?(表|数据集|数据)?$");
 
@@ -110,6 +110,11 @@ final class DataEaseWords {
     private static boolean many(Filter f) {
         List<String> values = f.values() == null ? List.of() : f.values();
         return values.size() > 1 && (values.size() > 3 || String.join("、", values).length() > 14);
+    }
+
+    /** What a ring was called, for the ranking that is drawn instead. */
+    static String ranking(String title) {
+        return title.replaceAll("占比|构成|分布", "排行");
     }
 
     /** "人数最多的 10 个部门" and "部门前 10" already say that there are 10. */
@@ -270,6 +275,24 @@ final class DataEaseWords {
         return limit == null || limit == 0 ? "显示全部" : "只显示前 " + limit;
     }
 
+    /** How a chart's groups or a table's rows are put in order. */
+    static String sorted(Item i, DataEaseOutliner.Data d) {
+        var sort = i.sort();
+        if (sort == null) return "按默认顺序排列";
+        boolean up = "asc".equals(sort.order());
+        if (sort.inSequence() && !DataEaseOutliner.open(i)) return "按指定的顺序排列「" + sort.field() + "」";
+        if (sort.inSequence() || up && d.profile().textDates().contains(sort.field()))
+            return "按「" + sort.field() + "」的先后排列";
+        if (d.date(sort.field())) return up ? "最早的在前" : "最新的在前";
+        String by =
+                i.measures().stream()
+                        .filter(m -> sort.field().equals(m.field()))
+                        .findFirst()
+                        .map(m -> measure(m, d.name()))
+                        .orElse(sort.field());
+        return "按「" + by + "」从" + (up ? "小到大" : "大到小") + "排列";
+    }
+
     static String every(String granularity) {
         return switch (granularity == null ? "" : granularity) {
             case "week" -> "每周";
@@ -285,6 +308,12 @@ final class DataEaseWords {
         String unit = every(granularity).substring(1);
         return title.replaceAll("每(季度|[日天周月季年])", "每" + unit)
                 .replaceAll("按(季度|[日天周月季年])", "按" + unit);
+    }
+
+    /** The title of a ranking the platform cut off by itself: it has to say so. */
+    static String ranked(String title, int limit) {
+        if (TOP.matcher(title).find()) return limited(title, limit);
+        return counts(title, limit) ? title : title + "前 " + limit;
     }
 
     /** Keeps the number in "前 10" or "Top 10" true; null when everything is shown. */
@@ -324,6 +353,17 @@ final class DataEaseWords {
         if (!kpi) return base + "（新增）";
         base = base.replaceAll("总(数|量)$", "$1").replaceAll("^总", "");
         return "新增" + base;
+    }
+
+    static final String ALL_OF_THEM = "一共有多少";
+
+    private static final String NEW_ONES = "新增了多少";
+
+    /** The platform's own question to a number, which is about new rows or about all of them. */
+    static String howMany(String question, boolean fresh) {
+        return ALL_OF_THEM.equals(question) || NEW_ONES.equals(question)
+                ? fresh ? NEW_ONES : ALL_OF_THEM
+                : question;
     }
 
     /** 1857 as "1,857", at most two decimals. */

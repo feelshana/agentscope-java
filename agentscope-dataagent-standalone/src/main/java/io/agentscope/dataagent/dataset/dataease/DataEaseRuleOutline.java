@@ -6,7 +6,6 @@ import io.agentscope.dataagent.dataset.dataease.DataEaseOutlineEdit.Add;
 import io.agentscope.dataagent.dataset.dataease.DataEaseOutlineEdit.Proposal;
 import io.agentscope.dataagent.dataset.dataease.DataEaseOutliner.Data;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashSet;
@@ -24,15 +23,15 @@ final class DataEaseRuleOutline {
 
     private DataEaseRuleOutline() {}
 
-    static Proposal of(List<Data> datasets, List<String> replace, LocalDate today) {
+    static Proposal of(List<Data> datasets, List<String> replace) {
         List<Add> charts = new ArrayList<>();
         int each = datasets.size() > 6 ? 2 : datasets.size() > 3 ? 3 : DataEaseOutliner.PER_DATASET;
         int cards = datasets.size() > 3 ? 1 : 2;
         int room = DataEaseOutliner.FIGURES;
         for (Data d : datasets) {
-            boolean trend = trending(d, DataEaseDateLink.of(d.profile(), null, today), today);
+            boolean trend = trending(d, DataEaseDateLink.of(d.profile(), null));
             int most = Math.min(room, trend ? most(datasets.size()) : cards);
-            List<Add> own = charts(d, today, most, false);
+            List<Add> own = charts(d, most, false);
             // One chart for all key figures leaves the page as long as it was with cards.
             int all = trend ? each - cards + 1 : each;
             if (own.size() > all) own = own.subList(0, all);
@@ -50,15 +49,27 @@ final class DataEaseRuleOutline {
     }
 
     /**
-     * Whether the key figures of a dataset are worth following: it is kept up to date by day, or
-     * by month with two whole months to compare.
+     * Whether the key figures of a dataset are worth following: it is kept by day, or it holds
+     * amounts by month. Counting its months would go through all of them.
      */
-    static boolean trending(Data d, DataEaseDateLink link, LocalDate today) {
-        if (link.state() == DataEaseDateLink.State.LINKABLE) return true;
-        if (link.state() != DataEaseDateLink.State.MONTHLY) return false;
-        var date = d.profile().date(link.field());
-        LocalDate from = date == null ? null : DataEaseDateLink.day(date.earliest());
-        return from != null && !from.isAfter(today.withDayOfMonth(1).minusMonths(2));
+    static boolean trending(Data d, DataEaseDateLink link) {
+        return switch (link.state()) {
+            case LINKABLE -> true;
+            case MONTHLY -> !counting(d, main(d));
+            default -> false;
+        };
+    }
+
+    /** Whether a number is a count of rows or of different values, by the dataset or the chart. */
+    static boolean counting(Data d, Measure m) {
+        if (m == null) return false;
+        JsonNode f = m.field() == null ? null : d.byName().get(m.field().trim());
+        if (f != null && f.path("agg").asBoolean(false)) return text(f).contains("count(");
+        String agg =
+                m.agg() == null || m.agg().isBlank()
+                        ? f == null ? "count" : DataEaseOutliner.usualAgg(m.field().trim(), f)
+                        : m.agg().trim().toLowerCase(java.util.Locale.ROOT);
+        return agg.startsWith("count");
     }
 
     /** The number a dataset is mainly about. */
@@ -72,12 +83,12 @@ final class DataEaseRuleOutline {
      * @param cards most key figures: cells of an indicator trend, or cards
      * @param more also what a first outline leaves out, to choose from
      */
-    static List<Add> charts(Data d, LocalDate today, int cards, boolean more) {
+    static List<Add> charts(Data d, int cards, boolean more) {
         List<Add> out = new ArrayList<>();
-        DataEaseDateLink link = DataEaseDateLink.of(d.profile(), null, today);
+        DataEaseDateLink link = DataEaseDateLink.of(d.profile(), null);
         List<Measure> measures = measures(d);
         Measure main = measures.get(0);
-        boolean trend = cards > 0 && trending(d, link, today);
+        boolean trend = cards > 0 && trending(d, link);
         if (trend)
             out.add(
                     new Add(
@@ -86,26 +97,37 @@ final class DataEaseRuleOutline {
                             "最近怎么样，和之前比呢",
                             d.id(),
                             List.of(link.field()),
-                            figures(d, cards),
+                            link.state() == DataEaseDateLink.State.MONTHLY
+                                    ? figures(d, cards).stream()
+                                            .filter(m -> !counting(d, m))
+                                            .toList()
+                                    : figures(d, cards),
                             null,
                             null,
                             null,
                             null));
         for (Measure m : measures) {
             if (trend || out.size() >= cards) break;
-            out.add(add(d, "indicator", List.of(), m, "一共有多少"));
+            out.add(add(d, "indicator", List.of(), m, DataEaseWords.ALL_OF_THEM));
         }
-        if (link.linkable()) out.add(add(d, "area", List.of(link.field()), main, "在涨还是在跌"));
+        boolean months = link.state() == DataEaseDateLink.State.MONTHLY && counting(d, main);
+        if (link.linkable() && !months)
+            out.add(add(d, "area", List.of(link.field()), main, "在涨还是在跌"));
         int ranked = 0;
         boolean donut = false;
         String split = null;
-        for (Map.Entry<String, Integer> c : d.profile().categories().entrySet()) {
+        Map<String, Integer> kinds = new java.util.LinkedHashMap<>(d.profile().categories());
+        kinds.keySet()
+                .removeIf(c -> DataEaseFieldRules.person(c) || d.profile().sparse().contains(c));
+        // One value in the sample tells little about the rest, unless there is nothing better.
+        if (kinds.values().stream().anyMatch(n -> n > 1)) kinds.values().removeIf(n -> n < 2);
+        for (Map.Entry<String, Integer> c : kinds.entrySet()) {
             int values = c.getValue();
-            if (values < 2
-                    || DataEaseFieldRules.person(c.getKey())
-                    || d.profile().sparse().contains(c.getKey())) continue;
             if (split == null) split = c.getKey();
-            if (values <= DataEaseOutliner.PIE_VALUES) {
+            if (d.profile().inOrder(c.getKey()) != null) {
+                if (ranked++ < 2 || more)
+                    out.add(add(d, "bar", List.of(c.getKey()), main, "集中在哪一段"));
+            } else if (values > 1 && values <= DataEaseOutliner.PIE_VALUES) {
                 if (!donut || more)
                     out.add(add(d, "pie-donut", List.of(c.getKey()), main, "由哪几类组成"));
                 donut = true;
@@ -114,7 +136,7 @@ final class DataEaseRuleOutline {
             }
         }
         // One row per category: its second number is as telling as the first.
-        if (split != null && measures.size() > 1 && (more || summarized(d.profile())))
+        if (split != null && measures.size() > 1 && (more || d.profile().summarized()))
             out.add(add(d, "bar-horizontal", List.of(split), measures.get(1), "哪些最多"));
         if (out.size() < 2 || more) {
             List<String> columns = DataEaseOutliner.columns(d);
@@ -128,7 +150,7 @@ final class DataEaseRuleOutline {
                                 columns,
                                 null,
                                 null,
-                                100,
+                                null,
                                 null,
                                 null));
         }
@@ -137,13 +159,6 @@ final class DataEaseRuleOutline {
 
     private static Add add(Data d, String type, List<String> dims, Measure m, String question) {
         return new Add(type, null, question, d.id(), dims, List.of(m), null, null, null, null);
-    }
-
-    /** Whether the dataset holds totals already, one row for each value of a category. */
-    static boolean summarized(DataEaseDatasetProfile p) {
-        return p.rows() != null
-                && p.categories().values().stream()
-                        .anyMatch(v -> v < DataEaseDatasetProfile.MANY && v >= p.rows());
     }
 
     /**
@@ -177,7 +192,7 @@ final class DataEaseRuleOutline {
         // An event log counts events first, whatever numbers it carries along.
         if (rows) {
             Measure count = new Measure(ROWS, "count", null);
-            if (out.isEmpty() || DataEaseFieldRules.events(d.name()) && !summarized(d.profile()))
+            if (out.isEmpty() || DataEaseFieldRules.events(d.name()) && !d.profile().summarized())
                 out.add(0, count);
         }
         if (people != null) out.add(Math.min(1, out.size()), people);

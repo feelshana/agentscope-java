@@ -316,6 +316,31 @@ class DataEaseCanvasBuilderTest {
     }
 
     @Test
+    void groupsInTheirOwnOrderAreTheEditorsCustomSort() throws Exception {
+        String chart =
+                "{\"charts\":[{\"type\":\"bar\",\"dimensions\":[\"区域\"],\"measures\":[{\"field\":\"销售额\"}]%s,\"sort\":{\"field\":\"%s\",\"order\":\"sequence\"%s}}]}";
+        String values = ",\"values\":[\"华东\",\"华北\",\"华南\"]";
+        JsonNode view =
+                builder.build(spec(chart.formatted("", "区域", values)), "9", null, fields())
+                        .canvasViewInfo()
+                        .elements()
+                        .next();
+        assertThat(view.at("/xAxis/0/sort").asText()).isEqualTo("custom_sort");
+        assertThat(view.at("/xAxis/0/customSort").toString()).isEqualTo("[\"华东\",\"华北\",\"华南\"]");
+        assertThat(view.at("/yAxis/0/sort").asText()).isEqualTo("none");
+        assertThat(view.at("/customAttr/label/show").asBoolean()).as("few bars").isTrue();
+
+        for (var wrong :
+                java.util.Map.of(
+                                "不能只显示前几个", chart.formatted(",\"limit\":5", "区域", values),
+                                "只能用图上的分组字段", chart.formatted("", "销售额", values),
+                                "values 里按顺序写出取值", chart.formatted("", "区域", ""))
+                        .entrySet())
+            assertThatThrownBy(() -> builder.build(spec(wrong.getValue()), "9", null, fields()))
+                    .hasMessageContaining(wrong.getKey());
+    }
+
+    @Test
     void aSortMayNameWhatTheChartShows() throws Exception {
         String ranked =
                 "{\"charts\":[{\"type\":\"bar\",\"dimensions\":[\"区域\"],\"measures\":[{\"field\":\"销售额\",\"label\":\"成交金额\"}],\"sort\":{\"field\":\"%s\",\"order\":\"desc\"}}]}";
@@ -473,6 +498,9 @@ class DataEaseCanvasBuilderTest {
                                 .path("thousandSeparator")
                                 .asBoolean())
                 .isTrue();
+        // Merged, twenty rows of one day show their date once, somewhere below the visible rows.
+        assertThat(tableView.at("/customAttr/tableCell/mergeCells"))
+                .isEqualTo(json.getNodeFactory().booleanNode(false));
         assertThat(barView.path("customAttr").path("label").path("show").asBoolean()).isTrue();
         assertThat(barView.path("yAxis").get(0).path("sort").asText()).isEqualTo("desc");
         assertThat(

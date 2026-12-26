@@ -75,6 +75,14 @@ final class DataEaseCountedFields {
         return field.isObject() && "d".equals(field.path("groupType").asText());
     }
 
+    /** Whether a measure counts a dimension, through a copy the chart has of it or not yet. */
+    static boolean countsDimension(JsonNode field) {
+        return counted(field)
+                || field.path("extField").asInt() == CALCULATED
+                        && !field.path("chartId").asText("").isBlank()
+                        && !field.path("chartId").isNull();
+    }
+
     private void settle(JsonNode view, ArrayNode measures, boolean stored) {
         String chart = view.path("id").asText();
         String dataset = view.path("tableId").asText();
@@ -87,6 +95,7 @@ final class DataEaseCountedFields {
             added = true;
         }
         if (added) own = own(dataset, chart);
+        boolean fitted = DataEaseColumns.fitted(view);
         for (int i = 0; i < measures.size(); i++) {
             JsonNode f = measures.get(i);
             JsonNode mine = counted(f) ? own.get(source(f)) : null;
@@ -103,6 +112,8 @@ final class DataEaseCountedFields {
             measures.set(i, now);
             follow(view, f.path("id").asText(), now);
         }
+        // The width of a column goes by the name DataEase gave the field.
+        if (fitted && view instanceof ObjectNode table) DataEaseColumns.fit(table);
     }
 
     /** Lines and labels of the chart name their measure by id, so they move to the copy as well. */
@@ -125,7 +136,7 @@ final class DataEaseCountedFields {
     }
 
     /** What a copy of this field is made from, as DataEase writes it. */
-    private static String source(JsonNode field) {
+    static String source(JsonNode field) {
         return field.path("extField").asInt() == CALCULATED
                 ? plain(field.path("originName").asText())
                 : "[" + field.path("id").asText() + "]";
@@ -161,7 +172,7 @@ final class DataEaseCountedFields {
     }
 
     /** Expressions of calculated fields travel base64 encoded. */
-    private static String plain(String expression) {
+    static String plain(String expression) {
         try {
             return new String(Base64.getDecoder().decode(expression), StandardCharsets.UTF_8);
         } catch (IllegalArgumentException e) {

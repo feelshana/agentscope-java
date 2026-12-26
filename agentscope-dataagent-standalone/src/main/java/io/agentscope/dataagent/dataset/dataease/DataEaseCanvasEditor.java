@@ -326,7 +326,10 @@ final class DataEaseCanvasEditor {
         for (JsonNode axis : axes)
             for (JsonNode f : axis)
                 if (DataEaseCanvasBuilder.sorted(f))
-                    out.append(f.path("id").asText()).append(f.path("sort").asText()).append(';');
+                    out.append(f.path("id").asText())
+                            .append(f.path("sort").asText())
+                            .append(f.path("customSort"))
+                            .append(';');
         return out.toString();
     }
 
@@ -412,12 +415,7 @@ final class DataEaseCanvasEditor {
                     x, y, u.sort(), u.limit() == null ? limited(view) : u.limit() > 0);
         if (converted || refielded) DataEaseReading.unset(view);
         if (converted) {
-            convert(
-                    view,
-                    component,
-                    from,
-                    type,
-                    u.limit() == null || u.limit() == 0 ? null : u.limit());
+            convert(view, component, from, type, DataEaseCanvasBuilder.groups(u.limit(), u.sort()));
             what.add("类型");
         }
         view.set("xAxis", x);
@@ -433,6 +431,12 @@ final class DataEaseCanvasEditor {
             if (split != null) DataEaseCanvasBuilder.series(view, type, split);
         }
         if (refielded) dropStaleFields(view, x, y, measuresBefore);
+        // Widths somebody has set stay; a new column then gets the editor's usual one.
+        if (converted
+                || refielded
+                        && DataEaseColumns.table(view)
+                        && (DataEaseColumns.fitted(had) || DataEaseColumns.untouched(had)))
+            DataEaseColumns.fit(view);
         if (converted || refielded || resplit) {
             // A legend people switched on or off themselves stays that way.
             JsonNode shown = view.path("customStyle").path("legend").path("show");
@@ -465,7 +469,9 @@ final class DataEaseCanvasEditor {
             DataEaseDashboardDesigner.suit(view, component);
         if (u.limit() != null) {
             if (u.limit() == 0) {
-                view.put("resultMode", "all");
+                // A detail table loads while it is scrolled; without a limit it reads every row.
+                boolean rows = "table-info".equals(view.path("type").asText());
+                view.put("resultMode", rows ? "custom" : "all");
                 view.put("resultCount", 1000);
             } else DataEaseCanvasBuilder.limit(view, u.limit());
             what.add("条数");
@@ -535,7 +541,7 @@ final class DataEaseCanvasEditor {
                 was,
                 days,
                 !x.path(0).path("dateStyle").asText().equals(daysWere),
-                DataEaseIndicatorTrend.usual(days, null, null));
+                DataEaseIndicatorTrend.usual(days));
     }
 
     /** What a key figure takes of its line. */

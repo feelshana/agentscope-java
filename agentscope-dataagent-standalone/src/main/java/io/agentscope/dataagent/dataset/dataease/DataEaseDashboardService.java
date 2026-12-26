@@ -257,8 +257,51 @@ public class DataEaseDashboardService {
         Session session = drawn(userId, conversationId);
         DataEaseDashboardRenderer.Range asked = range(from, to);
         JsonNode dv = definition(userId, session.dashboardId());
-        return renderer.chartData(
-                dv, viewId, asked, request -> asUser(userId, () -> client.chartData(request)));
+        String question = dataOwner(userId) + "|" + renderer.key(dv, viewId, asked);
+        outcomes.started(question);
+        Map<String, Object> read = null;
+        try {
+            read =
+                    renderer.chartData(
+                            dv,
+                            viewId,
+                            asked,
+                            request -> asUser(userId, () -> client.chartData(request)));
+            return read;
+        } finally {
+            outcomes.ended(question, read);
+        }
+    }
+
+    /**
+     * How the page's last read of each chart ended; the assistant cannot see the page. A preview
+     * notes it here as well: the finished dashboard goes on showing the numbers read for it.
+     */
+    private final DataEaseOutcomes outcomes =
+            new DataEaseOutcomes(java.time.Clock.systemDefaultZone());
+
+    DataEaseOutcomes outcomes() {
+        return outcomes;
+    }
+
+    private void addOutcomes(String userId, JsonNode dv, Object charts) {
+        if (!(charts instanceof List<?> all)) return;
+        for (Object c : all) {
+            @SuppressWarnings("unchecked")
+            Map<String, Object> chart = (Map<String, Object>) c;
+            try {
+                String id = String.valueOf(chart.get("id"));
+                String known = outcomes.of(dataOwner(userId) + "|" + renderer.key(dv, id, null));
+                if (known != null) chart.put("数据", known);
+            } catch (DatasetException e) {
+                // A chart without a dataset has nothing to read.
+            }
+        }
+    }
+
+    /** The conversation's dashboard as it was stored last. */
+    JsonNode dashboard(String userId, String conversationId) {
+        return definition(userId, drawn(userId, conversationId).dashboardId());
     }
 
     /**
@@ -268,9 +311,7 @@ public class DataEaseDashboardService {
      * @param which ids of the charts to look at
      */
     List<String> incomplete(
-            String userId, String conversationId, java.util.function.Predicate<String> which) {
-        Session session = drawn(userId, conversationId);
-        JsonNode dv = definition(userId, session.dashboardId());
+            String userId, JsonNode dv, java.util.function.Predicate<String> which) {
         List<String> ids = new ArrayList<>();
         for (JsonNode view : dv.path("canvasViewInfo"))
             if (DataEaseIndicatorTrend.is(view) && which.test(view.path("id").asText()))
@@ -539,11 +580,7 @@ public class DataEaseDashboardService {
         String dirName = previous == null ? null : previous.directoryName();
         boolean filed = previous != null && previous.dashboardId() != null;
         if (user != null && directoryId != null && !directoryId.isBlank() && !filed) {
-            SelfReportClient.Directory dir =
-                    projectDirectories(userId, user).stream()
-                            .filter(d -> d.id().equals(directoryId))
-                            .findFirst()
-                            .orElseThrow(() -> new DatasetException("当前项目里没有这个目录，请重新选择", 400));
+            SelfReportClient.Directory dir = directory(userId, user, directoryId);
             dirId = dir.id();
             dirName = dir.path();
         }
@@ -579,6 +616,64 @@ public class DataEaseDashboardService {
                                 dirName);
         store(userId, session);
         return session;
+    }
+
+    private SelfReportClient.Directory directory(
+            String userId, SelfReportClient.User user, String directoryId) {
+        return projectDirectories(userId, user).stream()
+                .filter(d -> d.id().equals(directoryId))
+                .findFirst()
+                .orElseThrow(() -> new DatasetException("当前项目里没有这个目录，请重新选择", 400));
+    }
+
+    /** Where the dashboard will be filed; without effect once it exists. */
+    void file(String userId, String conversationId, String directoryId) {
+        SelfReportClient.User user = requireAllowed(userId);
+        Session session = bound(userId, conversationId);
+        if (user == null || directoryId == null || directoryId.isBlank()) return;
+        if (session.dashboardId() != null) return;
+        SelfReportClient.Directory dir = directory(userId, user, directoryId);
+        store(
+                userId,
+                new Session(
+                        conversationId,
+                        session.datasets(),
+                        null,
+                        null,
+                        null,
+                        session.orgId(),
+                        dir.id(),
+                        dir.path()));
+    }
+
+    /** The name a dashboard would get: the one asked for, or that with a number when it is taken. */
+    public Map<String, Object> naming(String userId, String conversationId, String name) {
+        Session session = bound(userId, conversationId);
+        String wanted = name == null ? "" : name.trim();
+        if (wanted.isEmpty()) throw new DatasetException("请填写仪表盘名称", 400);
+        requireShort(wanted);
+        // A dashboard that was stored but not published is written again under its own id.
+        String saved =
+                asUser(userId, () -> uniqueName(wanted, folder(null), session.dashboardId()));
+        return Map.of("name", wanted, "savedAs", saved);
+    }
+
+    // ---- how far a dashboard being made has come ----
+
+    static final String SAVING = "save";
+    static final String PUBLISHING = "publish";
+    static final String CHECKING = "check";
+
+    private final Map<String, String> making = new java.util.concurrent.ConcurrentHashMap<>();
+
+    void making(String userId, String conversationId, String stage) {
+        if (stage == null) making.remove(key(userId, conversationId));
+        else making.put(key(userId, conversationId), stage);
+    }
+
+    /** The step a dashboard is at while it is made; null when none is being made. */
+    String making(String userId, String conversationId) {
+        return making.get(key(userId, conversationId));
     }
 
     /**
@@ -787,6 +882,7 @@ public class DataEaseDashboardService {
         }
         out.put("dashboard", dv.path("name").asText(session.dashboardName()));
         out.putAll(contents(userId, session, dv));
+        addOutcomes(userId, dv, out.get("charts"));
         return out;
     }
 
@@ -797,6 +893,7 @@ public class DataEaseDashboardService {
                 (List<Map<String, Object>>) dashboard.getOrDefault("charts", List.of())) {
             chart.computeIfPresent(
                     "filter", (k, own) -> DataEaseFilterRules.hidden((List<Filter>) own));
+            chart.remove(SORTED);
             chart.remove(READING);
             chart.remove(TREND);
         }
@@ -917,12 +1014,12 @@ public class DataEaseDashboardService {
         if (series != null) item.put("series", series.path("name").asText());
         for (String axis : List.of("xAxis", "yAxis"))
             for (JsonNode f : view.path(axis))
-                if (DataEaseCanvasBuilder.sorted(f))
-                    item.putIfAbsent(
-                            "sort",
-                            Map.of(
-                                    "field", f.path("name").asText(),
-                                    "order", f.path("sort").asText()));
+                if (DataEaseCanvasBuilder.sorted(f) && !item.containsKey(SORTED)) {
+                    DataEaseDashboardSpec.Sort sort = sort(f);
+                    if (sort.inSequence() && sort.values().isEmpty()) continue;
+                    item.put("sort", Map.of("field", sort.field(), "order", sort.order()));
+                    item.put(SORTED, sort);
+                }
         if (DataEaseCanvasEditor.limited(view)) item.put("limit", view.path("resultCount").asInt());
         DataEaseDashboardSpec.Reading reading = DataEaseReading.read(view);
         DataEaseReading.describe(reading, item);
@@ -1023,6 +1120,19 @@ public class DataEaseDashboardService {
     Present present(String userId, Session session) {
         return present(userId, session, definition(userId, session.dashboardId()));
     }
+
+    /** The order kept with a field of the dashboard, in the platform's words. */
+    private static DataEaseDashboardSpec.Sort sort(JsonNode field) {
+        String name = field.path("name").asText();
+        if (!DataEaseCanvasBuilder.CUSTOM.equals(field.path("sort").asText()))
+            return new DataEaseDashboardSpec.Sort(name, field.path("sort").asText());
+        List<String> values = new ArrayList<>();
+        field.path("customSort").forEach(v -> values.add(v.asText()));
+        return new DataEaseDashboardSpec.Sort(name, DataEaseDashboardSpec.Sort.SEQUENCE, values);
+    }
+
+    /** Key of a chart's order among its facts, with the values of a sequence. */
+    static final String SORTED = "sorted";
 
     /** Key of a chart's reading aids among its facts, whole and as the rules know them. */
     static final String READING = "reading";
@@ -1359,7 +1469,7 @@ public class DataEaseDashboardService {
                             ? session.directoryId()
                             : props.getDirectoryId();
             if (directory == null || directory.isBlank())
-                throw new DatasetException("还没有选择保存目录：请新建对话，在选择数据时选好保存到自助报表的哪个目录", 400);
+                throw new DatasetException("还没有选择保存目录：请点“生成并发布”，在确认框里选好保存到自助报表的哪个目录", 400);
             // The signed-in self-report user owns the new dashboard; configured operators are
             // only for setups without a self-report login.
             List<String> operators =
@@ -1400,6 +1510,7 @@ public class DataEaseDashboardService {
         List<String> viewIds = new ArrayList<>();
         canvas.canvasViewInfo().fieldNames().forEachRemaining(viewIds::add);
         String saved = id;
+        making.computeIfPresent(key, (k, stage) -> PUBLISHING);
         onceMore(
                 () -> {
                     client.publishDashboard(saved, name, viewIds);

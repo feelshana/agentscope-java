@@ -263,7 +263,34 @@ public record DataEaseDashboardSpec(
             @JsonAlias("value") @JsonFormat(with = JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY)
                     List<String> values) {}
 
-    public record Sort(String field, String order) {}
+    /**
+     * What a chart's groups or a table's rows are put in order by.
+     *
+     * @param order desc, asc, or {@link #SEQUENCE}: the groups one after the other as their own
+     *     meaning has it, like "0-1s", "1-2s", "&gt;5s"
+     * @param values for a sequence the groups in their order; what is missing comes last
+     */
+    public record Sort(
+            String field,
+            String order,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) List<String> values) {
+        public static final String SEQUENCE = "sequence";
+
+        public Sort {
+            values =
+                    values == null
+                            ? List.of()
+                            : values.stream().filter(v -> v != null && !v.isBlank()).toList();
+        }
+
+        public Sort(String field, String order) {
+            this(field, order, null);
+        }
+
+        boolean inSequence() {
+            return SEQUENCE.equals(order);
+        }
+    }
 
     /** Where a value axis starts and ends; without either, the chart finds its own scale. */
     public record Axis(BigDecimal min, BigDecimal max) {

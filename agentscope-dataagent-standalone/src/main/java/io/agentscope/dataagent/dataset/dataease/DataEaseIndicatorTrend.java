@@ -89,34 +89,9 @@ final class DataEaseIndicatorTrend {
         return POSSIBLE.getOrDefault(granularity == null ? "day" : granularity, List.of());
     }
 
-    /**
-     * The comparisons a chart starts with: those its data goes back far enough for.
-     *
-     * @param earliest first day with data, null while unknown
-     * @param today the day the dashboard is made
-     */
-    static List<String> usual(String granularity, LocalDate earliest, LocalDate today) {
-        return possible(granularity).stream()
-                .filter(c -> covered(c, earliest, today))
-                .limit(COMPARES)
-                .toList();
-    }
-
-    /** Whether there is data from the period a comparison looks back to. */
-    static boolean covered(String compare, LocalDate earliest, LocalDate today) {
-        if (earliest == null) return true;
-        LocalDate back =
-                switch (compare) {
-                    case "day_mom" -> today.minusDays(2);
-                    case "month_yoy" -> today.minusDays(1).minusMonths(1);
-                    case "month_mom" -> today.withDayOfMonth(1).minusMonths(2);
-                    case "year_yoy" -> today.minusDays(1).minusYears(1);
-                    default -> today.withDayOfYear(1).minusYears(2);
-                };
-        // A month or a year counts once its first day does not lie before the data by much.
-        return "month_mom".equals(compare) || "year_mom".equals(compare)
-                ? earliest.isBefore(back.plusMonths("month_mom".equals(compare) ? 1 : 12))
-                : !earliest.isAfter(back);
+    /** The comparisons a chart starts with. */
+    static List<String> usual(String granularity) {
+        return possible(granularity).stream().limit(COMPARES).toList();
     }
 
     /** What the big number shows, by any word people or the assistant use for it. */
@@ -235,23 +210,6 @@ final class DataEaseIndicatorTrend {
         };
     }
 
-    /** Refuses a comparison the dataset has no earlier period for. */
-    static void requireCovered(List<String> compares, LocalDate earliest, LocalDate today) {
-        for (String c : compares)
-            if (!covered(c, earliest, today))
-                throw refused("数据从 " + earliest + " 才开始，还没有可以对比的" + before(c) + "，算不出" + name(c));
-    }
-
-    private static String before(String compare) {
-        return switch (compare) {
-            case "day_mom" -> "前一天";
-            case "month_yoy" -> "上个月同一天";
-            case "month_mom" -> "上一个整月";
-            case "year_yoy" -> "去年同期";
-            default -> "上一年";
-        };
-    }
-
     /**
      * What the title says about the big number, so that one day is never read as the whole.
      *
@@ -354,6 +312,32 @@ final class DataEaseIndicatorTrend {
                 notes.put(measure.field(), RELATIVE);
         }
         return new Looks(percent, uneven, notes);
+    }
+
+    /** Comparisons that have nothing to compare with, for any of the measures on any day. */
+    static List<String> without(DataEaseOutline.Item i, Map<String, Object> read) {
+        List<String> none = without(read);
+        return i.trend() == null
+                ? List.of()
+                : i.trend().compares().stream().filter(none::contains).toList();
+    }
+
+    /** The same by the answer alone. */
+    static List<String> without(Map<String, Object> read) {
+        if (!(read.get("rows") instanceof List<?> rows) || rows.isEmpty()) return List.of();
+        if (!(read.get("cells") instanceof List<?> cells)) return List.of();
+        Set<String> out = new java.util.LinkedHashSet<>();
+        Set<String> seen = new HashSet<>();
+        for (Object cell : cells)
+            if (cell instanceof Map<?, ?> m && m.get("compares") instanceof List<?> all)
+                for (Object one : all)
+                    if (one instanceof Map<?, ?> c && c.get("points") instanceof Object[] points) {
+                        out.add(String.valueOf(c.get("kind")));
+                        for (Object p : points)
+                            if (p != null) seen.add(String.valueOf(c.get("kind")));
+                    }
+        out.removeAll(seen);
+        return List.copyOf(out);
     }
 
     /** Whether the last day looks as if its data were still coming in. */
@@ -686,7 +670,6 @@ final class DataEaseIndicatorTrend {
         }
         out.put("columns", columns);
         out.put("rows", rows);
-        out.put("total", (long) rows.size());
         out.put("cells", cells);
     }
 

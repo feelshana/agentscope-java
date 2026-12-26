@@ -78,7 +78,7 @@ class DataEaseDashboardControllerHttpTest {
         send(post, "/outline", "{\"mode\":\"empty\"}").expectStatus().isOk();
         verify(outlines).start("alice", "c1", "empty", null);
         send(post, "/build", "{\"version\":9}").expectStatus().isOk();
-        verify(outlines).build("alice", "c1", 9);
+        verify(outlines).build("alice", "c1", 9, null, null);
         send(post, "/edits", "{\"swap\":[[\"1\",\"2\"]]}").expectStatus().isOk();
         verify(outlines).edit(eq("alice"), eq("c1"), any(DataEaseDashboardEdit.class));
     }

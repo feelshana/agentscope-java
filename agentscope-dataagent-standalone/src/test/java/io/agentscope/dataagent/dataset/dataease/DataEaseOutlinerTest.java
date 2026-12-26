@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Filter;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Sort;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDatasetProfile.DateField;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDateLink.State;
 import io.agentscope.dataagent.dataset.dataease.DataEaseFieldRules.DateRole;
@@ -55,13 +56,7 @@ class DataEaseOutlinerTest {
                         "1",
                         "平台操作日志",
                         5000L,
-                        List.of(
-                                new DateField(
-                                        "操作时间",
-                                        DateRole.BUSINESS,
-                                        "2026-01-02",
-                                        "2026-12-24",
-                                        false)),
+                        List.of(new DateField("操作时间", DateRole.BUSINESS, false)),
                         categories("模块名称", 17, "操作类型", 4),
                         """
                         {"dimensionList":[
@@ -80,13 +75,8 @@ class DataEaseOutlinerTest {
                         "用户维表",
                         2023L,
                         List.of(
-                                new DateField(
-                                        "创建时间",
-                                        DateRole.CREATED,
-                                        "2024-01-01",
-                                        "2026-12-20",
-                                        false),
-                                new DateField("入库时间", DateRole.LOADED, null, "2026-12-24", false)),
+                                new DateField("创建时间", DateRole.CREATED, false),
+                                new DateField("入库时间", DateRole.LOADED, false)),
                         categories("部门", 30, "用户类型", 3),
                         """
                         {"dimensionList":[
@@ -125,7 +115,7 @@ class DataEaseOutlinerTest {
                 id,
                 name,
                 f,
-                new DataEaseDatasetProfile(id, name, true, rows, dates, List.of(), categories));
+                new DataEaseDatasetProfile(id, name, true, dates, List.of(), categories));
     }
 
     private static Map<String, Integer> categories(Object... pairs) {
@@ -156,9 +146,13 @@ class DataEaseOutlinerTest {
 
     /** With cards asked for in so many words; what becomes of them otherwise has its own test. */
     private DataEaseOutliner.Result propose(Scope scope, String text) {
+        return propose("用指标卡", scope, text);
+    }
+
+    private DataEaseOutliner.Result propose(String said, Scope scope, String text) {
         var r =
                 outliner()
-                        .reading(null, "用指标卡")
+                        .reading(null, said)
                         .propose(
                                 outline,
                                 DataEaseSpecReader.read(
@@ -196,16 +190,18 @@ class DataEaseOutlinerTest {
                                                         .toList()));
     }
 
+    /** A page whose user asked for all users there are. */
     private void page() {
         propose(
+                "用指标卡，用户看累计总数",
                 Scope.PAGE,
                 """
                 {"title":"平台使用情况","charts":[
                  {"dataset":"平台操作日志","type":"indicator","title":"操作次数","measures":[{"field":"记录数*"}]},
                  {"dataset":"平台操作日志","type":"area","title":"每日操作次数","dimensions":["操作时间"],"measures":[{"field":"记录数*"}]},
                  {"dataset":"平台操作日志","type":"bar-horizontal","title":"模块操作次数前 10","dimensions":["模块名称"],"measures":[{"field":"记录数*"}],"limit":10},
-                 {"dataset":"用户维表","type":"indicator","title":"用户总数","measures":[{"field":"用户ID_copy"}]},
-                 {"dataset":"用户维表","type":"pie-donut","title":"用户类型占比","dimensions":["用户类型"],"measures":[{"field":"记录数*"}]},
+                 {"dataset":"用户维表","type":"indicator","title":"用户总数","measures":[{"field":"用户ID_copy"}],"dateFilter":false},
+                 {"dataset":"用户维表","type":"pie-donut","title":"用户类型占比","dimensions":["用户类型"],"measures":[{"field":"记录数*"}],"dateFilter":false},
                  {"dataset":"部门表","type":"pie-donut","title":"区域占比","dimensions":["区域"],"measures":[{"field":"记录数*"}]}]}
                 """);
     }
@@ -215,46 +211,29 @@ class DataEaseOutlinerTest {
     private static State state(String dataset, DateField... dates) {
         return DataEaseDateLink.of(
                         new DataEaseDatasetProfile(
-                                "1", dataset, true, 1L, List.of(dates), List.of(), Map.of()),
-                        null,
-                        TODAY)
+                                "1", dataset, true, List.of(dates), List.of(), Map.of()),
+                        null)
                 .state();
     }
 
     @Test
     void onlyADatasetWithADateFieldCanFollowTheDateFilterAndNotEveryOneShould() {
-        assertThat(
-                        state(
-                                "平台操作日志",
-                                new DateField(
-                                        "操作时间", DateRole.BUSINESS, null, "2026-12-24", false)))
+        assertThat(state("平台操作日志", new DateField("操作时间", DateRole.BUSINESS, false)))
                 .isEqualTo(State.LINKABLE);
-        assertThat(
-                        state(
-                                "用户维表",
-                                new DateField("创建时间", DateRole.CREATED, null, "2026-12-24", false)))
+        assertThat(state("用户维表", new DateField("创建时间", DateRole.CREATED, false)))
                 .isEqualTo(State.CREATED_ONLY);
         // The rows of a log were created when the thing happened.
-        assertThat(
-                        state(
-                                "问答日志",
-                                new DateField("创建时间", DateRole.CREATED, null, "2026-12-24", false)))
+        assertThat(state("问答日志", new DateField("创建时间", DateRole.CREATED, false)))
                 .isEqualTo(State.LINKABLE);
-        assertThat(
-                        state(
-                                "平台操作日志",
-                                new DateField(
-                                        "操作时间", DateRole.BUSINESS, null, "2026-10-01", false)))
-                .isEqualTo(State.STALE);
-        assertThat(state("收入汇总", new DateField("账期", DateRole.BUSINESS, null, "2026-11-01", true)))
+        assertThat(state("收入汇总", new DateField("账期", DateRole.BUSINESS, true)))
                 .isEqualTo(State.MONTHLY);
-        // Monthly data arrives late: 55 days are not a standstill, half a year is.
-        assertThat(state("收入汇总", new DateField("账期", DateRole.BUSINESS, null, "2026-06-01", true)))
-                .isEqualTo(State.STALE);
         assertThat(state("部门表")).isEqualTo(State.NO_DATE_FIELD);
-        // Not checked yet: linkable, and corrected once the answer is there.
-        assertThat(state("平台操作日志", new DateField("操作时间", DateRole.BUSINESS, null, null, false)))
-                .isEqualTo(State.LINKABLE);
+    }
+
+    @Test
+    void anOutlineSavedWhenStandstillsWereCheckedCanStillBeRead() throws Exception {
+        // Saved outlines carry the old state; it is worked out anew from the fields anyway.
+        assertThat(json.readValue("\"STALE\"", State.class)).isEqualTo(State.LINKABLE);
     }
 
     @Test
@@ -262,9 +241,8 @@ class DataEaseOutlinerTest {
         var link =
                 DataEaseDateLink.of(
                         new DataEaseDatasetProfile(
-                                "1", "收入", true, 1L, List.of(), List.of("统计日期"), Map.of()),
-                        null,
-                        TODAY);
+                                "1", "收入", true, List.of(), List.of("统计日期"), Map.of()),
+                        null);
         assertThat(link.linkable()).isFalse();
         assertThat(link.reason()).contains("「统计日期」存成了文本", "改成日期类型");
     }
@@ -288,7 +266,7 @@ class DataEaseOutlinerTest {
     }
 
     @Test
-    void aProposalLinksLogsAndKeepsListTotals() {
+    void aProposalLinksLogsAndKeepsTheTotalsAskedFor() {
         page();
         assertThat(chart("操作次数").dateFilter()).isTrue();
         assertThat(chart("每日操作次数").granularity()).isEqualTo("day");
@@ -298,6 +276,33 @@ class DataEaseOutlinerTest {
         var spec = outline.spec();
         assertThat(spec.dateFilter().fields()).containsOnly(Map.entry("1", "操作时间"));
         assertThat(spec.subtitle()).contains("不随日期变化：用户、部门").contains("近 30 天");
+    }
+
+    /** Counting a whole dataset is only done for somebody who wants to know. */
+    @Test
+    void whatNobodyAskedForStaysWithinThePagesDays() {
+        String text =
+                """
+                {"charts":[
+                 {"dataset":"用户维表","type":"indicator","title":"用户总数","measures":[{"field":"用户ID_copy"}]%s},
+                 {"dataset":"平台操作日志","type":"line","title":"每月操作次数","dimensions":["操作时间"],"measures":[{"field":"记录数*"}],"granularity":"month","dateFilter":false}]}
+                """;
+        propose("看看用得怎么样，用指标卡", Scope.PAGE, text.formatted(""));
+        assertThat(chart("新增用户数").dateFilter()).isTrue();
+        assertThat(chart("每日操作次数").dateFilter()).isTrue();
+        assertThat(chart("每日操作次数").granularity()).isEqualTo("day");
+        assertThat(outline.notes()).anyMatch(n -> n.contains("改为按天看") && n.contains("需要时直接说"));
+
+        outline = outliner().blank();
+        propose("看看用得怎么样，用指标卡", Scope.PAGE, text.formatted(",\"dateFilter\":false"));
+        assertThat(chart("新增用户数").dateFilter()).isTrue();
+        assertThat(outline.notes()).anyMatch(n -> n.contains("没有点名要全部数据"));
+
+        outline = outliner().blank();
+        propose("用户一共有多少，操作次数按月看", Scope.PAGE, text.formatted(",\"dateFilter\":false"));
+        assertThat(chart("用户总数（累计）").dateFilter()).isFalse();
+        assertThat(chart("每月操作次数").granularity()).isEqualTo("month");
+        assertThat(outline.charts()).noneMatch(Item::dateFilter);
     }
 
     @Test
@@ -379,13 +384,69 @@ class DataEaseOutlinerTest {
                  {"dataset":"平台操作日志","type":"bar","title":"平均耗时","dimensions":["操作类型"],"measures":[{"field":"耗时占比","agg":"sum"}]},
                  {"dataset":"平台操作日志","type":"bar","title":"操作类型前 10","dimensions":["操作类型"],"measures":[{"field":"记录数*"}],"limit":10}]}
                 """);
-        Item ranked = chart("模块排行");
+        Item ranked = chart("模块排行前 10");
         assertThat(ranked.type()).isEqualTo("bar-horizontal");
         assertThat(ranked.limit()).isEqualTo(10);
-        assertThat(chart("平均耗时").measures().get(0).agg()).isEqualTo("avg");
-        // Four values are not a top ten.
-        assertThat(chart("操作类型").limit()).isNull();
-        assertThat(outline.notes()).hasSize(3).contains("「操作类型」一共只有 4 项，已全部显示");
+        assertThat(chart("平均耗时前 10").measures().get(0).agg()).isEqualTo("avg");
+        // The sample shows four kinds, which does not say there are no more.
+        assertThat(chart("操作类型前 10").limit()).isEqualTo(10);
+        assertThat(outline.notes()).hasSize(2).anyMatch(n -> n.contains("样例里就有 17 种"));
+    }
+
+    @Test
+    void aRankingIsCutOffWhateverTheSampleShowsAndItsTitleSaysSo() {
+        // Three regions in the sample may be two hundred in the dataset.
+        propose(
+                Scope.PAGE,
+                """
+                {"charts":[
+                 {"dataset":"部门表","type":"bar","title":"区域前 10","dimensions":["区域"],"measures":[{"field":"记录数*"}],"limit":10},
+                 {"dataset":"部门表","type":"bar-horizontal","title":"各区域部门数","dimensions":["区域"],"measures":[{"field":"记录数*"}]},
+                 {"dataset":"部门表","type":"bar","title":"部门最多的区域","dimensions":["区域"],"measures":[{"field":"记录数*"}],"limit":5},
+                 {"dataset":"部门表","type":"bar","title":"全部区域","dimensions":["区域"],"measures":[{"field":"记录数*"}],"limit":0}]}
+                """);
+        assertThat(chart("区域前 10").limit()).isEqualTo(10);
+        assertThat(chart("部门最多的区域前 5").limit()).isEqualTo(5);
+        assertThat(chart("各区域部门数前 10").limit()).isEqualTo(10);
+        assertThat(chart("全部区域").limit()).isNull();
+        assertThat(outline.notes()).isEmpty();
+    }
+
+    /** Twenty rows that nobody asked for look like all there are. */
+    @Test
+    void aDetailTableIsOnlyCutOffByPeople() {
+        String table =
+                """
+                {"charts":[{"dataset":"平台操作日志","type":"table-info","title":"操作明细","dimensions":["操作时间","模块名称"],"limit":20}]}
+                """;
+        propose(Scope.PAGE, table);
+        assertThat(chart("操作明细").limit()).isNull();
+        // Whoever opens it sees what happened last, not the oldest day.
+        assertThat(chart("操作明细").sort()).isEqualTo(new Sort("操作时间", "desc"));
+        for (String said : List.of("看看近 30 天的操作明细，加一条 1500 的目标线", "部门前 10，再加操作明细")) {
+            outline = outliner().blank();
+            propose(said, Scope.PAGE, table);
+            assertThat(chart("操作明细").limit()).as(said).isNull();
+        }
+        for (String said : List.of("操作明细只看 20 条", "列出最近二十条操作", "操作明细，前 20")) {
+            outline = outliner().blank();
+            propose(said, Scope.PAGE, table);
+            assertThat(chart("操作明细").limit()).as(said).isEqualTo(20);
+        }
+        String id = chart("操作明细").id();
+        var hundred =
+                DataEaseSpecReader.read(
+                        json,
+                        "{\"update\":[{\"id\":\"%s\",\"limit\":100}]}".formatted(id),
+                        DataEaseOutlineEdit.class);
+        assertThat(outliner().apply(outline, hundred, Scope.PAGE).outline().item(id).limit())
+                .isEqualTo(100);
+        assertThatThrownBy(
+                        () ->
+                                outliner()
+                                        .reading(null, "明细表按时间排一下")
+                                        .apply(outline, hundred, Scope.PAGE))
+                .hasMessageContaining("没有任何改动");
     }
 
     /** Seen with a real model: right in what was meant, wrong in how it was written. */
@@ -419,7 +480,7 @@ class DataEaseOutlinerTest {
     void aMonthlyTrendDoesNotFollowAShortPeriod() {
         String monthly =
                 "{%s\"charts\":[{\"dataset\":\"平台操作日志\",\"type\":\"line\",\"title\":\"每月操作次数\",\"dimensions\":[\"操作时间\"],\"measures\":[{\"field\":\"记录数*\"}],\"granularity\":\"month\",\"dateFilter\":true}]}";
-        propose(Scope.PAGE, monthly.formatted(""));
+        propose("看看每月的操作次数", Scope.PAGE, monthly.formatted(""));
         assertThat(outline.charts().get(0).dateFilter()).isFalse();
         assertThat(outline.notes()).anyMatch(n -> n.contains("不随日期筛选变化"));
 
@@ -510,7 +571,7 @@ class DataEaseOutlinerTest {
         edit("{\"update\":[{\"id\":\"%s\",\"limit\":5}]}".formatted(ranked.id()));
         assertThat(outline.item(ranked.id()).title()).isEqualTo("模块操作次数前 5");
         edit("{\"update\":[{\"id\":\"%s\",\"dimensions\":[\"操作类型\"]}]}".formatted(ranked.id()));
-        assertThat(outline.item(ranked.id()).title()).isEqualTo("各操作类型平台操作次数");
+        assertThat(outline.item(ranked.id()).title()).isEqualTo("各操作类型平台操作次数前 10");
         edit("{\"update\":[{\"id\":\"%s\",\"type\":\"line\"}]}".formatted(ranked.id()));
         assertThat(outline.item(ranked.id()).dimensions()).containsExactly("操作时间");
         assertThat(outline.charts().stream().filter(i -> !i.id().equals(ranked.id())).toList())
@@ -525,10 +586,36 @@ class DataEaseOutlinerTest {
         edit("{\"update\":[{\"id\":\"%s\",\"type\":\"pie-donut\"}]}".formatted(ranked));
         assertThat(outline.item(ranked).title()).isEqualTo("操作类型占比");
         edit("{\"update\":[{\"id\":\"%s\",\"type\":\"bar\"}]}".formatted(ranked));
-        assertThat(outline.item(ranked).title()).isEqualTo("各操作类型平台操作次数");
+        assertThat(outline.item(ranked).title()).isEqualTo("各操作类型平台操作次数前 10");
         edit("{\"update\":[{\"id\":\"%s\",\"title\":\"大家在做什么\"}]}".formatted(ranked));
         edit("{\"update\":[{\"id\":\"%s\",\"type\":\"pie-donut\"}]}".formatted(ranked));
         assertThat(outline.item(ranked).title()).isEqualTo("大家在做什么");
+    }
+
+    /** The name people gave a table is about its rows; another column does not make it wrong. */
+    @Test
+    void anotherColumnLeavesTheNameSomeoneGave() {
+        page();
+        String id = chart("模块操作次数前 10").id();
+        edit(
+                """
+                {"update":[{"id":"%s","type":"table-normal","title":"用得最多的模块"}]}
+                """
+                        .formatted(id));
+        String columns =
+                """
+                {"update":[{"id":"%s","measures":[%s]}]}
+                """;
+        String times = "{\"field\":\"记录数*\",\"agg\":\"count\",\"label\":\"操作次数\"}";
+        String people = "{\"field\":\"操作人_copy\",\"agg\":\"count_distinct\",\"label\":\"使用人数\"}";
+        edit(columns.formatted(id, times + "," + people));
+        assertThat(outline.item(id).measures()).hasSize(2);
+        assertThat(outline.item(id).title()).isEqualTo("用得最多的模块");
+        edit(columns.formatted(id, times));
+        assertThat(outline.item(id).title()).isEqualTo("用得最多的模块");
+        // Ranked by something else, the name may say what is no longer true.
+        edit(columns.formatted(id, people));
+        assertThat(outline.item(id).title()).isEqualTo("模块汇总");
     }
 
     @Test
@@ -620,7 +707,7 @@ class DataEaseOutlinerTest {
                 outliner()
                         .propose(
                                 outline,
-                                DataEaseRuleOutline.of(List.of(log, users, depts), null, TODAY),
+                                DataEaseRuleOutline.of(List.of(log, users, depts), null),
                                 Scope.PAGE,
                                 DataEaseOutline.RULES);
         outline = made.outline();
@@ -633,7 +720,12 @@ class DataEaseOutlinerTest {
                 .contains("indicator-trend", "area", "bar-horizontal", "pie-donut");
         assertThat(chart("每日平台操作次数").dateFilter()).isTrue();
         assertThat(chart("各模块平台操作次数前 10").limit()).isEqualTo(10);
-        assertThat(outline.of("2")).filteredOn(Item::kpi).allMatch(i -> !i.dateFilter());
+        assertThat(outline.of("2"))
+                .filteredOn(Item::kpi)
+                .isNotEmpty()
+                .allMatch(i -> i.dateFilter() && i.title().startsWith("新增"));
+        // Without a date there is only everything.
+        assertThat(outline.of("3")).noneMatch(Item::dateFilter);
         // An order number is never added up.
         assertThat(outline.charts())
                 .flatExtracting(Item::measures)
@@ -664,7 +756,21 @@ class DataEaseOutlinerTest {
                           {"id":"93","name":"访问量","groupType":"q","deType":3,"summary":"sum"},
                           {"id":"-1","name":"记录数*","groupType":"q","deType":2,"summary":"count"}]}
                         """);
-        var charts = DataEaseRuleOutline.charts(totals, TODAY, 2, false);
+        totals =
+                new Data(
+                        totals.id(),
+                        totals.name(),
+                        totals.fields(),
+                        new DataEaseDatasetProfile(
+                                "9",
+                                totals.name(),
+                                true,
+                                List.of(),
+                                List.of(),
+                                categories("租户名称", 6),
+                                List.of(),
+                                true));
+        var charts = DataEaseRuleOutline.charts(totals, 2, false);
         assertThat(charts)
                 .flatExtracting(DataEaseOutlineEdit.Add::measures)
                 .extracting(DataEaseDashboardSpec.Measure::field)
@@ -676,13 +782,13 @@ class DataEaseOutlinerTest {
                 new DataEaseOutliner(json, builder, List.of(totals), TODAY)
                         .propose(
                                 new DataEaseOutliner(json, builder, List.of(totals), TODAY).blank(),
-                                DataEaseRuleOutline.of(List.of(totals), null, TODAY),
+                                DataEaseRuleOutline.of(List.of(totals), null),
                                 Scope.PAGE,
                                 DataEaseOutline.RULES)
                         .outline();
         assertThat(titled.charts())
                 .extracting(Item::title)
-                .containsExactly("仪表盘数量", "访问量", "各租户仪表盘数量占比", "各租户访问量");
+                .containsExactly("仪表盘数量", "访问量", "各租户仪表盘数量占比", "各租户访问量前 10");
         // A log of the same name has many rows for each value and is counted.
         Data visits =
                 new Data(
@@ -690,7 +796,7 @@ class DataEaseOutlinerTest {
                         "访问量",
                         totals.fields(),
                         new DataEaseDatasetProfile(
-                                "9", "访问量", true, 900L, List.of(), List.of(), Map.of("租户名称", 6)));
+                                "9", "访问量", true, List.of(), List.of(), Map.of("租户名称", 6)));
         assertThat(DataEaseRuleOutline.main(visits).field()).isEqualTo("记录数*");
     }
 
@@ -715,7 +821,7 @@ class DataEaseOutlinerTest {
         outline =
                 outliner.propose(
                                 outliner.blank(),
-                                DataEaseRuleOutline.of(List.of(people), null, TODAY),
+                                DataEaseRuleOutline.of(List.of(people), null),
                                 Scope.PAGE,
                                 DataEaseOutline.RULES)
                         .outline();
@@ -825,6 +931,61 @@ class DataEaseOutlinerTest {
                 .hasMessageContaining("大纲没有改动");
     }
 
+    // ---- values nobody can list completely ----
+
+    /** Values of the last thirty days: there may be others in older rows. */
+    private DataEaseOutliner recent(String... values) {
+        var known =
+                new DataEaseFilterRules.Values() {
+                    @Override
+                    public List<String> of(String field) {
+                        return List.of(values);
+                    }
+
+                    @Override
+                    public List<String> like(String field, String text) {
+                        return List.of(values).stream().filter(v -> v.contains(text)).toList();
+                    }
+
+                    @Override
+                    public List<String> top(
+                            String field,
+                            DataEaseDashboardSpec.Measure by,
+                            List<Filter> filter,
+                            int count) {
+                        return null;
+                    }
+                };
+        Data d = new Data(log.id(), log.name(), log.fields(), log.profile(), known);
+        return new DataEaseOutliner(json, builder, List.of(d, users, depts), TODAY);
+    }
+
+    @Test
+    void aValueNotSeenLatelyIsTakenFromPeopleButNotFromTheAssistant() {
+        page();
+        var only =
+                DataEaseSpecReader.read(
+                        json,
+                        "{\"update\":[{\"id\":\"%s\",\"filter\":[{\"field\":\"操作类型\",\"op\":\"in\",\"values\":[\"归档\"]}]}]}"
+                                .formatted(chart("模块操作次数前 10").id()),
+                        DataEaseOutlineEdit.class);
+
+        var typed = recent("登录", "导出").apply(outline, only, Scope.PAGE);
+        assertThat(typed.outline().item(chart("模块操作次数前 10").id()).filter())
+                .containsExactly(new Filter("操作类型", "in", List.of("归档")));
+        assertThat(typed.outline().notes().toString() + typed.changed())
+                .contains("没能确认「操作类型」里有没有「归档」");
+
+        assertThatThrownBy(
+                        () ->
+                                recent("登录", "导出")
+                                        .reading(null, "只看归档的")
+                                        .apply(outline, only, Scope.PAGE))
+                .hasMessageContaining("近 30 天的「操作类型」里没有「归档」")
+                .hasMessageContaining("登录、导出")
+                .hasMessageContaining("请用户在这张图的“只看”里自己填");
+    }
+
     // ---- words and field names ----
 
     @Test
@@ -845,6 +1006,9 @@ class DataEaseOutlinerTest {
     @Test
     void titlesStayTrueWhenTheChartChanges() {
         assertThat(DataEaseWords.added("用户总数（累计）", true)).isEqualTo("新增用户数");
+        assertThat(DataEaseWords.howMany("一共有多少", true)).isEqualTo("新增了多少");
+        assertThat(DataEaseWords.howMany("新增了多少", false)).isEqualTo("一共有多少");
+        assertThat(DataEaseWords.howMany("哪个部门人最多", true)).isEqualTo("哪个部门人最多");
         assertThat(DataEaseWords.regrouped("每日访问次数", "month")).isEqualTo("每月访问次数");
         assertThat(DataEaseWords.limited("部门 Top 10", 5)).isEqualTo("部门 Top 5");
         assertThat(DataEaseWords.limited("模块操作次数前 10", null)).isEqualTo("模块操作次数");

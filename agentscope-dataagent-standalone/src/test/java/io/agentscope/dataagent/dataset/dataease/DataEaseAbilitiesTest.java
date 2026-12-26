@@ -59,14 +59,7 @@ class DataEaseAbilitiesTest {
                                 "1",
                                 "访问日志",
                                 true,
-                                5000L,
-                                List.of(
-                                        new DateField(
-                                                "访问时间",
-                                                DateRole.BUSINESS,
-                                                "2025-01-02",
-                                                "2026-12-24",
-                                                false)),
+                                List.of(new DateField("访问时间", DateRole.BUSINESS, false)),
                                 List.of(),
                                 new LinkedHashMap<>(
                                         Map.of("部门", 21, "用户类型", 3, "系统版本", 1, "访问编号", 4))),
@@ -84,7 +77,6 @@ class DataEaseAbilitiesTest {
                                 "2",
                                 "报表清单",
                                 true,
-                                90L,
                                 List.of(),
                                 List.of(),
                                 new LinkedHashMap<>(Map.of("报表类型", 4))),
@@ -99,7 +91,7 @@ class DataEaseAbilitiesTest {
                                         {"title":"访问","charts":[
                                          {"dataset":"访问日志","type":"bar","title":"次数和人数","dimensions":["访问时间"],"measures":[{"field":"访问编号","agg":"count","label":"访问次数"},{"field":"用户编号","agg":"count_distinct","label":"使用人数"}]},
                                          {"dataset":"访问日志","type":"line","title":"每日访问次数","dimensions":["访问时间"],"measures":[{"field":"记录数*","label":"访问次数"}]},
-                                         {"dataset":"访问日志","type":"bar","title":"部门访问次数","dimensions":["部门"],"measures":[{"field":"访问编号","agg":"count","label":"访问次数"}]},
+                                         {"dataset":"访问日志","type":"bar","title":"部门访问次数前 10","dimensions":["部门"],"measures":[{"field":"访问编号","agg":"count","label":"访问次数"}],"limit":10},
                                          {"dataset":"访问日志","type":"bar-stack","title":"每日各类访问","dimensions":["访问时间"],"series":"用户类型","measures":[{"field":"访问编号","agg":"count"}]},
                                          {"dataset":"访问日志","type":"indicator","title":"总时长","measures":[{"field":"时长","agg":"sum"}]},
                                          {"dataset":"报表清单","type":"pie-donut","title":"类型占比","dimensions":["报表类型"],"measures":[{"field":"记录数*"}]},
@@ -241,7 +233,7 @@ class DataEaseAbilitiesTest {
         assertThat(saying(donut, "加平均线").why()).contains("没有坐标轴");
         assertThat(saying(donut, "这张图只看近 7 天").why()).contains("日期字段");
         assertThat(saying(donut, "改成按周看").why()).contains("没有按时间画");
-        assertThat(saying(about("部门访问次数"), "再加一个指标 ___，放到右轴").why()).contains("按时间画");
+        assertThat(saying(about("部门访问次数前 10"), "再加一个指标 ___，放到右轴").why()).contains("按时间画");
         assertThat(saying(about("每日各类访问"), "加平均线").why()).contains("拆分");
         // Of a kind, those that work stand first.
         List<Boolean> usable =
@@ -280,8 +272,8 @@ class DataEaseAbilitiesTest {
         List<Ask> all = about("次数和人数");
         assertThat(saying(all, "把「使用人数」放到右轴").why()).isNull();
         unreachable = false;
-        unread = Set.of(chart("部门访问次数").id());
-        assertThat(saying(about("部门访问次数"), "只看「用户类型」是 ___ 的").why()).contains("自助报表");
+        unread = Set.of(chart("部门访问次数前 10").id());
+        assertThat(saying(about("部门访问次数前 10"), "只看「用户类型」是 ___ 的").why()).contains("自助报表");
     }
 
     /** One list for the instructions, the page and the refusals. */

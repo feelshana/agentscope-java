@@ -82,6 +82,35 @@ public final class DataEaseDatasetProfiler {
         return out;
     }
 
+    /** Rows of the preview sample; 0 when there is none. */
+    static int rows(JsonNode preview) {
+        return preview == null ? 0 : preview.path("data").path("data").size();
+    }
+
+    /** Whether the sample has a column for the field, whatever is in it. */
+    static boolean shown(JsonNode preview, String field) {
+        return column(preview, field) != null;
+    }
+
+    /** What the sample's rows hold for a field, row by row, without the empty ones. */
+    static List<String> values(JsonNode preview, String field) {
+        String column = column(preview, field);
+        List<String> out = new ArrayList<>();
+        if (column == null) return out;
+        for (JsonNode row : preview.path("data").path("data")) {
+            JsonNode v = row.get(column);
+            if (v != null && !v.isNull() && !v.asText().isBlank()) out.add(v.asText());
+        }
+        return out;
+    }
+
+    private static String column(JsonNode preview, String field) {
+        if (preview != null)
+            for (JsonNode f : preview.path("data").path("fields"))
+                if (f.path("name").asText().equals(field)) return f.path("dataeaseName").asText();
+        return null;
+    }
+
     private static Map<String, Object> sample(
             JsonNode rows, String column, int sampled, Object type) {
         List<String> values = new ArrayList<>();

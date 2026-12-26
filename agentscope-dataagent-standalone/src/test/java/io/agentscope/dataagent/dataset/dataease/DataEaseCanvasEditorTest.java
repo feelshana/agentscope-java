@@ -217,6 +217,28 @@ class DataEaseCanvasEditorTest {
     }
 
     @Test
+    void anOrderIsWrittenAndTakenBackOnThatChartOnly() throws Exception {
+        String top = id("部门 Top 10");
+        var r =
+                edit(
+                        "{\"update\":[{\"id\":\"%s\",\"limit\":0,\"sort\":{\"field\":\"部门\",\"order\":\"sequence\",\"values\":[\"甲\",\"乙\"]}}]}",
+                        top);
+        assertThat(touched(r)).containsExactly(top);
+        assertThat(view(r, top).at("/xAxis/0/sort").asText()).isEqualTo("custom_sort");
+        assertThat(view(r, top).at("/xAxis/0/customSort").toString()).isEqualTo("[\"甲\",\"乙\"]");
+        assertThat(view(r, top).at("/yAxis/0/sort").asText()).isEqualTo("none");
+
+        ((ObjectNode) dashboard.path("canvasViewInfo")).set(top, view(r, top).deepCopy());
+        r =
+                edit(
+                        "{\"update\":[{\"id\":\"%s\",\"sort\":{\"field\":\"人数\",\"order\":\"asc\"}}]}",
+                        top);
+        assertThat(view(r, top).at("/xAxis/0/sort").asText()).isEqualTo("none");
+        assertThat(view(r, top).at("/xAxis/0/customSort")).isEmpty();
+        assertThat(view(r, top).at("/yAxis/0/sort").asText()).isEqualTo("asc");
+    }
+
+    @Test
     void anotherTypeKeepsPlaceIdAndWhatPeopleRestyled() {
         String top = id("部门 Top 10");
         var r =

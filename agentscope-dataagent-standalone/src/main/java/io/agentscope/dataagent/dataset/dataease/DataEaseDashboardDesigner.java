@@ -1020,6 +1020,8 @@ final class DataEaseDashboardDesigner {
                 cell.put("tableItemSubBgColor", "#F9FAFB");
                 cell.put("showVerticalBorder", false);
                 if (type.startsWith("table-")) cell.put("tableItemAlign", "left");
+                // Merged, a day with twenty rows is one tall cell with the date out of sight.
+                cell.put("mergeCells", false);
             }
             default -> {}
         }

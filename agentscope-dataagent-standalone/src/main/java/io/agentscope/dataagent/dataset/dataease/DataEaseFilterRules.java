@@ -44,10 +44,16 @@ final class DataEaseFilterRules {
 
     private final Data data;
     private final Consumer<String> notes;
+    private final boolean typed;
 
-    DataEaseFilterRules(Data data, Consumer<String> notes) {
+    /**
+     * @param typed whether people chose the values themselves: they may know one that is neither in
+     *     the sample nor in the last thirty days, which the assistant could only make up
+     */
+    DataEaseFilterRules(Data data, Consumer<String> notes, boolean typed) {
         this.data = data;
         this.notes = notes;
+        this.typed = typed;
     }
 
     static boolean dated(List<Filter> filters) {
@@ -204,20 +210,25 @@ final class DataEaseFilterRules {
 
     /** Values as they are in the data. */
     private List<String> known(String name, List<String> wanted) {
-        Values.Found found = data.values() == null ? null : data.values().of(name);
+        List<String> found = data.values() == null ? null : data.values().of(name);
         if (found == null) return wanted;
         boolean person = DataEaseFieldRules.person(name);
         List<String> out = new ArrayList<>();
         for (String v : wanted) {
-            List<String> all = found.values();
-            if (!all.contains(v) && !found.complete()) all = data.values().like(name, v);
-            if (all == null) {
-                notes.accept("没能核对「" + name + "」里有没有「" + v + "」，请看一下图上有没有数据");
+            Set<String> all = new LinkedHashSet<>(found);
+            boolean known = true;
+            if (!all.contains(v)) {
+                List<String> more = data.values().like(name, v);
+                if (more == null) known = false;
+                else all.addAll(more);
+            }
+            String real = all.contains(v) ? v : meant(v, List.copyOf(all));
+            if (real == null || person && !real.equals(v)) {
+                if (known && !typed) throw unknown(name, v, found, person);
+                notes.accept("没能确认「" + name + "」里有没有「" + v + "」，请看一下图上有没有数据");
                 out.add(v);
                 continue;
             }
-            String real = all.contains(v) ? v : meant(v, all);
-            if (real == null || person && !real.equals(v)) throw unknown(name, v, found, person);
             if (!real.equals(v)) notes.accept("「" + name + "」里没有「" + v + "」，按「" + real + "」筛选");
             if (!out.contains(real)) out.add(real);
         }
@@ -225,19 +236,18 @@ final class DataEaseFilterRules {
     }
 
     private static DatasetException unknown(
-            String name, String value, Values.Found found, boolean person) {
-        String why = "「" + name + "」里没有「" + value + "」";
+            String name, String value, List<String> found, boolean person) {
+        String why = "近 30 天的「" + name + "」里没有「" + value + "」";
         // The assistant may filter by a person somebody named, but does not get to see others.
         if (person) return new DatasetException(why + "，请核对后再试", 400);
         List<String> near =
-                found.values().size() <= SHOWN
-                        ? found.values()
-                        : DataEaseCanvasBuilder.nearest(value, found.values());
-        if (near.isEmpty()) near = found.values().stream().limit(SHOWN).toList();
+                found.size() <= SHOWN ? found : DataEaseCanvasBuilder.nearest(value, found);
+        if (near.isEmpty()) near = found.stream().limit(SHOWN).toList();
         return new DatasetException(
                 why
-                        + (found.values().size() <= SHOWN && found.complete() ? "，全部取值：" : "，相近的有：")
-                        + String.join("、", near),
+                        + (found.size() <= SHOWN ? "，近期有的是：" : "，相近的有：")
+                        + String.join("、", near)
+                        + "；确实要用这个取值时，请用户在这张图的“只看”里自己填",
                 400);
     }
 
@@ -262,13 +272,10 @@ final class DataEaseFilterRules {
     /** Looks up what a dataset's fields hold. */
     interface Values {
         /**
-         * @param values most frequent first
-         * @param complete whether these are all
+         * Those of the last thirty days and of the sample, the usual ones first; there may always
+         * be others. Null when they could not be read.
          */
-        record Found(List<String> values, boolean complete) {}
-
-        /** Null when it could not be read. */
-        Found of(String field);
+        List<String> of(String field);
 
         /** Values that contain a text; null when they could not be read. */
         List<String> like(String field, String text);

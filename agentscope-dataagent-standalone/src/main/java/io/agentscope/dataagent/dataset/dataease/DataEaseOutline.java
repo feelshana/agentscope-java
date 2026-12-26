@@ -278,6 +278,24 @@ public record DataEaseOutline(
         return charts.stream().filter(i -> i.dataset().equals(datasetId)).toList();
     }
 
+    /** The same under another name; people may choose it as late as when they publish. */
+    DataEaseOutline named(String value) {
+        return new DataEaseOutline(
+                version,
+                undoTo,
+                status,
+                origin,
+                lastId,
+                value,
+                audience,
+                dateFilter,
+                theme,
+                layout,
+                datasets,
+                charts,
+                notes);
+    }
+
     DataEaseOutline status(Status value) {
         return new DataEaseOutline(
                 version,

@@ -175,10 +175,13 @@ final class DataEaseOutliner {
         List<Part> all = new ArrayList<>();
         boolean dated = false;
         for (Data d : data.values()) {
-            DataEaseDateLink link = DataEaseDateLink.of(d.profile(), null, today);
+            DataEaseDateLink link = DataEaseDateLink.of(d.profile(), null);
             all.add(new Part(d.id(), d.name(), section(d.name()), link.field(), link.state()));
             // A filter by days has nothing to offer months.
-            dated |= link.linkable() && link.state() != DataEaseDateLink.State.MONTHLY;
+            dated |=
+                    link.linkedByDefault()
+                            || link.linkable()
+                                    && DataEaseRuleOutline.counting(d, DataEaseRuleOutline.main(d));
         }
         return new DataEaseOutline(
                 0,
@@ -232,7 +235,7 @@ final class DataEaseOutliner {
         List<Suggestion> out = new ArrayList<>();
         Set<String> shapes = new HashSet<>();
         for (Item i : of(datasetId)) shapes.add(shape(i));
-        for (Add a : DataEaseRuleOutline.charts(data.get(datasetId), today, 2, true)) {
+        for (Add a : DataEaseRuleOutline.charts(data.get(datasetId), 2, true)) {
             if (out.size() == 3) break;
             try {
                 Item i = item(a, Scope.PAGE, true);
@@ -558,7 +561,7 @@ final class DataEaseOutliner {
                 return out;
             }
         if (said != null && CARDS.matcher(said).find()) return out;
-        if (!DataEaseRuleOutline.trending(d, link(d), today)) return out;
+        if (!DataEaseRuleOutline.trending(d, link(d))) return out;
         List<Item> cards = made.stream().filter(this::plainCard).toList();
         if (cards.isEmpty()) return out;
         List<Measure> measures = new ArrayList<>();
@@ -750,16 +753,12 @@ final class DataEaseOutliner {
                         400);
             return i;
         }
-        var field = d.profile().date(i.dimensions().get(0));
-        LocalDate earliest = field == null ? null : DataEaseDateLink.day(field.earliest());
-        List<String> usual = DataEaseIndicatorTrend.usual(i.granularity(), earliest, today);
+        List<String> usual = DataEaseIndicatorTrend.usual(i.granularity());
         Trend t;
         try {
             t =
                     DataEaseIndicatorTrend.settle(
                             value, compares, was, i.granularity(), regrouped, usual);
-            if (compares != null)
-                DataEaseIndicatorTrend.requireCovered(t.compares(), earliest, today);
         } catch (DatasetException e) {
             if (!correct) throw e;
             notes.add(
@@ -787,7 +786,7 @@ final class DataEaseOutliner {
         String plain =
                 DataEaseIndicatorTrend.withoutCovers(DataEaseWords.unfiltered(title, i.filter()));
         // Counted by the day they were created, a list's rows are always the new ones.
-        if (link(d).state() == DataEaseDateLink.State.CREATED_ONLY && !plain.contains("新增"))
+        if (link(d).fresh() && !plain.contains("新增"))
             plain = i.measures().size() == 1 ? "新增" + plain : plain + "（新增）";
         DataEaseIndicatorTrend.Within within =
                 DataEaseFilterRules.dated(i.filter())
@@ -945,7 +944,7 @@ final class DataEaseOutliner {
 
     private DataEaseDateLink link(Data d) {
         Part p = parts.get(d.id());
-        return DataEaseDateLink.of(d.profile(), p == null ? null : p.dateField(), today);
+        return DataEaseDateLink.of(d.profile(), p == null ? null : p.dateField());
     }
 
     private void requireLinkable(Data d) {
@@ -1009,7 +1008,7 @@ final class DataEaseOutliner {
                 i,
                 title,
                 t ->
-                        link(d).state() == DataEaseDateLink.State.CREATED_ONLY
+                        link(d).fresh()
                                 ? DataEaseWords.added(t, i.kpi())
                                 : DataEaseWords.withoutTotal(t));
     }
@@ -1032,8 +1031,6 @@ final class DataEaseOutliner {
         DataEaseDateLink link = link(d);
         if (DataEaseWords.saysRange(title) || dateFirst(d, i) || "table-info".equals(i.type()))
             return title;
-        if (link.state() == DataEaseDateLink.State.STALE && link.latest() != null)
-            return title + "（截至 " + link.latest() + "）";
         boolean adds =
                 !i.measures().isEmpty()
                         && Set.of("sum", "count", "count_distinct")
@@ -1048,14 +1045,6 @@ final class DataEaseOutliner {
         Data d = dataset(blankText(a.dataset()) ? scope.datasetId() : a.dataset());
         DataEaseDateLink link = link(d);
         if (Boolean.TRUE.equals(a.dateFilter())) requireLinkable(d);
-        boolean linked = a.dateFilter() == null ? link.linkedByDefault() : a.dateFilter();
-        if (correct && linked && !link.linkedByDefault()) {
-            boolean says = !blankText(a.title()) && a.title().contains("新增");
-            if (link.state() != DataEaseDateLink.State.CREATED_ONLY || !says) {
-                linked = false;
-                notes.add("「" + section(d.name()) + "」没有关联日期筛选：" + link.reason());
-            }
-        }
         String type = blankText(a.type()) ? "" : a.type().trim();
         builder.template(type);
         boolean trend = DataEaseIndicatorTrend.is(type);
@@ -1068,13 +1057,48 @@ final class DataEaseOutliner {
             // Comparisons belong to the chart; written on a measure they would replace its value.
             else if (correct && compares(measures)) measures = uncompared(measures);
         }
+        // Amounts kept by month are few rows; counting goes through all there are.
+        boolean counts =
+                (measures.isEmpty() ? List.of(DataEaseRuleOutline.main(d)) : measures)
+                        .stream().anyMatch(m -> DataEaseRuleOutline.counting(d, m));
+        boolean usual = link.linkedByDefault() || link.linkable() && counts;
+        boolean linked = a.dateFilter() == null ? usual : a.dateFilter();
         List<Filter> filter =
-                new DataEaseFilterRules(d, notes::add).settle(list(a.filter()), List.of());
+                new DataEaseFilterRules(d, notes::add, said == null)
+                        .settle(list(a.filter()), List.of());
+        if (correct && linked && !usual) {
+            linked = false;
+            notes.add("「" + section(d.name()) + "」没有关联日期筛选：" + link.reason());
+        }
+        // Whatever nobody asked for stays within the page's days.
+        boolean within = correct && usual && !asked();
+        String called = blankText(a.title()) ? "有一张图" : "「" + a.title().trim() + "」";
+        if (within && !linked && !DataEaseFilterRules.dated(filter)) {
+            linked = true;
+            notes.add(called + "改为随日期筛选变化：没有点名要全部数据时，只统计默认时间内的");
+        }
         if (DataEaseFilterRules.dated(filter)) {
             if (!correct) requireOneRange(a.dateFilter());
             linked = false;
         }
         String granularity = a.granularity();
+        String title = blankText(a.title()) ? null : a.title().trim();
+        if (within && (tooShort(granularity) || compares(measures))) {
+            granularity = null;
+            if (title != null) title = DataEaseWords.regrouped(title, "day");
+            measures = uncompared(measures);
+            notes.add(called + "改为按天看：按月、按年或看环比要统计全部数据，需要时直接说");
+        }
+        boolean months = link.state() == DataEaseDateLink.State.MONTHLY;
+        if (within && months && counts && (trend || !dims.isEmpty() && d.date(dims.get(0)))) {
+            List<Measure> amounts =
+                    measures.stream().filter(m -> !DataEaseRuleOutline.counting(d, m)).toList();
+            if (amounts.isEmpty())
+                throw new DatasetException("「" + d.name() + "」每月一条，按月计数要统计全部数据；需要时请直接说要看每个月的", 400);
+            measures = amounts;
+            linked = false;
+            notes.add(called + "没有放计数类的指标：「" + d.name() + "」每月一条，按月计数要统计全部数据");
+        }
         // A change needs whole periods to look at, not the days of one month.
         if (blankText(granularity) && compares(measures)) granularity = "month";
         boolean few =
@@ -1085,7 +1109,7 @@ final class DataEaseOutliner {
                         "c" + (++lastId),
                         d.id(),
                         type,
-                        blankText(a.title()) ? null : a.title().trim(),
+                        title,
                         blankText(a.question()) ? null : a.question().trim(),
                         dims,
                         measures,
@@ -1100,23 +1124,40 @@ final class DataEaseOutliner {
                         Reading.NONE,
                         null);
         if (!trend && a.dimensions() == null && a.measures() == null) i = started(d, i);
-        boolean ranked = i.limit() == null;
+        i = i.with(s -> s.limit = rows(type, a.limit(), correct));
+        Sort steps = inOrder(d, i);
+        // "The first ten" is written by habit; of a scale it leaves out some steps and not others.
+        Sort wanted = asked(d, i.sort(), i.dimensions(), correct);
+        i = i.with(s -> s.sort = wanted);
+        boolean whole =
+                i.limit() != null
+                        && (wanted != null ? wanted.inSequence() : steps != null)
+                        && !best(correct);
+        if (whole) i = i.with(s -> s.limit = null);
+        boolean ranked = i.limit() == null && steps == null;
+        if (i.sort() == null && "table-info".equals(type)) {
+            Sort newest = newest(d, i.dimensions());
+            i = i.with(s -> s.sort = newest);
+        }
         i = settle(d, i, correct, true);
         i = celled(d, i, a.value(), a.compares(), null, false, correct);
-        // Twenty bars tell less than the ten that matter; 0 asks for all of them.
-        Integer values =
-                i.dimensions().isEmpty()
-                        ? null
-                        : d.profile().categories().get(i.dimensions().get(0));
-        if (ranked
-                && i.series() == null
-                && BARS.contains(i.type())
-                && !dateFirst(d, i)
-                && values != null
-                && values > RANKED
+        // Twenty bars tell less than the ten that matter; 0 asks for all of them. The few groups a
+        // sample shows may be a fraction of what there is, so they are no reason to do without.
+        boolean compares =
+                i.series() == null
+                        && BARS.contains(i.type())
+                        && !dateFirst(d, i)
+                        && !i.dimensions().isEmpty();
+        if (compares
+                && ranked
+                && i.limit() == null
                 && DataEaseFilterRules.left(filter, i.dimensions().get(0)) == null)
             i = i.with(s -> s.limit = RANKED);
         if (i.title() == null) i = i.titled(named(d, i));
+        // Whoever looks at the dashboard cannot see otherwise that there is more.
+        else if (compares && i.limit() != null)
+            i = i.titled(DataEaseWords.ranked(i.title(), i.limit()));
+        else if (whole) i = i.titled(DataEaseWords.limited(i.title(), null));
         // The page's period can change at any time, and without the filter a chart shows all there
         // is.
         i = i.titled(DataEaseWords.withoutPeriod(i.title(), used(i)));
@@ -1136,7 +1177,7 @@ final class DataEaseOutliner {
             notes.addAll(refusals.stream().filter(r -> !before.contains(r)).toList());
             refusals.retainAll(before);
         }
-        return i;
+        return asking(d, i);
     }
 
     // ---- reading aids ----
@@ -1362,7 +1403,8 @@ final class DataEaseOutliner {
         List<Filter> filter =
                 u.filter() == null
                         ? old.filter()
-                        : new DataEaseFilterRules(d, notes::add).settle(u.filter(), old.filter());
+                        : new DataEaseFilterRules(d, notes::add, said == null)
+                                .settle(u.filter(), old.filter());
         String series = series(u, old);
         String type = type(u, old, series);
         Item now = type.equals(old.type()) ? old : retyped(d, old, type, u.dimensions() != null);
@@ -1375,12 +1417,26 @@ final class DataEaseOutliner {
             granularity = null;
         Sort sort = u.sort() != null ? u.sort() : now.sort();
         if (u.sort() == null && sort != null && !uses(dims, measures, sort.field())) sort = null;
-        Integer limit =
-                u.limit() == null ? now.limit() : u.limit() == 0 ? null : (Integer) u.limit();
-        if (u.limit() == null && regrouped && limit != null && !"table-info".equals(type)) {
-            // "前 10" belonged to the old grouping.
-            Integer values = dims.isEmpty() ? null : d.profile().categories().get(dims.get(0));
-            limit = values != null && values > RANKED && BARS.contains(type) ? RANKED : null;
+        Integer first = rows(type, u.limit(), false);
+        Integer limit = first == null ? now.limit() : first == 0 ? null : first;
+        boolean some = first != null && first > 0;
+        Sort steps =
+                regrouped && !"table-info".equals(type) ? d.profile().inOrder(first(dims)) : null;
+        if (u.sort() == null && steps != null) sort = null;
+        if (u.sort() != null) sort = asked(d, sort, dims, false);
+        if (!"table-info".equals(type) && inOrder(d, dims, sort)) {
+            // The self-report takes the first rows before it puts them in order.
+            if (some && u.sort() != null) {
+                if (sort.inSequence()) throw new DatasetException(EITHER, 400);
+            } else if (some) {
+                sort = null;
+                notes.add("「" + old.title() + "」改为按数值从大到小：只显示前几个时要按数值挑，不能再按先后排");
+            } else if (sort.inSequence()) limit = null;
+        }
+        if (first == null && steps != null && u.sort() == null) limit = null;
+        else if (first == null && regrouped && !"table-info".equals(type)) {
+            // "前 10" belonged to the old grouping, and so did "all of them".
+            limit = !dims.isEmpty() && BARS.contains(type) ? RANKED : null;
         }
         if (u.limit() == null && !blankText(u.series())) limit = null;
         boolean ownTime = DataEaseFilterRules.dated(filter);
@@ -1444,7 +1500,9 @@ final class DataEaseOutliner {
         } else if (trend && old.trend() != null) {
             // Another measure more or less leaves a name for all of them as it is.
             now = counts && plainlyTitled(d, old) ? retitled(d, now) : refiltered(d, old, now);
-        } else if (regrouped || counts || (retyped || resplit) && plainlyTitled(d, old)) {
+        } else if (regrouped
+                || counts && !stillNamed(old, now)
+                || (counts || retyped || resplit) && plainlyTitled(d, old)) {
             // The old title named what the chart no longer shows: other groups, another number, or
             // a share where there are bars now.
             now = retitled(d, now);
@@ -1453,7 +1511,11 @@ final class DataEaseOutliner {
             if (dateFirst(d, now) && !String.valueOf(now.granularity()).equals(old.granularity()))
                 t = DataEaseWords.regrouped(t, now.granularity());
             if (!java.util.Objects.equals(now.limit(), old.limit()))
-                t = DataEaseWords.limited(t, now.limit());
+                // Three bars under "every department" read as if there were three.
+                t =
+                        old.limit() == null && now.type().startsWith("bar") && now.limit() != null
+                                ? DataEaseWords.ranked(t, now.limit())
+                                : DataEaseWords.limited(t, now.limit());
             now = now.titled(t);
             if (!now.filter().equals(old.filter())) now = refiltered(d, old, now);
         }
@@ -1577,6 +1639,19 @@ final class DataEaseOutliner {
         return own.equals(i.title()) || own.equals(i.unlinkedTitle());
     }
 
+    /**
+     * Whether a title people gave still fits after the measures changed: one more line or column
+     * takes nothing away from it. A table is named for its rows and what they are ranked by.
+     */
+    private static boolean stillNamed(Item old, Item now) {
+        List<String> was = counted(old.measures());
+        if (was.isEmpty()) return true;
+        List<String> kept = counted(now.measures());
+        return "table-normal".equals(now.type())
+                ? kept.contains(was.get(0))
+                : kept.containsAll(was);
+    }
+
     private static boolean sameMeasures(List<Measure> a, List<Measure> b) {
         return counted(a).equals(counted(b));
     }
@@ -1609,7 +1684,7 @@ final class DataEaseOutliner {
                 && now.granularity() != null)
             parts.add(DataEaseWords.every(now.granularity()) + "一个点");
         if (!java.util.Objects.equals(old.sort(), now.sort()) && !recounted.contains(now.id()))
-            parts.add("排序");
+            parts.add(DataEaseWords.sorted(now, d));
         if (now.trend() != null)
             parts.addAll(DataEaseIndicatorTrend.said(old.trend(), now.trend()));
         parts.addAll(
@@ -1679,13 +1754,16 @@ final class DataEaseOutliner {
                             .toList();
             notes.add("换成的图不按日期画，不再显示环比或同比，改为显示原值");
         }
-        if ("table-info".equals(i.type())) limit = null;
+        // The first ten groups are not the first ten rows.
+        if ("table-info".equals(i.type()) || "table-info".equals(type)) limit = null;
         Settled now =
                 new Settled(
                         type,
                         dims,
                         measures,
-                        DataEaseIndicatorTrend.is(type) ? null : i.sort(),
+                        DataEaseIndicatorTrend.is(type)
+                                ? null
+                                : "table-info".equals(type) ? newest(d, dims) : i.sort(),
                         limit,
                         granularity,
                         i.dateFilter(),
@@ -1741,7 +1819,7 @@ final class DataEaseOutliner {
     static List<String> columns(Data d) {
         List<String> out =
                 new ArrayList<>(DataEaseProfiles.dates(d.fields()).stream().limit(1).toList());
-        d.profile().categories().keySet().forEach(out::add);
+        for (String c : d.profile().categories().keySet()) if (out.size() < 6) out.add(c);
         for (String c : DataEaseProfiles.categoryFields(d.fields(), null))
             if (out.size() < 6 && !out.contains(c)) out.add(c);
         return out;
@@ -1819,33 +1897,49 @@ final class DataEaseOutliner {
                 }
             }
         }
-        Integer values = dims.isEmpty() || dated ? null : d.profile().categories().get(dims.get(0));
+        // A pie somebody asks for is checked against the data; in a whole page the look at its
+        // numbers right after does that.
+        Integer values =
+                dims.isEmpty() || dated
+                        ? null
+                        : regrouped && !correct && PIES.contains(type)
+                                ? values(d, filter, dims.get(0), PIE_VALUES)
+                                : d.profile().categories().get(dims.get(0));
         if (regrouped && PIES.contains(type) && values != null && values > PIE_VALUES) {
-            String many = "「" + dims.get(0) + "」有 " + d.profile().valuesText(dims.get(0)) + "分类";
-            if (!correct) throw new DatasetException(many + "，环形图看不清，请改用排行", 400);
-            type = "bar-horizontal";
-            limit = values > RANKED ? RANKED : null;
-            if (title != null) title = title.replaceAll("占比|构成|分布", "排行");
-            notes.add((title == null ? "有一张图" : "「" + title + "」") + "改用排行：" + many + "，环形图看不清");
+            String many =
+                    "「"
+                            + dims.get(0)
+                            + "」"
+                            + (correct ? "样例里就有 " : "至少有 ")
+                            + (values >= DataEaseDatasetProfile.MANY
+                                    ? (DataEaseDatasetProfile.MANY - 1) + " 种以上"
+                                    : values + " 种");
+            boolean steps =
+                    sort == null && limit == null && d.profile().inOrder(dims.get(0)) != null;
+            String instead = steps ? "柱状图" : "排行";
+            if (!correct) throw new DatasetException(many + "，环形图看不清，请改用" + instead, 400);
+            type = steps ? "bar" : "bar-horizontal";
+            limit = steps ? null : (Integer) RANKED;
+            if (title != null)
+                title =
+                        steps
+                                ? title.replace("占比", "分布")
+                                : DataEaseWords.ranked(DataEaseWords.ranking(title), RANKED);
+            notes.add(
+                    (title == null ? "有一张图" : "「" + title + "」")
+                            + "改用"
+                            + instead
+                            + "："
+                            + many
+                            + "，环形图看不清");
         }
         if (limit != null && limit == 0) limit = null;
-        if (limit != null
-                && values != null
-                && values < DataEaseDatasetProfile.MANY
-                && limit >= values) {
-            notes.add(
-                    (title == null ? "有一张图" : "「" + DataEaseWords.limited(title, null) + "」")
-                            + "一共只有 "
-                            + values
-                            + " 项，已全部显示");
-            limit = null;
-            if (title != null) title = DataEaseWords.limited(title, null);
-        }
         if (series != null || DataEaseSeries.needed(type)) {
             if (series != null) type = splitType(type);
             String why = unsplittable(d, filter, series, type, dims, measures, regrouped);
             if (why == null && !dated && !dims.isEmpty()) {
-                Integer groups = regrouped ? values(d, filter, dims.get(0)) : null;
+                Integer groups =
+                        regrouped ? values(d, filter, dims.get(0), DataEaseSeries.GROUPS) : null;
                 Integer wanted =
                         limit != null
                                 ? limit
@@ -1867,7 +1961,15 @@ final class DataEaseOutliner {
                 type = DataEaseSeries.plain(type);
             }
         }
-        if (sort != null) sort = sorted(sort, dims, measures, title, correct);
+        if (sort != null)
+            sort =
+                    sort.inSequence()
+                            ? sequence(d, sort, type, dims, title, correct)
+                            : sorted(sort, dims, measures, title, correct);
+        if (sort != null && sort.inSequence() && limit != null) {
+            if (!correct) throw new DatasetException(EITHER, 400);
+            limit = null;
+        }
         if (sort != null && DataEaseDualAxis.is(type) && !dims.contains(sort.field())) {
             notes.add((title == null ? "双轴图" : "「" + title + "」") + "按日期先后排列：自助报表的双轴图不能按数值排序");
             sort = null;
@@ -1876,7 +1978,7 @@ final class DataEaseOutliner {
                 && !measures.isEmpty()
                 && !dated
                 && (BARS.contains(type) || PIES.contains(type) || "table-normal".equals(type)))
-            sort = new Sort(measures.get(0).field().trim(), "desc");
+            sort = usual(d, dims, measures, limit);
         Settled now =
                 new Settled(
                         type,
@@ -1934,7 +2036,7 @@ final class DataEaseOutliner {
         if (measures.size() > 1) return "按字段拆分时只能有 1 个指标";
         if (compares(measures)) return "不能一边拆分一边看环比或同比";
         if (!fresh) return null;
-        Integer parts = values(d, filter, series);
+        Integer parts = values(d, filter, series, DataEaseSeries.PARTS);
         if (parts != null && parts > DataEaseSeries.PARTS)
             return "「" + series + "」超过 " + DataEaseSeries.PARTS + " 个分类，拆开看不清；可以先只看其中几个，或换一个分类少的字段";
         return null;
@@ -1977,14 +2079,186 @@ final class DataEaseOutliner {
         return List.copyOf(others);
     }
 
-    /** How many values of a field a chart will show; null when nobody can say. */
-    private static Integer values(Data d, List<Filter> filter, String field) {
+    /**
+     * How many values of a field a chart will show; null when nobody can say.
+     *
+     * @param enough the most a chart can take: a sample with more than these settles it, anything
+     *     less is looked up
+     */
+    private static Integer values(Data d, List<Filter> filter, String field, int enough) {
         Integer left = DataEaseFilterRules.left(filter, field);
         if (left != null) return left;
-        Integer known = d.profile().categories().get(field);
-        if (known != null && known < DataEaseDatasetProfile.MANY) return known;
+        Integer seen = d.profile().categories().get(field);
+        if (seen != null && seen > enough) return seen;
         var found = d.values() == null ? null : d.values().of(field);
-        return found == null ? known : Integer.valueOf(found.values().size());
+        if (found == null) return seen;
+        return Math.max(seen == null ? 0 : seen, found.size());
+    }
+
+    /**
+     * How many rows a chart may show. A detail table without all its rows looks complete, so only
+     * people cut it off: by clicking, or by saying how many they want.
+     */
+    private Integer rows(String type, Integer limit, boolean correct) {
+        if (!"table-info".equals(type) || limit == null || limit == 0) return limit;
+        boolean clicked = said == null && !correct;
+        return clicked || said != null && ROWS.matcher(said).find() ? limit : null;
+    }
+
+    private static final java.util.regex.Pattern ROWS =
+            java.util.regex.Pattern.compile(
+                    "(\\d+|[二两三五十百千][一二三四五六七八九十百千]*)\\s*(条|行|笔)(?!.{0,6}线)"
+                            + "|明细.{0,8}前\\s*\\d+|前\\s*\\d+.{0,4}明细");
+
+    /** Whether the user's own words ask for more than the page's days. */
+    private boolean asked() {
+        return said != null && WHOLE.matcher(said).find();
+    }
+
+    private static final java.util.regex.Pattern WHOLE =
+            java.util.regex.Pattern.compile(
+                    "累计|总数|总量|总人数|总共|一共|总计|全部|历史|至今|以来|不限|不随|环比|同比"
+                            + "|(按|每个?|逐|分|各)(月|季|年)|月度|季度|年度|[今去前全半]年|近.{0,3}[月年]|[上本]个?[月季]");
+
+    /**
+     * Rows load as people scroll, in whatever order the database has them; a list that starts with
+     * the oldest day looks as if nothing newer were there.
+     */
+    private static Sort newest(Data d, List<String> columns) {
+        return columns.stream()
+                .filter(d::date)
+                .findFirst()
+                .map(c -> new Sort(c, "desc"))
+                .orElse(null);
+    }
+
+    private static final String EITHER = "按先后排列和只显示前几个只能选一样：自助报表先取前几行再排，留下的会是不确定的几个";
+
+    /** Groups that follow one another stay in their order; others go by size. */
+    private static Sort usual(Data d, List<String> dims, List<Measure> measures, Integer limit) {
+        Sort steps = limit == null ? d.profile().inOrder(first(dims)) : null;
+        return steps != null ? steps : new Sort(measures.get(0).field().trim(), "desc");
+    }
+
+    private static String first(List<String> dims) {
+        return dims.isEmpty() ? "" : dims.get(0);
+    }
+
+    /** The order the groups of a new chart have by themselves; null when they have none. */
+    private static Sort inOrder(Data d, Item i) {
+        return "table-info".equals(i.type()) || i.dimensions().isEmpty()
+                ? null
+                : d.profile().inOrder(i.dimensions().get(0));
+    }
+
+    /** Whether "the first few" is meant: clicked, or in the user's own words. */
+    private boolean best(boolean correct) {
+        return said == null ? !correct : BEST.matcher(said).find();
+    }
+
+    private static final java.util.regex.Pattern BEST =
+            java.util.regex.Pattern.compile(
+                    "(?i)前\\s*[\\d一二两三四五六七八九十几]|top\\s*\\d|最(多|高|大|长|慢|久|少|低|短|快)的");
+
+    /**
+     * The groups one after the other: as somebody wrote them, else as their values tell.
+     *
+     * @return null when the chart is in that order anyway
+     */
+    private Sort sequence(
+            Data d, Sort sort, String type, List<String> dims, String title, boolean correct) {
+        String field = blankText(sort.field()) ? first(dims) : sort.field().trim();
+        String why = null;
+        if (!dims.contains(field) || "table-info".equals(type))
+            why =
+                    dims.isEmpty() || "table-info".equals(type)
+                            ? "这张图没有分组，不能按先后排列"
+                            : "按先后排列只能用图上的分组字段：" + String.join("、", dims);
+        else if (d.date(field)) return null;
+        else if (sort.values().isEmpty()) {
+            Sort own = d.profile().inOrder(field);
+            if (own != null) return own;
+            why = "看不出「" + field + "」的取值谁先谁后；请在 sort 的 values 里按顺序写出取值";
+        }
+        if (why == null) return new Sort(field, Sort.SEQUENCE, sort.values());
+        if (!correct) throw new DatasetException(why, 400);
+        notes.add((title == null ? "有一张图" : "「" + title + "」") + "没有按先后排列：" + why);
+        return null;
+    }
+
+    /** Whether a chart's groups are in their own order, written out or as text. */
+    static boolean inOrder(Data d, List<String> dims, Sort sort) {
+        return sort != null
+                && !dims.isEmpty()
+                && (sort.inSequence() || sort.equals(d.profile().inOrder(dims.get(0))));
+    }
+
+    /**
+     * An order somebody writes out, with the values as the dataset has them: one it does not have
+     * would be passed over in silence.
+     */
+    private Sort asked(Data d, Sort sort, List<String> dims, boolean correct) {
+        if (sort == null || !sort.inSequence() || sort.values().isEmpty()) return sort;
+        String field = blankText(sort.field()) ? first(dims) : sort.field().trim();
+        List<String> wanted = sort.values();
+        if (!dims.contains(field) || wanted.equals(d.profile().steps().get(field))) return sort;
+        List<String> found = d.values() == null ? null : d.values().of(field);
+        if (found == null || found.isEmpty()) return sort;
+        List<String> out = new ArrayList<>();
+        List<String> none = new ArrayList<>();
+        for (String w : wanted) {
+            String same =
+                    found.stream()
+                            .filter(v -> squeezed(v).equals(squeezed(w)))
+                            .findFirst()
+                            .orElse(null);
+            if (same == null) none.add(w);
+            else if (!out.contains(same)) out.add(same);
+        }
+        if (out.isEmpty() && !correct)
+            throw new DatasetException(
+                    "「"
+                            + field
+                            + "」里没有「"
+                            + String.join("、", none)
+                            + "」"
+                            + (DataEaseFieldRules.person(field)
+                                    ? ""
+                                    : "，近期有："
+                                            + String.join("、", found.stream().limit(12).toList())),
+                    400);
+        if (!none.isEmpty()) notes.add("近期的数据里没有「" + String.join("、", none) + "」，排序时没有放进去");
+        return out.isEmpty() ? null : new Sort(field, Sort.SEQUENCE, out);
+    }
+
+    private static String squeezed(String value) {
+        return value.replaceAll("[\\s　]+", "").toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /**
+     * Adds the groups a chart turned out to have to an order told from the sample. An order somebody
+     * wrote stays as it is.
+     */
+    static Item completed(Item i, Map<String, Object> read) {
+        if (!open(i) || !(read.get("rows") instanceof List<?> rows)) return i;
+        List<String> known = i.sort().values();
+        Set<String> all = new LinkedHashSet<>(known);
+        int at = i.dimensions().indexOf(i.sort().field());
+        for (Object row : rows)
+            if (row instanceof List<?> cells
+                    && at >= 0
+                    && at < cells.size()
+                    && cells.get(at) != null) all.add(String.valueOf(cells.get(at)));
+        List<String> ordered = DataEaseSteps.ordered(all);
+        if (ordered == null || ordered.equals(known)) return i;
+        return i.with(s -> s.sort = new Sort(i.sort().field(), Sort.SEQUENCE, ordered));
+    }
+
+    /** Whether a chart's order is the platform's own and may lack a group. */
+    static boolean open(Item i) {
+        return i.sort() != null
+                && i.sort().inSequence()
+                && i.sort().values().equals(DataEaseSteps.ordered(i.sort().values()));
     }
 
     /** A sort by the field's own name; people and the model also use what the chart calls it. */
@@ -2087,13 +2361,8 @@ final class DataEaseOutliner {
             LocalDate[] r = DataEaseDashboardDesigner.range(period.filter(null), today);
             return ChronoUnit.DAYS.between(r[0], r[1]) > LONG_SPAN_DAYS ? "month" : "day";
         }
-        DataEaseDatasetProfile.DateField f =
-                link.field() == null ? null : d.profile().date(link.field());
-        LocalDate from = f == null ? null : DataEaseDateLink.day(f.earliest());
-        LocalDate to = f == null ? null : DataEaseDateLink.day(f.latest());
-        if (from == null || to == null)
-            return link.state() == DataEaseDateLink.State.CREATED_ONLY ? "month" : "day";
-        return ChronoUnit.DAYS.between(from, to) > LONG_SPAN_DAYS ? "month" : "day";
+        // Nobody knows how far back it all goes, and days over years are only noise.
+        return "month";
     }
 
     private static boolean dateFirst(Data d, Item i) {
@@ -2175,9 +2444,17 @@ final class DataEaseOutliner {
                 List.copyOf(notes));
     }
 
-    private void put(Item now) {
+    private void put(Item changed) {
+        Data d = data.get(changed.dataset());
+        Item now = d == null ? changed : asking(d, changed);
         for (int k = 0; k < items.size(); k++)
             if (items.get(k).id().equals(now.id())) items.set(k, now);
+    }
+
+    /** The platform's own question goes with the title: new rows in some time, or all there are. */
+    private Item asking(Data d, Item i) {
+        String asked = DataEaseWords.howMany(i.question(), ranged(i) && link(d).fresh());
+        return java.util.Objects.equals(asked, i.question()) ? i : i.with(s -> s.question = asked);
     }
 
     private Item item(String id) {
