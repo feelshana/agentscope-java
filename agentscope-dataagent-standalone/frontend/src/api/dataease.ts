@@ -125,6 +125,8 @@ export interface DataEaseConversation {
   dashboardName: string | null;
   /** Title of the outline while there is no dashboard yet. */
   draftName?: string | null;
+  /** The kinds of its first charts and its look, for a small picture of it. */
+  types?: string[] | null; theme?: PageTheme | null;
   directoryName?: string | null;
   updatedAt: number;
 }
@@ -320,6 +322,12 @@ export interface DeChartData {
   widths?: number[];
   /** Every bar carries its number. */
   labels?: boolean;
+  /** Share of its place a bar fills, in percent. */
+  barWidth?: number;
+  /** Outer radius of a pie in percent of the room it has, and the hole in percent of that. */
+  ring?: number[];
+  /** Whether bars lying down have numbers along their axis. */
+  scale?: boolean;
   /** With an error: the dataset did not answer in time. */
   late?: boolean;
   /** Second colour, bounds, marks and lines as the dashboard has them. */

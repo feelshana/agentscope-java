@@ -6,7 +6,7 @@ import {
 } from '../src/api/dataease.ts';
 import {
   CHART_TYPES, PAGE, PERIODS, aggChoices, askKinds, averageChange, axisChange, builtItems, changedCharts, chartState, compareWhy, dataText, dateRow, datesText, editedResult, filterText, granularityWhy, groupChoices, keepData, limitChoices,
-  maybeEmpty, measureChoices, neighbour, nextTrouble, pageState, periodChoice, rangeText, readingOf, readingText, refusals, requestScope, scopeKey, sortSetting, scopeOf, slotOf, splitChoices, timeChange, timeOf, timeText, trendCompares, trendValues, troubled, typeChoices, typedNumber, withoutRecent,
+  didChange, maybeEmpty, measureChoices, neighbour, nextTrouble, pageState, periodChoice, rangeText, readingOf, readingText, refusals, requestScope, scopeKey, sortSetting, scopeOf, slotOf, splitChoices, timeChange, timeOf, timeText, trendCompares, trendValues, troubled, typeChoices, typedNumber, withoutRecent,
 } from '../src/utils/dataeaseOutline.ts';
 
 const field = (name, more = {}) => ({ name, agg: 'sum', number: true, id: false, ratio: false, fixed: false, ...more });
@@ -411,4 +411,7 @@ test('what was left out is kept apart from what was done', () => {
   assert.deepEqual(r, { ok: ['「a」：标出最高和最低', '纵轴放宽'], no: ['加不了平均线'] });
   assert.deepEqual(refusals('{"changed":[],"refused":["a","b"]}'), ['a', 'b']);
   for (const text of ['{"changed":[]}', 'error: 失败', '']) assert.deepEqual(refusals(text), []);
+  assert.equal(didChange('{"changed":[],"refused":["a"]}'), false, 'an answer that only says no is not a success');
+  assert.equal(didChange('{"changed":[],"added":["b"],"refused":["a"]}'), true);
+  assert.equal(didChange('{"changed":["b"]}'), true);
 });

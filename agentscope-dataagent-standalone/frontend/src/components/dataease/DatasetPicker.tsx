@@ -1,4 +1,4 @@
-import { ReactNode, useMemo, useRef, useState } from 'react';
+import { Fragment, ReactNode, useMemo, useRef, useState } from 'react';
 import type { DataEaseConversation, DataEaseDataset, DataEaseDatasetRef, DatasetProfile } from '../../api/dataease';
 import { dataEaseConversationName } from '../../api/dataease';
 import { datesText } from '../../utils/dataeaseOutline';
@@ -10,6 +10,8 @@ export type Look = DatasetProfile | 'loading' | 'error';
 
 /** Rows drawn at first; more only when asked for. */
 const ROWS = 200;
+/** People keep going back to the same few; more of them would only push the rest down. */
+const LATELY = 6;
 
 function Marked({ text, found }: { text: string; found: Found | null }) {
   if (!found || found.end <= found.start) return <>{text}</>;
@@ -59,21 +61,20 @@ export default function DatasetPicker({ datasets, known, chosen, looks, recent, 
   const [at, setAt] = useState<string | null>(null);
   const [rows, setRows] = useState(ROWS);
   const [want, setWant] = useState('');
-  // Those used last come first: people keep going back to the same few.
-  const used = useMemo(() => [...new Set(recent.flatMap(c => c.datasets.map(d => d.id)))], [recent]);
-  const list = useMemo(() => {
+  // Those used last come first, under a heading of their own.
+  const { list, lately } = useMemo(() => {
     const all = datasets ?? [];
     const by = new Map(all.map(d => [d.id, d]));
-    const first = used.flatMap(id => by.get(id) ?? []);
-    return [...first, ...all.filter(d => !used.includes(d.id))];
-  }, [datasets, used]);
+    const first = [...new Set(recent.flatMap(c => c.datasets.map(d => d.id)))].flatMap(id => by.get(id) ?? []).slice(0, LATELY);
+    return { list: [...first, ...all.filter(d => !first.includes(d))], lately: first.length };
+  }, [datasets, recent]);
   const hits = useMemo(() => searchNames(list, query), [list, query]);
   const searching = !!query.trim();
   const looked = at ? list.find(d => d.id === at) ?? null : null;
   const search = (value: string) => { setQuery(value); setRows(ROWS); };
   const look = (d: DataEaseDataset) => { setAt(d.id); onLook(d); };
   const toggle = (d: DataEaseDataset) => { setAt(d.id); onToggle(d); };
-  const count = !datasets ? '正在读取…' : searching ? `找到 ${hits.length} 个` : `共 ${datasets.length} 个${used.length && !repick ? '，最近用过的在前' : ''}`;
+  const count = !datasets ? '正在读取…' : searching ? `找到 ${hits.length} 个` : `共 ${datasets.length} 个`;
   return (
     <main className="des-pick">
       <div className="des-pick-scroll">
@@ -107,20 +108,25 @@ export default function DatasetPicker({ datasets, known, chosen, looks, recent, 
                 : datasets === null ? Array.from({ length: 10 }, (_, i) => <div key={i} className="des-row is-ghost" />)
                 : !datasets.length ? <p className="des-muted des-pad">{empty}</p>
                   : !hits.length ? <p className="des-muted des-pad">没有名称含“{query.trim()}”的数据集。可以换个说法，也可以只打首字母。</p> : <>
-                    {hits.slice(0, rows).map(({ item: d, found }) => (
-                      <div key={d.id} className={`des-row ${at === d.id ? 'is-at' : ''}`}>
+                    {hits.slice(0, rows).map(({ item: d, found }, i) => <Fragment key={d.id}>
+                      {!searching && lately > 0 && (i === 0 || i === lately) && <h2 className="des-list-head">{i === 0 ? '最近用过' : '全部数据集'}</h2>}
+                      <div className={`des-row ${at === d.id ? 'is-at' : ''} ${chosen.includes(d.id) ? 'is-chosen' : ''}`}>
                         <input type="checkbox" checked={chosen.includes(d.id)} aria-label={`选用 ${d.name}`} onChange={() => toggle(d)} />
-                        <button type="button" aria-expanded={at === d.id} onClick={() => look(d)}>
+                        <button type="button" aria-expanded={at === d.id} onClick={() => look(d)}><Icon name="data" size={15} />
                           <b title={d.name}><Marked text={d.name} found={searching ? found : null} /></b>{d.path && <small title={d.path}>{d.path}</small>}
                         </button>
-                        {used.includes(d.id) && <em>最近用过</em>}
                       </div>
-                    ))}
+                    </Fragment>)}
                     {hits.length > rows && <button type="button" className="des-link des-list-more" onClick={() => setRows(n => n + ROWS)}>还有 {hits.length - rows} 个，继续显示</button>}
                   </>}
             </div>
             {looked ? <Details dataset={looked} look={looks[looked.id]} on={chosen.includes(looked.id)} onToggle={() => toggle(looked)} onAgain={() => onLook(looked, true)} />
-              : <aside className="des-details is-empty"><p className="des-muted">点一个数据集的名称，看它有哪些字段、样例值，以及有没有日期字段。</p></aside>}
+              : <aside className="des-details is-empty">
+                <i><Icon name="data" size={22} /></i>
+                <h2>先看看再选</h2>
+                <p>点一个数据集的名称，这里会显示它的内容。</p>
+                <ul><li><Icon name="list" size={14} />有哪些字段</li><li><Icon name="eye" size={14} />每个字段的样例值</li><li><Icon name="calendar" size={14} />有没有日期，能不能看趋势</li></ul>
+              </aside>}
           </div>
         </div>
       </div>

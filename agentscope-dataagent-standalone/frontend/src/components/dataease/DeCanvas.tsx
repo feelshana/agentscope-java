@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import * as echarts from 'echarts';
 import type { DeBlock, DeChartData, DeLook, DeRange, DeRender } from '../../api/dataease';
+import ChartSketch from './ChartSketch';
 import { chartKind, chartOption, cutOff, dayLabels, full, indicator, quickRanges, shown, sparkline, trendCell } from '../../utils/deChart';
 
 export interface PickedChart { viewId: string; title: string }
@@ -97,17 +98,24 @@ function Table({ chart }: { chart: DeChartData }) {
 }
 
 /** A chart on its way; one that takes long says so, or its card looks like it has nothing to show. */
-function Pending() {
+function Pending({ chart }: { chart: DeChartData }) {
   const [long, setLong] = useState(false);
   useEffect(() => {
     const t = window.setTimeout(() => setLong(true), 6000);
     return () => window.clearTimeout(t);
   }, []);
-  return <div className="des-chart-pending"><i /><i /><i />{long && <span role="status">取数时间较长，请稍候</span>}</div>;
+  const number = chartKind(chart.type) === 'indicator';
+  return (
+    <div className={`des-chart-pending ${number ? 'is-number' : ''}`} aria-busy="true">
+      {number && <div className="des-kpi-label" title={chart.title}>{chart.title}</div>}
+      <ChartSketch type={chart.type} />
+      {long && <span role="status">取数较慢，请稍候</span>}
+    </div>
+  );
 }
 
 function ChartBody({ chart, onRetry }: { chart: DeChartData; onRetry?: (viewId: string) => void }) {
-  if (chart.pending) return <Pending />;
+  if (chart.pending) return <Pending chart={chart} />;
   if (chart.error) return <div className="des-chart-error"><b>{chart.late ? '取数超时' : '图表读取失败'}</b><span>{chart.late ? '这个数据集查询很慢，一分钟内没有返回' : chart.error}</span>
     {onRetry && <button type="button" className="des-link" onClick={e => { e.stopPropagation(); onRetry(chart.viewId); }} onKeyDown={e => e.stopPropagation()}>重试</button>}</div>;
   const kind = chartKind(chart.type);

@@ -7,7 +7,7 @@ import {
   readingOf, readingText, sortSetting, splitChoices, timeChange, timeOf, timeText, trendCompares, trendValues, typeChoices, typedNumber, valuesText,
 } from '../../utils/dataeaseOutline';
 import { Choice, Field, InlineText } from './controls';
-import Icon from './DesIcon';
+import Icon, { DesIconName } from './DesIcon';
 
 const MANY_MEASURES = ['line', 'area', 'bar', 'bar-horizontal', 'table-normal', TREND];
 
@@ -291,7 +291,7 @@ export default function ChartSettings({ item, block, items, state, aids, cells, 
       {head}
       <Group {...group('data')} name="数据" now={`${CHART_TYPES.find(t => t.type === type)?.label} · ${dataText(item)}`}>
         <Field name="图表" why={whys.join('；')}>
-          <div className="des-seg">{types.map(t => <Choice key={t.type} on={t.type === type} why={t.why} disabled={busy} onClick={() => t.type !== type && set({ type: t.type, ...(item.series && ['bar', 'bar-horizontal', 'line', 'area'].includes(t.type) ? { series: item.series } : {}) })}>{t.label}</Choice>)}</div>
+          <div className="des-types">{types.map(t => <Choice key={t.type} on={t.type === type} why={t.why} disabled={busy} onClick={() => t.type !== type && set({ type: t.type, ...(item.series && ['bar', 'bar-horizontal', 'line', 'area'].includes(t.type) ? { series: item.series } : {}) })}><Icon name={(chartIcon(t.type) ?? 'grid') as DesIconName} size={17} /><span>{t.label}</span></Choice>)}</div>
         </Field>
         {item.type !== 'table-info' && <Field name="指标"><Measures item={item} block={block} busy={busy} onChange={measures => set({ measures })} /></Field>}
         {isTable(item.type) ? (

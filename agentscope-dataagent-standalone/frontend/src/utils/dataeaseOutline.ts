@@ -26,19 +26,19 @@ export function requestScope(s: Scope): { chartId?: string; datasetId?: string }
   return s.kind === 'dataset' ? { datasetId: s.id } : undefined;
 }
 
-export type ChartIcon = 'number' | 'trend' | 'bars' | 'rank' | 'pie' | 'table' | 'dual' | 'cells';
+export type ChartIcon = 'number' | 'trend' | 'bars' | 'rank' | 'pie' | 'table' | 'dual' | 'cells' | 'area' | 'ring' | 'list';
 export const CHART_TYPES: { type: string; label: string; icon: ChartIcon }[] = [
   { type: 'indicator', label: '指标卡', icon: 'number' },
   { type: TREND, label: '指标趋势', icon: 'cells' },
   { type: 'line', label: '折线', icon: 'trend' },
-  { type: 'area', label: '面积', icon: 'trend' },
+  { type: 'area', label: '面积', icon: 'area' },
   { type: 'bar', label: '柱状', icon: 'bars' },
   { type: DUAL, label: '双轴', icon: 'dual' },
   { type: 'bar-horizontal', label: '排行', icon: 'rank' },
-  { type: 'pie-donut', label: '环形', icon: 'pie' },
+  { type: 'pie-donut', label: '环形', icon: 'ring' },
   { type: 'pie', label: '饼图', icon: 'pie' },
   { type: 'table-normal', label: '汇总表', icon: 'table' },
-  { type: 'table-info', label: '明细表', icon: 'table' },
+  { type: 'table-info', label: '明细表', icon: 'list' },
 ];
 /** Types that show the plain one split into parts. */
 const SPLIT: Record<string, string> = { 'bar-stack': 'bar', 'bar-group': 'bar', 'bar-stack-horizontal': 'bar-horizontal', 'area-stack': 'area' };
@@ -377,6 +377,13 @@ export function refusals(result: string): string[] {
   } catch {
     return [];
   }
+}
+
+/** Whether an answer of the change tools changed anything; one that only says no did not. */
+export function didChange(result: string): boolean {
+  if (!refusals(result).length) return true;
+  const r = JSON.parse(result) as Record<string, unknown>;
+  return ['changed', 'added', 'removed'].some(k => Array.isArray(r[k]) && (r[k] as unknown[]).length > 0);
 }
 
 /** Where the gap of a sentence is, to be typed over; null when there is none. */

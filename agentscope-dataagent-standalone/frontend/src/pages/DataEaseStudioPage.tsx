@@ -18,7 +18,7 @@ import {
 import { replay, selfReportProjectName, unscoped } from '../utils/dataeaseAssist';
 import {
   ChartState, PAGE, Scope, answered, builtItems, changedCharts, chartIcon, chartState, editedResult, keepData, maybeEmpty, nextTrouble, pageState, periodChoice, rangeText,
-  refusals, requestScope, scopeKey, slotOf, troubled,
+  didChange, refusals, requestScope, scopeKey, slotOf, troubled,
 } from '../utils/dataeaseOutline';
 import './DataEaseStudio.css';
 
@@ -170,7 +170,9 @@ export default function DataEaseStudioPage() {
   const gone = built && isGone(renderError);
   const picking = !bound || repick;
   const outline = view?.outline ?? null;
-  const step = picking ? 0 : built ? 2 : 1;
+  // Published is published, also while the finished page is still being read.
+  const published = built || !!made;
+  const step = picking ? 0 : published ? 2 : 1;
   const items = useMemo(() => (built ? builtItems(charts) : outline?.charts ?? []), [built, charts, outline]);
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -256,8 +258,12 @@ export default function DataEaseStudioPage() {
     const [s, v] = await Promise.all([dataEaseSession(id), dataEaseOutline(id)]);
     if (current.current !== id) return null;
     setSession(s);
-    adopt(v);
+    // Just published: the outline stays in the panel until the dashboard's own charts are read.
+    const turned = v.built && !!viewRef.current && !viewRef.current.built;
+    if (!turned) adopt(v);
     await (drawn && v.built ? drawn : draw(id, v.built, range, keep));
+    if (current.current !== id) return null;
+    if (turned) adopt(v);
     return v;
   }, [adopt, draw]);
 
@@ -353,7 +359,7 @@ export default function DataEaseStudioPage() {
   }, [busy]);
   useEffect(() => {
     const name = built ? page?.name : outline?.title;
-    document.title = name ? `${name} · AI 搭建仪表盘` : 'AI 搭建仪表盘';
+    document.title = name ? `${name} · 数据集建仪表盘` : '数据集建仪表盘';
   }, [built, page?.name, outline?.title]);
   // A chart that is gone cannot be talked about any more.
   useEffect(() => { if (scope.kind === 'chart' && !busy && items.length && !items.some(i => i.id === scope.id)) setScope(PAGE); }, [scope, items, busy]);
@@ -506,10 +512,10 @@ export default function DataEaseStudioPage() {
           patch(m => ({ ...m, text: '', steps: [...(m.steps ?? []), name] }));
           setPhase(p => (p === 'check' ? 'write' : p));
         } else if (event.type === 'tool_result' && event.toolResult && !event.toolResult.startsWith('error')) {
-          if (event.toolName === 'de_edit_dashboard') wrote = true;
+          if (event.toolName === 'de_edit_dashboard') wrote ||= didChange(event.toolResult);
           if (event.toolName === 'de_edit_dashboard' || OUTLINE_TOOLS.has(event.toolName ?? '')) left = refusals(event.toolResult).length;
           if (OUTLINE_TOOLS.has(event.toolName ?? '')) {
-            wrote = true;
+            wrote ||= didChange(event.toolResult);
             setPhase('preview');
             shown = show();
           }
@@ -773,8 +779,9 @@ export default function DataEaseStudioPage() {
   const elapsed = Math.max(0, Math.round((now - started) / 1000));
   const phaseAt = PHASES.findIndex(p => p.key === phase);
   const doing = drafted.length && phase === 'write' ? `已写好 ${drafted.length} 张图` : null;
-  const name = built ? page?.name || session?.dashboardName || '' : outline?.title ?? '';
-  const seen = pageState(Object.values(states));
+  const name = built ? page?.name || session?.dashboardName || '' : made?.name ?? outline?.title ?? '';
+  const reading = built && !page && rendering;
+  const seen = reading ? { text: '正在读取', tone: 'plain' as const } : pageState(Object.values(states));
   const root = session?.dashboardId && status?.editorRoot ? status.editorRoot : null;
   const live = messages.find(m => m.live);
   const scopeItem = scope.kind === 'chart' ? items.find(i => i.id === scope.id) : null;
@@ -814,8 +821,8 @@ export default function DataEaseStudioPage() {
         <a className="des-back" href={libraryHref} title="返回我的仪表盘"><Icon name="back" /></a>
         <div className="des-logo"><Icon name="spark" size={14} /></div>
         <div className="des-top-name">
-          <strong title={name}>{name || '新建仪表盘'}</strong>
-          <span>{gone ? '已在自助报表中删除' : built ? '已保存并发布到自助报表' : bound ? '大纲自动保存，仪表盘还没生成' : 'AI 搭建仪表盘'}</span>
+          <strong>数据集建仪表盘</strong>
+          <span>{gone ? '已在自助报表中删除' : published ? '已保存并发布到自助报表' : bound ? '大纲自动保存，仪表盘还没生成' : '新建'}</span>
         </div>
         <ol className="des-steps" aria-label="进度">
           {STEPS.map((s, i) => (
@@ -852,7 +859,7 @@ export default function DataEaseStudioPage() {
       ) : (
         <div className="des-work">
           <aside className="des-chat">
-            <OutlinePanel view={view} items={items} built={built} title={name} range={built ? opened : null} shown={page?.range ? rangeText(page.range) : ''} look={built ? { theme: page?.theme ?? null, layout: page?.layout ?? null } : null}
+            <OutlinePanel view={view} items={items} built={built} reading={reading} title={name} range={built ? opened : null} shown={page?.range ? rangeText(page.range) : ''} look={built ? { theme: page?.theme ?? null, layout: page?.layout ?? null } : null}
               states={states} scope={scope} aids={mine?.aids ?? null} cells={mine?.cells ?? null} turn={turn} busy={busy && work !== 'edit' || gone}
               onScope={talkAbout} onEdit={edit}
               onFill={id => void ask('给这个数据集配一组图，挑最值得看的。', { kind: 'dataset', id }, { datasetId: id })}
@@ -865,7 +872,7 @@ export default function DataEaseStudioPage() {
 
           <section className="des-stage">
             <div className="des-stage-bar">
-              <span className={`des-pill ${built ? 'is-ok' : 'is-preview'}`}>{built ? '已发布，每次修改立即生效' : '预览：真实数据，还没写入自助报表'}</span>
+              <span className={`des-pill ${published ? 'is-ok' : 'is-preview'}`}>{published ? '已发布，每次修改立即生效' : '预览：真实数据，还没写入自助报表'}</span>
               {work !== 'draft' && !gone && (seen.tone === 'warn'
                 ? <button type="button" className="des-pill is-warn" title="点一下，逐张查看" onClick={lookAtTrouble}>{seen.text}</button>
                 : <span className={`des-pill is-${seen.tone}`}>{seen.text}</span>)}
@@ -875,7 +882,7 @@ export default function DataEaseStudioPage() {
               {built ? root && !gone && <>
                 <a className="des-btn des-btn-ghost" href={dataEaseViewUrl(root, session!.dashboardId!)} target="_blank" rel="noreferrer"><Icon name="eye" />查看页</a>
                 <EditMenu url={dataEaseEditUrl(root, session!.dashboardId!)} busy={busy} onGo={() => { editing.current = true; }} />
-              </> : !built && (
+              </> : !published && (
                 <button type="button" className="des-btn des-btn-primary" disabled={busy && work !== 'edit' || settling || !outline?.charts.length} onClick={openPublish}>{settling ? '正在保存修改…' : '生成并发布'}</button>
               )}
             </div>
@@ -916,7 +923,7 @@ export default function DataEaseStudioPage() {
               <div className="des-board">
                 {(busy || rendering) && <div className="des-bar" />}
                 {built && (work === 'edit' || work === 'undo' || work === 'chat') && (
-                  <div className="des-status-pill"><span className="des-dot" />{work === 'undo' ? '正在恢复上一版并重新发布' : '正在修改并发布'}… {elapsed}s</div>
+                  <div className="des-status-pill"><span className="des-mini-spin" />{work === 'undo' ? '正在恢复上一版并重新发布' : '正在修改并发布'}… {elapsed}s</div>
                 )}
                 {renderError && <div className="des-banner">{renderError} <button type="button" onClick={() => void draw(conversationId, built, viewRange)}>重试</button></div>}
                 <div className="des-board-scroll">

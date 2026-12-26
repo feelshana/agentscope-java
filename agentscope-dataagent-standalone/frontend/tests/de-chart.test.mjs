@@ -51,6 +51,22 @@ test('options: area gets a gradient and legend, horizontal bars list the top fir
   assert.deepEqual(donut.series[0].data, [{ name: 'a', value: 3 }, { name: 'b', value: 1 }]);
 });
 
+test('a ring and bars are drawn in the sizes the dashboard has', () => {
+  const columns = [{ label: '应用', role: 'dimension' }, { label: '次数', role: 'measure' }];
+  const rows = [['一个名字特别长的应用系统', 3], ['b', 1]];
+  const ring = chartOption({ type: 'pie-donut', title: '占比', ring: [74, 62], columns, rows });
+  assert.deepEqual(ring.series[0].radius, ['45.88%', '74%']);
+  // Every part is named beside it, as on the dashboard; a legend would say it twice.
+  assert.equal(ring.legend, undefined);
+  assert.equal(ring.series[0].label.formatter({ name: 'b', percent: 25 }), 'b 25.0%');
+  assert.equal(ring.series[0].label.formatter({ name: rows[0][0], percent: 75 }), '一个名字特别长的应用… 75.0%');
+  assert.equal(chartOption({ type: 'pie', title: '占比', ring: [74, 0], columns, rows }).series[0].radius[0], '0%');
+  const bars = chartOption({ type: 'bar', title: '次数', barWidth: 28, columns, rows }).series[0];
+  assert.equal(bars.barCategoryGap, '72%');
+  assert.equal(bars.barMaxWidth, undefined);
+  assert.equal(chartOption({ type: 'bar', title: '次数', columns, rows }).series[0].barMaxWidth, 28);
+});
+
 test('indicator headline and quick ranges', () => {
   const k = indicator({ type: 'indicator', title: '访问', columns: [{ label: '访问次数', role: 'measure' }], rows: [[731616]] });
   assert.deepEqual(k, { label: '访问次数', value: '731,616', raw: 731616 });
@@ -100,8 +116,12 @@ test('empty text and no value stay two bars, as on the dashboard', () => {
 
 test('a ranking of many bars leaves the room of its scale to the names', () => {
   const ranking = n => chartOption({ viewId: 'v', type: 'bar-horizontal', title: 't', columns: [{ label: '机构', role: 'dimension' }, { label: '人数', role: 'measure' }], rows: Array.from({ length: n }, (_, i) => [`机构${i}`, n - i]) });
-  assert.equal(ranking(5).xAxis.axisLabel.show, true);
-  assert.equal(ranking(10).xAxis.axisLabel.show, false);
+  assert.equal(ranking(5).xAxis.axisLabel.show, true, 'a dashboard made before keeps its scale');
+  const bare = chartOption({ type: 'bar-horizontal', title: 't', scale: false, columns: [{ label: '机构', role: 'dimension' }, { label: '人数', role: 'measure' }], rows: [['一个名字特别特别长的机构', 1]] });
+  assert.equal(bare.xAxis.axisLabel.show, false);
+  assert.equal(bare.xAxis.splitLine.show, false);
+  assert.equal(bare.series[0].label.show, true);
+  assert.equal(bare.yAxis.axisLabel.formatter('一个名字特别特别长的机构'), '一个名字特别特别长的…');
   assert.equal(ranking(10).series[0].label.show, true);
 });
 
@@ -117,8 +137,10 @@ test('split charts name their parts, whichever kind they are', () => {
   const columns = [{ label: '部门', role: 'dimension' }, { label: '类型', role: 'series' }, { label: '人数', role: 'measure' }];
   const rows = [['A', '自有', 3], ['A', '外协', 1], ['B', '自有', 2]];
   const stack = chartOption({ type: 'bar-stack', title: 't', columns, rows });
-  assert.deepEqual(stack.series.map(s => [s.name, s.stack, s.data]), [['自有', 'all', [3, 2]], ['外协', 'all', [1, null]]]);
-  assert.ok(stack.legend);
+  // Drawn from the bottom up, so that the first name is on top as on the dashboard; names and colours keep their order.
+  assert.deepEqual(stack.series.map(s => [s.name, s.stack, s.data]), [['外协', 'all', [1, null]], ['自有', 'all', [3, 2]]]);
+  assert.deepEqual(stack.legend.data, ['自有', '外协']);
+  assert.deepEqual(stack.series.map(s => s.color), [stack.color[1], stack.color[0]]);
   const group = chartOption({ type: 'bar-group', title: 't', columns, rows });
   assert.equal(group.series[0].stack, undefined);
   const flat = chartOption({ type: 'bar-stack-horizontal', title: 't', columns, rows });
@@ -155,7 +177,7 @@ test('a chart takes its text, lines and gaps from the page it stands on', () => 
   assert.equal(bar.yAxis.splitLine.lineStyle.color, look.line);
   const pie = chartOption({ type: 'pie-donut', title: 't', columns: [{ label: 'a', role: 'dimension' }, { label: 'n', role: 'measure' }], rows: [['x', 1], ['y', 2]] }, look);
   assert.equal(pie.series[0].itemStyle.borderColor, look.card);
-  assert.equal(pie.legend.textStyle.color, look.label);
+  assert.equal(pie.series[0].label.color, look.label);
 });
 
 test('round numbers on an axis have no empty decimals', () => {

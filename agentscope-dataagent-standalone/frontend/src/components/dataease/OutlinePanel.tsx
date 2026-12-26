@@ -15,7 +15,7 @@ function Row({ item, state, unlinked, seen, onOpen }: { item: OutlineItem; state
       <Icon name={(chartIcon(item.type) ?? 'grid') as DesIconName} size={15} />
       <b>{item.title}</b>
       {unlinked && <i title={unlinked}><Icon name="unlinked" size={13} /></i>}
-      {tag ? <em title={STATE_TEXT[state]}>{tag}</em> : state === 'pending' && <span className="des-dot" title={STATE_TEXT[state]} />}
+      {tag ? <em title={STATE_TEXT[state]}>{tag}</em> : state === 'pending' && <span className="des-mini-spin" role="img" aria-label={STATE_TEXT[state]} title={STATE_TEXT[state]} />}
     </button>
   );
 }
@@ -48,8 +48,10 @@ function Dates({ view, items, on, busy, built, onEdit }: { view: OutlineView; it
 }
 
 /** The page as a list: before the dashboard exists its outline, afterwards the charts that are on it. */
-export default function OutlinePanel({ view, items, built, title, range, shown, look, states, scope, aids, cells, turn, busy, onScope, onEdit, onFill, onDatasets }: {
+export default function OutlinePanel({ view, items, built, reading, title, range, shown, look, states, scope, aids, cells, turn, busy, onScope, onEdit, onFill, onDatasets }: {
   view: OutlineView; items: OutlineItem[]; built: boolean; title: string;
+  /** The dashboard's charts are not known yet. */
+  reading: boolean;
   /** Afterwards: the period the page opens with. */
   range: { from: string; to: string } | null;
   /** The period the page shows right now, in words. */
@@ -84,7 +86,7 @@ export default function OutlinePanel({ view, items, built, title, range, shown, 
   useLayoutEffect(() => { if (list.current) list.current.scrollTop = one ? 0 : top.current; }, [one]);
   useEffect(() => { if (at) list.current?.querySelector('.des-group.is-current')?.scrollIntoView({ block: 'nearest' }); }, [at]);
 
-  const summary = [
+  const summary = reading ? '正在读取仪表盘…' : [
     filterOn ? period?.label ?? (range ? rangeText(range) : '') : '全部时间',
     THEMES.find(t => t.id === theme)?.label ?? '外观自定义', LAYOUTS.find(l => l.id === layout)?.label ?? '版式自定义',
     items.length ? `${linked}/${items.length} 张随日期变化` : '',
@@ -146,7 +148,7 @@ export default function OutlinePanel({ view, items, built, title, range, shown, 
                   {section !== undefined && b.name !== section && <small title={b.name}>{b.name}</small>}
                   {(mine.length > 0 || built) && <button type="button" className="des-link" disabled={busy} aria-expanded={here} onClick={() => onScope(here ? { kind: 'page' } : { kind: 'dataset', id: b.id })}>{here ? '收起' : '＋ 加图'}</button>}
                 </header>
-                {mine.map(row)}
+                {reading ? [68, 52, 60].map(w => <span key={w} className="des-row-wait" style={{ width: `${w}%` }} />) : mine.map(row)}
                 {old && (
                   <div className="des-group-note" role="status">
                     <span>{shown || '所选时间'}没有数据，随日期变化的 {old.length} 张图是空的。</span>
