@@ -1234,14 +1234,14 @@ ${cwd}/shared/               ← 运行态共享层（SharedWorkspaceSeeder 物�
 **转成原生配置**
 
 - `DataEaseCanvasBuilder#build` 把每张图展开成 componentData/canvasViewInfo，以编辑器导出的模板为底，由 `dataagent.dataease.templates` 选择：`dataease/defaults-v2.10.15.json` 由 `scripts/dataease/export-defaults.mjs` 导出；自助报表二开版用 `export-online-defaults.js` 从线上编辑器内存导出，再经 `normalize-online-defaults.py` 归一。富文本与查询组件模板由 `scripts/dataease/add-layout-templates.py` 提取，模板没有时不生成标题和筛选。计算字段回写前由 `#encodeCalcFields` 重新编码。
-- `DataEaseDashboardDesigner` 统一排版与默认样式，全部是编辑器里能改的原生配置：72 列网格、核心指标置顶、其余按数据集分区；日期范围查询组件按各数据集自己的日期字段分别关联，默认近 30 天截至昨天（`includeToday` 才含当天）；窄图的日期标签倾斜；单指标不显示图例；副标题写明默认统计周期与不随日期变化的部分。
+- `DataEaseDashboardDesigner` 统一排版与默认样式，全部是编辑器里能改的原生配置：72 列网格、核心指标置顶、其余按数据集分区；日期范围查询组件按各数据集自己的日期字段分别关联，默认近 30 天截至昨天（`includeToday` 才含当天）；窄图的日期标签倾斜；单指标不显示图例，多指标图例在右上；排行条形图每根条带数字，所以不画刻度和竖线，设了轴范围时由 `DataEaseReading` 恢复刻度；环形图标签在外侧，写名称和占比；只有一个指标卡时与领头图并排，单数张半宽图的最后一张占满整行；日期查询组件没有“查询”按钮，选完自动刷新；副标题写明默认统计周期与不随日期变化的部分。
 - `save-mode=selfreport` 时 `DataEaseDashboardService#saveSelfReport` 照自助报表编辑器的请求保存：新建是一次带目录与权限的 `saveCanvas`；修改先 `checkCanvasChange`（旧版本以 409 拒绝，避免覆盖他人编辑），`updateCanvas` 不带权限字段；每次保存后发布，后台死锁时自动重试一次。DataEase 逐张存图且不动没传的图，所以 `#changed` 只传有变化的图。
 - 读一次仪表盘定义要几秒，`#definition` 按用户缓存：修改从页面刚读过的版本开始，保存前由 `checkCanvasChange` 核对，版本不一致或因内容被拒时重读再试；保存后 `#readAhead` 在后台预读，只供页面紧接着的那一次刷新使用，之后每次打开布局都重读。
 
 **页面取数与显示**
 
-- 生成后由 `DataEaseDashboardRenderer` 按查看页同样的 `/chartData/getData` 请求取数，不用 iframe（第三方 iframe 拿不到 DataEase 登录）。`GET /sessions/{id}/render?data=false` 每次读最新定义，一次返回布局与图表设置清单，前端再逐图取数，由 `DeCanvas` 用 ECharts 绘制；页面可临时改查看范围，不改保存的默认值。
-- 侧栏“数据集建仪表盘”（`DataEaseDashboardsPage`）是本人列表；全屏创作 `/dataease-studio`（`DataEaseStudioPage`，应用外壳之外）分三步：选数据、定大纲、生成与修改。`DatasetPicker` 按名称搜索，支持拼音（`pinyinSearch.ts`，读音取自 `pinyin-match`，匹配规则自写），点开才读字段和样例。左侧 `OutlinePanel` 以图表清单为主，页面设置收成一行摘要；点开一张图换成 `ChartSettings` 的四组设置，返回时停在原处。`TalkPane` 固定在底部：最近一次结果最多两行、能用的说法、输入框（标明这句话针对整页、某个数据集或某张图），按“/”打开 `AskCatalogue`，全部对话按需展开。`PublishDialog` 确认名称、目录和可能为空的图，发布后给出结果卡片。“在自助报表中编辑”在新标签打开编辑器，先提示怎么返回，切回时自动重读。
+- 生成后由 `DataEaseDashboardRenderer` 按查看页同样的 `/chartData/getData` 请求取数，不用 iframe（第三方 iframe 拿不到 DataEase 登录）。`GET /sessions/{id}/render?data=false` 每次读最新定义，一次返回布局与图表设置清单，前端再逐图取数，由 `DeCanvas` 用 ECharts 绘制，按原生配置里的配色、柱宽、环形内外径和刻度开关（`look`、`barWidth`、`ring`、`scale`）画，与自助报表成品一致；取数期间由 `ChartSketch` 画同类型的占位图；页面可临时改查看范围，不改保存的默认值。
+- 侧栏“数据集建仪表盘”（`DataEaseDashboardsPage`）是本人列表，缩略图按会话列表返回的图表类型和外观（`types`、`theme`）示意，不取数；全屏创作 `/dataease-studio`（`DataEaseStudioPage`，应用外壳之外）分三步：选数据、定大纲、生成与修改。`DatasetPicker` 按名称搜索，支持拼音（`pinyinSearch.ts`，读音取自 `pinyin-match`，匹配规则自写），点开才读字段和样例。左侧 `OutlinePanel` 以图表清单为主，页面设置收成一行摘要；点开一张图换成 `ChartSettings` 的四组设置，返回时停在原处。`TalkPane` 固定在底部：最近一次结果最多两行、能用的说法、输入框（标明这句话针对整页、某个数据集或某张图），按“/”打开 `AskCatalogue`，全部对话按需展开。`PublishDialog` 确认名称、目录和可能为空的图，发布后给出结果卡片。“在自助报表中编辑”在新标签打开编辑器，先提示怎么返回，切回时自动重读。
 
 **身份、权限与会话**
 
