@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import * as echarts from 'echarts';
 import type { DeBlock, DeChartData, DeLook, DeRange, DeRender } from '../../api/dataease';
-import { chartKind, chartOption, cutOff, full, indicator, quickRanges, shown } from '../../utils/deChart';
+import { chartKind, chartOption, cutOff, dayLabels, full, indicator, quickRanges, shown, sparkline, trendCell } from '../../utils/deChart';
 
 export interface PickedChart { viewId: string; title: string }
 
@@ -28,7 +28,47 @@ function Indicator({ chart }: { chart: DeChartData }) {
   return (
     <div className="des-kpi">
       <div className="des-kpi-label" title={chart.title || k.label}>{chart.title || k.label}</div>
-      <div className="des-kpi-value" title={k.raw === null ? '' : full(k.raw)}>{k.value}</div>
+      <div className="des-kpi-value" style={wide(k.value)}>{k.value}</div>
+    </div>
+  );
+}
+
+/** Long numbers are written smaller, not cut. */
+const wide = (text: string) => ({ '--len': Math.max(6, text.length) }) as CSSProperties;
+
+/** Key figures with their comparisons and a small line; pointing at the line shows that day. */
+function Cells({ chart }: { chart: DeChartData }) {
+  const [over, setOver] = useState<{ cell: number; row: number } | null>(null);
+  const count = Math.max(0, (chart.columns ?? []).length - 1);
+  const across = Math.max(1, Math.min(chart.trend?.perRow ?? 4, count));
+  const point = (cell: number, e: PointerEvent<HTMLDivElement>, days: number) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const row = Math.max(0, Math.min(days - 1, Math.round(((e.clientX - box.left) / box.width) * (days - 1))));
+    if (over?.cell !== cell || over.row !== row) setOver({ cell, row });
+  };
+  return (
+    <div className={`des-cells ${chart.trend?.stacked ? 'is-stacked' : ''}`} style={{ gridTemplateColumns: `repeat(${across}, minmax(0, 1fr))`, '--de-sep': chart.trend?.separator || 'transparent' } as CSSProperties}>
+      {Array.from({ length: count }, (_, n) => {
+        const at = over?.cell === n ? over.row : null;
+        const c = trendCell(chart, n, at);
+        const days = dayLabels(c.days) ?? c.days;
+        const last = days.length - 1;
+        const x = days.length < 2 ? 50 : 1.5 + (97 * (at ?? 0)) / last;
+        return (
+          <div key={n} className={`des-cell ${n % across ? '' : 'is-first'}`}>
+            <div className="des-cell-name"><span title={c.label}>{c.label}</span>{c.note && <i role="note" tabIndex={0} title={c.note} aria-label={c.note}>?</i>}</div>
+            <div className="des-cell-value" style={wide(c.value)}>{c.value}</div>
+            {c.compares.length > 0 && <div className="des-cell-compares">{c.compares.map(x => <span key={x.label}>{x.label} <b>{x.text}</b></span>)}</div>}
+            <div className="des-spark" onPointerMove={e => point(n, e, days.length)} onPointerLeave={() => setOver(null)}>
+              <svg viewBox="0 0 200 40" preserveAspectRatio="none" role="img" aria-label={`${c.label}走势，${c.days[0]} 至 ${c.days[last]}`}>
+                <path d={sparkline(c.points, 200, 40)} fill="none" stroke={chart.colors?.[n % (chart.colors.length || 1)] ?? '#4080FF'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+              </svg>
+              {at !== null && <i style={{ left: `${x}%` }} />}
+            </div>
+            <div className="des-cell-days"><span>{days[0]}</span>{at !== null ? <b>{days[at]}</b> : c.late ? <em title="最后一天的数比前两周最低的一天还少一半以上">{days[last]} 可能还没更新完</em> : null}{!(at === null && c.late) && <span>{days[last]}</span>}</div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -60,6 +100,7 @@ function ChartBody({ chart }: { chart: DeChartData }) {
   if (kind === 'table') return <Table chart={chart} />;
   if (kind === 'unsupported') return <div className="des-empty-chart">此类图表请在仪表盘配置中查看</div>;
   if (!chart.rows?.length) return <div className="des-empty-chart">当前时间范围内没有数据</div>;
+  if (kind === 'cells') return <Cells chart={chart} />;
   return <EChart chart={chart} />;
 }
 

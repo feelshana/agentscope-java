@@ -7,6 +7,7 @@ const PATHS = {
   warn: 'M12 4L2.5 20h19zM12 10v4M12 17v.5', calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', unlinked: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M3 3l18 18',
   number: 'M4 6h16v12H4zM8 10v4M12 9v6M16 11v3', trend: 'M3 17l6-6 4 4 8-8M15 7h6v6', bars: 'M5 20V10M12 20V4M19 20v-7', rank: 'M4 6h16M4 12h10M4 18h6',
   dual: 'M5 21v-6M12 21v-8M19 21v-5M3 9l6-4 5 3 7-5', bulb: 'M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.6 1.1 1.3 1.1 2.2h5c0-.9.4-1.6 1.1-2.2A6 6 0 0 0 12 3z',
+  cells: 'M4 5h6M4 9h3M14 5h6M14 9h3M3 19l5-5 4 3 9-6',
   pie: 'M12 3v9h9A9 9 0 1 1 12 3z', table: 'M3 5h18v14H3zM3 10h18M9 10v9',
 } as const;
 

@@ -3,7 +3,7 @@
  * way the dashboard reads in DataEase: same chart kinds, its colours when the chart has them.
  */
 
-import type { DeLook } from '../api/dataease';
+import type { DeChartData, DeLook } from '../api/dataease';
 
 export interface ChartColumn { label: string; role: 'dimension' | 'series' | 'measure'; percent?: number }
 /** Where a value axis starts and ends; a missing end finds its own place. */
@@ -19,20 +19,24 @@ export interface ChartInput {
   lineValues?: Record<string, number | null>;
   /** Decimals the axes, and with them the lines, are written with. */
   decimals?: number; decimalsRight?: number;
+  trend?: DeChartData['trend']; cells?: DeChartData['cells'];
 }
 
 export const PALETTE = ['#1664FF', '#1AC6FF', '#FF8A00', '#3CC780', '#7442D4', '#FFC400', '#304D77', '#B48DEB', '#009488', '#FF7DDA'];
 
 /** Bars on the left axis and a line on the right one. */
 export const DUAL = 'chart-mix';
+/** Key figures side by side, each with its comparisons and a small line. */
+export const TREND = 'indicator-trend';
 const AXIS = new Set(['bar', 'bar-horizontal', 'bar-stack', 'bar-stack-horizontal', 'bar-group', 'line', 'area', 'area-stack', DUAL]);
 const PIE = new Set(['pie', 'pie-donut', 'pie-rose', 'pie-donut-rose']);
 const TABLE = new Set(['table-normal', 'table-info', 'table-pivot']);
 
-export type ChartKind = 'indicator' | 'table' | 'echarts' | 'unsupported';
+export type ChartKind = 'indicator' | 'cells' | 'table' | 'echarts' | 'unsupported';
 
 export function chartKind(type: string): ChartKind {
   if (type === 'indicator' || type === 'gauge' || type === 'liquid') return 'indicator';
+  if (type === TREND) return 'cells';
   if (TABLE.has(type)) return 'table';
   if (AXIS.has(type) || PIE.has(type)) return 'echarts';
   return 'unsupported';
@@ -78,12 +82,63 @@ export function percent(v: unknown, digits = 1): string {
 /** A number the way its column asks for. */
 export const shown = (v: unknown, col?: ChartColumn): string => (col?.percent === undefined ? full(v) : percent(v, col.percent));
 
-/** Headline of an indicator: its first measure in the first row. */
+/** Headline of an indicator: its first measure in the first row, written as the dashboard writes it. */
 export function indicator(chart: ChartInput): { label: string; value: string; raw: number | null } {
   const cols = chart.columns ?? [];
   const at = Math.max(0, cols.findIndex(c => c.role === 'measure'));
   const raw = toNumber(chart.rows?.[0]?.[at]);
-  return { label: cols[at]?.label ?? chart.title, value: raw === null ? '-' : compact(raw), raw };
+  return { label: cols[at]?.label ?? chart.title, value: raw === null ? '-' : shown(raw, cols[at]), raw };
+}
+
+/** One cell of an indicator trend, on one of its days. */
+export interface TrendCell {
+  label: string; value: string; compares: { label: string; text: string }[]; note: string;
+  /** The day it shows; empty when the number is a total. */
+  day: string;
+  /** The last day has so little that it is probably still being loaded. */
+  late: boolean;
+  days: string[]; points: (number | null)[];
+}
+
+/** What cell n says; at is the day pointed at, nothing for what the dashboard shows by itself. */
+export function trendCell(chart: ChartInput, n: number, at: number | null = null): TrendCell {
+  const rows = chart.rows ?? [];
+  const cell = chart.cells?.[n];
+  const digits = chart.trend?.percent[n] ?? undefined;
+  const column: ChartColumn = { label: chart.columns?.[n + 1]?.label ?? '', role: 'measure', ...(digits === undefined ? {} : { percent: digits }) };
+  const total = chart.trend?.value === 'total' && at === null;
+  const row = at ?? rows.length - 1;
+  const points = rows.map(r => toNumber(r[n + 1]));
+  return {
+    label: column.label,
+    value: shown(total ? cell?.total : points[row], column),
+    // A change as the dashboard writes it, always with two decimals.
+    compares: (cell?.compares ?? []).map(c => {
+      const v = toNumber(c.points[row]);
+      return { label: c.label, text: v === null ? '-' : `${(v * 100).toFixed(2)}%` };
+    }),
+    note: chart.trend?.notes[n] ?? '',
+    day: total ? '' : String(rows[row]?.[0] ?? ''),
+    late: !!cell?.late && !total && row === rows.length - 1,
+    days: rows.map(r => String(r[0] ?? '')),
+    points,
+  };
+}
+
+/** The small line in a box of w by h; a day without a number leaves a gap. */
+export function sparkline(points: (number | null)[], w: number, h: number, pad = 3): string {
+  const known = points.filter((v): v is number => v !== null);
+  const low = Math.min(...known);
+  const high = Math.max(...known);
+  const x = (i: number) => (points.length < 2 ? w / 2 : pad + ((w - 2 * pad) * i) / (points.length - 1));
+  const y = (v: number) => (high === low ? h / 2 : h - pad - ((h - 2 * pad) * (v - low)) / (high - low));
+  return points.map((v, i) => {
+    if (v === null) return '';
+    const start = i === 0 || points[i - 1] === null;
+    const to = `${x(i).toFixed(1)} ${y(v).toFixed(1)}`;
+    // Alone between two gaps it is a dot.
+    return start ? `M${to}${points[i + 1] === null || i === points.length - 1 ? `L${to}` : ''}` : `L${to}`;
+  }).join('');
 }
 
 interface Pivot { categories: string[]; series: { name: string; values: (number | null)[] }[] }

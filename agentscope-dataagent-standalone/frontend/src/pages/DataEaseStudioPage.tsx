@@ -859,7 +859,7 @@ export default function DataEaseStudioPage() {
             </div>
             {tab === 'plan' ? (
               <div className="des-plan-scroll">
-                <OutlinePanel view={view} items={items} built={built} title={name} range={built ? opened : null} look={built ? { theme: page?.theme ?? null, layout: page?.layout ?? null } : null} states={states} scope={scope} aids={mine?.aids ?? null} turn={turn} busy={busy && work !== 'edit' || gone}
+                <OutlinePanel view={view} items={items} built={built} title={name} range={built ? opened : null} look={built ? { theme: page?.theme ?? null, layout: page?.layout ?? null } : null} states={states} scope={scope} aids={mine?.aids ?? null} cells={mine?.cells ?? null} turn={turn} busy={busy && work !== 'edit' || gone}
                   onScope={talkAbout} onEdit={edit}
                   onFill={id => void ask('给这个数据集配一组图，挑最值得看的。', { kind: 'dataset', id }, { datasetId: id })}
                   onDatasets={() => { setChosen(bound!.map(d => d.id)); bound!.forEach(d => { if (!profiles[d.id]) void check(d.id); }); setRepick(true); }} />

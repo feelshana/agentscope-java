@@ -297,7 +297,25 @@
 .des-kpi { height: 100%; display: flex; flex-direction: column; justify-content: center; padding: 0 10px; gap: 4px; container-type: inline-size; }
 .des-kpi-label { font-size: 13px; line-height: 1.35; color: var(--des-text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .des-canvas .des-kpi-label { color: var(--de-label, var(--des-text-2)); }
-.des-kpi-value { white-space: nowrap; font-size: clamp(18px, 17cqi, 34px); font-weight: 700; color: var(--de-text, var(--des-text)); font-variant-numeric: tabular-nums; letter-spacing: .5px; line-height: 1.2; }
+.des-kpi-value { white-space: nowrap; font-size: clamp(14px, min(17cqi, 160cqi / var(--len, 6)), 34px); font-weight: 700; color: var(--de-text, var(--des-text)); font-variant-numeric: tabular-nums; letter-spacing: .5px; line-height: 1.2; }
+.des-cells { flex: 1; min-height: 0; display: grid; grid-auto-rows: minmax(0, 1fr); row-gap: 10px; padding: 2px 4px 0; }
+.des-cell { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 0 14px; border-left: 1px solid var(--de-sep); container-type: inline-size; }
+.des-cell.is-first { border-left-color: transparent; padding-left: 0; }
+.des-cell-name { display: flex; align-items: center; gap: 5px; color: var(--de-label, var(--des-text-2)); font-size: 12.5px; line-height: 18px; }
+.des-cell-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.des-cell-name i { flex: none; width: 14px; height: 14px; display: grid; place-items: center; border: 1px solid currentColor; border-radius: 50%; font-size: 10px; font-style: normal; line-height: 1; cursor: help; opacity: .75; }
+.des-cell-value { font-size: clamp(14px, min(17cqi, 160cqi / var(--len, 6)), 28px); font-weight: 700; line-height: 1.3; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--de-text, var(--des-text)); }
+.des-cell-compares { display: flex; flex-wrap: wrap; gap: 0 12px; color: var(--de-label, var(--des-text-2)); font-size: 12px; line-height: 17px; }
+.des-cells.is-stacked .des-cell-compares { display: grid; }
+.des-cell-compares span { white-space: nowrap; }
+.des-cell-compares b { color: var(--de-text, var(--des-text)); font-weight: 600; font-variant-numeric: tabular-nums; }
+.des-spark { flex: 1; min-height: 22px; position: relative; margin-top: 4px; touch-action: pan-y; }
+.des-spark svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.des-spark > i { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px dashed var(--de-label, var(--des-muted)); pointer-events: none; }
+.des-cell-days { display: flex; justify-content: space-between; gap: 6px; color: var(--de-label, var(--des-muted)); font-size: 11.5px; line-height: 15px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.des-cell-days b { color: var(--de-text, var(--des-text)); font-weight: 600; }
+.des-cell-days em { color: var(--des-warn); font-style: normal; overflow: hidden; text-overflow: ellipsis; }
+.des-canvas.is-dark .des-cell-days em { color: #ffb65d; }
 .des-table-wrap { flex: 1; overflow: auto; min-height: 0; border-radius: 6px; }
 .des-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
 .des-table th { position: sticky; top: 0; background: var(--de-head, var(--des-bg)); color: var(--de-label, var(--des-text-2)); font-weight: 500; text-align: left; padding: 8px 10px; white-space: nowrap; border-bottom: 1px solid var(--de-edge, var(--des-line)); }

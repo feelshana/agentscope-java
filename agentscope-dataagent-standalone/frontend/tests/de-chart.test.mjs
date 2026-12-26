@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chartKind, chartOption, compact, cutOff, dayLabels, drawnLines, indicator, percent, pivot, quickRanges, shown } from '../src/utils/deChart.ts';
+import { chartKind, chartOption, compact, cutOff, dayLabels, drawnLines, indicator, percent, pivot, quickRanges, shown, sparkline, trendCell } from '../src/utils/deChart.ts';
 
 const trend = {
   type: 'area', title: '每日访问',
@@ -53,10 +53,40 @@ test('options: area gets a gradient and legend, horizontal bars list the top fir
 
 test('indicator headline and quick ranges', () => {
   const k = indicator({ type: 'indicator', title: '访问', columns: [{ label: '访问次数', role: 'measure' }], rows: [[731616]] });
-  assert.deepEqual(k, { label: '访问次数', value: '73.16万', raw: 731616 });
+  assert.deepEqual(k, { label: '访问次数', value: '731,616', raw: 731616 });
+  assert.equal(indicator({ type: 'indicator', title: '成功率', columns: [{ label: '成功率', role: 'measure', percent: 1 }], rows: [[0.9853]] }).value, '98.5%');
   const r = quickRanges(new Date(2026, 11, 20));
   assert.deepEqual(r[1], { label: '近 30 天', from: '2026-11-20', to: '2026-12-19' });
   assert.deepEqual(r.map(x => x.label), ['近 7 天', '近 30 天']);
+});
+
+test('a cell shows the last day, the day pointed at, or the total', () => {
+  const chart = {
+    type: 'indicator-trend', title: '核心指标（最新一天）',
+    columns: [{ label: '日期', role: 'dimension' }, { label: '访问次数', role: 'measure' }, { label: '成功率', role: 'measure' }],
+    rows: [['2026-12-22', 1200, 0.9], ['2026-12-23', 1500, null], ['2026-12-24', 300, 0.985]],
+    trend: { value: 'latest', perRow: 4, stacked: false, separator: '#dee0e3', notes: ['周末少', ''], percent: [null, 2] },
+    cells: [{ compares: [{ kind: 'day_mom', label: '日环比', points: [null, 0.25, -0.8] }], late: true }, { compares: [] }],
+  };
+  assert.equal(chartKind(chart.type), 'cells');
+  const last = trendCell(chart, 0);
+  assert.deepEqual([last.value, last.day, last.compares, last.note, last.late], ['300', '2026-12-24', [{ label: '日环比', text: '-80.00%' }], '周末少', true]);
+  const pointed = trendCell(chart, 0, 1);
+  assert.deepEqual([pointed.value, pointed.day, pointed.compares[0].text, pointed.late], ['1,500', '2026-12-23', '25.00%', false]);
+  assert.equal(trendCell(chart, 0, 0).compares[0].text, '-');
+  assert.equal(trendCell(chart, 1).value, '98.5%');
+  assert.equal(trendCell(chart, 1, 1).value, '-');
+
+  const total = { ...chart, trend: { ...chart.trend, value: 'total' }, cells: [{ compares: [], total: 3000 }, { compares: [], total: 0.95 }] };
+  assert.deepEqual([trendCell(total, 0).value, trendCell(total, 0).day, trendCell(total, 1).value], ['3,000', '', '95%']);
+  assert.equal(trendCell(total, 0, 2).value, '300');
+});
+
+test('the small line leaves a gap where a day has no number', () => {
+  assert.equal(sparkline([1, 2, 3], 100, 20, 0), 'M0.0 20.0L50.0 10.0L100.0 0.0');
+  assert.equal(sparkline([1, null, 3], 100, 20, 0), 'M0.0 20.0L0.0 20.0M100.0 0.0L100.0 0.0');
+  assert.equal(sparkline([5, 5], 100, 20, 0), 'M0.0 10.0L100.0 10.0');
+  assert.equal(sparkline([], 100, 20), '');
 });
 
 test('empty text and no value stay two bars, as on the dashboard', () => {

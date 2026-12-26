@@ -6,7 +6,7 @@ import {
 } from '../src/api/dataease.ts';
 import {
   CHART_TYPES, PAGE, PERIODS, aggChoices, askKinds, averageChange, axisChange, builtItems, chartState, compareWhy, dateRow, editedResult, filterText, granularityWhy, groupChoices, keepData, limitChoices,
-  measureChoices, neighbour, pageState, periodChoice, profileText, readingOf, refusals, requestScope, scopeKey, scopeOf, slotOf, splitChoices, timeChange, timeOf, typeChoices, typedNumber,
+  measureChoices, neighbour, pageState, periodChoice, profileText, readingOf, refusals, requestScope, scopeKey, scopeOf, slotOf, splitChoices, timeChange, timeOf, trendCompares, trendValues, typeChoices, typedNumber,
 } from '../src/utils/dataeaseOutline.ts';
 
 const field = (name, more = {}) => ({ name, agg: 'sum', number: true, id: false, ratio: false, fixed: false, ...more });
@@ -250,6 +250,46 @@ test('a second axis needs a trend of exactly two numbers', () => {
   for (const more of [{ dimensions: ['部门'] }, { measures: two.slice(0, 1) }, { series: '终端' }]) assert.match(why(typeChoices(trend(more), block()), 'chart-mix'), /正好 2 个指标/);
   assert.deepEqual(groupChoices('chart-mix', block()).map(d => d.name), ['操作时间']);
   assert.equal(compareWhy(trend({ type: 'chart-mix' }), block()), undefined);
+});
+
+const trend = (more = {}) => item({ type: 'indicator-trend', dimensions: ['操作时间'], granularity: 'day', trend: { value: 'latest', compares: ['day_mom', 'month_yoy'] }, ...more });
+
+test('key figures with their trend go by dates and offer what they can be compared with', () => {
+  assert.match(why(typeChoices(item(), undated()), 'indicator-trend'), /没有日期字段/);
+  assert.equal(why(typeChoices(item(), block()), 'indicator-trend'), null);
+  assert.deepEqual(groupChoices('indicator-trend', block()).map(d => d.name), ['操作时间']);
+  assert.match(granularityWhy('week', trend(), block()), /没有按周、按季的对比/);
+  assert.equal(granularityWhy('month', trend(), block()), null);
+  assert.equal(splitChoices(trend(), block()), null);
+  assert.equal(compareWhy(trend(), block()), undefined);
+  assert.equal(limitChoices(trend(), block()), null);
+
+  const label = (i, on = true) => trendValues(i, on).map(v => v.label);
+  assert.deepEqual(label(trend()), ['最新一天', '所选时间合计']);
+  assert.deepEqual(label(trend(), false), ['最新一天', '全部时间合计']);
+  assert.deepEqual(label(trend({ granularity: 'month', dateFilter: false })), ['最新一个月', '全部时间合计']);
+  assert.deepEqual(label(trend({ dateFilter: false, filter: [{ field: '操作时间', op: 'recent', values: ['7'] }] })), ['最新一天', '近 7 天合计']);
+
+  const cells = { compares: [{ kind: 'day_mom', label: '日环比' }, { kind: 'month_yoy', label: '月同比' }, { kind: 'year_yoy', label: '年同比' }], most: 2 };
+  assert.deepEqual(trendCompares(trend(), 'day_mom', cells), ['month_yoy']);
+  // No room for a third: it takes the place of the last one.
+  assert.deepEqual(trendCompares(trend(), 'year_yoy', cells), ['day_mom', 'year_yoy']);
+  assert.deepEqual(trendCompares(trend({ trend: { value: 'latest', compares: ['month_yoy'] } }), 'day_mom', cells), ['day_mom', 'month_yoy']);
+  assert.deepEqual(trendCompares(trend({ trend: { value: 'latest', compares: [] } }), 'day_mom', cells), ['day_mom']);
+});
+
+test('key figures keep their data in a new layout, move among each other, and are empty without a last day', () => {
+  const chart = { viewId: 'c1', type: 'indicator-trend', title: 't', key: 'k', columns: [{ label: '操作时间', role: 'dimension' }, { label: '次数', role: 'measure' }], rows: [['2026-12-22', 1], ['2026-12-23', 2], ['2026-12-24', 3]], cells: [{ compares: [], late: true }] };
+  const page = c => ({ id: 'd', name: 'n', columns: 72, background: '', range: null, blocks: [{ id: 'c1', kind: 'chart', x: 1, y: 1, w: 72, h: 10, chart: c }] });
+  const kept = keepData(page({ viewId: 'c1', type: 'indicator-trend', title: 'new', key: 'k', pending: true }), page(chart)).blocks[0].chart;
+  assert.deepEqual([kept.title, kept.pending, kept.cells, kept.rows], ['new', false, chart.cells, chart.rows]);
+  assert.equal(chartState(chart), 'ok');
+  assert.equal(chartState({ ...chart, rows: [['2026-12-24', 3]] }), 'few');
+  assert.equal(chartState({ ...chart, rows: [['2026-12-22', 1], ['2026-12-23', 2], ['2026-12-24', null]] }), 'empty');
+  const list = [trend({ id: 'a' }), item({ id: 'b', dataset: '2', type: 'indicator', dimensions: [] }), item({ id: 'c' })];
+  assert.equal(neighbour(list, 'a', 1), 'b');
+  assert.equal(neighbour(list, 'c', -1), null);
+  assert.deepEqual(builtItems([{ id: 'v', type: 'indicator-trend', title: 't', dataset: 'x', datasetId: '1', dimensions: [], measures: [], trend: { value: 'total', compares: [] }, position: { x: 1, y: 1, width: 1, height: 1 } }])[0].trend, { value: 'total', compares: [] });
 });
 
 test('sentences are listed by kind, searched, and their gap found', () => {

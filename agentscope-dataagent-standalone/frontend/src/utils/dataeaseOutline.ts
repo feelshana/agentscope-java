@@ -4,9 +4,9 @@
  */
 import type {
   ChartUpdate, DashboardEdited, DataEaseAsk, DataEaseChart, DatasetProfile, DeChartData, DeRender, OutlineAxis, OutlineBlock, OutlineDimension,
-  OutlineField, OutlineFilter, OutlineItem, OutlinePeriod, OutlineReading, PageLayout, PageTheme,
+  OutlineField, OutlineFilter, OutlineItem, OutlinePeriod, OutlineReading, PageLayout, PageTheme, TrendCells, TrendValue,
 } from '../api/dataease';
-import { DUAL, chartKind, indicator } from './deChart';
+import { DUAL, TREND, chartKind, indicator } from './deChart';
 
 /** What the next words are about: the whole page, one dataset, or one chart. */
 export type Scope = { kind: 'page' } | { kind: 'dataset'; id: string } | { kind: 'chart'; id: string };
@@ -26,9 +26,10 @@ export function requestScope(s: Scope): { chartId?: string; datasetId?: string }
   return s.kind === 'dataset' ? { datasetId: s.id } : undefined;
 }
 
-export type ChartIcon = 'number' | 'trend' | 'bars' | 'rank' | 'pie' | 'table' | 'dual';
+export type ChartIcon = 'number' | 'trend' | 'bars' | 'rank' | 'pie' | 'table' | 'dual' | 'cells';
 export const CHART_TYPES: { type: string; label: string; icon: ChartIcon }[] = [
   { type: 'indicator', label: '指标卡', icon: 'number' },
+  { type: TREND, label: '指标趋势', icon: 'cells' },
   { type: 'line', label: '折线', icon: 'trend' },
   { type: 'area', label: '面积', icon: 'trend' },
   { type: 'bar', label: '柱状', icon: 'bars' },
@@ -66,7 +67,7 @@ export function typeChoices(item: OutlineItem, block: OutlineBlock): TypeChoice[
     if (type === plainType(item.type)) return { type, label, why };
     if (type === DUAL) {
       if (!isDated(item, block) || item.series || item.measures.length !== 2 || item.measures.some(m => m.compare)) why = '双轴要按时间画，正好 2 个指标，不拆分、不看环比';
-    } else if (TRENDS.includes(type) && block.dateState === 'NO_DATE_FIELD') why = '没有日期字段，画不了趋势';
+    } else if ((TRENDS.includes(type) || type === TREND) && block.dateState === 'NO_DATE_FIELD') why = '没有日期字段，画不了趋势';
     else if (PIES.includes(type)) {
       if (category) {
         if (category.values !== null && category.values > PIE_VALUES) why = `「${category.name}」有 ${valuesText(category.values)}，环形图看不清`;
@@ -104,7 +105,7 @@ export function measureChoices(block: OutlineBlock): { measures: OutlineField[];
 /** What a chart of this type can be grouped by. */
 export function groupChoices(type: string, block: OutlineBlock): OutlineDimension[] {
   if (type === 'indicator') return [];
-  if (type === DUAL || TRENDS.includes(plainType(type))) return block.dimensions.filter(d => d.date);
+  if (type === DUAL || type === TREND || TRENDS.includes(plainType(type))) return block.dimensions.filter(d => d.date);
   if (plainType(type) === 'bar') return block.dimensions;
   return block.dimensions.filter(d => !d.date);
 }
@@ -146,7 +147,7 @@ export function keepData(next: DeRender, shown: DeRender | null): DeRender {
     blocks: next.blocks.map(b => {
       const same = b.chart?.pending && b.chart.key ? had.get(b.chart.key) : undefined;
       if (!same) return b;
-      return { ...b, chart: { ...b.chart!, pending: false, columns: same.columns, rows: same.rows, total: same.total, ...(same.lineValues ? { lineValues: same.lineValues } : {}) } };
+      return { ...b, chart: { ...b.chart!, pending: false, columns: same.columns, rows: same.rows, total: same.total, ...(same.cells ? { cells: same.cells } : {}), ...(same.lineValues ? { lineValues: same.lineValues } : {}) } };
     }),
   };
 }
@@ -176,6 +177,7 @@ export function compareWhy(item: OutlineItem, block: OutlineBlock): string | nul
 export const GRANULARITY = [['day', '按天'], ['week', '按周'], ['month', '按月'], ['quarter', '按季'], ['year', '按年']] as const;
 
 export function granularityWhy(value: string, item: OutlineItem, block: OutlineBlock): string | null {
+  if (item.type === TREND && (value === 'week' || value === 'quarter')) return '指标趋势图没有按周、按季的对比，请用折线图看';
   if (block.dateState === 'MONTHLY' && (value === 'day' || value === 'week')) return '每月只有一条数据';
   return (value === 'week' || value === 'quarter') && item.measures.some(m => m.compare) ? '按周、按季不能看环比、同比' : null;
 }
@@ -214,6 +216,25 @@ export function timeChange(item: OutlineItem, key: TimeKey, dateField: string): 
   if (key === 'page') return { dateFilter: true };
   if (key === 'all') return ownDays(item) ? { filter: rest, dateFilter: false } : { dateFilter: false };
   return { filter: [...rest, { field: dateField, op: 'recent', values: [key] }] };
+}
+
+// ---- key figures with their trend ----
+
+const LAST: Record<string, string> = { day: '最新一天', month: '最新一个月', year: '最新一年' };
+/** What the big numbers can be; the total is that of the days the chart shows. */
+export function trendValues(item: OutlineItem, filterOn: boolean): { value: TrendValue; label: string }[] {
+  const time = timeOf(item);
+  return [
+    { value: 'latest', label: LAST[item.granularity ?? 'day'] ?? '最新' },
+    { value: 'total', label: time === 'all' || (time === 'page' && !filterOn) ? '全部时间合计' : time === 'page' ? '所选时间合计' : `近 ${time} 天合计` },
+  ];
+}
+
+/** Comparisons after a click on one; when there is no room for another it takes the last one's place. */
+export function trendCompares(item: OutlineItem, kind: string, cells: TrendCells): string[] {
+  const had = item.trend?.compares ?? [];
+  const next = had.includes(kind) ? had.filter(k => k !== kind) : [...had.slice(0, cells.most - 1), kind];
+  return cells.compares.map(c => c.kind).filter(k => next.includes(k));
 }
 
 // ---- reading aids ----
@@ -339,7 +360,8 @@ export function chartState(chart: DeChartData | undefined): ChartState {
   if (!rows.length) return 'empty';
   const at = (chart.columns ?? []).findIndex(c => c.role === 'dimension');
   const points = new Set(rows.map(r => r[Math.max(0, at)])).size;
-  return (chart.type === DUAL || TRENDS.includes(plainType(chart.type))) && points < 3 ? 'few' : 'ok';
+  if (chart.type === TREND && rows[rows.length - 1].slice(1).every(v => v === null)) return 'empty';
+  return (chart.type === DUAL || chart.type === TREND || TRENDS.includes(plainType(chart.type))) && points < 3 ? 'few' : 'ok';
 }
 
 export const STATE_TEXT: Record<ChartState, string> = {
@@ -361,16 +383,17 @@ export function builtItems(charts: DataEaseChart[]): OutlineItem[] {
     .map(c => ({
       id: c.id, dataset: c.datasetId, type: c.type, title: c.title, dimensions: c.dimensions, measures: c.measures,
       sort: c.sort, limit: c.limit, granularity: c.granularity, dateFilter: c.dateFilter === true,
-      series: c.series, filter: c.filter ?? [], reading: c.reading, note: c.note,
+      series: c.series, filter: c.filter ?? [], reading: c.reading, trend: c.trend, note: c.note,
     }));
 }
 
-/** The chart this one would trade places with: number cards among themselves, others in their block. */
+const isKey = (item: OutlineItem) => item.type === 'indicator' || item.type === TREND;
+/** The chart this one would trade places with: key figures among themselves, others in their block. */
 export function neighbour(items: OutlineItem[], id: string, step: -1 | 1): string | null {
   const item = items.find(i => i.id === id);
   if (!item) return null;
-  const kpi = item.type === 'indicator';
-  const peers = items.filter(i => (i.type === 'indicator') === kpi && (kpi || i.dataset === item.dataset));
+  const key = isKey(item);
+  const peers = items.filter(i => isKey(i) === key && (key || i.dataset === item.dataset));
   return peers[peers.indexOf(item) + step]?.id ?? null;
 }
 

@@ -1,10 +1,10 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
-import { AidName, ChartUpdate, FieldValues, OutlineBlock, OutlineEdit, OutlineFilter, OutlineItem, OutlineMeasure, OutlineTarget, OutlineView, PageLayout, PageTheme, dataEaseFieldValues } from '../../api/dataease';
-import { DUAL } from '../../utils/deChart';
+import { AidName, ChartUpdate, FieldValues, OutlineBlock, OutlineEdit, OutlineFilter, OutlineItem, OutlineMeasure, OutlineTarget, OutlineView, PageLayout, PageTheme, TrendCells, dataEaseFieldValues } from '../../api/dataease';
+import { DUAL, TREND } from '../../utils/deChart';
 import {
   AGG_LABELS, CHART_TYPES, COMPARES, ChartState, GRANULARITY, LAYOUTS, PERIODS, STATE_TEXT, Scope, THEMES, TimeKey, aggChoices, averageChange, axisChange,
   chartIcon, compareWhy, dateRow, filterFields, filterText, granularityWhy, groupChoices, isDated, isDays, isTable, limitChoices, measureChoices, measureKey,
-  neighbour, numberText, ownDays, periodChoice, plainType, readingOf, splitChoices, timeChange, timeOf, typeChoices, typedNumber, valuesText,
+  neighbour, numberText, ownDays, periodChoice, plainType, readingOf, splitChoices, timeChange, timeOf, trendCompares, trendValues, typeChoices, typedNumber, valuesText,
 } from '../../utils/dataeaseOutline';
 import Icon, { DesIconName } from './DesIcon';
 
@@ -39,7 +39,7 @@ function Choice({ on, why, disabled, onClick, children }: { on: boolean; why?: s
   return <button type="button" className={on ? 'is-on' : ''} aria-pressed={on} disabled={disabled || !!why} title={why ?? undefined} onClick={onClick}>{children}</button>;
 }
 
-const MANY_MEASURES = ['line', 'area', 'bar', 'bar-horizontal', 'table-normal'];
+const MANY_MEASURES = ['line', 'area', 'bar', 'bar-horizontal', 'table-normal', TREND];
 
 function Measures({ item, block, busy, onChange }: { item: OutlineItem; block: OutlineBlock; busy: boolean; onChange: (m: OutlineMeasure[]) => void }) {
   const { measures, counted } = measureChoices(block);
@@ -74,7 +74,7 @@ function Measures({ item, block, busy, onChange }: { item: OutlineItem; block: O
         </div>
       );
     })}
-    {MANY_MEASURES.includes(item.type) && !item.series && (!compares || item.type === 'table-normal') && item.measures.length < 5 && more[0].length + more[1].length > 0 && (
+    {MANY_MEASURES.includes(item.type) && !item.series && (!compares || item.type === 'table-normal') && item.measures.length < (item.type === TREND ? 6 : 5) && more[0].length + more[1].length > 0 && (
       <select className="des-add-measure" value="" disabled={busy} aria-label="再加一个指标"
         onChange={e => { const f = field(e.target.value); if (f) onChange([...item.measures, { field: f.name, agg: f.fixed ? undefined : f.agg }]); }}>
         <option value="">＋ 再加一个指标</option>
@@ -224,11 +224,31 @@ function ReadingAids({ item, aids, busy, turn, onChange }: {
   </>;
 }
 
+/** What the cells of an indicator trend say under their names. */
+function CellSettings({ item, cells, filterOn, busy, onChange }: {
+  item: OutlineItem; cells: TrendCells | null; filterOn: boolean; busy: boolean; onChange: (c: Omit<ChartUpdate, 'id'>) => void;
+}) {
+  const values = trendValues(item, filterOn);
+  const value = item.trend?.value ?? 'latest';
+  const total = value === 'total';
+  const no = total ? `合计没有可比的上一段，大数看${values[0].label}时才能选` : null;
+  return <>
+    <Field name="大数">
+      <div className="des-seg">{values.map(v => <Choice key={v.value} on={value === v.value} disabled={busy} onClick={() => value !== v.value && onChange({ value: v.value })}>{v.label}</Choice>)}</div>
+    </Field>
+    <Field name="对比" why={no ?? (cells ? [...new Set(cells.compares.map(c => c.why).filter(Boolean))].join('；') || (cells.compares.length > cells.most ? `最多选 ${cells.most} 个` : null) : null)}>
+      {cells
+        ? <div className="des-seg">{cells.compares.map(c => <Choice key={c.kind} on={!!item.trend?.compares.includes(c.kind)} why={no ?? c.why} disabled={busy} onClick={() => onChange({ compares: trendCompares(item, c.kind, cells) })}>{c.label}</Choice>)}</div>
+        : <small><span className="des-dot" /> 正在看能和什么比…</small>}
+    </Field>
+  </>;
+}
+
 const TIMES: [TimeKey, string][] = [['page', '随页面变化'], ['7', '近 7 天'], ['30', '近 30 天'], ['all', '全部数据']];
 
 /** Everything about one chart that can be changed without words. */
-function Editor({ item, block, items, aids, turn, busy, built, filterOn, onEdit }: {
-  item: OutlineItem; block: OutlineBlock; items: OutlineItem[]; aids: Record<AidName, string | null> | null; turn: number; busy: boolean; built: boolean; filterOn: boolean;
+function Editor({ item, block, items, aids, cells, turn, busy, built, filterOn, onEdit }: {
+  item: OutlineItem; block: OutlineBlock; items: OutlineItem[]; aids: Record<AidName, string | null> | null; cells: TrendCells | null; turn: number; busy: boolean; built: boolean; filterOn: boolean;
   onEdit: (e: OutlineEdit) => void;
 }) {
   const set = (change: Omit<ChartUpdate, 'id'>) => onEdit({ update: [{ id: item.id, ...change }] });
@@ -275,6 +295,7 @@ function Editor({ item, block, items, aids, turn, busy, built, filterOn, onEdit 
       {isDated(item, block) && (
         <Field name="粒度"><div className="des-seg">{GRANULARITY.map(([v, label]) => <Choice key={v} on={item.granularity === v} why={granularityWhy(v, item, block)} disabled={busy} onClick={() => item.granularity !== v && set({ granularity: v })}>{label}</Choice>)}</div></Field>
       )}
+      {item.type === TREND && <CellSettings item={item} cells={cells} filterOn={filterOn} busy={busy} onChange={set} />}
       {split && (split.fields.length > 0 || item.series) && (
         <Field name="拆分" why={split.why ?? split.note}>
           <div className="des-measure">
@@ -308,6 +329,7 @@ function describe(item: OutlineItem): string {
   const parts = [
     item.dimensions.length ? (item.type === 'table-info' ? `${item.dimensions.length} 列` : `按${[...item.dimensions, ...(item.series ? [item.series] : [])].join('、')}`) : '',
     item.measures.map(m => m.label || m.field.replace(/\*$/, '')).join('、'), item.limit ? `前 ${item.limit}` : '',
+    item.trend?.value === 'total' ? '合计' : '',
     (item.filter ?? []).map(filterText).join('、'),
   ];
   return parts.filter(Boolean).join(' · ');
@@ -362,7 +384,7 @@ function DateCard({ view, items, on, busy, built, onEdit }: { view: OutlineView;
 }
 
 /** The page as a list: before the dashboard exists its outline, afterwards the charts that are on it. */
-export default function OutlinePanel({ view, items, built, title, range, look, states, scope, aids, turn, busy, onScope, onEdit, onFill, onDatasets }: {
+export default function OutlinePanel({ view, items, built, title, range, look, states, scope, aids, cells, turn, busy, onScope, onEdit, onFill, onDatasets }: {
   view: OutlineView; items: OutlineItem[]; built: boolean; title: string;
   /** Afterwards: the period the page opens with. */
   range: { from: string; to: string } | null;
@@ -371,6 +393,8 @@ export default function OutlinePanel({ view, items, built, title, range, look, s
   states: Record<string, ChartState>; scope: Scope; busy: boolean;
   /** Why the picked chart cannot have each reading aid; null until that is known. */
   aids: Record<AidName, string | null> | null;
+  /** What the picked chart's numbers can be compared with, if it is an indicator trend. */
+  cells: TrendCells | null;
   /** Counts the changes made here, refused ones too. */
   turn: number;
   onScope: (s: Scope) => void; onEdit: (e: OutlineEdit) => void; onFill: (datasetId: string) => void; onDatasets: () => void;
@@ -390,7 +414,7 @@ export default function OutlinePanel({ view, items, built, title, range, look, s
       <div key={item.id}>
         <Row item={item} open={open} state={states[item.id] ?? 'pending'} filterOn={filterOn} onOpen={() => onScope(open ? { kind: 'page' } : { kind: 'chart', id: item.id })} />
         {open && (block && chartIcon(item.type)
-          ? <Editor item={item} block={block} items={items} aids={aids} turn={turn} busy={busy} built={built} filterOn={filterOn} onEdit={onEdit} />
+          ? <Editor item={item} block={block} items={items} aids={aids} cells={cells} turn={turn} busy={busy} built={built} filterOn={filterOn} onEdit={onEdit} />
           : <div className="des-editor"><small className="des-muted">这张图是在自助报表里做的，请在自助报表里修改。</small></div>)}
       </div>
     );

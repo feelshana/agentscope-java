@@ -149,6 +149,8 @@ export interface OutlineMeasure {
 /** One condition of a chart; op is "in" when left out. */
 export interface OutlineFilter { field: string; op?: string | null; values: string[] }
 export interface OutlineSort { field: string; order: string }
+/** The big numbers of an indicator trend: the last day's, or the total of the days shown. */
+export type TrendValue = 'latest' | 'total';
 /** What helps people to read a chart; axisRight and a target's axis only matter with two value axes. */
 export interface OutlineAxis { min?: number | null; max?: number | null }
 export interface OutlineTarget { value: number; name?: string | null; axis?: 'left' | 'right' | null }
@@ -161,6 +163,8 @@ export interface OutlineItem {
   series?: string | null;
   filter?: OutlineFilter[];
   reading?: OutlineReading;
+  /** Only an indicator trend has them. */
+  trend?: { value: TrendValue; compares: string[] } | null;
   /** Why its conditions cannot be changed here: someone set others in the editor. */
   note?: string;
 }
@@ -178,7 +182,9 @@ export interface Outline {
 }
 /** An empty axis goes back to its own scale; an empty list takes the lines away. */
 export type ReadingChange = Partial<OutlineReading>;
-export type NewChart = Partial<Omit<OutlineItem, 'id' | 'reading'>> & ReadingChange;
+/** What an indicator trend shows besides its measures; the server drops comparisons where they would mislead. */
+export interface TrendChange { value?: TrendValue; compares?: string[] }
+export type NewChart = Partial<Omit<OutlineItem, 'id' | 'reading' | 'trend'>> & ReadingChange & TrendChange;
 export interface OutlineDimension { name: string; date: boolean; values: number | null; /** Empty in more than half of the rows. */ sparse?: boolean }
 export interface OutlineField { name: string; agg: string; number: boolean; id: boolean; ratio: boolean; fixed: boolean }
 /** A dataset with what can be chosen from it. */
@@ -193,7 +199,7 @@ export interface OutlineView {
 }
 
 /** A change to named charts: the same words before and after the dashboard is made. */
-export type ChartUpdate = { id: string } & Partial<Omit<OutlineItem, 'id' | 'dataset' | 'reading'>> & ReadingChange;
+export type ChartUpdate = { id: string } & Partial<Omit<OutlineItem, 'id' | 'dataset' | 'reading' | 'trend'>> & ReadingChange & TrendChange;
 export interface OutlineEdit {
   title?: string; audience?: string;
   dateFilter?: { recent?: number; unit?: string; preset?: string }; dateFilterOn?: boolean;
@@ -253,10 +259,14 @@ export interface DataEaseAsk {
   why?: string;
 }
 export type AidName = 'axis' | 'extremes' | 'average' | 'target' | 'dual';
+/** Comparisons an indicator trend can have by its dates, with the reason against each it cannot have. */
+export interface TrendCells { compares: { kind: string; label: string; why?: string }[]; most: number }
 export interface DataEaseAsks {
   recommended: DataEaseAsk[]; all: DataEaseAsk[];
   /** For a chart: why it cannot have each of the reading aids, null for those it can have. */
   aids?: Record<AidName, string | null>;
+  /** For an indicator trend. */
+  cells?: TrendCells;
 }
 
 /** What can be said about the page, one dataset or one chart as it is now. */
@@ -267,7 +277,7 @@ export async function dataEaseAsks(conversationId: string, scope?: { chartId?: s
 
 export interface DataEaseChart {
   id: string; type: string; title: string; dataset: string; datasetId: string; dimensions: string[]; measures: OutlineMeasure[];
-  sort?: OutlineSort; limit?: number; granularity?: string; dateFilter?: boolean; series?: string; filter?: OutlineFilter[]; reading?: OutlineReading; note?: string;
+  sort?: OutlineSort; limit?: number; granularity?: string; dateFilter?: boolean; series?: string; filter?: OutlineFilter[]; reading?: OutlineReading; trend?: OutlineItem['trend']; note?: string;
   position: { x: number; y: number; width: number; height: number };
 }
 
@@ -289,6 +299,9 @@ export interface DeChartData {
   rightColor?: string; axis?: OutlineAxis; axisRight?: OutlineAxis; extremes?: boolean;
   lines?: { name: string; value?: number; key?: string; right?: boolean; color?: string; type?: string }[];
   lineValues?: Record<string, number | null>; decimals?: number; decimalsRight?: number;
+  /** An indicator trend: how its cells look, and per cell what the rows do not say. */
+  trend?: { value: TrendValue; perRow: number; stacked: boolean; separator: string; notes: string[]; percent: (number | null)[] };
+  cells?: { compares: { kind: string; label: string; points: (number | null)[] }[]; total?: number | null; late?: boolean }[];
 }
 /** Colours of the page's look, for what is drawn here instead of by DataEase. */
 export interface DeLook {
