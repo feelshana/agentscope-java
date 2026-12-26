@@ -101,9 +101,12 @@ final class DataEaseCompare {
         }
     }
 
-    /** The word for the last finished period of a chart with a comparison, else null. */
-    static String over(JsonNode dimensions, JsonNode measures) {
-        return any(measures)
+    /**
+     * The word for the last finished period of a chart that must not show the present one: it has a
+     * comparison, or its big numbers are those of the last period. Null for any other.
+     */
+    static String over(String type, JsonNode dimensions, JsonNode measures) {
+        return DataEaseIndicatorTrend.is(type) || any(measures)
                 ? OVER.get(dimensions.path(0).path("dateStyle").asText("y_M_d"))
                 : null;
     }

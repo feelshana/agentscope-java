@@ -37,7 +37,8 @@ final class DataEasePreview {
     }
 
     /** What a read brings, as opposed to how the chart is drawn. */
-    private static final List<String> ANSWER = List.of("columns", "rows", "total", "lineValues");
+    private static final List<String> ANSWER =
+            List.of("columns", "rows", "total", "lineValues", "cells");
 
     /** The canvas under the outline's own chart ids, so a chart stays the same one on the page. */
     ObjectNode page(DataEaseOutline outline, List<DataEaseCanvasBuilder.Source> sources) {
@@ -153,15 +154,6 @@ final class DataEasePreview {
     /** Answers are kept per person: a dataset may show different rows to each. */
     private String key(
             String owner, ObjectNode dv, String id, DataEaseDashboardRenderer.Range asked) {
-        String[] key = new String[1];
-        renderer.chartData(
-                dv,
-                id,
-                asked,
-                r -> {
-                    key[0] = DataEaseDashboardRenderer.question(r);
-                    return json.createObjectNode();
-                });
-        return owner + "|" + key[0];
+        return owner + "|" + renderer.key(dv, id, asked);
     }
 }

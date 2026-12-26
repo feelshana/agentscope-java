@@ -55,7 +55,7 @@ final class DataEaseChartFilter {
     // ---- writing ----
 
     /**
-     * @param over the last finished period when the chart compares periods, else null
+     * @param over the last finished period when the chart must end there, else null
      */
     ObjectNode write(
             List<Filter> filters, Map<String, JsonNode> byName, JsonNode date, String over) {
@@ -232,9 +232,11 @@ final class DataEaseChartFilter {
         all.set(all.size() - 1, new Filter(f.field(), NOT_IN, List.copyOf(values)));
     }
 
-    /** The conditions without the one the platform adds to a comparison of periods. */
+    /** The conditions without the one the platform adds so that a chart ends with a finished period. */
     private static List<JsonNode> own(JsonNode view) {
-        String over = DataEaseCompare.over(view.path("xAxis"), view.path("yAxis"));
+        String over =
+                DataEaseCompare.over(
+                        view.path("type").asText(), view.path("xAxis"), view.path("yAxis"));
         String date = view.path("xAxis").path(0).path("id").asText();
         List<JsonNode> out = new ArrayList<>();
         for (JsonNode i : items(view.path("customFilter")))
@@ -258,9 +260,10 @@ final class DataEaseChartFilter {
      * now.
      *
      * @param had the chart before the change
+     * @param type what it is now
      */
-    ObjectNode recut(JsonNode had, JsonNode dimensions, JsonNode measures) {
-        String over = DataEaseCompare.over(dimensions, measures);
+    ObjectNode recut(JsonNode had, String type, JsonNode dimensions, JsonNode measures) {
+        String over = DataEaseCompare.over(type, dimensions, measures);
         List<JsonNode> own = own(had);
         ObjectNode out = json.createObjectNode();
         if (own.isEmpty() && over == null) return out;

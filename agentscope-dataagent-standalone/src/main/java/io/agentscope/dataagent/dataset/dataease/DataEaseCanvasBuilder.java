@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Chart;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Trend;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -108,6 +109,10 @@ public class DataEaseCanvasBuilder {
         if (!types.has(DataEaseDualAxis.TYPE) && types.has("bar"))
             types.set(
                     DataEaseDualAxis.TYPE, DataEaseDualAxis.template(types.path("bar").deepCopy()));
+        if (!types.has(DataEaseIndicatorTrend.TYPE) && types.has("indicator"))
+            types.set(
+                    DataEaseIndicatorTrend.TYPE,
+                    DataEaseIndicatorTrend.template(types.path("indicator").deepCopy()));
     }
 
     private static final List<String> SPLIT_TYPES =
@@ -168,7 +173,7 @@ public class DataEaseCanvasBuilder {
             String type = drawn.type();
             int[] size =
                     DataEaseDashboardDesigner.preferredSize(
-                            type, chart.limit(), chart.width(), chart.height());
+                            drawn.view(), chart.limit(), chart.width(), chart.height());
             String section =
                     chart.section() != null && !chart.section().isBlank()
                             ? chart.section().trim()
@@ -332,7 +337,20 @@ public class DataEaseCanvasBuilder {
         DataEaseDashboardDesigner.labelFormats(view, type);
         if (chart.reading() != null)
             DataEaseReading.write(view, chart.reading(), DataEaseTheme.LIGHT);
+        if (DataEaseIndicatorTrend.is(type)) {
+            DataEaseIndicatorTrend.write(view, null, trend(chart));
+            DataEaseIndicatorTrend.lines(view);
+        }
         return new Drawn(id, type, view, component);
+    }
+
+    /** What the cells show when nobody said: the last period with its usual comparisons. */
+    private static Trend trend(Chart chart) {
+        return chart.trend() != null
+                ? chart.trend()
+                : new Trend(
+                        DataEaseIndicatorTrend.LATEST,
+                        DataEaseIndicatorTrend.usual(chart.granularity(), null, null));
     }
 
     /** Template of a chart type; refuses types the platform cannot make. */
@@ -417,7 +435,8 @@ public class DataEaseCanvasBuilder {
         boolean split = chart.series() != null && !chart.series().isBlank();
         checkSplit(type, split, x, y, limited(chart.limit()), label);
         if (split) series(view, type, dimension(byName, chart.series()));
-        if (chart.filter() != null && !chart.filter().isEmpty() || DataEaseCompare.any(y))
+        String over = DataEaseCompare.over(type, x, y);
+        if (chart.filter() != null && !chart.filter().isEmpty() || over != null)
             view.set(
                     "customFilter",
                     new DataEaseChartFilter(json)
@@ -425,7 +444,7 @@ public class DataEaseCanvasBuilder {
                                     chart.filter() == null ? List.of() : chart.filter(),
                                     byName,
                                     x.path(0),
-                                    DataEaseCompare.over(x, y)));
+                                    over));
     }
 
     private static boolean limited(Integer limit) {
@@ -468,6 +487,28 @@ public class DataEaseCanvasBuilder {
             require(x.size() == 1 && y.size() == 1, label + "需要 1 个维度和 1 个指标");
         } else if ("indicator".equals(type)) {
             require(x.isEmpty() && y.size() == 1, label + "只能有 1 个指标，不能有维度");
+        } else if (DataEaseIndicatorTrend.is(type)) {
+            require(
+                    x.size() == 1 && x.get(0).path("deType").asInt() == 1,
+                    label + "是指标趋势图，需要且只能有 1 个日期维度");
+            require(!y.isEmpty(), label + "是指标趋势图，至少要 1 个指标");
+            require(
+                    y.size() <= DataEaseIndicatorTrend.MEASURES,
+                    label + "最多放 " + DataEaseIndicatorTrend.MEASURES + " 个指标，再多每格就太窄；请另加一张");
+            require(
+                    !DataEaseCompare.any(y),
+                    label
+                            + "的环比、同比写在图的 compares 里，不写在指标里，如"
+                            + " \"compares\":[\"day_mom\",\"month_yoy\"]");
+            Set<String> ids = new java.util.HashSet<>();
+            for (JsonNode f : y)
+                require(
+                        ids.add(f.path("id").asText()),
+                        label
+                                + "里「"
+                                + f.path("name").asText()
+                                + "」只能放一次：自助报表按字段区分每一格，同一个字段的两种算法会串在一起");
+            require(DataEaseCompare.over(type, x, y) != null, DataEaseIndicatorTrend.coarse());
         } else if ("table-normal".equals(type)) {
             require(x.size() >= 1 && y.size() >= 1, label + "需要至少 1 个维度和 1 个指标");
             Map<String, Boolean> compared = new java.util.HashMap<>();
@@ -509,7 +550,7 @@ public class DataEaseCanvasBuilder {
                             + "的标题或显示名写了“"
                             + word
                             + "”，但图上显示的是原值。要看环比或同比，请在指标里写 compare（mom 环比、yoy 同比），图要按日、按月或按年画；"
-                            + "指标卡做不到，请改用趋势图",
+                            + "要在数字下面看对比，请用指标趋势图 indicator-trend",
                     400);
         }
     }
@@ -606,7 +647,9 @@ public class DataEaseCanvasBuilder {
         if (compare != null) requireComparable(type, m.field());
         if (!group && copy.path("agg").asBoolean(false)) { // calculated: summary ""
             DataEaseCompare.set(copy, compare);
-            if (compare != null) copy.put("chartShowName", showName(m, ""));
+            if (compare != null || m.label() != null && !m.label().isBlank())
+                copy.put("chartShowName", showName(m, ""));
+            percent(copy, m);
             return copy;
         }
         String agg =
@@ -632,14 +675,29 @@ public class DataEaseCanvasBuilder {
         copy.put("summary", agg);
         copy.put("chartShowName", showName(m, agg));
         DataEaseCompare.set(copy, compare);
+        percent(copy, m);
         return copy;
+    }
+
+    /** Writes a share between 0 and 1 in percent. */
+    static void percent(ObjectNode measure, Measure m) {
+        if (m.percent() == null || m.compare() != null) return;
+        ObjectNode format =
+                measure.get("formatterCfg") instanceof ObjectNode o
+                        ? o
+                        : measure.putObject("formatterCfg");
+        format.put("type", "percent");
+        format.put("unit", 1);
+        format.put("suffix", "");
+        format.put("decimalCount", 1);
+        format.put("thousandSeparator", true);
     }
 
     /** Where DataEase computes a comparison that people can rely on. */
     private static void requireComparable(String type, String field) {
         if ("indicator".equals(type))
             throw new DatasetException(
-                    "指标卡做不到「" + field + "」的环比或同比：自助报表只会拿还没过完的当月去比，数会偏低；请改用按月的柱状图或折线图来看环比", 400);
+                    "指标卡做不到「" + field + "」的环比或同比：自助报表只会拿还没过完的当月去比，数会偏低；请改用指标趋势图，数字下面就有对比", 400);
         if (!Set.of("bar", "line", "area", "table-normal").contains(type))
             throw new DatasetException("环比、同比只能用在按日期画的柱状图、折线图、面积图或汇总表上", 400);
     }

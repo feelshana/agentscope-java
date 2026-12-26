@@ -52,6 +52,7 @@ final class DataEaseAbilities {
         TYPE(Kind.CHART, "换图的类型"),
         LIMIT(Kind.CHART, "只看前几名"),
         SPLIT(Kind.CHART, "按第二个字段拆分"),
+        CELLS(Kind.CHART, "指标趋势图（核心指标带走势、日环比、月同比）"),
         COMPARE(Kind.CHART, "环比和同比"),
         MEASURE(Kind.CHART, "加指标、换指标"),
         TITLE(Kind.CHART, "改标题"),
@@ -81,6 +82,7 @@ final class DataEaseAbilities {
     private static final Set<Ability> NEWER =
             EnumSet.of(
                     Ability.SPLIT,
+                    Ability.CELLS,
                     Ability.COMPARE,
                     Ability.AVERAGE,
                     Ability.EXTREMES,
@@ -107,7 +109,12 @@ final class DataEaseAbilities {
                     new Limit("两个指标相除（如人均、转化率）", null, "先在数据集里新建计算字段"),
                     new Limit("占比、累计值", "看构成可以用环形图", "指标下拉菜单里的“快速计算”"),
                     new Limit("按周或按季的环比、同比", "改成按月的环比", null),
-                    new Limit("指标卡上的环比、同比", "另加一张按月的环比图", null),
+                    new Limit("单个数字的指标卡上直接放环比、同比", "换成指标趋势图，数字下面就有", null),
+                    new Limit("累计总数的环比、同比", "改看每月新增", null),
+                    new Limit("周同比（和上周同一天比）", "看日环比或月同比", null),
+                    new Limit("涨跌标红绿", null, "“样式”栏里的“条件样式”"),
+                    new Limit("指标趋势图里小走势线上的平均线、目标线、最高最低点和刻度", "加到下面的大趋势图", null),
+                    new Limit("一张图里放两个数据集的指标", "每个数据集各一张，并排放", null),
                     new Limit("按统计结果筛选（如只看超过 100 次的部门）", "只看前几名", "图表“数据”栏里的“过滤器”"),
                     new Limit("条件颜色（如低于目标标红）", "加一条目标线", "“高级”栏里的“条件样式设置”"),
                     new Limit("单独改某张图的颜色、字体、数字单位", "换整页外观", "“样式”栏"),
@@ -263,9 +270,12 @@ final class DataEaseAbilities {
         boolean dated = dated(d, i);
         List<Double> tops = tops(i);
         types(i, d, dated);
-        limits(i, d, dated);
-        splits(i, d, dated);
-        compares(i, dated);
+        if (i.trend() != null) cells(i);
+        else {
+            limits(i, d, dated);
+            splits(i, d, dated);
+            compares(i, dated);
+        }
         if (!i.measures().isEmpty()) {
             slot(Ability.MEASURE, 0, "把指标换成 " + SLOT, null);
             slot(Ability.MEASURE, 0, "再加一个指标 " + SLOT, moreMeasures(i));
@@ -286,6 +296,7 @@ final class DataEaseAbilities {
         TYPES.put("pie-donut", "环形图");
         TYPES.put("table-normal", "汇总表");
         TYPES.put("indicator", "指标卡");
+        TYPES.put(DataEaseIndicatorTrend.TYPE, "指标趋势图");
     }
 
     private void types(Item i, Data d, boolean dated) {
@@ -297,7 +308,7 @@ final class DataEaseAbilities {
                     if (type.equals(plain) || DataEaseDualAxis.is(i.type()) && type.equals("line"))
                         return;
                     int rank = 0;
-                    if ("line".equals(type) && "indicator".equals(plain)) rank = 32;
+                    if (DataEaseIndicatorTrend.is(type) && "indicator".equals(plain)) rank = 32;
                     if ("bar".equals(type) && "table-normal".equals(plain)) rank = 40;
                     if ("pie-donut".equals(type)
                             && !dated
@@ -357,6 +368,63 @@ final class DataEaseAbilities {
             refused(Ability.SPLIT, "按另一个字段拆开看", "没有不超过 " + DataEaseSeries.PARTS + " 个分类的其他字段");
     }
 
+    /** What the cells of an indicator trend show. */
+    private void cells(Item i) {
+        var now = i.trend();
+        boolean total = DataEaseIndicatorTrend.TOTAL.equals(now.value());
+        String latest =
+                DataEaseIndicatorTrend.covers(
+                        new DataEaseDashboardSpec.Trend(DataEaseIndicatorTrend.LATEST, null),
+                        i.granularity(),
+                        null);
+        if (total)
+            direct(
+                    Ability.CELLS,
+                    15,
+                    "大数改看" + latest + "，并显示对比",
+                    update(i, "value", DataEaseIndicatorTrend.LATEST));
+        else {
+            direct(
+                    Ability.CELLS,
+                    44,
+                    "大数改看所选时间的合计",
+                    update(i, "value", DataEaseIndicatorTrend.TOTAL));
+            for (String c : DataEaseIndicatorTrend.possible(i.granularity())) {
+                if (now.compares().contains(c)) continue;
+                boolean room = now.compares().size() < DataEaseIndicatorTrend.COMPARES;
+                List<String> all = new ArrayList<>(now.compares());
+                if (!room) all.remove(all.size() - 1);
+                all.add(c);
+                direct(
+                        Ability.CELLS,
+                        now.compares().isEmpty() ? 18 : 0,
+                        room
+                                ? "加上" + DataEaseIndicatorTrend.name(c)
+                                : "对比换成" + DataEaseIndicatorTrend.names(all),
+                        update(i, "compares", all));
+            }
+            if (!now.compares().isEmpty())
+                direct(Ability.CELLS, 0, "不要对比", update(i, "compares", List.of()));
+        }
+        if (i.measures().size() > 1) slot(Ability.MEASURE, 0, "去掉指标 " + SLOT, null);
+    }
+
+    /** What the big number and the comparisons can be, for the settings beside the page. */
+    static Map<String, Object> cells(Data d, Item i, LocalDate today) {
+        var date = d.profile().date(i.dimensions().get(0));
+        LocalDate earliest = date == null ? null : DataEaseDateLink.day(date.earliest());
+        List<Map<String, Object>> compares = new ArrayList<>();
+        for (String c : DataEaseIndicatorTrend.possible(i.granularity())) {
+            Map<String, Object> one = new LinkedHashMap<>();
+            one.put("kind", c);
+            one.put("label", DataEaseIndicatorTrend.name(c));
+            if (!DataEaseIndicatorTrend.covered(c, earliest, today))
+                one.put("why", "数据从 " + earliest + " 才开始，还没有可以对比的数");
+            compares.add(one);
+        }
+        return Map.of("compares", compares, "most", DataEaseIndicatorTrend.COMPARES);
+    }
+
     private void compares(Item i, boolean dated) {
         if (i.measures().isEmpty() || "indicator".equals(i.type())) return;
         Measure m = i.measures().get(0);
@@ -377,6 +445,10 @@ final class DataEaseAbilities {
     private static String moreMeasures(Item i) {
         if (DataEaseDualAxis.is(i.type())) return "双轴图正好放 2 个指标";
         if (i.series() != null) return "按字段拆分的图只能放 1 个指标";
+        if (i.trend() != null)
+            return i.measures().size() < DataEaseIndicatorTrend.MEASURES
+                    ? null
+                    : "已经有 " + DataEaseIndicatorTrend.MEASURES + " 个指标，再多就看不清";
         String plain = DataEaseSeries.plain(i.type());
         return Set.of("line", "area", "bar", "bar-horizontal", "table-normal").contains(plain)
                 ? null
@@ -573,6 +645,15 @@ final class DataEaseAbilities {
                         Map.of("add", List.of(s.add())));
                 if (here.size() > 1) break;
             }
+        List<Object> trends = new ArrayList<>();
+        for (Data d : here) {
+            List<Item> own = outline.of(d.id());
+            if (own.stream().anyMatch(i -> i.trend() != null)
+                    || own.stream().noneMatch(i -> i.kpi() && i.filter().isEmpty())) continue;
+            if (DataEaseRuleOutline.trending(d, link(d), today))
+                trends.add(Map.of("type", DataEaseIndicatorTrend.TYPE, "dataset", d.id()));
+        }
+        if (!trends.isEmpty()) direct(Ability.CELLS, 12, "把核心指标换成带走势和对比的", Map.of("add", trends));
         slot(Ability.ADD, 70, "加一张图，看 " + SLOT, null);
         if (datasetId == null && outline.charts().size() > 6)
             slot(Ability.ADD, 0, "精简到 " + SLOT + " 张图", null);
@@ -661,7 +742,7 @@ final class DataEaseAbilities {
         for (Data d : data.values()) {
             List<Item> drawn =
                     outline.of(d.id()).stream()
-                            .filter(i -> !i.kpi() && !i.type().startsWith("table"))
+                            .filter(i -> !i.key() && !i.type().startsWith("table"))
                             .toList();
             for (Item i : drawn)
                 if (l == DataEaseLayout.TREND
@@ -790,7 +871,8 @@ final class DataEaseAbilities {
 
     /** The largest number of each measure on the chart; null when it is not worth a look. */
     private List<Double> tops(Item i) {
-        if (i.measures().size() != 2 || page.unread().contains(i.id())) return null;
+        if (i.trend() != null || i.measures().size() != 2 || page.unread().contains(i.id()))
+            return null;
         Map<String, Object> chart;
         try {
             chart =

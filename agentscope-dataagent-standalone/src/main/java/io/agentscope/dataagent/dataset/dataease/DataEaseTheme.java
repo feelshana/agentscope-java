@@ -187,6 +187,11 @@ enum DataEaseTheme {
         return colors;
     }
 
+    /** Thin lines inside a card; the editor's own grey is glaring on a dark one. */
+    String separator() {
+        return this == DARK ? "rgba(255, 255, 255, 0.16)" : "#dee0e3";
+    }
+
     /** The look asked for by id or by its Chinese name; light when nothing is asked for. */
     static DataEaseTheme named(String wanted) {
         if (wanted == null || wanted.isBlank()) return LIGHT;
@@ -299,6 +304,12 @@ enum DataEaseTheme {
             if (view.at("/customAttr/indicatorName/show").asBoolean())
                 set(view, "customAttr/indicatorName/color", colors.label);
         }
+        if (DataEaseIndicatorTrend.is(type))
+            for (String at : List.of("layout", "subIndicator"))
+                if (view.at("/customAttr/indicatorTrend/" + at) instanceof ObjectNode o)
+                    for (DataEaseTheme t : values())
+                        if (t.separator().equals(o.path("separatorColor").asText()))
+                            o.put("separatorColor", separator());
         if (!type.startsWith("table")) return;
         set(view, "customAttr/basicStyle/tableBorderColor", colors.edge);
         set(view, "customAttr/basicStyle/tableScrollBarColor", colors.scroll);

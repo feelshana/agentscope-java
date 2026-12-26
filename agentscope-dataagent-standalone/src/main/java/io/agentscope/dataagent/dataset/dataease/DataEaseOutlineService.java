@@ -12,6 +12,7 @@ import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Filter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Reading;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Sort;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Trend;
 import io.agentscope.dataagent.dataset.dataease.DataEaseOutline.Item;
 import io.agentscope.dataagent.dataset.dataease.DataEaseOutline.Part;
 import io.agentscope.dataagent.dataset.dataease.DataEaseOutline.Status;
@@ -21,6 +22,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -157,6 +159,104 @@ public class DataEaseOutlineService {
 
     private LocalDate today() {
         return LocalDate.now(clock.withZone(DataEaseDashboardDesigner.ZONE));
+    }
+
+    // ---- a first look at the numbers ----
+
+    /**
+     * Looks at the numbers of new and changed indicator trends: shares are written in percent, and
+     * a cell whose comparison is easily misread gets an explanation. The page asks for the same
+     * data right after, so the read is not an extra one.
+     */
+    private DataEaseOutline looked(
+            String userId, List<Data> data, DataEaseOutline before, DataEaseOutline after) {
+        List<Item> open =
+                after.charts().stream().filter(i -> unseen(before.item(i.id()), i)).toList();
+        if (open.isEmpty()) return after;
+        Map<String, List<String>> uneven = new java.util.concurrent.ConcurrentHashMap<>();
+        List<Item> seen =
+                dashboards.each(
+                        userId,
+                        open,
+                        i -> looked(userId, data, after, before.item(i.id()), i, uneven));
+        List<String> notes = new ArrayList<>(after.notes());
+        notes.addAll(weekends(open, uneven));
+        List<Item> charts = new ArrayList<>(after.charts());
+        for (int n = 0; n < open.size(); n++) charts.set(charts.indexOf(open.get(n)), seen.get(n));
+        return after.charts(charts).notes(notes);
+    }
+
+    /** Said once for a change, however many charts it holds for. */
+    private static List<String> weekends(List<Item> charts, Map<String, List<String>> uneven) {
+        List<Item> falling = charts.stream().filter(i -> uneven.containsKey(i.id())).toList();
+        if (falling.isEmpty()) return List.of();
+        String which =
+                falling.stream()
+                        .limit(2)
+                        .map(i -> "「" + i.title() + "」")
+                        .collect(java.util.stream.Collectors.joining());
+        which +=
+                falling.size() == 1
+                        ? "的" + String.join("、", uneven.get(falling.get(0).id()))
+                        : falling.size() == 2 ? "" : "等 " + falling.size() + " 张指标趋势图";
+        return List.of(which + "周末比工作日少很多，周末和周一的日环比起伏大是正常的，名称旁的问号里写了说明");
+    }
+
+    private static boolean unseen(Item old, Item now) {
+        if (now.trend() == null) return false;
+        return old == null
+                || old.trend() == null
+                || !old.trend().compares().equals(now.trend().compares())
+                || !old.measures().equals(now.measures())
+                || !old.filter().equals(now.filter())
+                || !Objects.equals(old.granularity(), now.granularity())
+                || old.dateFilter() != now.dateFilter();
+    }
+
+    private Item looked(
+            String userId,
+            List<Data> data,
+            DataEaseOutline page,
+            Item old,
+            Item now,
+            Map<String, List<String>> falling) {
+        Map<String, Object> read;
+        try {
+            read = reader(userId, data).apply(page.charts(List.of(now)), now.id());
+        } catch (DatasetException e) {
+            read = Map.of("error", e.getMessage());
+        }
+        // The page says itself what went wrong; the numbers are written plainly until then.
+        if (read.get("error") != null) return now;
+        var looks = DataEaseIndicatorTrend.looks(now, read);
+        Trend was = old == null ? null : old.trend();
+        List<String> uneven =
+                looks.uneven().stream()
+                        .filter(
+                                name ->
+                                        was == null
+                                                || !was.notes()
+                                                        .containsValue(
+                                                                DataEaseIndicatorTrend.UNEVEN))
+                        .toList();
+        if (!uneven.isEmpty()) falling.put(now.id(), uneven);
+        List<String> had =
+                was == null ? List.of() : old.measures().stream().map(Measure::field).toList();
+        return now.with(
+                s -> {
+                    // How people have a number written in the editor stays.
+                    s.measures =
+                            now.measures().stream()
+                                    .map(
+                                            m ->
+                                                    had.contains(m.field())
+                                                            ? m
+                                                            : m.percent(
+                                                                    looks.percent()
+                                                                            .contains(m.field())))
+                                    .toList();
+                    s.trend = new Trend(now.trend().value(), now.trend().compares(), looks.notes());
+                });
     }
 
     // ---- the outline ----
@@ -322,7 +422,7 @@ public class DataEaseOutlineService {
                     return view(
                             session,
                             data,
-                            save(userId, session, o, made.outline()),
+                            save(userId, session, o, looked(userId, data, o, made.outline())),
                             made.changed(),
                             made.refused());
                 });
@@ -383,7 +483,7 @@ public class DataEaseOutlineService {
                     return view(
                             session,
                             data,
-                            save(userId, session, o, done.outline()),
+                            save(userId, session, o, looked(userId, data, o, done.outline())),
                             done.changed(),
                             done.refused());
                 });
@@ -500,7 +600,12 @@ public class DataEaseOutlineService {
                         made.add(i.built(saved.chartIds().get(drawn.indexOf(i))));
                     DataEaseOutline done = o.charts(made).status(Status.BUILT);
                     store.update(userId, conversationId, done);
-                    List<String> problems = differences(userId, saved.dashboardId(), done);
+                    List<String> problems =
+                            new ArrayList<>(differences(userId, saved.dashboardId(), done));
+                    if (done.charts().stream().anyMatch(i -> i.trend() != null))
+                        for (String lost :
+                                dashboards.incomplete(userId, conversationId, id -> true))
+                            problems.add(lost + "没有取到数，那张图可能显示错位，请把它从图里去掉");
                     if (!problems.isEmpty())
                         log.warn(
                                 "DataEase dashboard {} differs from its outline: {}",
@@ -557,12 +662,44 @@ public class DataEaseOutlineService {
         if (plain)
             return dashboards.edit(userId, conversationId, turn.chartId(), turn.datasetId(), edit);
         List<Data> data = data(userId, session);
-        return dashboards.edit(
+        Set<String> had = new HashSet<>();
+        Set<String> touched = new HashSet<>();
+        return dashboards.exclusively(
                 userId,
                 conversationId,
-                turn.chartId(),
-                turn.datasetId(),
-                now -> checked(userId, data, now, turn, edit));
+                () -> {
+                    Edited done =
+                            dashboards.edit(
+                                    userId,
+                                    conversationId,
+                                    turn.chartId(),
+                                    turn.datasetId(),
+                                    now -> {
+                                        var checked = checked(userId, data, now, turn, edit);
+                                        had.clear();
+                                        touched.clear();
+                                        for (Map<String, Object> c : now.charts())
+                                            had.add(String.valueOf(c.get("id")));
+                                        for (var u : list(checked.edit().update()))
+                                            if (u != null && u.trend() != null) touched.add(u.id());
+                                        for (var a : list(checked.edit().add()))
+                                            if (a != null && a.trend() != null) touched.add("");
+                                        return checked;
+                                    });
+                    if (touched.isEmpty()) return done;
+                    List<String> lost =
+                            dashboards.incomplete(
+                                    userId,
+                                    conversationId,
+                                    id -> touched.contains(id) || !had.contains(id));
+                    if (lost.isEmpty()) return done;
+                    dashboards.undo(userId, conversationId);
+                    throw new DatasetException(
+                            "保存后自助报表没有返回"
+                                    + String.join("；", lost)
+                                    + "，图上的数字会串位，所以已经撤回，仪表盘和改之前一样；请换一个指标或对比再试",
+                            502);
+                });
     }
 
     /**
@@ -587,13 +724,37 @@ public class DataEaseOutlineService {
                         edit.dateFilter() != null ? edit.dateFilter() : present.period());
         Set<String> own = unread(present);
         List<DataEaseDashboardEdit.Update> outUpdates = new ArrayList<>();
+        List<DataEaseDashboardEdit.Add> outAdds = new ArrayList<>();
+        List<String> outRemove = new ArrayList<>(list(edit.remove()));
         for (DataEaseDashboardEdit.Update u : updates) {
             Item old = u == null || u.id() == null ? null : page.item(u.id());
+            if (u != null && DataEaseOutliner.manyCards(old, u.type(), u.measures())) {
+                // One card has one number: the first takes the chart's place.
+                if (turn.chartId() != null)
+                    throw new DatasetException(DataEaseOutliner.onlyOne(old), 400);
+                List<Measure> all = u.measures() == null ? old.measures() : u.measures();
+                u = u.only(all.get(0));
+                List<Filter> filter = u.filter();
+                Item first = filter == null ? old : old.with(s -> s.filter = filter);
+                for (Measure m : all.subList(1, all.size()))
+                    outAdds.add(
+                            checked(
+                                    userId,
+                                    data,
+                                    outliner(userId, data, turn.said()),
+                                    page,
+                                    DataEaseOutliner.card(first, m).forDashboard(),
+                                    turn.datasetId(),
+                                    notes,
+                                    refused));
+            }
             boolean mine = turn.chartId() == null || u != null && turn.chartId().equals(u.id());
             outUpdates.add(
                     old == null || !mine || !meaningful(u)
                             ? u
                             : checked(
+                                    userId,
+                                    data,
                                     outliner(userId, data, turn.said()).unread(own),
                                     page,
                                     old,
@@ -601,18 +762,26 @@ public class DataEaseOutlineService {
                                     notes,
                                     refused));
         }
-        List<DataEaseDashboardEdit.Add> outAdds = new ArrayList<>();
-        for (DataEaseDashboardEdit.Add a : adds)
-            outAdds.add(
+        for (DataEaseDashboardEdit.Add a : adds) {
+            DataEaseDashboardEdit.Add out =
                     a == null || turn.chartId() != null
                             ? a
                             : checked(
+                                    userId,
+                                    data,
                                     outliner(userId, data, turn.said()),
                                     page,
                                     a,
                                     turn.datasetId(),
                                     notes,
-                                    refused));
+                                    refused);
+            outAdds.add(out);
+            if (out == null || out.trend() == null) continue;
+            List<Item> cards = gathered(data, page, out);
+            for (Item card : cards) if (!outRemove.contains(card.id())) outRemove.add(card.id());
+            if (!cards.isEmpty())
+                notes.add("「" + out.title() + "」" + DataEaseOutliner.gathered(cards));
+        }
         boolean slicesKnown =
                 outAdds.stream()
                                 .allMatch(
@@ -641,7 +810,7 @@ public class DataEaseOutlineService {
                 new DataEaseDashboardEdit(
                         outUpdates,
                         outAdds,
-                        edit.remove(),
+                        outRemove.isEmpty() ? null : outRemove,
                         edit.swap(),
                         edit.title(),
                         edit.subtitle(),
@@ -664,6 +833,31 @@ public class DataEaseOutlineService {
             if (i != null && data.stream().anyMatch(d -> d.id().equals(i.dataset()))) charts.add(i);
         }
         return outliner(data).blank().charts(charts).period(period);
+    }
+
+    /** Cards of the page that a new indicator trend says as well. */
+    private List<Item> gathered(
+            List<Data> data, DataEaseOutline page, DataEaseDashboardEdit.Add trend) {
+        Item i =
+                new Item(
+                        "new",
+                        trend.dataset(),
+                        trend.type(),
+                        trend.title(),
+                        null,
+                        trend.dimensions(),
+                        trend.measures(),
+                        null,
+                        null,
+                        trend.granularity(),
+                        true,
+                        null,
+                        null,
+                        null,
+                        trend.filter(),
+                        null,
+                        trend.trend());
+        return outliner(data).absorbed(page, i);
     }
 
     /** Charts with conditions somebody set in the editor and the platform cannot read. */
@@ -724,7 +918,11 @@ public class DataEaseOutlineService {
         out.put("all", all.stream().map(this::ask).toList());
         if (item != null)
             for (Data d : data)
-                if (d.id().equals(item.dataset())) out.put("aids", DataEaseAbilities.aids(d, item));
+                if (d.id().equals(item.dataset())) {
+                    out.put("aids", DataEaseAbilities.aids(d, item));
+                    if (item.trend() != null)
+                        out.put("cells", DataEaseAbilities.cells(d, item, today()));
+                }
         return out;
     }
 
@@ -771,10 +969,14 @@ public class DataEaseOutlineService {
                         || u.dateFilter() != null
                         || u.series() != null
                         || u.filter() != null
+                        || u.value() != null
+                        || u.compares() != null
                         || u.reading().any());
     }
 
     private DataEaseDashboardEdit.Update checked(
+            String userId,
+            List<Data> data,
             DataEaseOutliner rules,
             DataEaseOutline page,
             Item old,
@@ -799,7 +1001,9 @@ public class DataEaseOutlineService {
                         u.axisRight(),
                         u.extremes(),
                         u.average(),
-                        u.targets());
+                        u.targets(),
+                        u.value(),
+                        u.compares());
         DataEaseOutline after;
         try {
             after =
@@ -826,10 +1030,19 @@ public class DataEaseOutlineService {
         Item next = after.item(old.id());
         notes.addAll(after.notes());
         refused.addAll(rules.refusals());
+        if (unseen(old, next)) {
+            Map<String, List<String>> uneven = new HashMap<>();
+            next = looked(userId, data, page, old, next, uneven);
+            notes.addAll(weekends(List.of(next), uneven));
+        }
+        Trend trend = next.trend();
         // The count of a field in place of the plain row count, for the sake of an average line.
         boolean recounted = rules.recounted(old.id());
         boolean converted = !next.type().equals(old.type());
         boolean regrouped = !next.dimensions().equals(old.dimensions());
+        // A trend chart's dates and comparisons were settled together.
+        if (trend != null && trend.equals(old.trend()) && next.measures().equals(old.measures()))
+            trend = null;
         return new DataEaseDashboardEdit.Update(
                 u.id(),
                 converted ? next.type() : null,
@@ -857,12 +1070,17 @@ public class DataEaseOutlineService {
                 u.extremes(),
                 u.average(),
                 u.targets(),
+                u.value(),
+                u.compares(),
                 old.reading().equals(Reading.NONE) && next.reading().equals(Reading.NONE)
                         ? null
-                        : next.reading());
+                        : next.reading(),
+                trend);
     }
 
     private DataEaseDashboardEdit.Add checked(
+            String userId,
+            List<Data> data,
             DataEaseOutliner rules,
             DataEaseOutline page,
             DataEaseDashboardEdit.Add a,
@@ -892,9 +1110,16 @@ public class DataEaseOutlineService {
                                 a.axisRight(),
                                 a.extremes(),
                                 a.average(),
-                                a.targets()));
+                                a.targets(),
+                                a.value(),
+                                a.compares()));
         notes.addAll(rules.notes());
         refused.addAll(rules.refusals());
+        if (unseen(null, i)) {
+            Map<String, List<String>> uneven = new HashMap<>();
+            i = looked(userId, data, page, null, i, uneven);
+            notes.addAll(weekends(List.of(i), uneven));
+        }
         return new DataEaseDashboardEdit.Add(
                 i.type(),
                 i.title(),
@@ -917,7 +1142,10 @@ public class DataEaseOutlineService {
                 a.extremes(),
                 a.average(),
                 a.targets(),
-                i.reading());
+                a.value(),
+                a.compares(),
+                i.reading(),
+                i.trend());
     }
 
     /** A chart of the dashboard in the outline's words, null for one the platform cannot make. */
@@ -932,7 +1160,8 @@ public class DataEaseOutlineService {
                             String.valueOf(m.get("field")),
                             text(m.get("agg")),
                             text(m.get("label")),
-                            text(m.get("compare"))));
+                            text(m.get("compare")),
+                            Boolean.TRUE.equals(m.get("percent"))));
         Map<String, Object> sort = (Map<String, Object>) facts.get("sort");
         return new Item(
                 String.valueOf(facts.get("id")),
@@ -950,7 +1179,8 @@ public class DataEaseOutlineService {
                 null,
                 text(facts.get("series")),
                 (List<Filter>) facts.get("filter"),
-                (Reading) facts.get(DataEaseDashboardService.READING));
+                (Reading) facts.get(DataEaseDashboardService.READING),
+                (Trend) facts.get(DataEaseDashboardService.TREND));
     }
 
     private static String text(Object value) {
@@ -987,7 +1217,8 @@ public class DataEaseOutlineService {
                     var made =
                             outliner(userId, data, words(turn))
                                     .propose(o, proposal, scope, DataEaseOutline.MODEL);
-                    return report(save(userId, session, o, made.outline()), made);
+                    DataEaseOutline seen = looked(userId, data, o, made.outline());
+                    return report(save(userId, session, o, seen), made);
                 });
     }
 
@@ -1020,7 +1251,8 @@ public class DataEaseOutlineService {
                     List<Data> data = data(userId, session);
                     DataEaseOutline o = draft(userId, session, data);
                     var done = outliner(userId, data, words(turn)).apply(o, edit, scope);
-                    return report(save(userId, session, o, done.outline()), done);
+                    DataEaseOutline seen = looked(userId, data, o, done.outline());
+                    return report(save(userId, session, o, seen), done);
                 });
     }
 
@@ -1085,6 +1317,10 @@ public class DataEaseOutlineService {
             if (i.limit() != null) c.put("limit", i.limit());
             if (i.granularity() != null) c.put("granularity", i.granularity());
             c.put("dateFilter", i.dateFilter());
+            if (i.trend() != null) {
+                c.put("value", i.trend().value());
+                c.put("compares", i.trend().compares());
+            }
             DataEaseReading.describe(i.reading(), c);
             String seen = check.apply(i.id());
             if (seen != null) c.put("数据", seen);
@@ -1251,7 +1487,9 @@ public class DataEaseOutlineService {
             JsonNode field = d.byName().get(name);
             if (field == null) continue;
             if ("q".equals(field.path("groupType").asText())) {
-                measures.add(name + "（" + DataEaseOutliner.usualAgg(name, field) + "）");
+                boolean done = field.path("agg").asBoolean(false);
+                measures.add(
+                        name + "（" + (done ? "已算好" : DataEaseOutliner.usualAgg(name, field)) + "）");
                 continue;
             }
             if (field.path("deType").asInt() == 1) {
@@ -1278,7 +1516,7 @@ public class DataEaseOutlineService {
         out.append("  - 分组：")
                 .append(dimensions.isEmpty() ? "无" : String.join("、", dimensions))
                 .append('\n');
-        out.append("  - 指标（括号里是默认算法）：")
+        out.append("  - 指标（括号里是默认算法，“已算好”的不用写 agg）：")
                 .append(measures.isEmpty() ? "无" : String.join("、", measures))
                 .append('\n');
     }

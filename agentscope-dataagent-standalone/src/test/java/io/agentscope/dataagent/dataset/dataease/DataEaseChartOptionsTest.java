@@ -131,6 +131,7 @@ class DataEaseChartOptionsTest {
         outline = outliner().blank();
         outline =
                 outliner()
+                        .reading(null, "访问次数用指标卡")
                         .propose(
                                 outline,
                                 read(

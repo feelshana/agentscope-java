@@ -23,6 +23,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.ToIntFunction;
 
@@ -43,17 +44,31 @@ final class DataEaseRows {
     private final ArrayNode components;
     private final ToIntFunction<JsonNode> rank;
     private final Predicate<JsonNode> needsWidth;
+    private final Function<JsonNode, Cells> cells;
+
+    /**
+     * What a key figure takes: a card is one cell, a chart of several figures one for each.
+     *
+     * @param count cells side by side
+     * @param height rows of the page it needs, by the cells on its whole line
+     */
+    record Cells(int count, java.util.function.IntUnaryOperator height) {}
 
     /**
      * @param components the page's own components, edited in place
      * @param rank reading order of a component within its section, OTHER when it is no chart
      * @param needsWidth charts that would become hard to read if they gave up half of their row
+     * @param cells room a KPI card or an indicator trend needs
      */
     DataEaseRows(
-            ArrayNode components, ToIntFunction<JsonNode> rank, Predicate<JsonNode> needsWidth) {
+            ArrayNode components,
+            ToIntFunction<JsonNode> rank,
+            Predicate<JsonNode> needsWidth,
+            Function<JsonNode, Cells> cells) {
         this.components = components;
         this.rank = rank;
         this.needsWidth = needsWidth;
+        this.cells = cells;
     }
 
     /**
@@ -71,14 +86,54 @@ final class DataEaseRows {
         List<ObjectNode> whole = new ArrayList<>(rest);
         whole.add(gone);
         if (!flush(whole)) return false;
-        fill(rest);
-        List<List<ObjectNode>> group = isCards(rest) ? cardRows(rest) : List.of();
-        if (group.size() > 1) {
-            List<ObjectNode> cards = new ArrayList<>();
-            group.forEach(cards::addAll);
-            deal(cards, y(cards.get(0)), height(cards.get(0)), group.size());
+        whole.sort(Comparator.comparingInt(DataEaseRows::x));
+        if (!isCards(whole)) {
+            fill(rest);
+            return true;
         }
+        List<List<ObjectNode>> group = cardRows(whole);
+        Integer own = own(group);
+        int before = group.stream().mapToInt(r -> height(r.get(0))).sum();
+        List<ObjectNode> cards = new ArrayList<>();
+        for (List<ObjectNode> row : group) for (ObjectNode c : row) if (c != gone) cards.add(c);
+        deal(cards, y(group.get(0).get(0)), before, own);
         return true;
+    }
+
+    /**
+     * Gives a key figure that has more or fewer cells now the room it needs, together with the ones
+     * around it. Nothing moves where it does not stand in an even row of key figures.
+     *
+     * @param was what it took before
+     */
+    void resized(ObjectNode chart, Cells was) {
+        Cells now = cells.apply(chart);
+        if (now.count() == was.count()
+                && now.height().applyAsInt(now.count()) == was.height().applyAsInt(was.count()))
+            return;
+        List<ObjectNode> row = band(y(chart), height(chart));
+        earlier = chart;
+        earlierCells = was;
+        List<List<ObjectNode>> group;
+        Integer own;
+        try {
+            if (row == null || !isCards(row)) return;
+            group = cardRows(row);
+            own = own(group);
+        } finally {
+            earlier = null;
+        }
+        int before = group.stream().mapToInt(r -> height(r.get(0))).sum();
+        List<ObjectNode> cards = new ArrayList<>();
+        group.forEach(cards::addAll);
+        deal(cards, y(group.get(0).get(0)), before, own);
+    }
+
+    private ObjectNode earlier;
+    private Cells earlierCells;
+
+    private Cells cells(JsonNode c) {
+        return c == earlier ? earlierCells : cells.apply(c);
     }
 
     /**
@@ -93,9 +148,11 @@ final class DataEaseRows {
         List<List<ObjectNode>> rows = rows(from, to);
         // Arranged by hand: moving things around there would undo what people did.
         if (!rows.stream().allMatch(this::clean)) return false;
-        if (mine != TABLE && width <= GRID / 2) {
+        if (mine == KPI || mine != TABLE && width <= GRID / 2) {
             List<List<ObjectNode>> alike = rows.stream().filter(r -> sameKind(r, mine)).toList();
-            for (List<ObjectNode> row : alike) if (intoHole(row, chart, width)) return true;
+            for (List<ObjectNode> row : alike)
+                if ((mine != KPI || height <= height(row.get(0))) && intoHole(row, chart, width))
+                    return true;
             if (!alike.isEmpty() && beside(alike.get(alike.size() - 1), chart, width, height))
                 return true;
         }
@@ -159,21 +216,27 @@ final class DataEaseRows {
         if (!kpi && (row.size() > 1 || needsWidth.test(row.get(0)))) return false;
         int top = y(row.get(0));
         int tall = height(row.get(0));
+        if (kpi) {
+            List<List<ObjectNode>> group = cardRows(row);
+            Integer own = own(group);
+            int before = group.stream().mapToInt(r -> height(r.get(0))).sum();
+            List<ObjectNode> cards = new ArrayList<>();
+            group.forEach(cards::addAll);
+            cards.add(chart);
+            deal(
+                    cards,
+                    y(group.get(0).get(0)),
+                    before,
+                    own == null ? null : Integer.valueOf(Math.max(own, height)));
+            return true;
+        }
         if (height > tall) {
             shift(top + tall, height - tall);
             tall = height;
             for (ObjectNode c : row) c.put("sizeY", tall);
         }
-        if (!kpi) {
-            set(row.get(0), 1, top, GRID - width, tall);
-            set(chart, GRID - width + 1, top, width, tall);
-            return true;
-        }
-        List<List<ObjectNode>> group = cardRows(row);
-        List<ObjectNode> cards = new ArrayList<>();
-        group.forEach(cards::addAll);
-        cards.add(chart);
-        deal(cards, y(group.get(0).get(0)), tall, group.size());
+        set(row.get(0), 1, top, GRID - width, tall);
+        set(chart, GRID - width + 1, top, width, tall);
         return true;
     }
 
@@ -183,18 +246,37 @@ final class DataEaseRows {
     private List<List<ObjectNode>> cardRows(List<ObjectNode> row) {
         List<List<ObjectNode>> out = new ArrayList<>(List.of(row));
         if (!isEven(row)) return out;
-        int tall = height(row.get(0));
-        for (int top = y(row.get(0)) - tall; ; top -= tall) {
-            List<ObjectNode> above = band(top, tall);
+        while (true) {
+            int top = y(out.get(0).get(0));
+            List<ObjectNode> above = touching(c -> end(c) == top);
             if (above == null || !isCards(above)) break;
             out.add(0, above);
         }
-        for (int top = end(row.get(0)); ; top += tall) {
-            List<ObjectNode> below = band(top, tall);
+        while (true) {
+            int end = end(out.get(out.size() - 1).get(0));
+            List<ObjectNode> below = touching(c -> y(c) == end);
             if (below == null || !isCards(below)) break;
             out.add(below);
         }
         return out;
+    }
+
+    /** The clean row a component of this kind stands in, null without one. */
+    private List<ObjectNode> touching(Predicate<JsonNode> kind) {
+        for (JsonNode c : components) if (kind.test(c)) return band(y(c), height(c));
+        return null;
+    }
+
+    /** The height people gave to rows of key figures; null when it is what the figures need. */
+    private Integer own(List<List<ObjectNode>> rows) {
+        for (List<ObjectNode> row : rows)
+            if (height(row.get(0)) != tallest(row)) return height(row.get(0));
+        return null;
+    }
+
+    private int tallest(List<ObjectNode> row) {
+        int across = row.stream().mapToInt(c -> cells(c).count()).sum();
+        return row.stream().mapToInt(c -> cells(c).height().applyAsInt(across)).max().orElse(0);
     }
 
     private boolean isCards(List<ObjectNode> row) {
@@ -204,19 +286,29 @@ final class DataEaseRows {
                 && isEven(row);
     }
 
-    /** Spreads cards over as few rows as they need, each about as full as the others. */
-    private void deal(List<ObjectNode> cards, int top, int tall, int rowsBefore) {
-        int n = cards.size();
-        int lines =
-                (n + DataEaseDashboardDesigner.KPIS_PER_ROW - 1)
-                        / DataEaseDashboardDesigner.KPIS_PER_ROW;
-        shift(top + rowsBefore * tall, (lines - rowsBefore) * tall);
+    /**
+     * Spreads key figures over as few rows as they need, each about as full as the others.
+     *
+     * @param before rows of the page they took so far, starting at top
+     * @param own height people gave them, null for what they need
+     */
+    private void deal(List<ObjectNode> cards, int top, int before, Integer own) {
+        List<List<ObjectNode>> lines = new ArrayList<>();
         int from = 0;
-        for (int i = 0; i < lines; i++) {
-            int to = from + n / lines + (i < n % lines ? 1 : 0);
-            for (ObjectNode c : cards.subList(from, to)) set(c, 1, top + i * tall, GRID, tall);
-            even(cards.subList(from, to));
-            from = to;
+        for (int size :
+                DataEaseDashboardDesigner.lines(
+                        cards.stream().mapToInt(c -> cells(c).count()).toArray())) {
+            lines.add(cards.subList(from, from + size));
+            from += size;
+        }
+        int after = 0;
+        for (List<ObjectNode> line : lines) after += own != null ? own : tallest(line);
+        shift(top + before, after - before);
+        for (List<ObjectNode> line : lines) {
+            int tall = own != null ? own : tallest(line);
+            for (ObjectNode c : line) set(c, 1, top, GRID, tall);
+            even(line);
+            top += tall;
         }
     }
 
@@ -260,7 +352,7 @@ final class DataEaseRows {
     }
 
     /** Widens a row to the full page: evenly when it was even, else keeping its proportions. */
-    private static void fill(List<ObjectNode> row) {
+    private void fill(List<ObjectNode> row) {
         if (isEven(row)) {
             even(row);
             return;
@@ -277,18 +369,25 @@ final class DataEaseRows {
         }
     }
 
-    private static boolean isEven(List<ObjectNode> row) {
-        int min = row.stream().mapToInt(DataEaseRows::width).min().orElse(0);
-        int max = row.stream().mapToInt(DataEaseRows::width).max().orElse(0);
+    /** Whether everything in a row, cell by cell, is equally wide. */
+    private boolean isEven(List<ObjectNode> row) {
+        double min = Double.MAX_VALUE;
+        double max = 0;
+        for (ObjectNode c : row) {
+            double each = (double) width(c) / cells(c).count();
+            min = Math.min(min, each);
+            max = Math.max(max, each);
+        }
         return max - min <= 2;
     }
 
-    private static void even(List<ObjectNode> row) {
-        int n = row.size();
-        for (int i = 0; i < n; i++) {
-            int x = 1 + i * GRID / n;
-            row.get(i).put("x", x);
-            row.get(i).put("sizeX", 1 + (i + 1) * GRID / n - x);
+    private void even(List<ObjectNode> row) {
+        int[] x =
+                DataEaseDashboardDesigner.edges(
+                        row.stream().mapToInt(c -> cells(c).count()).toArray());
+        for (int i = 0; i < row.size(); i++) {
+            row.get(i).put("x", 1 + x[i]);
+            row.get(i).put("sizeX", x[i + 1] - x[i]);
         }
     }
 

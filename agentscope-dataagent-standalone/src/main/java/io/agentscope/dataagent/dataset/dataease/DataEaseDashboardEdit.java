@@ -25,6 +25,7 @@ import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Reading;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Sort;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Target;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Trend;
 import io.agentscope.dataagent.dataset.dataease.DataEaseReading.Wanted;
 import java.util.List;
 
@@ -78,10 +79,42 @@ public record DataEaseDashboardEdit(
             Boolean extremes,
             List<String> average,
             List<Target> targets,
-            /* What the rules made of the five above, for the whole chart; nobody else writes it. */
-            @JsonIgnore Reading settled) {
+            /* Indicator trend: latest or total, and the comparisons under every number. */
+            String value,
+            List<String> compares,
+            /* What the rules made of the reading aids, for the whole chart; nobody else writes it. */
+            @JsonIgnore Reading settled,
+            /* The same for the cells of an indicator trend. */
+            @JsonIgnore Trend trend) {
         Wanted reading() {
             return new Wanted(axis, axisRight, extremes, average, targets);
+        }
+
+        /** The same change to a card, which has room for this number only. */
+        Update only(Measure one) {
+            return new Update(
+                    id,
+                    type,
+                    title,
+                    dataset,
+                    List.of(),
+                    List.of(one),
+                    null,
+                    null,
+                    null,
+                    dateFilter,
+                    dateField,
+                    null,
+                    filter,
+                    axis,
+                    axisRight,
+                    extremes,
+                    average,
+                    targets,
+                    null,
+                    null,
+                    null,
+                    null);
         }
 
         public Update(
@@ -112,6 +145,9 @@ public record DataEaseDashboardEdit(
                     dateField,
                     series,
                     filter,
+                    null,
+                    null,
+                    null,
                     null,
                     null,
                     null,
@@ -148,8 +184,13 @@ public record DataEaseDashboardEdit(
             Boolean extremes,
             List<String> average,
             List<Target> targets,
-            /* What the rules made of the five above, for the whole chart; nobody else writes it. */
-            @JsonIgnore Reading settled) {
+            /* Indicator trend: latest or total, and the comparisons under every number. */
+            String value,
+            List<String> compares,
+            /* What the rules made of the reading aids, for the whole chart; nobody else writes it. */
+            @JsonIgnore Reading settled,
+            /* The same for the cells of an indicator trend. */
+            @JsonIgnore Trend trend) {
         Wanted reading() {
             return new Wanted(axis, axisRight, extremes, average, targets);
         }
@@ -170,7 +211,8 @@ public record DataEaseDashboardEdit(
                     dataset,
                     series,
                     filter,
-                    settled);
+                    settled,
+                    trend);
         }
     }
 }

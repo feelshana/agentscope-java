@@ -27,6 +27,7 @@ import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Chart;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.DateFilter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Reading;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Trend;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -87,6 +88,9 @@ final class DataEaseCanvasEditor {
     private DataEasePage page;
     private DataEaseRows rows;
 
+    /** How wide everything was before the edit, by component id. */
+    private final Map<String, Integer> widths = new HashMap<>();
+
     /** Colours and settings of the page itself. */
     private ObjectNode style;
 
@@ -138,7 +142,11 @@ final class DataEaseCanvasEditor {
                         this::rank,
                         c ->
                                 DataEaseDashboardDesigner.needsWidth(
-                                        page.views().path(c.path("id").asText())));
+                                        page.views().path(c.path("id").asText())),
+                        c -> cells(page.views().path(c.path("id").asText())));
+        widths.clear();
+        for (JsonNode c : page.components())
+            widths.put(c.path("id").asText(), c.path("sizeX").asInt());
         JsonNode componentsBefore = page.components().deepCopy();
         JsonNode viewsBefore = page.views().deepCopy();
         style = canvasStyle(existing);
@@ -358,6 +366,8 @@ final class DataEaseCanvasEditor {
         String sortWas = sorting(x, y);
         Boolean legendBefore = DataEaseDashboardDesigner.legend(view, from);
         JsonNode had = view.deepCopy();
+        Trend trendWas = DataEaseIndicatorTrend.read(view);
+        DataEaseRows.Cells cellsWere = cells(view);
         JsonNode splitBefore = DataEaseSeries.of(view);
         boolean resplit = u.series() != null || converted;
         boolean refiltered = u.filter() != null;
@@ -376,6 +386,13 @@ final class DataEaseCanvasEditor {
             DataEaseCanvasBuilder.granularity(x, u.granularity(), type, label);
             what.add("日期分组");
         }
+        Trend trendNow = null;
+        if (DataEaseIndicatorTrend.is(type)) {
+            trendNow = trend(u, trendWas, daysWere, x);
+            if (!trendNow.same(trendWas) && trendWas != null) what.add("大数和对比");
+        } else if (u.value() != null || u.compares() != null)
+            throw new DatasetException(
+                    label + "不是指标趋势图，不能写 value 和 compares；折线图和柱状图的环比、同比写在指标的 compare 里", 400);
         DataEaseCompare.settle(x, y, label);
         DataEaseCanvasBuilder.refuseMislabelled(label, u.title(), list(u.measures()), x, y);
         ObjectNode split = null;
@@ -406,6 +423,11 @@ final class DataEaseCanvasEditor {
         view.set("xAxis", x);
         if (converted || refielded || u.sort() != null || !dual)
             DataEaseDualAxis.put(view, type, y);
+        boolean trend = DataEaseIndicatorTrend.is(type);
+        if (trend) {
+            DataEaseIndicatorTrend.write(view, converted ? null : trendWas, trendNow);
+            if (converted || y.size() != measuresBefore.size()) DataEaseIndicatorTrend.lines(view);
+        }
         if (resplit && DataEaseSeries.possible(type)) {
             view.putArray(DataEaseSeries.slot(type));
             if (split != null) DataEaseCanvasBuilder.series(view, type, split);
@@ -419,7 +441,9 @@ final class DataEaseCanvasEditor {
             DataEaseDashboardDesigner.labelFormats(view, type);
         }
         if (converted || refielded) DataEaseCompare.axis(view);
-        boolean compares = DataEaseCompare.any(y) || DataEaseCompare.any(measuresBefore);
+        boolean ends =
+                DataEaseCompare.over(type, x, y) != null
+                        || DataEaseCompare.over(from, had.path("xAxis"), measuresBefore) != null;
         if (refiltered) {
             view.set(
                     "customFilter",
@@ -430,12 +454,15 @@ final class DataEaseCanvasEditor {
                                             ? Map.of()
                                             : byName(view.path("tableId").asText(), label),
                                     x.path(0),
-                                    DataEaseCompare.over(x, y)));
+                                    DataEaseCompare.over(type, x, y)));
             what.add("筛选条件");
-        } else if (compares)
-            view.set("customFilter", new DataEaseChartFilter(json).recut(had, x, y));
+        } else if (ends)
+            view.set("customFilter", new DataEaseChartFilter(json).recut(had, type, x, y));
+        if (p.container() == null
+                && DataEaseDashboardDesigner.rank(from) == 0
+                && DataEaseDashboardDesigner.rank(type) == 0) rows.resized(component, cellsWere);
         if (converted || refielded || !blank(u.granularity()))
-            DataEaseDashboardDesigner.angleDates(view, component);
+            DataEaseDashboardDesigner.suit(view, component);
         if (u.limit() != null) {
             if (u.limit() == 0) {
                 view.put("resultMode", "all");
@@ -478,6 +505,7 @@ final class DataEaseCanvasEditor {
             if (!now2.equals(was2))
                 said.add(split == null ? "不再拆分" : "按「" + DataEaseFieldRules.plain(now2) + "」拆分");
         }
+        if (trendNow != null) said.addAll(DataEaseIndicatorTrend.said(trendWas, trendNow));
         if (refiltered)
             said.add(u.filter().isEmpty() ? "去掉筛选条件" : "只看" + DataEaseWords.conditions(u.filter()));
         if (u.limit() != null) said.add(DataEaseWords.showing(u.limit()));
@@ -495,6 +523,29 @@ final class DataEaseCanvasEditor {
         chartIds.add(id);
         if (converted || refielded || u.limit() != null)
             advise(view, view.path("tableId").asText());
+    }
+
+    /** What the cells show after the change; the rules have settled it when they ran before. */
+    private static Trend trend(Update u, Trend was, String daysWere, JsonNode x) {
+        if (u.trend() != null) return u.trend();
+        String days = DataEaseIndicatorTrend.granularity(x);
+        return DataEaseIndicatorTrend.settle(
+                u.value(),
+                u.compares(),
+                was,
+                days,
+                !x.path(0).path("dateStyle").asText().equals(daysWere),
+                DataEaseIndicatorTrend.usual(days, null, null));
+    }
+
+    /** What a key figure takes of its line. */
+    private static DataEaseRows.Cells cells(JsonNode view) {
+        int count = DataEaseIndicatorTrend.cells(view);
+        // Worked out now: the chart itself may change before anybody asks.
+        int[] heights = new int[DataEaseDashboardDesigner.GRID + 1];
+        for (int across = 1; across < heights.length; across++)
+            heights[across] = DataEaseDashboardDesigner.cellsHeight(view, across);
+        return new DataEaseRows.Cells(count, across -> heights[across]);
     }
 
     /** A chart's own conditions as the platform can say them. */
@@ -592,6 +643,8 @@ final class DataEaseCanvasEditor {
                 copy.set("chartShowName", fresh.path("chartShowName"));
         }
         if (!blank(m.label())) copy.put("chartShowName", m.label().trim());
+        if (!"percent".equals(copy.path("formatterCfg").path("type").asText()))
+            DataEaseCanvasBuilder.percent(copy, m);
         return copy;
     }
 
@@ -650,6 +703,9 @@ final class DataEaseCanvasEditor {
             }
             if (!next.isMissingNode()) view.set(part, next);
         }
+        // The settings of an indicator trend's cells mean nothing to any other chart.
+        if (!DataEaseIndicatorTrend.is(to) && view.path("customAttr") instanceof ObjectNode attr)
+            attr.remove("indicatorTrend");
         for (String slot : EXTRA_AXES)
             if (target.has(slot)) view.set(slot, target.get(slot));
             else view.remove(slot);
@@ -706,13 +762,14 @@ final class DataEaseCanvasEditor {
         for (int i = p.parent().size() - 1; i >= 0; i--)
             if (p.parent().get(i) == c) p.parent().remove(i);
         String key = c.path("id").asText();
-        page.views().remove(key);
         for (ObjectNode cond : page.conditions()) forget(cond, key);
         if (DataEasePage.isFilter(c)) replacePeriod(null);
         removed.add(title);
-        if (p.container() != null) return;
-        if (rows.close(c)) gapClosed = true;
-        else gapLeft = true;
+        if (p.container() == null) {
+            if (rows.close(c)) gapClosed = true;
+            else gapLeft = true;
+        }
+        page.views().remove(key);
     }
 
     private void add(List<Add> charts, String dashboardId) {
@@ -739,7 +796,7 @@ final class DataEaseCanvasEditor {
             else coverByDefault(drawn.id(), drawn.view(), source, title);
             int[] size =
                     DataEaseDashboardDesigner.preferredSize(
-                            drawn.type(), a.limit(), a.width(), a.height());
+                            drawn.view(), a.limit(), a.width(), a.height());
             int before = page.components().size();
             if (!place(a, drawn, source, size, dashboardId, drag + 1))
                 items.add(
@@ -756,7 +813,7 @@ final class DataEaseCanvasEditor {
             else {
                 drag += page.components().size() - before;
                 page.components().add(drawn.component());
-                DataEaseDashboardDesigner.angleDates(drawn.view(), drawn.component());
+                DataEaseDashboardDesigner.suit(drawn.view(), drawn.component());
             }
             added.add(title);
             chartIds.add(drawn.id());
@@ -767,7 +824,7 @@ final class DataEaseCanvasEditor {
         DataEaseDashboardDesigner.placeRows(items, page.bottom());
         for (DataEaseDashboardDesigner.Item item : items) {
             page.components().add(item.component());
-            DataEaseDashboardDesigner.angleDates(item.fresh(), item.component());
+            DataEaseDashboardDesigner.suit(item.fresh(), item.component());
         }
     }
 
@@ -953,9 +1010,14 @@ final class DataEaseCanvasEditor {
         DataEasePage now = DataEasePage.over(page.components(), page.views());
         next.apply(now);
         for (JsonNode c : page.components())
-            if (now.isChart(c))
-                DataEaseDashboardDesigner.angleDates(
-                        (ObjectNode) page.views().get(c.path("id").asText()), c);
+            if (now.isChart(c)) {
+                ObjectNode view = (ObjectNode) page.views().get(c.path("id").asText());
+                DataEaseDashboardDesigner.angleDates(view, c);
+                // How comparisons are written may be people's choice as long as the width stays.
+                if (!java.util.Objects.equals(
+                        widths.get(c.path("id").asText()), c.path("sizeX").asInt()))
+                    DataEaseIndicatorTrend.fit(view, c);
+            }
     }
 
     private void title(String title, String dashboardName) {

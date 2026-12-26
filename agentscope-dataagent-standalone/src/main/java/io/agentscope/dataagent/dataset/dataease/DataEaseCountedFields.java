@@ -108,6 +108,7 @@ final class DataEaseCountedFields {
     /** Lines and labels of the chart name their measure by id, so they move to the copy as well. */
     private static void follow(JsonNode view, String from, ObjectNode measure) {
         String to = measure.path("id").asText();
+        DataEaseIndicatorTrend.follow(view, from, to);
         for (JsonNode l : view.at("/senior/assistLineCfg/assistLine"))
             if (l instanceof ObjectNode line && from.equals(line.path("fieldId").asText())) {
                 line.put("fieldId", to);

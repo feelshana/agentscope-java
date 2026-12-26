@@ -115,6 +115,10 @@ final class DataEaseReading {
     static String unable(Aid aid, Shape s) {
         if (s.type().startsWith("pie")) return "饼图和环形图没有坐标轴，不能设" + name(aid);
         if ("indicator".equals(s.type())) return "指标卡只有一个数，不能设" + name(aid);
+        if (DataEaseIndicatorTrend.is(s.type()))
+            return aid == Aid.DUAL
+                    ? "指标趋势图里每个指标各有自己的走势线，不用双轴"
+                    : "指标趋势图里的小走势线没有刻度，设不了" + name(aid) + "；可以加到下面按日期画的趋势图上";
         if (s.type().startsWith("table")) return "表格没有坐标轴，不能设" + name(aid);
         if (!AXES.contains(s.type())) return "这种图不能设" + name(aid);
         if (s.compares()) return "环比、同比图上是涨跌的百分比，不能设" + name(aid);

@@ -217,6 +217,28 @@ class DataEaseOutlineServiceTest {
             }
         }
 
+        /** Fields whose line DataEase leaves out without saying so. */
+        volatile String leftOut;
+
+        /** What an indicator trend asks for: a point per day for every measure and comparison. */
+        private JsonNode lines(JsonNode view, ObjectNode out) {
+            ArrayNode points = ((ObjectNode) out.path("data")).putArray("data");
+            for (JsonNode one : view.path("yAxis")) {
+                if (one.path("chartShowName").asText().equals(leftOut)) continue;
+                boolean compared = one.path("chartShowName").asText().startsWith("__compare__");
+                boolean share = one.path("name").asText().endsWith("率");
+                for (int i = 24; i > 4; i--) {
+                    ObjectNode p = points.addObject();
+                    boolean weekend = i % 7 == 5 || i % 7 == 6;
+                    p.put("name", "2026-12-%02d".formatted(i));
+                    p.put("value", compared ? 0.125 : share ? 0.9 : weekend ? 10 : 100 + i);
+                    p.put("category", one.path("chartShowName").asText());
+                    p.putArray("quotaList").addObject().put("id", one.path("id").asText());
+                }
+            }
+            return out;
+        }
+
         /** Rows by what is asked: a day per date, three kinds, or one number. */
         private JsonNode answer(JsonNode view) {
             ObjectNode out = json.createObjectNode();
@@ -232,13 +254,21 @@ class DataEaseOutlineServiceTest {
                             .put("dataeaseName", "f" + one.path("id").asText());
             if (noData) return out;
             boolean date = x.path(0).path("deType").asInt() == 1;
+            if (view.path("yAxis").findValuesAsText("chartShowName").stream()
+                    .anyMatch(n -> n.startsWith("__compare__"))) return lines(view, out);
             int n = x.isEmpty() ? 1 : date ? 2 : 3;
+            // Asked for its first day, the log goes back to the beginning of the year.
+            boolean first = date && "asc".equals(x.path(0).path("sort").asText());
             for (int i = 0; i < n; i++) {
                 ObjectNode row = rows.addObject();
                 for (JsonNode one : x)
                     row.put(
                             "f" + one.path("id").asText(),
-                            date ? "2026-12-" + (24 - i) : i == 0 && blankFirst ? "" : "类别" + i);
+                            first
+                                    ? "2026-01-0" + (2 + i)
+                                    : date
+                                            ? "2026-12-" + (24 - i)
+                                            : i == 0 && blankFirst ? "" : "类别" + i);
                 for (JsonNode one : view.path("yAxis"))
                     row.put("f" + one.path("id").asText(), 42 + i);
             }
@@ -291,6 +321,13 @@ class DataEaseOutlineServiceTest {
     private static Item titled(View v, String title) {
         return v.outline().charts().stream()
                 .filter(i -> i.title().equals(title))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    private static Item first(View v, String type) {
+        return v.outline().charts().stream()
+                .filter(i -> i.type().equals(type))
                 .findFirst()
                 .orElseThrow();
     }
@@ -417,9 +454,14 @@ class DataEaseOutlineServiceTest {
                 .extracting(c -> c.get("viewId"))
                 .containsExactlyInAnyOrderElementsOf(
                         v.outline().charts().stream().map(i -> (Object) i.id()).toList());
-        assertThat(charts).allMatch(c -> Boolean.TRUE.equals(c.get("pending")));
+        // Only the key figures were looked at already, to see how their numbers are written.
+        assertThat(charts)
+                .allMatch(
+                        c ->
+                                "indicator-trend".equals(c.get("type"))
+                                        != Boolean.TRUE.equals(c.get("pending")));
 
-        String id = v.outline().charts().get(0).id();
+        String id = first(v, "area").id();
         client.queries.clear();
         Map<String, Object> data = outlines.chartData("alice", "c1", id, null, null);
         assertThat((List<?>) data.get("rows")).isNotEmpty();
@@ -444,7 +486,7 @@ class DataEaseOutlineServiceTest {
     @Test
     void aFailedReadIsTriedAgain() {
         View v = rules();
-        String id = v.outline().charts().get(0).id();
+        String id = first(v, "area").id();
         client.dataFails = true;
         assertThat(outlines.chartData("alice", "c1", id, null, null)).containsKey("error");
         client.dataFails = false;
@@ -677,6 +719,170 @@ class DataEaseOutlineServiceTest {
         assertThat(after.path("assistLineCfg").path("assistLine").path(0).path("value").asInt())
                 .isEqualTo(60);
         assertThat(outlines.context("alice", new DataEaseTurn("c1"))).contains("\"value\":60");
+    }
+
+    private DataEaseDashboardEdit change(String text, Object... args) {
+        return DataEaseSpecReader.read(json, text.formatted(args), DataEaseDashboardEdit.class);
+    }
+
+    /** What the editor has of a chart that no words here can say stays as it is. */
+    @Test
+    void theKeyFiguresChangeAloneAndKeepWhatTheEditorHas() throws Exception {
+        View v = rules();
+        Item draft = first(v, "indicator-trend");
+        assertThat(draft.trend().compares()).containsExactly("day_mom", "month_yoy");
+        // Weekends have a tenth of a working day: said to the user and behind the name.
+        assertThat(v.outline().notes()).filteredOn(n -> n.contains("周末")).hasSize(1);
+        assertThat(draft.trend().notes().get("记录数*")).contains("周末");
+        Map<String, Object> data = outlines.chartData("alice", "c1", draft.id(), null, null);
+        assertThat((List<?>) data.get("rows")).hasSize(20);
+        assertThat(json.valueToTree(data).at("/cells/0/compares")).hasSize(2);
+
+        assertThat(outlines.build("alice", "c1", v.outline().version()).problems()).isEmpty();
+        DataEaseOutline done = outlines.outline("alice", "c1").outline();
+        String id = first(outlines.outline("alice", "c1"), "indicator-trend").viewId();
+        // Somebody writes an explanation of their own and takes the lines' grid off.
+        ObjectNode own =
+                (ObjectNode)
+                        client.stored
+                                .path("canvasViewInfo")
+                                .path(id)
+                                .at("/customAttr/indicatorTrend");
+        ((ObjectNode) own.at("/indicatorContent/remarks")).put("-1", "含测试账号");
+        ((ObjectNode) own.path("layout")).put("separatorMode", "none");
+        client.stored.put("contentId", "v2");
+        ObjectNode before = client.stored.deepCopy();
+
+        var edited =
+                outlines.edit(
+                        "alice",
+                        "c1",
+                        change("{\"update\":[{\"id\":\"%s\",\"value\":\"total\"}]}", id));
+        assertThat(edited.changed()).singleElement().asString().contains("合计", "去掉对比");
+        JsonNode view = client.stored.path("canvasViewInfo").path(id);
+        assertThat(view.at("/customAttr/indicatorTrend/valueMode").asText()).isEqualTo("summary");
+        assertThat(view.at("/customAttr/indicatorTrend/layout/separatorMode").asText())
+                .isEqualTo("none");
+        assertThat(view.at("/customAttr/indicatorTrend/indicatorContent/remarks/-1").asText())
+                .isEqualTo("含测试账号");
+        for (Item i : done.charts())
+            if (!i.viewId().equals(id))
+                assertThat(client.stored.path("canvasViewInfo").path(i.viewId()))
+                        .isEqualTo(before.path("canvasViewInfo").path(i.viewId()));
+        // Nothing moved: the page only calls the chart by its new title.
+        assertThat(client.stored.path("componentData").asText())
+                .isEqualTo(
+                        before.path("componentData")
+                                .asText()
+                                .replace("平台操作次数（最新一天）", "平台操作次数（所选时间合计）"));
+
+        dashboards.undo("alice", "c1");
+        assertThat(client.stored.path("canvasViewInfo")).isEqualTo(before.path("canvasViewInfo"));
+        assertThat(client.stored.path("componentData")).isEqualTo(before.path("componentData"));
+    }
+
+    /** The editor lets people put a total next to comparisons; a new title is no reason to undo it. */
+    @Test
+    void aTotalChosenInTheEditorStaysWhenSomethingElseChanges() {
+        outlines.build("alice", "c1", rules().outline().version());
+        String id = first(outlines.outline("alice", "c1"), "indicator-trend").viewId();
+        ObjectNode view = (ObjectNode) client.stored.path("canvasViewInfo").path(id);
+        ((ObjectNode) view.at("/customAttr/indicatorTrend")).put("valueMode", "summary");
+        client.stored.put("contentId", "v2");
+        JsonNode settings = view.at("/customAttr/indicatorTrend").deepCopy();
+        var edited =
+                outlines.edit(
+                        "alice",
+                        "c1",
+                        change("{\"update\":[{\"id\":\"%s\",\"title\":\"访问情况\"}]}", id));
+        assertThat(edited.changed()).singleElement().asString().doesNotContain("对比");
+        JsonNode after = client.stored.path("canvasViewInfo").path(id);
+        assertThat(after.path("title").asText()).startsWith("访问情况");
+        assertThat(after.at("/customAttr/indicatorTrend")).isEqualTo(settings);
+        // Asked about the comparisons themselves, the two still do not go together.
+        sees(
+                "看合计",
+                () ->
+                        outlines.edit(
+                                "alice",
+                                "c1",
+                                change(
+                                        "{\"update\":[{\"id\":\"%s\",\"compares\":[\"day_mom\"]}]}",
+                                        id)));
+    }
+
+    /** One line short, the self-report shows the neighbours' numbers and no error. */
+    @Test
+    void keyFiguresThatDoNotComeBackWholeAreTakenBack() {
+        View v = rules();
+        outlines.build("alice", "c1", v.outline().version());
+        String id = first(outlines.outline("alice", "c1"), "indicator-trend").viewId();
+        outlines.edit("alice", "c1", change("{\"update\":[{\"id\":\"%s\",\"compares\":[]}]}", id));
+        ObjectNode before = client.stored.deepCopy();
+        client.leftOut = "__compare__month_yoy__-1";
+        sees(
+                "已经撤回",
+                () ->
+                        outlines.edit(
+                                "alice",
+                                "c1",
+                                change(
+                                        "{\"update\":[{\"id\":\"%s\",\"compares\":[\"day_mom\",\"month_yoy\"]}]}",
+                                        id)));
+        assertThat(client.stored.path("canvasViewInfo")).isEqualTo(before.path("canvasViewInfo"));
+        client.leftOut = null;
+        outlines.edit(
+                "alice",
+                "c1",
+                change(
+                        "{\"update\":[{\"id\":\"%s\",\"compares\":[\"day_mom\",\"month_yoy\"]}]}",
+                        id));
+        assertThat(client.stored.path("canvasViewInfo"))
+                .isNotEqualTo(before.path("canvasViewInfo"));
+    }
+
+    /** Cards and the chart that replaces them trade places on the finished page as well. */
+    @Test
+    void onTheDashboardKeyFiguresBecomeCardsAndCardsKeyFigures() {
+        View v = rules();
+        outlines.build("alice", "c1", v.outline().version());
+        String id = first(outlines.outline("alice", "c1"), "indicator-trend").viewId();
+        int charts = client.stored.path("canvasViewInfo").size();
+        outlines.edit(
+                "alice", "c1", change("{\"update\":[{\"id\":\"%s\",\"type\":\"indicator\"}]}", id));
+        assertThat(types()).doesNotContain("indicator-trend").hasSize(charts);
+        assertThat(
+                        client.stored
+                                .path("canvasViewInfo")
+                                .path(id)
+                                .path("customAttr")
+                                .has("indicatorTrend"))
+                .isFalse();
+        var edited =
+                outlines.edit(
+                        "alice",
+                        "c1",
+                        change(
+                                "{\"add\":[{\"type\":\"indicator-trend\",\"dataset\":\"平台操作日志\"}]}"));
+        assertThat(types()).contains("indicator-trend").hasSize(charts);
+        assertThat(edited.removed()).hasSize(1);
+        // The other dataset's card is not part of it.
+        assertThat(types().stream().filter("indicator"::equals)).hasSize(1);
+        // Nor can a number of a dataset the page does not have be put on it.
+        sees(
+                "别人的表",
+                () ->
+                        outlines.edit(
+                                "alice",
+                                "c1",
+                                change(
+                                        "{\"add\":[{\"type\":\"indicator-trend\",\"dataset\":\"别人的表\"}]}")));
+    }
+
+    private List<String> types() {
+        List<String> out = new ArrayList<>();
+        client.stored.path("canvasViewInfo").forEach(c -> out.add(c.path("type").asText()));
+        return out;
     }
 
     /** What the page offers can be done, in the outline and on the dashboard made from it. */

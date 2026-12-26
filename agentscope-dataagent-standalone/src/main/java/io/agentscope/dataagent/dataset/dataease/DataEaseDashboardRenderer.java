@@ -179,7 +179,13 @@ public final class DataEaseDashboardRenderer {
 
     /** What decides a chart's data: its request without names, looks and made-up ids. */
     static String question(JsonNode request) {
-        ObjectNode o = request.deepCopy();
+        boolean trend = DataEaseIndicatorTrend.is(request);
+        // Its comparisons are part of what is asked, though they are kept with its looks.
+        ObjectNode o = trend ? DataEaseIndicatorTrend.lines(request) : request.deepCopy();
+        if (trend) o.put("asked", DataEaseIndicatorTrend.TYPE);
+        if (trend && DataEaseIndicatorTrend.summary(request)) o.put("total", true);
+        // How its numbers are written is decided after a first look at them.
+        if (trend) for (JsonNode f : o.path("yAxis")) ((ObjectNode) f).remove("formatterCfg");
         o.remove(List.of("id", "title", "sceneId", "customAttr", "customStyle"));
         // Lines at an average are worked out with the data; names, colours and targets are not.
         if (o.path("senior") instanceof ObjectNode senior && senior.has("assistLineCfg"))
@@ -199,6 +205,15 @@ public final class DataEaseDashboardRenderer {
     /** One chart of the dashboard, read with the same date filter {@link #render} would use. */
     public Map<String, Object> chartData(
             JsonNode dv, String viewId, Range asked, Function<JsonNode, JsonNode> fetch) {
+        return chart(dv.path("canvasViewInfo").path(viewId), fetch, request(dv, viewId, asked));
+    }
+
+    /** The key of a chart's answer, without asking for it. */
+    String key(JsonNode dv, String viewId, Range asked) {
+        return question(request(dv, viewId, asked));
+    }
+
+    private JsonNode request(JsonNode dv, String viewId, Range asked) {
         JsonNode query = null;
         for (JsonNode c : read(dv.path("componentData").asText("[]")))
             if ("VQuery".equals(c.path("innerType").asText()) && query == null) query = c;
@@ -209,7 +224,7 @@ public final class DataEaseDashboardRenderer {
                 || view.path("tableId").isNull()
                 || view.path("tableId").asText().isBlank())
             throw new DatasetException("仪表盘里没有这个图表", 404);
-        return chart(view, fetch, request(view, condition, query, range));
+        return request(view, condition, query, range);
     }
 
     /** The range the editor shows by default: dynamic ranges move with today, fixed ones stay. */
@@ -292,6 +307,10 @@ public final class DataEaseDashboardRenderer {
     Map<String, Object> chart(JsonNode view, Function<JsonNode, JsonNode> fetch, JsonNode request) {
         Map<String, Object> out = meta(view);
         try {
+            if (DataEaseIndicatorTrend.is(view)) {
+                cells(view, fetch, request, out);
+                return out;
+            }
             JsonNode result = fetch.apply(request);
             JsonNode data = result.path("data");
             Map<String, Object> averages = DataEaseReading.answered(data);
@@ -353,6 +372,32 @@ public final class DataEaseDashboardRenderer {
         return out;
     }
 
+    /** Key of the numbers of an indicator trend that did not come back. */
+    static final String MISSING = "missing";
+
+    /** An indicator trend: its lines, and its totals when the big numbers are totals. */
+    private static void cells(
+            JsonNode view,
+            Function<JsonNode, JsonNode> fetch,
+            JsonNode request,
+            Map<String, Object> out) {
+        JsonNode lines = answered(fetch.apply(DataEaseIndicatorTrend.lines(request)));
+        JsonNode sums = DataEaseIndicatorTrend.totals(request);
+        JsonNode totals = sums == null ? null : answered(fetch.apply(sums));
+        List<String> missing = DataEaseIndicatorTrend.missing(view, lines);
+        if (!missing.isEmpty()) out.put(MISSING, missing);
+        if (!missing.isEmpty())
+            throw new DatasetException(
+                    "自助报表没有返回「" + String.join("、", missing) + "」的数据，显示出来会和别的指标串在一起", 502);
+        DataEaseIndicatorTrend.answer(view, lines, totals, out);
+    }
+
+    /** DataEase answers "nothing" instead of an error when it cannot make sense of a field. */
+    private static JsonNode answered(JsonNode result) {
+        if (result.path("data").isObject()) return result.path("data");
+        throw new DatasetException("自助报表没有返回数据，可能是图里的字段已经失效", 502);
+    }
+
     /** What a chart is, before its data: id, kind, title, reading aids and its own colours. */
     Map<String, Object> meta(JsonNode view) {
         Map<String, Object> out = new LinkedHashMap<>();
@@ -372,6 +417,7 @@ public final class DataEaseDashboardRenderer {
             String right = view.at("/customAttr/basicStyle/subColors/0").asText("");
             if (!right.isBlank()) out.put("rightColor", right);
         }
+        if (DataEaseIndicatorTrend.is(view)) out.put("trend", DataEaseIndicatorTrend.drawn(view));
         DataEaseReading.drawn(view, out);
         return out;
     }

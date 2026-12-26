@@ -69,7 +69,7 @@ final class DataEaseWords {
                 i.measures().isEmpty() ? rows(dataset) : measure(i.measures().get(0), dataset);
         if (DataEaseDualAxis.is(i.type()) && i.measures().size() == 2)
             what += "与" + measure(i.measures().get(1), dataset);
-        if (i.kpi()) return what;
+        if (i.key()) return what;
         String by = i.dimensions().isEmpty() ? "" : i.dimensions().get(0);
         if ("table-info".equals(i.type())) return dataset.endsWith("明细") ? dataset : dataset + "明细";
         if (dateFirst)
@@ -238,6 +238,7 @@ final class DataEaseWords {
         return "换成"
                 + switch (type) {
                     case "indicator" -> "指标卡";
+                    case DataEaseIndicatorTrend.TYPE -> "指标趋势图";
                     case "line" -> "折线图";
                     case "area" -> "面积图";
                     case "bar" -> "柱状图";

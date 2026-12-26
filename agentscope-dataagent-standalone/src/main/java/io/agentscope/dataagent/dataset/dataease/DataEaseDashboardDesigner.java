@@ -151,7 +151,7 @@ final class DataEaseDashboardDesigner {
      * (datasetName given) KPI cards and tables stay shared, other charts group by dataset.
      */
     static String autoSection(String type, boolean dateDimension, String datasetName) {
-        if ("indicator".equals(type)) return KPI;
+        if (rank(type) == 0) return KPI;
         if (type.startsWith("table")) return DETAIL;
         if (datasetName != null) return datasetName;
         String plain = DataEaseSeries.plain(type);
@@ -189,6 +189,23 @@ final class DataEaseDashboardDesigner {
         if (width != null) w = Math.max(6, Math.min(GRID, width));
         if (height != null) h = Math.max(4, Math.min(60, height));
         return new int[] {w, h};
+    }
+
+    /** Preferred size of a drawn chart: an indicator trend needs room for each of its cells. */
+    static int[] preferredSize(JsonNode view, Integer limit, Integer width, Integer height) {
+        int[] size = preferredSize(view.path("type").asText(), limit, width, height);
+        if (DataEaseIndicatorTrend.is(view)) {
+            if (width == null) size[0] = Math.min(GRID, 18 * DataEaseIndicatorTrend.cells(view));
+            if (height == null) size[1] = cellsHeight(view, DataEaseIndicatorTrend.cells(view));
+        }
+        return size;
+    }
+
+    /** Rows of the page a key figure needs on a line with so many cells. */
+    static int cellsHeight(JsonNode view, int across) {
+        return DataEaseIndicatorTrend.is(view)
+                ? DataEaseIndicatorTrend.height(view, across)
+                : preferredSize(view.path("type").asText(), null, null, null)[1];
     }
 
     // ---- page ----
@@ -268,7 +285,7 @@ final class DataEaseDashboardDesigner {
             }
             y = arrangement.place(inSection, y);
             for (Item item : inSection) {
-                if (item.fresh() != null) angleDates(item.fresh(), item.component());
+                if (item.fresh() != null) suit(item.fresh(), item.component());
                 out.add(item.component());
             }
         }
@@ -312,7 +329,7 @@ final class DataEaseDashboardDesigner {
     }
 
     static int rank(String t) {
-        if ("indicator".equals(t)) return 0;
+        if ("indicator".equals(t) || DataEaseIndicatorTrend.is(t)) return 0;
         if (t.startsWith("table")) return 3;
         if (Set.of("line", "area", "area-stack", DataEaseDualAxis.TYPE).contains(t)) return 1;
         return 2;
@@ -324,6 +341,10 @@ final class DataEaseDashboardDesigner {
      * tallest height. KPI cards in one section split the width evenly (up to five per row).
      */
     static int placeRows(List<Item> items, int y) {
+        if (items.stream().anyMatch(i -> DataEaseIndicatorTrend.is(i.type()))) {
+            y = placeCells(items.stream().filter(i -> rank(i) == 0).toList(), y);
+            items = items.stream().filter(i -> rank(i) != 0).toList();
+        }
         long kpis = items.stream().filter(i -> "indicator".equals(i.type())).count();
         int kpiPerRow = kpis <= KPIS_PER_ROW ? (int) Math.max(kpis, 1) : kpis == 6 ? 3 : 4;
         List<Item> row = new ArrayList<>();
@@ -343,6 +364,101 @@ final class DataEaseDashboardDesigner {
         }
         if (!row.isEmpty()) y = closeRow(row, rowWidths, y);
         return y;
+    }
+
+    /**
+     * Key figures of which some are indicator trends: every cell of a line is equally wide. The
+     * trends come first, so that plain numbers do not stand between their lines.
+     */
+    private static int placeCells(List<Item> all, int y) {
+        List<Item> items =
+                all.stream()
+                        .sorted(
+                                java.util.Comparator.comparing(
+                                        i -> !DataEaseIndicatorTrend.is(i.type())))
+                        .toList();
+        int[] cells = items.stream().mapToInt(i -> cells(i.fresh())).toArray();
+        int at = 0;
+        for (int size : lines(cells)) {
+            List<Item> line = items.subList(at, at + size);
+            int[] own = java.util.Arrays.copyOfRange(cells, at, at + size);
+            int across = java.util.Arrays.stream(own).sum();
+            int height =
+                    line.stream()
+                            .mapToInt(
+                                    i ->
+                                            i.fresh() == null
+                                                    ? i.height()
+                                                    : Math.max(
+                                                            i.height(),
+                                                            cellsHeight(i.fresh(), across)))
+                            .max()
+                            .orElse(DataEaseIndicatorTrend.HEIGHT);
+            int[] x = edges(own);
+            for (int i = 0; i < size; i++) {
+                ObjectNode c = line.get(i).component();
+                c.put("x", 1 + x[i]);
+                c.put("y", y);
+                c.put("sizeX", x[i + 1] - x[i]);
+                c.put("sizeY", height);
+            }
+            y += height;
+            at += size;
+        }
+        return y;
+    }
+
+    private static int cells(JsonNode view) {
+        return view == null ? 1 : DataEaseIndicatorTrend.cells(view);
+    }
+
+    /** Where charts of so many cells start on the grid when they share a whole line. */
+    static int[] edges(int[] cells) {
+        int total = java.util.Arrays.stream(cells).sum();
+        int[] out = new int[cells.length + 1];
+        int seen = 0;
+        for (int i = 0; i < cells.length; i++) {
+            seen += cells[i];
+            out[i + 1] = seen * GRID / total;
+        }
+        return out;
+    }
+
+    /**
+     * Spreads key figures over as few lines as they need, each about as full as the others and
+     * without tearing a chart apart.
+     *
+     * @return how many charts stand on each line
+     */
+    static List<Integer> lines(int[] cells) {
+        int n = cells.length;
+        if (n == 0) return List.of();
+        // cost[k][i]: how uneven charts i.. are on k lines; the first line takes next[k][i] charts.
+        for (int count = 1; ; count++) {
+            long[][] cost = new long[count + 1][n + 1];
+            int[][] next = new int[count + 1][n + 1];
+            for (long[] row : cost) java.util.Arrays.fill(row, Long.MAX_VALUE);
+            cost[0][n] = 0;
+            for (int k = 1; k <= count; k++)
+                for (int i = 0; i < n; i++) {
+                    long load = 0;
+                    for (int j = i; j < n; j++) {
+                        load += cells[j];
+                        if (load > KPIS_PER_ROW && j > i) break;
+                        if (cost[k - 1][j + 1] == Long.MAX_VALUE) continue;
+                        long total = load * load + cost[k - 1][j + 1];
+                        // The fuller line comes first.
+                        if (total <= cost[k][i]) {
+                            cost[k][i] = total;
+                            next[k][i] = j + 1 - i;
+                        }
+                    }
+                }
+            if (cost[count][0] == Long.MAX_VALUE) continue;
+            List<Integer> out = new ArrayList<>();
+            for (int k = count, i = 0; k > 0; i += next[k][i], k--) out.add(next[k][i]);
+            return out;
+        }
     }
 
     private static int closeRow(List<Item> row, List<int[]> widths, int y) {
@@ -973,6 +1089,12 @@ final class DataEaseDashboardDesigner {
             one.set("formatterCfg", format);
             formats.add(one);
         }
+    }
+
+    /** What of a chart's look depends on how wide it is. */
+    static void suit(ObjectNode view, JsonNode component) {
+        angleDates(view, component);
+        DataEaseIndicatorTrend.fit(view, component);
     }
 
     /**

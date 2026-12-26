@@ -261,6 +261,41 @@ public class DataEaseDashboardService {
                 dv, viewId, asked, request -> asUser(userId, () -> client.chartData(request)));
     }
 
+    /**
+     * Numbers the stored indicator trends do not get from DataEase. One that stays out shifts all
+     * comparisons after it to the wrong cell, without a word from DataEase.
+     *
+     * @param which ids of the charts to look at
+     */
+    List<String> incomplete(
+            String userId, String conversationId, java.util.function.Predicate<String> which) {
+        Session session = drawn(userId, conversationId);
+        JsonNode dv = definition(userId, session.dashboardId());
+        List<String> ids = new ArrayList<>();
+        for (JsonNode view : dv.path("canvasViewInfo"))
+            if (DataEaseIndicatorTrend.is(view) && which.test(view.path("id").asText()))
+                ids.add(view.path("id").asText());
+        List<String> out = new ArrayList<>();
+        for (Map<String, Object> read :
+                each(
+                        userId,
+                        ids,
+                        id ->
+                                renderer.chartData(
+                                        dv,
+                                        id,
+                                        null,
+                                        request ->
+                                                asUser(userId, () -> client.chartData(request)))))
+            if (read.get(DataEaseDashboardRenderer.MISSING) instanceof List<?> missing)
+                out.add("「" + read.get("title") + "」的" + String.join("、", texts(missing)));
+        return out;
+    }
+
+    private static List<String> texts(List<?> all) {
+        return all.stream().map(String::valueOf).toList();
+    }
+
     private Session drawn(String userId, String conversationId) {
         Session session = owned(userId, conversationId);
         if (session == null) throw new DatasetException("本对话还没有选择 DataEase 数据集", 404);
@@ -679,12 +714,17 @@ public class DataEaseDashboardService {
      */
     private <T> List<T> eachDataset(
             String userId, Session session, java.util.function.Function<DatasetRef, T> read) {
+        return each(userId, session.datasets(), read);
+    }
+
+    /** Reads something for each of these at once, answers in the same order. */
+    <A, T> List<T> each(String userId, List<A> all, java.util.function.Function<A, T> read) {
         List<java.util.concurrent.CompletableFuture<T>> reads =
-                session.datasets().stream()
+                all.stream()
                         .map(
-                                ref ->
+                                one ->
                                         java.util.concurrent.CompletableFuture.supplyAsync(
-                                                () -> asUser(userId, () -> read.apply(ref)),
+                                                () -> asUser(userId, () -> read.apply(one)),
                                                 DATAEASE_READS))
                         .toList();
         try {
@@ -758,6 +798,7 @@ public class DataEaseDashboardService {
             chart.computeIfPresent(
                     "filter", (k, own) -> DataEaseFilterRules.hidden((List<Filter>) own));
             chart.remove(READING);
+            chart.remove(TREND);
         }
         return dashboard;
     }
@@ -867,6 +908,8 @@ public class DataEaseDashboardService {
                 m.put("label", f.path("chartShowName").asText());
             String compare = DataEaseCompare.of(f);
             if (compare != null) m.put("compare", compare);
+            else if ("percent".equals(f.path("formatterCfg").path("type").asText()))
+                m.put("percent", true);
             measures.add(m);
         }
         item.put("measures", measures);
@@ -884,6 +927,12 @@ public class DataEaseDashboardService {
         DataEaseDashboardSpec.Reading reading = DataEaseReading.read(view);
         DataEaseReading.describe(reading, item);
         item.put(READING, reading);
+        DataEaseDashboardSpec.Trend trend = DataEaseIndicatorTrend.read(view);
+        if (trend != null) {
+            item.put("value", trend.value());
+            item.put("compares", trend.compares());
+            item.put(TREND, trend);
+        }
         Boolean dated = page.dateFiltered(id);
         if (dated != null) item.put("dateFilter", dated);
         if (DataEaseChartFilter.filtered(view)) {
@@ -977,6 +1026,9 @@ public class DataEaseDashboardService {
 
     /** Key of a chart's reading aids among its facts, whole and as the rules know them. */
     static final String READING = "reading";
+
+    /** The same for what the cells of an indicator trend show. */
+    static final String TREND = "trend";
 
     /**
      * @param notes what the check changed or people should know

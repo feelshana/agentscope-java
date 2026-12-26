@@ -93,32 +93,11 @@ public record DataEaseOutlineEdit(
                                         u.extremes(),
                                         u.average(),
                                         u.targets(),
+                                        u.value(),
+                                        u.compares(),
+                                        null,
                                         null)),
-                each(
-                        add,
-                        a ->
-                                new DataEaseDashboardEdit.Add(
-                                        a.type(),
-                                        a.title(),
-                                        a.dataset(),
-                                        a.dimensions(),
-                                        a.measures(),
-                                        a.sort(),
-                                        a.limit(),
-                                        a.granularity(),
-                                        null,
-                                        null,
-                                        a.section(),
-                                        a.dateFilter(),
-                                        null,
-                                        a.series(),
-                                        a.filter(),
-                                        a.axis(),
-                                        a.axisRight(),
-                                        a.extremes(),
-                                        a.average(),
-                                        a.targets(),
-                                        null)),
+                each(add, Add::forDashboard),
                 each(remove, id),
                 each(swap, pair -> each(pair, id)),
                 title,
@@ -166,7 +145,11 @@ public record DataEaseOutlineEdit(
             /* Every measure to draw an average of; an empty list takes the lines off. */
             List<String> average,
             /* Every target line; an empty list takes them off. */
-            List<Target> targets) {
+            List<Target> targets,
+            /* Indicator trend: latest or total. */
+            String value,
+            /* Its comparisons, for all measures; an empty list takes them off. */
+            List<String> compares) {
         Wanted reading() {
             return new Wanted(axis, axisRight, extremes, average, targets);
         }
@@ -197,6 +180,8 @@ public record DataEaseOutlineEdit(
                     dateFilter,
                     series,
                     filter,
+                    null,
+                    null,
                     null,
                     null,
                     null,
@@ -253,9 +238,40 @@ public record DataEaseOutlineEdit(
             Axis axisRight,
             Boolean extremes,
             List<String> average,
-            List<Target> targets) {
+            List<Target> targets,
+            String value,
+            List<String> compares) {
         Wanted reading() {
             return new Wanted(axis, axisRight, extremes, average, targets);
+        }
+
+        /** The same chart for the dashboard made from an outline. */
+        DataEaseDashboardEdit.Add forDashboard() {
+            return new DataEaseDashboardEdit.Add(
+                    type,
+                    title,
+                    dataset,
+                    dimensions,
+                    measures,
+                    sort,
+                    limit,
+                    granularity,
+                    null,
+                    null,
+                    section,
+                    dateFilter,
+                    null,
+                    series,
+                    filter,
+                    axis,
+                    axisRight,
+                    extremes,
+                    average,
+                    targets,
+                    value,
+                    compares,
+                    null,
+                    null);
         }
 
         public Add(
@@ -280,6 +296,8 @@ public record DataEaseOutlineEdit(
                     limit,
                     granularity,
                     dateFilter,
+                    null,
+                    null,
                     null,
                     null,
                     null,

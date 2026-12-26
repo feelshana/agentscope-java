@@ -228,7 +228,7 @@ enum DataEaseLayout {
                 DataEaseCanvasEditor.limited(view)
                         ? Integer.valueOf(view.path("resultCount").asInt())
                         : null;
-        int[] size = DataEaseDashboardDesigner.preferredSize(type, limit, null, null);
+        int[] size = DataEaseDashboardDesigner.preferredSize(view, limit, null, null);
         return new Item(
                 c,
                 view,

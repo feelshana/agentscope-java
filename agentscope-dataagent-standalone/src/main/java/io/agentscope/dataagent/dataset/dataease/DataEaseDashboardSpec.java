@@ -18,6 +18,7 @@ package io.agentscope.dataagent.dataset.dataease;
 import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.math.BigDecimal;
 import java.util.List;
 
@@ -89,7 +90,44 @@ public record DataEaseDashboardSpec(
             /* Conditions of this chart alone, all of which must hold. */
             List<Filter> filter,
             /* Axis bounds, marked points and lines; null for none. */
-            Reading reading) {
+            Reading reading,
+            /* What the cells of an indicator trend show; null for other charts. */
+            Trend trend) {
+        public Chart(
+                String type,
+                String title,
+                List<String> dimensions,
+                List<Measure> measures,
+                Sort sort,
+                Integer limit,
+                Integer width,
+                Integer height,
+                String granularity,
+                String section,
+                Boolean dateFilter,
+                String dataset,
+                String series,
+                List<Filter> filter,
+                Reading reading) {
+            this(
+                    type,
+                    title,
+                    dimensions,
+                    measures,
+                    sort,
+                    limit,
+                    width,
+                    height,
+                    granularity,
+                    section,
+                    dateFilter,
+                    dataset,
+                    series,
+                    filter,
+                    reading,
+                    null);
+        }
+
         public Chart(
                 String type,
                 String title,
@@ -159,10 +197,56 @@ public record DataEaseDashboardSpec(
      * @param label name shown in legends, tooltips and table headers instead of the field name
      * @param compare null for the value itself; {@code mom}: its change against the period before,
      *     {@code yoy}: against the same period a year earlier, both in percent
+     * @param percent true for a share between 0 and 1 that is written in percent, else null; the
+     *     platform sets it from the numbers themselves
      */
-    public record Measure(String field, String agg, String label, String compare) {
+    public record Measure(
+            String field,
+            String agg,
+            String label,
+            String compare,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean percent) {
+        public Measure {
+            percent = Boolean.TRUE.equals(percent) ? true : null;
+        }
+
+        public Measure(String field, String agg, String label, String compare) {
+            this(field, agg, label, compare, null);
+        }
+
         public Measure(String field, String agg, String label) {
-            this(field, agg, label, null);
+            this(field, agg, label, null, null);
+        }
+
+        Measure percent(boolean value) {
+            return new Measure(field, agg, label, compare, value);
+        }
+    }
+
+    /**
+     * What the cells of an indicator trend show.
+     *
+     * @param value {@code latest}: the last finished period; {@code total}: all chosen dates
+     * @param compares comparisons under every number, e.g. {@code day_mom}; none with a total
+     * @param notes explanations behind a measure's name, by field; written by the platform
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Trend(
+            String value,
+            List<String> compares,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) java.util.Map<String, String> notes) {
+        public Trend {
+            compares = compares == null ? List.of() : List.copyOf(compares);
+            notes = notes == null ? java.util.Map.of() : java.util.Map.copyOf(notes);
+        }
+
+        public Trend(String value, List<String> compares) {
+            this(value, compares, null);
+        }
+
+        /** Whether the cells show the same, whatever the notes say. */
+        boolean same(Trend o) {
+            return o != null && value.equals(o.value) && compares.equals(o.compares);
         }
     }
 

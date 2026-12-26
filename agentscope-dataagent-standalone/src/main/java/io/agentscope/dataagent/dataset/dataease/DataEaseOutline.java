@@ -2,12 +2,14 @@ package io.agentscope.dataagent.dataset.dataease;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Chart;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.DateFilter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Filter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Reading;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Sort;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Trend;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -105,6 +107,7 @@ public record DataEaseOutline(
      * @param series category field that splits every bar or line, null for none
      * @param filter conditions of this chart alone, empty for none
      * @param reading axis bounds, marked points and lines
+     * @param trend what the cells of an indicator trend show, null for other charts
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Item(
@@ -123,16 +126,35 @@ public record DataEaseOutline(
             String viewId,
             String series,
             List<Filter> filter,
-            Reading reading) {
+            Reading reading,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Trend trend) {
         /** Outlines from before there were reading aids have none. */
         public Item {
             filter = filter == null ? List.of() : List.copyOf(filter);
             reading = Reading.of(reading);
+            trend =
+                    !DataEaseIndicatorTrend.is(type)
+                            ? null
+                            : trend == null
+                                    ? new Trend(DataEaseIndicatorTrend.LATEST, List.of())
+                                    : trend;
         }
 
         @JsonIgnore
         boolean kpi() {
             return "indicator".equals(type);
+        }
+
+        /** Whether it belongs to the key figures at the top of the page. */
+        @JsonIgnore
+        boolean key() {
+            return kpi() || trend != null;
+        }
+
+        /** Places it takes there: one per number. */
+        @JsonIgnore
+        int cells() {
+            return trend != null ? Math.max(1, measures.size()) : kpi() ? 1 : 0;
         }
 
         /** The same chart with some settings changed. */
@@ -175,7 +197,8 @@ public record DataEaseOutline(
                     dataset,
                     series,
                     filter,
-                    reading);
+                    reading,
+                    trend);
         }
     }
 
@@ -197,6 +220,7 @@ public record DataEaseOutline(
         String series;
         List<Filter> filter;
         Reading reading;
+        Trend trend;
 
         private Settings(Item i) {
             id = i.id();
@@ -215,6 +239,7 @@ public record DataEaseOutline(
             series = i.series();
             filter = i.filter();
             reading = i.reading();
+            trend = i.trend();
         }
 
         private Item item() {
@@ -234,7 +259,8 @@ public record DataEaseOutline(
                     viewId,
                     series,
                     filter,
-                    reading);
+                    reading,
+                    trend);
         }
     }
 
@@ -287,6 +313,23 @@ public record DataEaseOutline(
     }
 
     /** The same with a dashboard's own default period, null when it has no date filter. */
+    DataEaseOutline notes(List<String> value) {
+        return new DataEaseOutline(
+                version,
+                undoTo,
+                status,
+                origin,
+                lastId,
+                title,
+                audience,
+                dateFilter,
+                theme,
+                layout,
+                datasets,
+                charts,
+                value);
+    }
+
     DataEaseOutline period(DateFilter f) {
         Period now =
                 f == null
@@ -323,11 +366,11 @@ public record DataEaseOutline(
 
     // ---- what is drawn ----
 
-    /** Charts in drawing order: KPI cards first, then block by block. */
+    /** Charts in drawing order: key figures first, then block by block. */
     List<Item> drawn() {
-        List<Item> out = new ArrayList<>(charts.stream().filter(Item::kpi).toList());
+        List<Item> out = new ArrayList<>(charts.stream().filter(Item::key).toList());
         for (Part p : datasets)
-            charts.stream().filter(i -> !i.kpi() && i.dataset().equals(p.id())).forEach(out::add);
+            charts.stream().filter(i -> !i.key() && i.dataset().equals(p.id())).forEach(out::add);
         return out;
     }
 
@@ -348,7 +391,7 @@ public record DataEaseOutline(
         for (Item i : drawn())
             out.add(
                     i.chart(
-                            i.kpi()
+                            i.key()
                                     ? DataEaseDashboardDesigner.KPI
                                     : several ? part(i.dataset()).section() : null));
         DateFilter filter = null;

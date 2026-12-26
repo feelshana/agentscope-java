@@ -154,9 +154,11 @@ class DataEaseOutlinerTest {
         return edit(Scope.PAGE, text);
     }
 
+    /** With cards asked for in so many words; what becomes of them otherwise has its own test. */
     private DataEaseOutliner.Result propose(Scope scope, String text) {
         var r =
                 outliner()
+                        .reading(null, "用指标卡")
                         .propose(
                                 outline,
                                 DataEaseSpecReader.read(
@@ -478,8 +480,8 @@ class DataEaseOutlinerTest {
         StringBuilder many = new StringBuilder();
         for (int i = 0; i < 9; i++) many.append(i == 0 ? "" : ",").append(card.formatted(i));
         var r = propose(Scope.PAGE, "{\"charts\":[" + many + "]}");
-        assertThat(outline.charts()).hasSize(DataEaseOutliner.KPIS);
-        assertThat(r.refused()).hasSize(3);
+        assertThat(outline.charts()).hasSize(6);
+        assertThat(r.refused()).hasSize(3).allMatch(x -> x.contains("一个数据集最多放 6 张图"));
     }
 
     // ---- editing ----
@@ -548,7 +550,7 @@ class DataEaseOutlinerTest {
                 "{\"update\":[{\"id\":\"%s\",\"dimensions\":[\"模块名称\"]}]}"
                         .formatted(chart("每日操作次数").id()));
         refuses(
-                "指标卡统一放在页面最上方",
+                "指标卡和指标趋势图统一放在页面最上方",
                 "{\"swap\":[[\"%s\",\"%s\"]]}".formatted(ranked, chart("操作次数").id()));
     }
 
@@ -628,7 +630,7 @@ class DataEaseOutlinerTest {
             assertThat(outline.of(d.id())).as(d.name()).isNotEmpty();
         assertThat(outline.of("1"))
                 .extracting(Item::type)
-                .contains("indicator", "area", "bar-horizontal", "pie-donut");
+                .contains("indicator-trend", "area", "bar-horizontal", "pie-donut");
         assertThat(chart("每日平台操作次数").dateFilter()).isTrue();
         assertThat(chart("各模块平台操作次数前 10").limit()).isEqualTo(10);
         assertThat(outline.of("2")).filteredOn(Item::kpi).allMatch(i -> !i.dateFilter());
@@ -750,7 +752,9 @@ class DataEaseOutlinerTest {
                                     Scope.PAGE)
                             .outline();
         }
-        assertThat(outline.charts()).hasSize(before + suggested.size());
+        // The key figures take the place of the card that showed one of them.
+        assertThat(suggested).extracting(s -> s.add().type()).contains("indicator-trend");
+        assertThat(outline.charts()).hasSize(before + suggested.size() - 1);
 
         // Drawn as something else a chart still tells the same.
         Item trend =

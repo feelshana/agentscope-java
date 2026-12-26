@@ -131,8 +131,12 @@ final class DataEaseSpecReader {
             return "平均线写 \"average\":[\"指标名\"]，目标线写 \"targets\":[{\"value\":用户给的数}]";
         if (contains(name, "filter", "where", "condition"))
             return "只看一部分数据写在图的 filter 里，如 \"filter\":[{\"field\":\"字段名\",\"values\":[\"取值\"]}]";
+        if (contains(name, "sparkline", "minitrend", "trend", "valuemode", "value_mode"))
+            return "带走势的核心指标写 \"type\":\"indicator-trend\"，大数写 \"value\":\"latest\" 或 \"total\"，对比写"
+                    + " \"compares\":[\"day_mom\",\"month_yoy\"]";
         if (contains(name, "compare", "yoy", "mom", "growth", "同比", "环比"))
-            return "环比、同比写在指标里，如 {\"field\":\"指标\",\"compare\":\"mom\"}，图按日、按月或按年画";
+            return "指标趋势图的对比写在图的 compares 里，如 [\"day_mom\",\"month_yoy\"]；其他图的环比、同比写在指标里，如"
+                    + " {\"field\":\"指标\",\"compare\":\"mom\"}，图按日、按月或按年画";
         if (contains(name, "stack", "group", "series", "breakdown", "color_by", "colorby"))
             return "再按一个字段拆分写 series（字段名），图用 bar-stack、bar-group、line 等类型";
         return null;
