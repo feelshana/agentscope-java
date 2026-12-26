@@ -100,6 +100,43 @@ public class RowCatalogs {
             if (found.stream().anyMatch(i -> "error".equals(i.severity()))) continue;
             store(target, e.getKey(), catalog, rows);
         }
+        issues.addAll(writeDetails(groupId, project, target));
+        return issues;
+    }
+
+    /**
+     * Reads the values of every object statistics table. They only help write conditions, so a
+     * table that cannot be read ships without them and is reported.
+     */
+    private List<MdlIssue> writeDetails(String groupId, Path project, Path target) {
+        List<MdlIssue> issues = new ArrayList<>();
+        for (Map.Entry<String, DetailDeclaration> e :
+                DetailDeclaration.compiled(project).entrySet()) {
+            DetailDeclaration d = e.getValue();
+            DatasetEntity table =
+                    repository.findByGroupId(groupId).stream()
+                            .filter(t -> d.model().equalsIgnoreCase(t.getTableName()))
+                            .findFirst()
+                            .orElse(null);
+            CaliberCompiler.ModelColumns model = CaliberCompiler.modelColumns(project, d.model());
+            List<String> columns =
+                    model == null ? List.of() : DetailValues.textColumns(d, model.types());
+            if (columns.isEmpty()) continue;
+            DetailValues values =
+                    table == null
+                            ? null
+                            : datasets.detailValues(table, d, columns, LocalDate.now(ZONE));
+            if (values == null || values.period() == null)
+                issues.add(
+                        issue(
+                                "warning",
+                                e.getKey()
+                                        + (values == null
+                                                ? "：读取取值失败，问数时看不到各列实际取值，可稍后重新发布"
+                                                : "：日表最近 7 天（从前天起）、月表最近 3"
+                                                        + " 个月（从上个月起）都没有数据，问数时看不到各列实际取值")));
+            else DetailValues.store(target, e.getKey(), values);
+        }
         return issues;
     }
 

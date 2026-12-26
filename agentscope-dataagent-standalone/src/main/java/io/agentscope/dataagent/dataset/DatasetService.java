@@ -1234,10 +1234,69 @@ public class DatasetService implements DatasetContextProvider {
                         .findFirst()
                         .orElse(null);
         for (String period : recentPeriods(time, quoteOf(entity), today, type)) {
-            List<List<String>> rows = rows(entity, columns, where, period, limit);
+            List<List<String>> rows = rows(entity, columns, where, period, limit, false);
             if (rows == null || !rows.isEmpty()) return rows;
         }
         return List.of();
+    }
+
+    /**
+     * The values of an object statistics table's text columns in one period, chosen as in {@link
+     * #recentRows}. Only distinct values are read, never whole rows. Null when the table cannot
+     * be read; {@code period} is null when none of the periods has rows.
+     */
+    DetailValues detailValues(
+            DatasetEntity entity,
+            DetailDeclaration d,
+            List<String> columns,
+            java.time.LocalDate today) {
+        CaliberList.Time time =
+                new CaliberList.Time(
+                        d.time().column(),
+                        "yyyymm".equals(d.time().format()) ? "month" : "day",
+                        d.time().format());
+        String type =
+                readColumns(entity).stream()
+                        .filter(c -> time.column().equalsIgnoreCase(c.name()))
+                        .map(ColumnSchema::sqlType)
+                        .findFirst()
+                        .orElse(null);
+        for (String period : recentPeriods(time, quoteOf(entity), today, type)) {
+            List<List<String>> any =
+                    rows(entity, List.of(time.column()), d.fixed(), period, 100_000, true);
+            if (any == null) return null;
+            if (any.isEmpty()) continue;
+            List<String> listed = new ArrayList<>();
+            List<String> wide = new ArrayList<>();
+            Map<String, List<List<String>>> single = new java.util.LinkedHashMap<>();
+            for (String c : columns) {
+                List<List<String>> values =
+                        rows(entity, List.of(c), d.fixed(), period, DetailValues.MAX_VALUES, true);
+                if (values == null) wide.add(c);
+                else {
+                    listed.add(c);
+                    single.put(c, values);
+                }
+            }
+            List<List<String>> combos =
+                    listed.isEmpty()
+                            ? List.of()
+                            : rows(entity, listed, d.fixed(), period, DetailValues.MAX_ROWS, true);
+            if (combos == null) {
+                // Too many combinations: keep the first column only, the rest are searched.
+                wide.addAll(listed.subList(1, listed.size()));
+                listed = List.of(listed.get(0));
+                combos = single.get(listed.get(0));
+            }
+            List<List<String>> named =
+                    combos.stream()
+                            .map(r -> r.stream().map(v -> v == null || v.isBlank() ? "（空）" : v))
+                            .map(java.util.stream.Stream::toList)
+                            .toList();
+            return new DetailValues(
+                    any.get(0).get(0), List.copyOf(listed), DetailValues.sorted(named), wide);
+        }
+        return new DetailValues(null, List.of(), List.of(), List.of());
     }
 
     /** Conditions selecting one period each, newest first. */
@@ -1285,7 +1344,7 @@ public class DatasetService implements DatasetContextProvider {
 
     List<List<String>> rows(
             DatasetEntity entity, List<String> columns, Map<String, String> where, int limit) {
-        return rows(entity, columns, where, null, limit);
+        return rows(entity, columns, where, null, limit, false);
     }
 
     /**
@@ -1298,7 +1357,8 @@ public class DatasetService implements DatasetContextProvider {
             List<String> columns,
             Map<String, String> where,
             String period,
-            int limit) {
+            int limit,
+            boolean distinct) {
         Set<String> known = new java.util.HashSet<>();
         for (ColumnSchema c : readColumns(entity))
             if (c.name() != null) known.add(c.name().toLowerCase(java.util.Locale.ROOT));
@@ -1312,7 +1372,7 @@ public class DatasetService implements DatasetContextProvider {
         if (period != null) filters.add(period);
         where.keySet().forEach(c -> filters.add(quote + c + quote + " = ?"));
         String sql =
-                "SELECT "
+                (distinct ? "SELECT DISTINCT " : "SELECT ")
                         + String.join(", ", columns.stream().map(c -> quote + c + quote).toList())
                         + " FROM "
                         + qualifiedTable(entity)

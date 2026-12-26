@@ -167,13 +167,19 @@ public final class CaliberContext {
             if (!CaliberCompiler.compiledLists(published).contains(list)) return null;
             return listCard(published, e.getKey(), list);
         }
-        for (DetailDeclaration d : DetailDeclaration.compiled(published).values())
-            if (d.entry().equalsIgnoreCase(key) || d.model().equalsIgnoreCase(key))
-                return "# "
-                        + d.entry()
-                        + "（对象统计表）\n"
-                        + CaliberCompiler.detailRules(published, List.of(d)).strip()
-                        + "\n";
+        for (Map.Entry<String, DetailDeclaration> e :
+                DetailDeclaration.compiled(published).entrySet()) {
+            DetailDeclaration d = e.getValue();
+            if (!d.entry().equalsIgnoreCase(key) && !d.model().equalsIgnoreCase(key)) continue;
+            DetailValues values = DetailValues.load(published, e.getKey());
+            return "# "
+                    + d.entry()
+                    + "（对象统计表）\n"
+                    + (d.description() == null ? "" : d.description() + "\n\n")
+                    + CaliberCompiler.detailRules(published, List.of(d)).strip()
+                    + "\n"
+                    + (values == null ? "" : values.render(d));
+        }
         return null;
     }
 

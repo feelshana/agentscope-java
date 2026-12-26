@@ -100,6 +100,8 @@ public final class DetailQueryGate {
         }
         String whereCode = CaliberQueryGate.stripLiterals(where.toString());
         String groupCode = CaliberQueryGate.stripLiterals(grouped.toString());
+        String period = wrongPeriod(used, statement.toString());
+        if (period != null) return period;
         for (DetailDeclaration d : used) {
             DetailDeclaration.Time t = d.time();
             if (!mentions(whereCode, t.column()))
@@ -135,6 +137,67 @@ public final class DetailQueryGate {
             }
         }
         return null;
+    }
+
+    /**
+     * A text period compared with a literal of another length matches the wrong rows or none (a
+     * yyyymm column against '20261001'), and an empty result then reads as "no data".
+     */
+    private static String wrongPeriod(Set<DetailDeclaration> used, String sql) {
+        for (DetailDeclaration d : used) {
+            DetailDeclaration.Time t = d.time();
+            List<String> formats =
+                    used.stream()
+                            .map(DetailDeclaration::time)
+                            .filter(o -> o.column().equalsIgnoreCase(t.column()))
+                            .map(DetailDeclaration.Time::format)
+                            .toList();
+            // A real date column takes several spellings; the database checks those.
+            if (formats.contains("date")) continue;
+            for (String literal : periodLiterals(sql, t.column()))
+                if (formats.stream().noneMatch(f -> isPeriod(f, literal)))
+                    return "时间条件写法不对："
+                            + t.column()
+                            + " 的格式是 "
+                            + t.format()
+                            + "，例如 '"
+                            + DetailDeclaration.latest(t, java.time.LocalDate.now())
+                            + "'，不能写 '"
+                            + literal
+                            + "'。请按这个格式改写全部时间条件后重新查询，不要据此回答没有数据。";
+        }
+        return null;
+    }
+
+    private static boolean isPeriod(String format, String literal) {
+        String month = "\\d{4}(0[1-9]|1[0-2])";
+        return literal.matches("yyyymm".equals(format) ? month : month + "(0[1-9]|[12]\\d|3[01])");
+    }
+
+    /** Literals compared with the column by an operator, BETWEEN or IN. */
+    private static List<String> periodLiterals(String sql, String column) {
+        String literal = "'[^']*'|\\d+";
+        Matcher m =
+                Pattern.compile(
+                                "(?i)(?<![\\p{L}\\p{N}_])[`\"]?"
+                                        + Pattern.quote(column)
+                                        + "[`\"]?\\s*(?:(?:=|<>|!=|>=|<=|>|<)\\s*("
+                                        + literal
+                                        + ")|(?:NOT\\s+)?BETWEEN\\s+("
+                                        + literal
+                                        + ")\\s+AND\\s+("
+                                        + literal
+                                        + ")|(?:NOT\\s+)?IN\\s*\\(([^()]*)\\))")
+                        .matcher(sql);
+        Pattern one = Pattern.compile(literal);
+        List<String> out = new ArrayList<>();
+        while (m.find())
+            for (int g = 1; g <= m.groupCount(); g++) {
+                if (m.group(g) == null) continue;
+                Matcher v = one.matcher(m.group(g));
+                while (v.find()) out.add(v.group().replace("'", ""));
+            }
+        return out;
     }
 
     /**
