@@ -47,7 +47,32 @@ public final class DatasetSampling {
             String method,
             List<ColumnSample> columns,
             String tableRole,
-            boolean tableRoleConfirmed) {
+            boolean tableRoleConfirmed,
+            // spec173: summary rows next to detail rows; null when not read.
+            TableMix mix) {
+        public Summary(
+                int version,
+                String status,
+                String sampledAt,
+                int sampledRows,
+                int rowLimit,
+                String method,
+                List<ColumnSample> columns,
+                String tableRole,
+                boolean tableRoleConfirmed) {
+            this(
+                    version,
+                    status,
+                    sampledAt,
+                    sampledRows,
+                    rowLimit,
+                    method,
+                    columns,
+                    tableRole,
+                    tableRoleConfirmed,
+                    null);
+        }
+
         public Summary(
                 int version,
                 String status,
@@ -90,7 +115,23 @@ public final class DatasetSampling {
                 summary.method(),
                 summary.columns(),
                 normalized,
-                confirmed);
+                confirmed,
+                summary.mix());
+    }
+
+    static Summary withMix(Summary summary, TableMix mix) {
+        if (summary == null) return null;
+        return new Summary(
+                summary.version(),
+                summary.status(),
+                summary.sampledAt(),
+                summary.sampledRows(),
+                summary.rowLimit(),
+                summary.method(),
+                summary.columns(),
+                summary.tableRole(),
+                summary.tableRoleConfirmed(),
+                mix);
     }
 
     public static Summary empty(String status) {

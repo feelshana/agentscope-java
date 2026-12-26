@@ -202,7 +202,7 @@ class RowQueryTablesTest {
 
         String card = CaliberContext.table(published, "member_metrics");
         assertThat(card)
-                .contains("# member_metrics", "## 查询写法（scope）", "## 名称清单", "大屏")
+                .contains("# member_metrics", "## 查询写法", "## 名称清单", "大屏")
                 .doesNotContain("filters 中各写一条")
                 .doesNotContain("CASE WHEN", "用户的话对应到哪些数据");
         assertThat(card.length()).isLessThan(CARD_BUDGET);

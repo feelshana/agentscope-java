@@ -8,6 +8,8 @@ ADR 记录"为什么这样做"。规则：
 
 ## 当前有效主线（按主题）
 
+[ADR0177](0177-table-type-decided-by-data.md) 同一列既有汇总值又有明细的表由平台读数据判断，一律走维度组合表；已有的表由人在口径页切换
+
 [ADR0173](0173-fact-only-checks-and-platform-citations.md) 口径问数的平台核对只核事实（表名、原词出自原话、原值存在、能定位现有一行、口径账期门禁），原话未交代的片段只拦一次，不再用名称词典理解原话；答案数字由平台对到来源并加角标，只读溯源；名称目录交叉列单独存储；不说日期时日表前天、月表上月起逐期点查。
 
 [ADR0171](0171-layered-query-context-for-caliber-kb.md) 口径问数知识库的问数上下文：系统提示只放规则与表目录（同一发布版本逐字节不变），表说明用 open_table、名称用 find_names 按需读取，日期等易变内容放在每次调用末尾，召回由平台做；不再注入 wren://mdl 与 get_instructions。
@@ -241,14 +243,14 @@ ADR 记录"为什么这样做"。规则：
 | [0158](0158-caliber-hard-constraints-and-wren-rules.md) | 口径知识库按“硬约束进清单、软知识进 Wren 规则”分工；放开规则写入并加护栏 | 已接受，2026-12-03；部分被 ADR0164、ADR0165、ADR0171 取代 | 部分取代 ADR0156 |
 | [0159](0159-caliber-deterministic-computation-in-generated-views.md) | 口径知识库确定性计算下沉到生成的视图；口径验证经 EXPLAIN 评估后试算 | 已接受，2026-12-06；实施 spec159；部分取代 ADR0156、ADR0132、ADR0135 | |
 | [0160](0160-table-sync-target-naming.md) | 同步目标表默认沿用源表名 | 已接受，2026-12-06；对应 spec148 | 部分取代 ADR0152 |
-| [0161](0161-caliber-kb-detail-tables-and-single-federated-source.md) | 口径知识库按表区分口径表与明细表；多库经数据库联邦归为一个连接 | 已接受，2026-12-08；实施 spec160 | 部分取代 ADR0156 |
+| [0161](0161-caliber-kb-detail-tables-and-single-federated-source.md) | 口径知识库按表区分口径表与明细表；多库经数据库联邦归为一个连接 | 已接受，2026-12-08；实施 spec160；部分被 ADR0177 取代 | 部分取代 ADR0156 |
 | [0162](0162-iam-group-knowledge-access.md) | 分析主题复用分析云 IAM 群组授权 | 已接受，2026-12-10，实施 spec161 | |
 | [0163](0163-caliber-default-period-in-query.md) | 汇总指标问数在本次查询补齐默认账期 | 已接受，2026-12-10，补充 spec160 | 细化 ADR0155 第 4 条 |
 | [0164](0164-caliber-value-dictionary.md) | 口径问数的维度取值字典与平台取值探查 | 已接受，2026-12-12，实施 spec163 A3；部分被 ADR0165、ADR0167 取代 | 部分取代 ADR0158、ADR0135 |
 | [0165](0165-caliber-and-dimensions-configured-on-page.md) | 口径与维度只在口径页由人配置，取值只来自采样 | 已接受，2026-12-12，实施 spec163 A4；部分被 ADR0167 取代 | 部分取代 ADR0164、ADR0158、ADR0156 |
 | [0166](0166-caliber-assessment-cause-inference.md) | 考核指标原因与建议允许推断并注明 | 已接受，2026-12-13 | 部分取代 ADR0159 |
 | [0167](0167-dimension-sampling-by-column-and-hierarchy-combinations.md) | 维度逐列单日采样，上下级取值来自层级组合表 | 已接受，2026-12-13，实施 spec164；部分被 ADR0168 取代 | 部分取代 ADR0164、ADR0165 |
-| [0168](0168-question-words-located-in-existing-rows.md) | 汇总表问数按用户原话定位现有的一行 | 已接受，2026-12-15，实施 spec165；部分被 ADR0170、ADR0172 取代 | 部分取代 ADR0163、ADR0165、ADR0167 |
+| [0168](0168-question-words-located-in-existing-rows.md) | 汇总表问数按用户原话定位现有的一行 | 已接受，2026-12-15，实施 spec165；部分被 ADR0170、ADR0172 取代；部分被 ADR0177 取代 | 部分取代 ADR0163、ADR0165、ADR0167 |
 | [0169](0169-session-saved-queries.md) | 个人常用查询独立保存 | 已接受，2026-12-15 | spec167 |
 | [0170](0170-trust-model-choice-of-listed-name.md) | 用户的词与清单名称字面不同时采用模型的对应并写明 | 已接受，2026-12-17 | 部分取代 ADR0168 |
 | [0171](0171-layered-query-context-for-caliber-kb.md) | 口径问数知识库的问数上下文改为稳定前缀、目录常驻、细节按需 | 已接受，2026-12-17；实施 spec168 | 部分取代 ADR0158 |
@@ -257,3 +259,4 @@ ADR 记录"为什么这样做"。规则：
 | [0174](0174-platform-analysis-operators.md) | 同比、环比、占比、归因由平台算子组合受控查询完成 | 已被 ADR0175 取代（提议未实施） | — |
 | [0175](0175-metric-ontology-architecture.md) | 口径问数改为指标本体驱动：模型给意图与计划，本体核对、编译、计算并溯源 | 已被 ADR0176 取代（提议未实施） | 取代 ADR0174 |
 | [0176](0176-free-query-with-fact-checks-and-evals.md) | 自由问数采用“语义层 + 事实检查 + 评测闭环”，不自造封闭步骤语言 | 提议，2026-12-18；spec171 | 取代 ADR0175 |
+| [0177](0177-table-type-decided-by-data.md) | 汇总与明细混合的表由平台读数据判断，一律走维度组合表 | 已接受，2026-12-26；实施 spec173 | 部分取代 ADR0161、ADR0168 |

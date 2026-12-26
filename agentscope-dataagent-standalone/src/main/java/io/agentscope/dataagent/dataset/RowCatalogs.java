@@ -119,6 +119,27 @@ public class RowCatalogs {
                             .findFirst()
                             .orElse(null);
             CaliberCompiler.ModelColumns model = CaliberCompiler.modelColumns(project, d.model());
+            // spec173: the type is decided by the data the release will query.
+            if (table != null && !TableMix.kept(project.resolveSibling("workspace"), d.model())) {
+                TableMix mix =
+                        datasets.tableMix(
+                                table,
+                                new CaliberList.Time(
+                                        d.time().column(),
+                                        "yyyymm".equals(d.time().format()) ? "month" : "day",
+                                        d.time().format()),
+                                d.fixed());
+                if (mix != null && mix.isMixed()) {
+                    issues.add(
+                            issue(
+                                    "error",
+                                    e.getKey()
+                                            + "：同一列里既有汇总值又有明细："
+                                            + mix.describe()
+                                            + "，不能按对象统计表查询。请在口径页点“改为组合表”，或点“保持现状”后再发布"));
+                    continue;
+                }
+            }
             List<String> columns =
                     model == null ? List.of() : DetailValues.textColumns(d, model.types());
             if (columns.isEmpty()) continue;

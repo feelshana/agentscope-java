@@ -108,6 +108,7 @@ export default function CaliberPanel({ groupId, assistantIdle, manualDraft, onDr
         onCheck={() => navigate({ check: true })} onPublish={canPublish ? onPublish : undefined} onDimensions={openDimensions} onCalibers={openCalibers}
         completionAction={completionAction} completionMessage={completionMessage} />
       : <CaliberOverview groupId={groupId} tables={tables} assistantIdle={assistantIdle} manualDraft={manualDraft} onGo={go}
+        onReplace={replace} onReload={setTables}
         onOpen={(model, next) => navigate({ table: model, step: next, item: null })} onCheck={() => navigate({ check: true })} onPublish={onPublish} />}
     {tables !== null && params.get('check') === '1' && <CaliberPublishDrawer tables={tables} assistantIdle={assistantIdle}
       onGo={go} onClose={() => navigate({ check: false })}

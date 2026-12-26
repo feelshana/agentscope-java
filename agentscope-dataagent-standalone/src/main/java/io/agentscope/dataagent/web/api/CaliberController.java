@@ -79,6 +79,29 @@ public class CaliberController {
         return blocking(() -> calibers.saveLookup(userId, groupId, req.listPath(), req.lookup()));
     }
 
+    /** spec173: reads the type of every table not read before. */
+    @PostMapping("/mix/detect")
+    public Mono<List<CaliberService.Table>> detectMix(
+            @PathVariable String groupId, Authentication auth) {
+        String userId = (String) auth.getPrincipal();
+        return blocking(() -> calibers.detectMix(userId, groupId));
+    }
+
+    /** {@code combine}: answer by value combinations; false keeps the table's current type. */
+    public record MixRequest(String listPath, boolean combine) {}
+
+    /** spec173: a person decides how a table mixing summary and detail rows is answered. */
+    @PutMapping("/mix")
+    public Mono<CaliberService.Table> saveMix(
+            @PathVariable String groupId, @RequestBody MixRequest req, Authentication auth) {
+        String userId = (String) auth.getPrincipal();
+        return blocking(
+                () ->
+                        req.combine()
+                                ? calibers.combine(userId, groupId, req.listPath())
+                                : calibers.keepMix(userId, groupId, req.listPath(), true));
+    }
+
     public record SampleRequest(String listPath, String column) {}
 
     /** spec164: samples one column on a single day (the day before yesterday or latest month). */

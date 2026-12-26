@@ -2,7 +2,7 @@
 
 ## 状态
 
-已接受，2026-12-08。实施 [spec160](../specs/160-content-play-detail-in-caliber-kb.md)。
+已接受，2026-12-08。实施 [spec160](../specs/160-content-play-detail-in-caliber-kb.md)。“表类型只由人在文档中声明”部分已被 ADR-0177 取代（2026-12-26）。
 
 部分取代 ADR0156 决策 1 中“口径知识库只放统计结果类表、每张表都必须有口径清单、整库禁用 `run_sql`”的部分。ADR0156 其余各条，以及 ADR0158、ADR0159 继续有效。
 

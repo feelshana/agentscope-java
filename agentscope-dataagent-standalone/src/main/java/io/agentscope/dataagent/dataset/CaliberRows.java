@@ -121,6 +121,9 @@ public final class CaliberRows {
         return out;
     }
 
+    /** How a query on a lookup table lists several periods. */
+    private static final String SPLIT_BY_PERIOD = "groupBy 写 period";
+
     static Map<String, Object> cube(
             CaliberList list,
             String listPath,
@@ -147,7 +150,7 @@ public final class CaliberRows {
                                     + (CaliberList.Measure.MONTH_TO_DATE.equals(m.period())
                                             ? "。月累计值：按月问时按日查询该月（filters 写 "
                                                     + CaliberCompiler.monthToDateFilters(s.time())
-                                                    + "，dimensions 加入"
+                                                    + "，groupBy 写"
                                                     + " period），取返回的最后一天的值；最后一天不是月末时注明截至该日，不要相加"
                                             : "")
                                     + "。每个结果只取一行，不同对象、不同日期的值不能相加。"));
@@ -159,16 +162,13 @@ public final class CaliberRows {
                             d.name(),
                             d.column(),
                             "VARCHAR",
-                            d.label()
-                                    + "（来源列 "
-                                    + d.column()
-                                    + "）。只用于分组：用户要按它拆开看时放进 dimensions，平台排除汇总行并另给总数；不能写进 filters。"));
+                            d.label() + "（来源列 " + d.column() + "）。按它拆开看时写进 groupBy；限定取值写进 scope。"));
         dimensions.add(
                 CaliberCompiler.member(
                         CaliberCompiler.PERIOD,
                         CaliberCompiler.PERIOD_COLUMN,
                         CaliberCompiler.periodType(s.time(), columns),
-                        CaliberCompiler.periodDescription(s.time())));
+                        CaliberCompiler.periodDescription(s.time(), SPLIT_BY_PERIOD)));
         Map<String, Object> props = new LinkedHashMap<>();
         props.put("description", description(list));
         props.put(CaliberCompiler.GENERATED_BY, listPath);
@@ -205,12 +205,65 @@ public final class CaliberRows {
                                     : "一次查询并列展示 " + String.join("、", r.measures()))
                     .append(r.note() == null ? "" : "；" + r.note())
                     .append("。");
-        return d.append("取数写法见本表说明的“查询写法（scope）”：限定统计范围的词写进 scope，每项是用户原词和它对应的本表原值；")
-                .append("不写列条件，平台核对后确定唯一一行并填好其余条件。用户没有限定对象时不写。")
-                .append("按维度拆开看时写 groupBy，同一维度有多级、没说哪一级时只放最上一级；趋势、原因等分析要求写 analysis。")
-                .append("比较几个对象时每个对象各查一次。追问时把上文仍然有效的限定词一起写上。")
-                .append("没说时间时不写 period，平台取最新一期；问走势时 groupBy 写 period。")
-                .toString();
+        return d.append("取数写法见本表说明的“查询写法”。").toString();
+    }
+
+    /**
+     * The description {@code open_table} gives of a lookup table, read from its list and
+     * dimension settings: what it counts, its measures, the dimensions it splits by and its
+     * period. Each thing is said once and in the one way queries are written (scope, groupBy).
+     */
+    static String guide(CaliberList list, DimensionDictionary dict) {
+        CaliberList.Scenario s = list.scenario();
+        String about = s.description() == null ? "" : s.description();
+        StringBuilder out = new StringBuilder(s.subject()).append("。").append(about).append('\n');
+        if (!s.useFor().isEmpty())
+            out.append("- 适用：").append(String.join("、", s.useFor())).append('\n');
+        if (!s.notFor().isEmpty())
+            out.append("- 不适用：").append(String.join("、", s.notFor())).append('\n');
+        for (CaliberList.Route r : s.routes()) {
+            out.append("- 用户说“").append(String.join("”“", r.ask())).append("”时");
+            out.append(
+                    r.measures().isEmpty() ? "用本表" : "一次查询并列展示 " + String.join("、", r.measures()));
+            if (r.note() != null && !r.note().isBlank() && !about.contains(r.note()))
+                out.append("；").append(r.note());
+            out.append('\n');
+        }
+        out.append("\n## 指标（measures）\n");
+        boolean monthly = false;
+        Set<String> units = new LinkedHashSet<>();
+        s.measures().forEach(m -> units.add(m.unit() == null ? "" : m.unit()));
+        boolean oneUnit = units.size() == 1 && !units.contains("");
+        for (CaliberList.Measure m : s.measures()) {
+            boolean toDate = CaliberList.Measure.MONTH_TO_DATE.equals(m.period());
+            monthly |= toDate;
+            out.append("- ")
+                    .append(m.name())
+                    .append("：")
+                    .append(m.label() == null ? m.column() : m.label());
+            if (m.isDefault()) out.append("（默认：没说具体指标时用它）");
+            if (toDate) out.append("（月累计）");
+            if (m.description() != null) out.append("：").append(m.description());
+            if (!m.synonyms().isEmpty())
+                out.append("。常见说法：").append(String.join("、", m.synonyms()));
+            if (m.unit() != null && !oneUnit) out.append("。单位：").append(m.unit());
+            out.append('\n');
+        }
+        if (!units.equals(Set.of("")))
+            out.append(oneUnit ? "单位都是" + units.iterator().next() + "，" : "写了单位的指标，")
+                    .append("返回值已是该单位，不要再换算。\n");
+        out.append("每个结果只取一行，不同对象、不同日期的值不能相加。\n");
+        if (monthly)
+            out.append("标“月累计”的指标按月问时：filters 写 ")
+                    .append(CaliberCompiler.monthToDateFilters(s.time()))
+                    .append("，groupBy 写 period，取返回的最后一天的值；最后一天不是月末时注明截至该日。\n");
+        List<String> labels = dimensions(list, dict).stream().map(Dimension::label).toList();
+        if (!labels.isEmpty())
+            out.append("\n## 可以拆开看的维度（groupBy）\n").append(String.join("、", labels)).append("\n");
+        out.append("\n## 时间（period）\n")
+                .append(CaliberCompiler.periodDescription(s.time(), SPLIT_BY_PERIOD))
+                .append('\n');
+        return out.toString();
     }
 
     // ------------------------------------------------------------------ what the model chooses

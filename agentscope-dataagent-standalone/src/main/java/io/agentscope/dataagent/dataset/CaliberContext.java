@@ -193,12 +193,14 @@ public final class CaliberContext {
 
     private static String listCard(Path published, String key, CaliberList list) {
         StringBuilder out = new StringBuilder("# ").append(list.cubeName()).append('\n');
-        String cube = cubeText(published, "cubes/" + list.cubeName() + "/metadata.yml");
-        if (cube != null) out.append(cube);
         DimensionDictionary dict = DimensionDictionary.read(published, key);
         RowCatalogs.Loaded loaded = list.lookup() == null ? null : RowCatalogs.load(published, key);
-        if (loaded != null) out.append(lookupSection(list, dict, loaded));
+        // A lookup table is described from its list; its Cube only says how it is computed.
+        if (loaded != null)
+            out.append(CaliberRows.guide(list, dict)).append(lookupSection(list, dict, loaded));
         else {
+            String cube = cubeText(published, "cubes/" + list.cubeName() + "/metadata.yml");
+            if (cube != null) out.append(cube);
             out.append("\n## 口径\n").append(CaliberCompiler.caliberWords(list)).append('\n');
             String values = CaliberCompiler.scopeValueLines(list, dict);
             if (!values.isEmpty())
@@ -210,11 +212,6 @@ public final class CaliberContext {
         }
         return out.toString();
     }
-
-    /** spec169: the filter syntax published before scope; read as a pointer to the new one. */
-    private static final java.util.regex.Pattern OLD_WRITING =
-            java.util.regex.Pattern.compile(
-                    "取数写法：用户的每个限定词.*?放进 dimensions。", java.util.regex.Pattern.DOTALL);
 
     /** The Cube's description and members as plain lines, without SQL expressions. */
     @SuppressWarnings("unchecked")
@@ -229,15 +226,7 @@ public final class CaliberContext {
         }
         StringBuilder out = new StringBuilder();
         String description = description(cube);
-        if (description != null)
-            out.append(
-                            OLD_WRITING
-                                    .matcher(
-                                            description.replace(
-                                                    "清单见系统提示“用户的话对应到哪些数据”。",
-                                                    "清单见本说明的“业务叫法”和“名称清单”。"))
-                                    .replaceAll("取数写法见本说明的“查询写法（scope）”。"))
-                    .append('\n');
+        if (description != null) out.append(description).append('\n');
         members(out, "指标（measures）", (List<Map<String, Object>>) cube.get("measures"));
         members(out, "维度（dimensions）", (List<Map<String, Object>>) cube.get("dimensions"));
         return out.toString();
@@ -291,16 +280,17 @@ public final class CaliberContext {
                 new StringBuilder(
                         """
 
-                        ## 查询写法（scope）
+                        ## 查询写法
 
                         用 query_cube 时，先理解用户问的是什么，再把限定统计范围的词逐个对应到本表的原值，写进 scope；具体取哪一行由平台确定，不写列条件：
                         - scope 每项写 {mention: 用户原词, value: 本表原值}。原值来自下面的“业务叫法”或“名称清单”%s；清单没列全时用 find_names 查。
+                        - 用户的词就在“业务叫法”里时，value 照写这个词，平台按人配置的条件取数，不要换成名称清单里相近的名称。
                         - 用户的词和原值字面不同、意思相同（全称与简称、错字、口语叫法）时，由你判断对应哪个原值，并在 assumptions 里写明（如“话费付费按话费支付统计”）；可能是几个之一时 value 写 名称A|名称B，平台会请用户选。只是相关、同类或所属大类的不算对应，如实告诉用户没有这个取值。
                         - 同一个名称在几个维度里都有时，加 column 写明维度；只在一个维度里时省略 column。
-                        - 按维度拆开看（如“按渠道”“各省”）写 groupBy；同一维度有多级、没说哪一级时用最上一级。看走势时 groupBy 写 period。
+                        - 按维度拆开看（如“按渠道”“各省”）写 groupBy，平台去掉汇总行并另给总数；同一维度有多级、没说哪一级时用最上一级。看走势时 groupBy 写 period。
                         - 趋势、峰值、对比、占比、原因这类分析要求写进 analysis，不写进 scope；语气词和展示要求什么都不用写。
-                        - 业务和统计对象只用来选表，不写进 scope。用户没有限定对象时 scope 留空。一次查询对应一个对象；并列比较几个对象时每个对象各查一次，其他对象的词写进 separate。
-                        - 没说时间时不写 period，平台取最新一期；说了时间写 filters 里的 period 条件。
+                        - 业务和统计对象只用来选表，不写进 scope。用户没有限定对象时 scope 留空。一次查询对应一个对象；并列比较几个对象时每个对象各查一次，其他对象的词写进 separate。追问时把上文仍然有效的限定词一起写上。
+                        - 没说时间时不写 period，平台取最新一期；说了时间在 filters 写 period 条件（见上面的“时间”），filters 里不写别的条件。
                         某个组合有没有数据以查询结果为准，不要没查就回答“没有”；平台查到几处含义不同的数时都列给用户，平台要求先问用户时不给数字。
                         """
                                 .formatted(

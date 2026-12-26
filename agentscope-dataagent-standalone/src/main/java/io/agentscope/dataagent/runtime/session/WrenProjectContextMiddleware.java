@@ -216,6 +216,26 @@ public final class WrenProjectContextMiddleware implements HarnessRuntimeMiddlew
                 + "\n没有单独的采样文件：采样结论已写在各模型的列描述和 properties（含 temporal_columns）中。\n";
     }
 
+    /** spec173: tables whose type the data decides, so a caliber turn drafts the right file. */
+    static String mixedTables(
+            java.nio.file.Path root,
+            List<DatasetEntity> tables,
+            java.util.function.Function<String, io.agentscope.dataagent.dataset.TableMix> mixes,
+            String purpose) {
+        if (!io.agentscope.dataagent.dataset.ModelingTurnPurpose.CALIBER.equals(purpose)) return "";
+        List<String> lines = new ArrayList<>();
+        for (DatasetEntity table : tables) {
+            var mix = mixes.apply(table.getTableName());
+            if (mix != null && mix.isMixed())
+                lines.add("- " + table.getTableName() + "：" + mix.describe());
+        }
+        if (lines.isEmpty()) return "";
+        return "\n# 汇总与明细混合的表（平台读数据判断）\n"
+                + String.join("\n", lines)
+                + "\n这些表一律写口径清单 calibers/<名称>.yml（表说明、time、指标），即使文档写了“对象统计表”也不新建明细声明；"
+                + "lookup 和维度条件列由平台在写入后填写，之后修改清单用 edit_file 并保留 lookup。\n";
+    }
+
     static String newTables(java.nio.file.Path root) {
         if (root == null) return "";
         java.nio.file.Path published = root.getParent().resolve("published/models");
@@ -327,6 +347,13 @@ public final class WrenProjectContextMiddleware implements HarnessRuntimeMiddlew
                                     + buildState(project.root())
                                     + (modelsTables ? newTables(project.root()) : "")
                                     + projectFiles(project.root())
+                                    + mixedTables(
+                                            project.root(),
+                                            datasets == null
+                                                    ? List.of()
+                                                    : datasets.findByGroupId(project.groupId()),
+                                            m -> access.mix(project, m),
+                                            purpose)
                                     + tableContext
                                     + windowContext
                                     + "\n\n"

@@ -373,3 +373,14 @@ test('spec165: lookup settings start from the scope totals and keep what was sav
   const saved = { totals: ['全部'], defaults: { scene: 'APP' }, words: [{ say: ['电视端'], where: { screen: '大屏' } }], read: 'full' };
   assert.deepEqual(lookupDraft(table({ lookup: saved })), saved);
 });
+
+test('a table mixing summary and detail rows asks for a decision before release (spec173)', async () => {
+  const { mixText, publishCheck, unreadMix } = await import('../src/components/modeling/caliberPresentation.ts');
+  const mix = { status: 'MIXED', period: '202611', columns: [{ column: 'lvl2', totals: ['全部'] }], kept: false, suggest: true };
+  const detail = table({ model: 'freq', kind: 'DETAIL', listPath: 'details/freq.yml', status: 'CURRENT', scenarioReviewed: true, scopeIssues: [], ruleWarnings: [],
+    rows: [{ name: '明细声明', review: 'PASSED', valueIssues: [] }], mix });
+  assert.equal(mixText(detail), 'lvl2 列既有“全部”又有明细');
+  assert.match(publishCheck([detail]).blocking[0].detail, /改为组合表/);
+  assert.equal(publishCheck([{ ...detail, mix: { ...mix, kept: true, suggest: false } }]).blocking.length, 0);
+  assert.deepEqual(unreadMix([detail, table({ model: 'old', mix: { ...mix, status: 'UNKNOWN' } }), table({ model: 'none' })]), ['old']);
+});

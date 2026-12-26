@@ -66,6 +66,14 @@ public final class CaliberSources {
         }
     }
 
+    /** Records the document versions a list stands for, when no document draft wrote it. */
+    static void drafted(Path root, String listPath, Map<String, String> documents) {
+        State state = read(root);
+        Map<String, Map<String, String>> docs = new TreeMap<>(state.documents());
+        docs.put(listPath, new TreeMap<>(documents));
+        write(root, new State(state.rows(), state.conflicts(), docs));
+    }
+
     static void write(Path root, State state) {
         Path file = root.resolve(FILE);
         try {

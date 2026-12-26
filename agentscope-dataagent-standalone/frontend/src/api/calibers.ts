@@ -109,6 +109,17 @@ export interface CaliberTable {
   kind?: 'CALIBER' | 'DETAIL';
   /** spec165: set when the table is answered by the user's own words; null: by its calibers. */
   lookup?: CaliberLookup | null;
+  /** spec173: what the data says about the table's type; UNKNOWN: not read yet. */
+  mix?: CaliberMix | null;
+}
+
+/** spec173: columns holding both a summary value (全部) and other values. {@code suggest}: a person should decide. */
+export interface CaliberMix {
+  status: 'MIXED' | 'PLAIN' | 'UNKNOWN';
+  period: string | null;
+  columns: { column: string; totals: string[] }[];
+  kept: boolean;
+  suggest: boolean;
 }
 
 /** spec165: how the user's own words find a row. {@code read} full: the whole table gives the names, otherwise one period. */
@@ -180,6 +191,11 @@ export const saveCaliberRows = (groupId: string, listPath: string, changes: Cali
 /** spec165: switches the table to the user's own words, or back to its calibers with null. */
 export const saveCaliberLookup = (groupId: string, listPath: string, lookup: CaliberLookup | null) =>
   post<CaliberTable>(groupId, '/lookup', { listPath, lookup }, 'PUT');
+/** spec173: answers a mixed table by value combinations, or keeps its current type. */
+export const saveCaliberMix = (groupId: string, listPath: string, combine: boolean) =>
+  post<CaliberTable>(groupId, '/mix', { listPath, combine }, 'PUT');
+/** spec173: reads the type of every table not read before. */
+export const detectCaliberMix = (groupId: string) => post<CaliberTable[]>(groupId, '/mix/detect', {});
 /** A person settles a caliber conflict: take the document's version or keep the current one. */
 export const resolveCaliberConflict = (groupId: string, listPath: string, caliber: string, keep: 'document' | 'current') =>
   post<CaliberTable>(groupId, '/conflict', { listPath, caliber, keep });

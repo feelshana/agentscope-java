@@ -487,6 +487,75 @@ public final class NameCatalog {
         return List.copyOf(out);
     }
 
+    /**
+     * spec173: the columns whose values list one object's parts because the table has no summary
+     * row for it (咪咕视频 包月 exists only as 存量 and 新增), or null when the cells mean
+     * different things and a person has to choose. {@code grouped} are the columns the question
+     * splits by; cells of one group may only differ in columns that hold summary rows elsewhere
+     * and are no upper level of a named value (足球 under 赛事 and under 公网 are two things).
+     */
+    Set<String> parts(List<Cell> cells, List<String> grouped, Collection<Pin> pins) {
+        Set<String> out = new LinkedHashSet<>();
+        for (String c : shape.dimensions())
+            if (grouped.stream().anyMatch(c::equalsIgnoreCase)
+                    && cells.stream().map(x -> String.valueOf(x.value(c))).distinct().count() > 1)
+                out.add(c);
+        Map<List<String>, List<Cell>> groups = new LinkedHashMap<>();
+        for (Cell cell : cells)
+            groups.computeIfAbsent(
+                            grouped.stream().map(g -> String.valueOf(cell.value(g))).toList(),
+                            k -> new ArrayList<>())
+                    .add(cell);
+        for (List<Cell> group : groups.values())
+            for (String c : shape.dimensions()) {
+                if (group.stream().map(x -> String.valueOf(x.value(c))).distinct().count() < 2)
+                    continue;
+                if (!hasTotal(c) || group.stream().anyMatch(x -> x.value(c) == null)) return null;
+                if (group.stream().anyMatch(x -> aboveNamed(x, c, pins))) return null;
+                out.add(c);
+            }
+        return out;
+    }
+
+    /** Two columns always set together have no known order, so either one counts as the upper. */
+    private boolean aboveNamed(Cell cell, String column, Collection<Pin> pins) {
+        for (Pin held : cell.pins())
+            if (isUpper(column, held.column())
+                    && pins.stream()
+                            .anyMatch(
+                                    p ->
+                                            p.value().equals(held.value())
+                                                    && (p.column() == null
+                                                            || p.column()
+                                                                    .equalsIgnoreCase(
+                                                                            held.column()))))
+                return true;
+        return false;
+    }
+
+    /** Whether filtering each column by the cells' values reads exactly these cells. */
+    boolean exact(List<Cell> cells) {
+        List<Set<String>> values = new ArrayList<>();
+        for (String c : shape.dimensions()) {
+            Set<String> own = new java.util.HashSet<>();
+            cells.forEach(x -> own.add(x.value(c)));
+            values.add(own);
+        }
+        int[] count = {0};
+        forEachEntry(
+                e -> {
+                    for (int i = 0; i < values.size(); i++)
+                        if (!values.get(i).contains(e.values()[i])) return;
+                    count[0]++;
+                });
+        return count[0] == cells.size();
+    }
+
+    /** Whether {@code part} only adds conditions to {@code whole}. */
+    static boolean within(Cell whole, Cell part) {
+        return whole.pins().stream().allMatch(p -> p.value().equals(part.value(p.column())));
+    }
+
     /** Whether {@code upper} is always set where {@code column} is: a level above it. */
     private boolean isUpper(String upper, String column) {
         int u = shape.index(upper);

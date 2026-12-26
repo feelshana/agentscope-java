@@ -108,10 +108,14 @@ final class PlanArgs {
         return new Plan(out, items, text(args.get(ANALYSIS)), text(args.get(ASSUMPTIONS)), null);
     }
 
-    /** What the answer must carry about the plan itself. */
-    static List<String> notes(Plan plan) {
+    /**
+     * What the answer must carry about the plan itself. An assumption about a word the platform
+     * read as a person configured it no longer holds, so it is not passed on.
+     */
+    static List<String> notes(Plan plan, Set<String> configured) {
         List<String> out = new ArrayList<>();
-        if (plan.assumptions() != null)
+        if (plan.assumptions() != null
+                && configured.stream().noneMatch(plan.assumptions()::contains))
             out.add("你做的取数假设：" + plan.assumptions() + "。回答开头用一句话告诉用户，让他能马上看出是否对上。");
         if (plan.analysis() != null)
             out.add("分析要求「" + plan.analysis() + "」只说明要做什么分析，没有参与筛选；结论只能来自返回的数值。");

@@ -28,6 +28,7 @@ final class RowChoices {
     private final Map<String, String> chosen = new LinkedHashMap<>();
     private final Map<String, Grounding.Source> sources = new LinkedHashMap<>();
     private final Map<String, String> mapped = new LinkedHashMap<>();
+    private final Map<String, String> replaced = new LinkedHashMap<>();
 
     /** Takes a choice filter; false when the filter is something else. */
     boolean accept(String filter) {
@@ -74,6 +75,11 @@ final class RowChoices {
         return mapped;
     }
 
+    /** The user's words a person configured, to the different value the model wrote for them. */
+    Map<String, String> replaced() {
+        return replaced;
+    }
+
     static final String ABSENT = "本表的业务叫法和维度值里都没有";
 
     /**
@@ -104,6 +110,24 @@ final class RowChoices {
             List<NameCatalog.Pin> own = vocabulary.configured(c.word());
             if (own != null ? own.isEmpty() : counted.test(c.word())) {
                 add(c.word(), c.word(), List.of(), Grounding.Source.USER);
+                continue;
+            }
+            // A person configured exactly this word, so what it means is settled: the model only
+            // reads words nobody configured. A word of an earlier message may have been narrowed
+            // since (“我指的是足球通”), so the model's value stands when the user says it now.
+            boolean narrowed =
+                    asked.question() != null
+                            && !asked.now(c.word())
+                            && c.names().stream().allMatch(asked::now);
+            if (own != null && !narrowed) {
+                String wrote = String.join("、", c.names());
+                if (!NONE.equals(c.kind()) && !sameAs(own, c, vocabulary))
+                    replaced.put(c.word(), wrote);
+                add(
+                        c.word(),
+                        c.word(),
+                        own,
+                        named(own, c.word()) ? Grounding.Source.USER : Grounding.Source.ALIAS);
                 continue;
             }
             if (c.names().size() > 1 && !NONE.equals(c.kind())) return ask(c.word(), c.names());
@@ -143,6 +167,24 @@ final class RowChoices {
                 + "清单里有和它意思相同的名称（全称与简称、错字、别的说法）时，value 直接写那个名称"
                 + "再查（可以先用 find_names 查候选），不必先问用户，在 assumptions 里写明对应关系。只是相关、同类或它所属的大类不算意思相同："
                 + "这时如实告诉用户没有按这个说法统计的数据，可以列出相关名称供他选，不要用它们查数，也不要改查别的表凑数。";
+    }
+
+    /** Whether the model's value says what the configured word means. */
+    private static boolean sameAs(List<NameCatalog.Pin> own, Choice c, QuestionWords vocabulary) {
+        if (c.names().size() != 1) return false;
+        String value = c.names().get(0);
+        return QuestionWords.normalize(value).equals(QuestionWords.normalize(c.word()))
+                || own.equals(vocabulary.configured(value))
+                // The configured condition also lists the levels above the value it ends at.
+                || !own.isEmpty() && named(own.subList(own.size() - 1, own.size()), value);
+    }
+
+    private static boolean named(List<NameCatalog.Pin> pins, String word) {
+        return pins.stream()
+                .allMatch(
+                        p ->
+                                QuestionWords.normalize(p.value())
+                                        .equals(QuestionWords.normalize(word)));
     }
 
     private void add(

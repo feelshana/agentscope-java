@@ -413,6 +413,11 @@ public final class CaliberCompiler {
     }
 
     static String periodDescription(CaliberList.Time t) {
+        return periodDescription(t, "dimensions 中加入 period");
+    }
+
+    /** How to filter the period; {@code listed} is how this table's queries split by it. */
+    static String periodDescription(CaliberList.Time t, String listed) {
         boolean month = "month".equals(t.grain());
         String one = periodValue(t, SAMPLE);
         String unit = month ? "月" : "日";
@@ -449,7 +454,9 @@ public final class CaliberCompiler {
                 + unit
                 + "写 "
                 + many
-                + "，并在 dimensions 中加入 period 逐"
+                + "，并在 "
+                + listed
+                + " 逐"
                 + unit
                 + "列出，不能把多"
                 + unit

@@ -445,6 +445,16 @@ public final class WrenProjectAccess {
         }
     }
 
+    /**
+     * spec173: what the data says about a table holding summary rows next to detail rows; null
+     * when it was not read or a person chose to keep the table's type.
+     */
+    public TableMix mix(Project project, String model) {
+        if (datasets == null || model == null || TableMix.kept(project.root(), model)) return null;
+        return TableMix.byModel(project.root(), datasets.findByGroupId(project.groupId()))
+                .get(model.toLowerCase(Locale.ROOT));
+    }
+
     public <T> T locked(Project project, java.util.function.Supplier<T> operation) {
         return workspace.withWorkspaceLock(project.groupId(), operation);
     }

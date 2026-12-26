@@ -244,9 +244,14 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
      * overwrite rows a person set (recorded as conflicts instead). Returns null when accepted.
      */
     static String caliberGuard(
-            RuntimeContext context, Project p, String relative, String before, String after) {
+            RuntimeContext context,
+            Project p,
+            String relative,
+            String before,
+            String after,
+            java.util.function.Function<String, io.agentscope.dataagent.dataset.TableMix> mixes) {
         if (io.agentscope.dataagent.dataset.DetailDeclaration.isPath(relative))
-            return detailGuard(p, relative, after);
+            return detailGuard(p, relative, after, mixes);
         if (!relative.startsWith(io.agentscope.dataagent.dataset.CaliberList.DIRECTORY + "/"))
             return null;
         String model = null;
@@ -256,9 +261,15 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
                             p.root(), relative, after);
             if (!compiled.ok())
                 return "未写入：口径清单有问题，请修正后重写：\n- " + String.join("\n- ", compiled.errors());
+            // spec173: the data decides the type before the document does.
+            var mix = mixes.apply(compiled.list().model());
+            boolean mixed = mix != null && mix.isMixed();
+            if (mixed && compiled.list().scenario().time() == null)
+                return "未写入：" + compiled.list().model() + " 是汇总与明细混合的表，scenario 要写 time（账期列）。";
             // spec160: a person declared this table a detail table; its constraints go to
             // details/, never into a caliber list.
             if (!p.chatTurn()
+                    && !mixed
                     && !io.agentscope.dataagent.dataset.BusinessDocumentService.detailModels(
                                     p.root(), List.of(compiled.list().model()))
                             .isEmpty())
@@ -399,7 +410,11 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
      * hand-written asset's name, and its table cannot also have a caliber list. Outside chat it
      * is drafted only for a table a document declares a detail table (a person decides the type).
      */
-    static String detailGuard(Project p, String relative, String after) {
+    static String detailGuard(
+            Project p,
+            String relative,
+            String after,
+            java.util.function.Function<String, io.agentscope.dataagent.dataset.TableMix> mixes) {
         if (after == null) return null;
         var compiled =
                 io.agentscope.dataagent.dataset.DetailDeclaration.compile(
@@ -407,6 +422,16 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
         if (!compiled.ok())
             return "未写入：明细声明有问题，请修正后重写：\n- " + String.join("\n- ", compiled.errors());
         var d = compiled.declaration();
+        // spec173: whatever the document calls it, summary rows next to detail rows are found by
+        // value combinations; an existing declaration stays editable until a person switches it.
+        var mix = mixes.apply(d.model());
+        if (mix != null) mix = mix.without(d.fixed().keySet());
+        if (mix != null && mix.isMixed() && !Files.isRegularFile(p.root().resolve(relative)))
+            return "未写入："
+                    + d.model()
+                    + " 的同一列里既有汇总值又有明细："
+                    + mix.describe()
+                    + "。平台按维度组合表处理，请改写口径清单 calibers/<名称>.yml（表说明、time 与指标），不写明细声明；汇总值和条件列由平台填写。";
         Path existing = p.root().resolve(compiled.viewPath());
         if (Files.isRegularFile(existing)
                 && !io.agentscope.dataagent.dataset.CaliberCompiler.isGeneratedPath(
@@ -430,6 +455,28 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
                     + " 声明为对象统计表（文档开头写“对象统计表：`表名`”）。表类型由人决定，请按口径清单格式写"
                     + " calibers/<名称>.yml，或在回复中提示用户在文档中声明。";
         return null;
+    }
+
+    /**
+     * spec173: a new list of a mixed table gets its summary values and condition columns from the
+     * platform. When that does not compile the list stays as written and the page offers the
+     * switch.
+     */
+    private void mixFill(Project p, String relative) {
+        if (!relative.startsWith(io.agentscope.dataagent.dataset.CaliberList.DIRECTORY + "/"))
+            return;
+        var list =
+                io.agentscope.dataagent.dataset.CaliberList.parse(
+                                relative, readQuietly(p.root().resolve(relative)))
+                        .list();
+        if (list == null) return;
+        try {
+            io.agentscope.dataagent.dataset.TableMixDraft.fill(
+                    p.root(), relative, access.mix(p, list.model()));
+        } catch (io.agentscope.dataagent.dataset.DatasetException e) {
+            org.slf4j.LoggerFactory.getLogger(WrenProjectFilesystem.class)
+                    .warn("Combination settings of {} not filled: {}", relative, e.getMessage());
+        }
     }
 
     /** Regenerates caliber Views and Cubes (and detail entries) after a list changed. */
@@ -477,7 +524,13 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
                                             p.root(), relative, readQuietly(file), content);
                         if (refused == null)
                             refused =
-                                    caliberGuard(context, p, relative, readQuietly(file), content);
+                                    caliberGuard(
+                                            context,
+                                            p,
+                                            relative,
+                                            readQuietly(file),
+                                            content,
+                                            m -> access.mix(p, m));
                         if (refused == null)
                             refused = conditionGuard(p, relative, readQuietly(file), content);
                         if (refused == null && p.questionId() != null)
@@ -498,6 +551,7 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
                             result = delegate(p).write(context, relative, content);
                         }
                         if (result.isSuccess()) {
+                            mixFill(p, relative);
                             caliberSync(p, relative);
                             access.changed(p);
                             recordChange(context, p, relative);
@@ -533,7 +587,14 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
                         if (invalid == null)
                             invalid = modelColumnGuard(p.root(), relative, original, edited);
                         if (invalid == null)
-                            invalid = caliberGuard(context, p, relative, original, edited);
+                            invalid =
+                                    caliberGuard(
+                                            context,
+                                            p,
+                                            relative,
+                                            original,
+                                            edited,
+                                            m -> access.mix(p, m));
                         if (invalid == null)
                             invalid = conditionGuard(p, relative, original, edited);
                         if (invalid == null) invalid = questionTextGuard(p, original, edited);
@@ -728,7 +789,9 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
                             String refused = coachGuard(p, relative);
                             if (refused == null) refused = rulesGuard(c, p, relative);
                             if (refused == null && Files.isRegularFile(file))
-                                refused = caliberGuard(c, p, relative, readQuietly(file), null);
+                                refused =
+                                        caliberGuard(
+                                                c, p, relative, readQuietly(file), null, m -> null);
                             if (refused != null) return WriteResult.fail(refused);
                             WriteResult result = delegate(p).delete(c, relative);
                             if (result.isSuccess()) {
