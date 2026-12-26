@@ -595,7 +595,7 @@ class DataEaseReadingTest {
             assertThat(kept).as(l.toString()).isTrue();
         }
         // Another look changes the platform's own colours only.
-        DataEaseTheme.DARK.paintChart(view, json.createObjectNode(), List.of());
+        DataEaseTheme.DARK.paintChart(view, json.createObjectNode());
         assertThat(view.at("/senior/assistLineCfg/assistLine").toString())
                 .contains("#123456", "#ff0000", "#00ff00");
     }

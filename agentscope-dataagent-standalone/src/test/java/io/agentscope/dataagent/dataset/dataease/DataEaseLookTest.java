@@ -209,7 +209,8 @@ class DataEaseLookTest {
         // DataEase keeps the colours of a filter in a view of its own.
         JsonNode query = dark.at("/canvasViewInfo/" + component(dark, "查询组件").path("id").asText());
         assertThat(query.path("type").asText()).isEqualTo("VQuery");
-        assertThat(query.at("/customStyle/component/btnList/0").asText()).isEqualTo("sure");
+        assertThat(query.at("/customStyle/component/btnList").isArray()).isTrue();
+        assertThat(query.at("/customStyle/component/btnList")).isEmpty();
         assertThat(query.path("tableId").isNull()).isTrue();
         assertThat(read(dark, "canvasStyleData").at("/dashboard/themeColor").asText())
                 .isEqualTo("dark");
@@ -327,6 +328,23 @@ class DataEaseLookTest {
                 .hasMessageContaining("没有任何改动");
     }
 
+    @Test
+    void thePreviewKnowsTheSizesTheDashboardDrawsWith() {
+        ObjectNode page = page("");
+        DataEaseDashboardRenderer renderer = new DataEaseDashboardRenderer(json, Clock.systemUTC());
+        Map<String, Object> ring = renderer.meta(view(page, "用户类型占比"));
+        JsonNode basic = view(page, "用户类型占比").at("/customAttr/basicStyle");
+        assertThat(ring.get("ring"))
+                .isEqualTo(
+                        List.of(basic.path("radius").asInt(), basic.path("innerRadius").asInt()));
+        assertThat(ring).doesNotContainKey("barWidth");
+        Map<String, Object> bars = renderer.meta(view(page, "部门排行"));
+        assertThat(bars.get("barWidth"))
+                .isEqualTo(
+                        view(page, "部门排行").at("/customAttr/basicStyle/columnWidthRatio").asInt());
+        assertThat(bars).doesNotContainKey("ring").containsEntry("scale", false);
+    }
+
     // ---- layouts ----
 
     @ParameterizedTest
@@ -347,14 +365,16 @@ class DataEaseLookTest {
     @Test
     void theLeadingChartStandsOut() {
         Map<String, List<Integer>> trend = places(page("\"layout\":\"trend\","));
-        assertThat(trend.get("每日新增").get(2)).isEqualTo(72);
+        // The only key figure stands beside it instead of on a line of its own.
+        assertThat(trend.get("每日新增").get(2)).isEqualTo(72 - trend.get("用户总数").get(2));
+        assertThat(trend.get("用户总数").get(3)).isEqualTo(trend.get("每日新增").get(3));
         assertThat(trend.get("每日新增").get(3)).isGreaterThan(trend.get("每月新增").get(3));
         Map<String, List<Integer>> ranking = places(page("\"layout\":\"ranking\","));
         assertThat(ranking.get("部门排行").get(3))
-                .isEqualTo(ranking.get("每日新增").get(3) + ranking.get("每月新增").get(3));
-        assertThat(ranking.get("每日新增").get(0)).isEqualTo(37);
-        assertThat(ranking.get("每月新增").get(1))
-                .isEqualTo(ranking.get("每日新增").get(1) + ranking.get("每日新增").get(3));
+                .isEqualTo(ranking.get("用户总数").get(3) + ranking.get("每日新增").get(3));
+        assertThat(ranking.get("用户总数").get(0)).isEqualTo(37);
+        assertThat(ranking.get("每日新增").get(1))
+                .isEqualTo(ranking.get("用户总数").get(1) + ranking.get("用户总数").get(3));
     }
 
     @ParameterizedTest

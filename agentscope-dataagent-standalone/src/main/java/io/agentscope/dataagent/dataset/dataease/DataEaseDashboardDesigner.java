@@ -52,14 +52,26 @@ final class DataEaseDashboardDesigner {
     private static final String MUTED = "#8F959E";
     private static final String ACCENT = "#3370FF";
     private static final String CANVAS_BACKGROUND = "rgba(240, 242, 245, 1)";
-    // A row is 1/36 of the window height: five rows hold the date filter in one line, button
-    // included, from a 600px high window on.
-    private static final int HEADER_HEIGHT = 5;
+    // A row is 1/36 of the window height: four rows hold the title with its subtitle, and the date
+    // filter beside them, from a 600px high window on.
+    private static final int HEADER_HEIGHT = 4;
     static final int SECTION_HEIGHT = 2;
-    private static final int FILTER_WIDTH = 24;
+    private static final int FILTER_WIDTH = 22;
 
-    /** Width of each half of the date range box; the editor's 227 pushes the button off the card. */
-    private static final int DATE_BOX_WIDTH = 120;
+    /** Width of each half of the date range box; the editor's 227 is wider than the card. */
+    private static final int DATE_BOX_WIDTH = 124;
+
+    /** Width of a key figure that stands beside a chart instead of filling a line alone. */
+    static final int BESIDE = 18;
+
+    /** Most columns of a table that shares its line with a pie. */
+    private static final int SLIM_COLUMNS = 4;
+
+    /** Pies are round: this much width is enough for one and its labels. */
+    private static final int PIE_WIDTH = 28;
+
+    /** Rounding of the free end of a bar, in pixels. */
+    private static final int BAR_RADIUS = 4;
 
     /** Most KPI cards in one row. */
     static final int KPIS_PER_ROW = 5;
@@ -117,7 +129,12 @@ final class DataEaseDashboardDesigner {
             String section,
             int width,
             int height,
-            boolean filtered) {}
+            boolean filtered) {
+        private Item in(String other) {
+            return new Item(
+                    component, fresh, type, viewId, tableId, other, width, height, filtered);
+        }
+    }
 
     /** A dataset of the page: id, display name and chart fields by name. */
     record Source(String id, String name, Map<String, JsonNode> byName) {}
@@ -230,6 +247,7 @@ final class DataEaseDashboardDesigner {
         if (dateFilter != null && !decorated)
             throw new DatasetException("当前 DataEase 模板没有查询组件，不能设置 dateFilter", 400);
 
+        items = joined(items, sectionOrder(items, sources.stream().map(Source::name).toList()));
         int y = 1;
         Map<String, JsonNode> dateFields =
                 dateFilter == null ? Map.of() : dateFields(sources, dateFilter);
@@ -323,6 +341,32 @@ final class DataEaseDashboardDesigner {
         return named;
     }
 
+    /**
+     * A section that is only one key figure joins the next one with charts: a single number on a
+     * line of its own leaves the line empty.
+     */
+    private static List<Item> joined(List<Item> items, List<String> order) {
+        for (int i = 0; i + 1 < order.size(); i++) {
+            String from = order.get(i);
+            String to = order.get(i + 1);
+            List<Item> mine = items.stream().filter(x -> from.equals(x.section())).toList();
+            boolean charts =
+                    items.stream()
+                            .anyMatch(x -> to.equals(x.section()) && rank(x) != 0 && rank(x) != 3);
+            boolean figures = items.stream().anyMatch(x -> to.equals(x.section()) && rank(x) == 0);
+            if (!alone(mine) || !charts || figures) continue;
+            return items.stream().map(x -> from.equals(x.section()) ? x.in(to) : x).toList();
+        }
+        return items;
+    }
+
+    /** Whether these are one key figure and nothing else. */
+    static boolean alone(List<Item> figures) {
+        return figures.size() == 1
+                && rank(figures.get(0)) == 0
+                && cells(figures.get(0).fresh()) == 1;
+    }
+
     /** Within a section: KPI cards, then trends, then comparisons, then tables. */
     static int rank(Item item) {
         return rank(item.type());
@@ -338,20 +382,31 @@ final class DataEaseDashboardDesigner {
     /**
      * Greedy rows: a row closes when the next chart does not fit; leftover columns are spread over
      * the row's charts so every row is flush with both edges, and all charts in a row share the
-     * tallest height. KPI cards in one section split the width evenly (up to five per row).
+     * tallest height. KPI cards in one section split the width evenly (up to five per row); a
+     * single one stands beside the first chart.
      */
     static int placeRows(List<Item> items, int y) {
+        List<Item> figures = items.stream().filter(i -> rank(i) == 0).toList();
+        Item first =
+                items.stream().filter(i -> rank(i) == 1 || rank(i) == 2).findFirst().orElse(null);
+        if (alone(figures) && first != null) {
+            y = beside(figures.get(0), first, y, first.height());
+            items = items.stream().filter(i -> i != first && i != figures.get(0)).toList();
+        }
         if (items.stream().anyMatch(i -> DataEaseIndicatorTrend.is(i.type()))) {
             y = placeCells(items.stream().filter(i -> rank(i) == 0).toList(), y);
             items = items.stream().filter(i -> rank(i) != 0).toList();
         }
         long kpis = items.stream().filter(i -> "indicator".equals(i.type())).count();
         int kpiPerRow = kpis <= KPIS_PER_ROW ? (int) Math.max(kpis, 1) : kpis == 6 ? 3 : 4;
+        int[] widths = widths(items);
+        int at = 0;
         List<Item> row = new ArrayList<>();
         int used = 0;
         List<int[]> rowWidths = new ArrayList<>();
         for (Item item : items) {
-            int w = "indicator".equals(item.type()) ? GRID / kpiPerRow : item.width();
+            int w = "indicator".equals(item.type()) ? GRID / kpiPerRow : widths[at];
+            at++;
             if (used + w > GRID && !row.isEmpty()) {
                 y = closeRow(row, rowWidths, y);
                 row.clear();
@@ -364,6 +419,55 @@ final class DataEaseDashboardDesigner {
         }
         if (!row.isEmpty()) y = closeRow(row, rowWidths, y);
         return y;
+    }
+
+    /** One key figure on the left, a chart in the rest of the line. */
+    static int beside(Item figure, Item chart, int y, int height) {
+        place(figure, 1, y, BESIDE, height);
+        place(chart, BESIDE + 1, y, GRID - BESIDE, height);
+        return y + height;
+    }
+
+    static void place(Item item, int x, int y, int w, int h) {
+        item.component().put("x", x).put("y", y).put("sizeX", w).put("sizeY", h);
+    }
+
+    /**
+     * How wide the charts would like to be. Of an odd number of half-line charts the last one gets
+     * a whole line, unless that is a pie: it stays as small as the line is high.
+     */
+    private static int[] widths(List<Item> items) {
+        int[] out = items.stream().mapToInt(Item::width).toArray();
+        for (int from = 0; from < out.length; from++) {
+            int to = from;
+            while (to < out.length && rank(items.get(to)) != 0 && out[to] == GRID / 2) to++;
+            int count = to - from;
+            if (count == 1 && pie(items.get(from)) && to < out.length && slim(items.get(to))) {
+                out[from] = PIE_WIDTH;
+                out[to] = GRID - PIE_WIDTH;
+            } else if (count > 1 && count % 2 == 1) {
+                int whole = -1;
+                // Only every other chart starts a line, so only those can have one to themselves.
+                for (int i = from; i < to; i += 2) if (!pie(items.get(i))) whole = i;
+                if (whole >= 0) out[whole] = GRID;
+                else if (count == 3) java.util.Arrays.fill(out, from, to, GRID / 3);
+            }
+            from = Math.max(from, to);
+        }
+        return out;
+    }
+
+    private static boolean pie(Item item) {
+        return item.type().startsWith("pie");
+    }
+
+    /** A table of so few columns that it can do with part of a line. */
+    private static boolean slim(Item item) {
+        JsonNode view = item.fresh();
+        return view != null
+                && item.type().startsWith("table")
+                && item.width() == GRID
+                && view.path("xAxis").size() + view.path("yAxis").size() <= SLIM_COLUMNS;
     }
 
     /**
@@ -504,8 +608,14 @@ final class DataEaseDashboardDesigner {
         c.put("sizeX", w);
         c.put("sizeY", h);
         if (dragIds) c.put("_dragId", dragId);
-        if (card) card(c);
-        else transparent(c);
+        if (card) {
+            card(c);
+            ObjectNode padding = obj(obj(c, "commonBackground"), "innerPadding");
+            padding.put("mode", "per_edge");
+            padding.put("top", 8);
+            padding.put("bottom", 8);
+            padding.put("left", 16);
+        } else transparent(c);
         ObjectNode view = layout.path("rich-text").path("view").deepCopy();
         view.put("id", id);
         view.put("title", name);
@@ -519,16 +629,16 @@ final class DataEaseDashboardDesigner {
     }
 
     static String titleHtml(String title, String subtitle) {
-        return "<p style=\"line-height: 1.6;\"><span style=\"color: "
+        return "<p style=\"line-height: 1.5;\"><span style=\"color: "
                 + TEXT
-                + "; font-size: 22px; letter-spacing: 1px;\"><strong>"
+                + "; font-size: 20px;\"><strong>"
                 + escape(title)
                 + "</strong></span></p>"
                 + (subtitle == null || subtitle.isBlank()
                         ? ""
-                        : "<p style=\"line-height: 1.6;\"><span style=\"color: "
+                        : "<p style=\"line-height: 1.5;\"><span style=\"color: "
                                 + MUTED
-                                + "; font-size: 13px;\">"
+                                + "; font-size: 12px;\">"
                                 + escape(subtitle)
                                 + "</span></p>");
     }
@@ -681,10 +791,11 @@ final class DataEaseDashboardDesigner {
         c.put("sizeY", h);
         if (dragIds) c.put("_dragId", dragId);
         card(c);
-        // The query component has its own space above the box: none is added on top.
+        // The query component has its own space above the box; this much more centres it.
         ObjectNode padding = obj(obj(c, "commonBackground"), "innerPadding");
         padding.put("mode", "per_edge");
-        padding.put("top", 0);
+        padding.put("top", 4);
+        padding.put("bottom", 0);
 
         ObjectNode cond = layout.path("VQuery").path("condition").deepCopy();
         cond.put("id", DataEaseCanvasBuilder.nextId());
@@ -959,6 +1070,28 @@ final class DataEaseDashboardDesigner {
         ObjectNode attr = obj(view, "customAttr");
         ObjectNode basic = obj(attr, "basicStyle");
         ObjectNode label = obj(attr, "label");
+        // One flat colour per series; a stack keeps square parts, or every part looks like a pill.
+        boolean bars = type.startsWith("bar") || DataEaseDualAxis.is(type);
+        if (bars) {
+            basic.put("gradient", false);
+            basic.put("radiusColumnBar", type.contains("-stack") ? "rightAngle" : "topRoundAngle");
+            basic.put("columnBarRightAngleRadius", BAR_RADIUS);
+        }
+        if (type.endsWith("-horizontal")) {
+            // The names' own rules would run through the bars; the scale has upright ones, and is
+            // left out altogether where every bar already says its number.
+            boolean said = "bar-horizontal".equals(type);
+            ObjectNode axes = obj(view, "customStyle");
+            obj(obj(axes, "yAxis"), "splitLine").put("show", false);
+            ObjectNode scale = obj(axes, "xAxis");
+            obj(scale, "axisLine").put("show", false);
+            obj(scale, "axisLabel").put("show", !said);
+            obj(scale, "splitLine").put("show", !said);
+        }
+        // Above the chart on the right, across from the title: people meet the names first.
+        ObjectNode legend = obj(obj(view, "customStyle"), "legend");
+        legend.put("hPosition", "right");
+        legend.put("vPosition", "top");
         switch (type) {
             case "indicator" -> {
                 ObjectNode value = obj(attr, "indicator");
@@ -983,7 +1116,7 @@ final class DataEaseDashboardDesigner {
                 boolean few = limit != null && limit <= 12;
                 label.put("show", few || "bar-horizontal".equals(type));
                 label.put("position", "bar-horizontal".equals(type) ? "right" : "top");
-                basic.put("columnWidthRatio", "bar-horizontal".equals(type) ? 60 : 50);
+                basic.put("columnWidthRatio", thickness("bar-horizontal".equals(type), limit));
             }
             case DataEaseDualAxis.TYPE -> {
                 // Bars and a line on top of each other leave no room for numbers.
@@ -996,11 +1129,16 @@ final class DataEaseDashboardDesigner {
             case "bar-stack", "bar-group", "bar-stack-horizontal" -> {
                 // Numbers on every part of every bar are too many to read.
                 label.put("show", false);
-                basic.put("columnWidthRatio", "bar-stack-horizontal".equals(type) ? 60 : 50);
+                basic.put(
+                        "columnWidthRatio", thickness("bar-stack-horizontal".equals(type), limit));
             }
             case "pie", "pie-donut" -> {
                 label.put("show", true);
                 label.put("position", "outer");
+                label.put("reserveDecimalCount", 1);
+                // Room for the names around it; the editor's own ring is thin as a wire.
+                basic.put("radius", 74);
+                basic.put("innerRadius", 62);
             }
             case "table-info", "table-normal" -> {
                 basic.put("tableBorderColor", "#EBEDF0");
@@ -1029,6 +1167,12 @@ final class DataEaseDashboardDesigner {
             for (JsonNode f : view.path(axis)) {
                 if (f.isObject()) formatter((ObjectNode) f);
             }
+    }
+
+    /** Share of its place a bar fills, in percent: a few bars on a wide card are blocks else. */
+    private static int thickness(boolean lying, Integer groups) {
+        if (groups != null && groups <= 6) return lying ? 40 : 28;
+        return lying ? 60 : 50;
     }
 
     private static final Set<String> DATE_AXIS =

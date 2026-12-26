@@ -1501,10 +1501,18 @@ class DataEaseOutlineServiceTest {
                         c -> {
                             assertThat(c.get("dashboardId")).isNull();
                             assertThat(c.get("draftName")).isEqualTo(o.title());
+                            // What its small picture is drawn from.
+                            assertThat((List<?>) c.get("types"))
+                                    .isEqualTo(
+                                            o.charts().stream()
+                                                    .map(DataEaseOutline.Item::type)
+                                                    .limit(8)
+                                                    .toList());
                         });
         outlines.build("alice", "c1", o.version());
         assertThat(outlines.conversations("alice").get(0))
                 .containsEntry("dashboardName", o.title())
+                .containsKey("types")
                 .doesNotContainKey("draftName");
         assertThat(outlines.conversations("bob")).isEmpty();
     }

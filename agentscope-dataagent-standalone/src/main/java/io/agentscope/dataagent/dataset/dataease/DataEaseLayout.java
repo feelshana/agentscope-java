@@ -84,15 +84,24 @@ enum DataEaseLayout {
         Item lead = this == OVERVIEW ? null : lead(items);
         if (lead == null) return DataEaseDashboardDesigner.placeRows(items, y);
         List<Item> cards = items.stream().filter(i -> rank(i) == 0).toList();
+        // A single key figure takes a place beside the lead, not a line of its own.
+        boolean single = DataEaseDashboardDesigner.alone(cards);
         List<Item> rest = new ArrayList<>(items);
         rest.removeAll(cards);
         rest.remove(lead);
-        y = DataEaseDashboardDesigner.placeRows(cards, y);
+        if (!single) y = DataEaseDashboardDesigner.placeRows(cards, y);
         if (this == TREND) {
-            put(lead, 1, y, GRID, lead.height() + TALLER);
-            y += lead.height() + TALLER;
+            int height = lead.height() + TALLER;
+            if (single) DataEaseDashboardDesigner.beside(cards.get(0), lead, y, height);
+            else put(lead, 1, y, GRID, height);
+            y += height;
         } else {
-            List<Item> beside = rest.stream().filter(i -> rank(i) != 3).limit(2).toList();
+            List<Item> beside =
+                    Stream.concat(
+                                    single ? cards.stream() : Stream.empty(),
+                                    rest.stream().filter(i -> rank(i) != 3))
+                            .limit(2)
+                            .toList();
             rest.removeAll(beside);
             int height = beside.stream().mapToInt(Item::height).sum();
             if (beside.size() == 1) height = Math.max(height, lead.height());
@@ -132,7 +141,7 @@ enum DataEaseLayout {
     }
 
     private static void put(Item i, int x, int y, int w, int h) {
-        i.component().put("x", x).put("y", y).put("sizeX", w).put("sizeY", h);
+        DataEaseDashboardDesigner.place(i, x, y, w, h);
     }
 
     // ---- stored pages ----

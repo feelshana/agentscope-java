@@ -222,10 +222,13 @@ public class DataEaseCanvasBuilder {
 
         ObjectNode canvasStyle =
                 DataEaseDashboardDesigner.canvasStyle(defaults.path("canvasStyle"));
-        // Everything above is drawn in the light look.
-        DataEaseTheme theme = DataEaseTheme.named(spec.theme());
-        if (theme != DataEaseTheme.LIGHT)
-            paint(theme, DataEasePage.over(page.components(), views), canvasStyle, dashboardId);
+        DataEasePage drawn = DataEasePage.over(page.components(), views);
+        paint(DataEaseTheme.named(spec.theme()), drawn, canvasStyle, dashboardId);
+        // One date range needs no button: without it the charts follow as soon as it is picked.
+        for (JsonNode c : page.components())
+            if (DataEasePage.isFilter(c)
+                    && views.at("/" + c.path("id").asText() + "/customStyle/component")
+                            instanceof ObjectNode style) style.putArray("btnList");
         return new Canvas(canvasStyle.toString(), page.components().toString(), views, ids);
     }
 
@@ -233,7 +236,7 @@ public class DataEaseCanvasBuilder {
 
     /** Gives the whole page a look, what stands inside tabs and groups included. */
     void paint(DataEaseTheme theme, DataEasePage page, ObjectNode canvasStyle, String dashboardId) {
-        theme.paintCanvas(canvasStyle, seriesColors());
+        theme.paintCanvas(canvasStyle);
         for (DataEasePage.Placed p : page.placed().values()) {
             ObjectNode c = p.component();
             if (DataEasePage.isText(c)) theme.paintText(c, DataEasePage.isTitleCard(c));
@@ -248,17 +251,7 @@ public class DataEaseCanvasBuilder {
     }
 
     void paint(DataEaseTheme theme, JsonNode view, ObjectNode component) {
-        if (view instanceof ObjectNode v) theme.paintChart(v, component, seriesColors());
-    }
-
-    /** The series colours of the editor this platform writes for. */
-    private List<String> seriesColors() {
-        List<String> out = new ArrayList<>();
-        for (JsonNode t : defaults.path("types")) {
-            for (JsonNode c : t.at("/view/customAttr/basicStyle/colors")) out.add(c.asText());
-            break;
-        }
-        return out;
+        if (view instanceof ObjectNode v) theme.paintChart(v, component);
     }
 
     /** The view that holds a filter's colours, made when the page has none yet. */

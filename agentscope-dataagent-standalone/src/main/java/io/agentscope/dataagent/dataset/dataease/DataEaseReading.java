@@ -1060,6 +1060,8 @@ final class DataEaseReading {
             v.put("auto", true);
             return;
         }
+        // Ends somebody asked for have to be seen, also where bars usually go without a scale.
+        if (style.path("axisLabel").isObject()) object(style, "axisLabel").put("show", true);
         int parts = parts(a.min(), a.max());
         v.put("auto", false);
         put(v, "min", a.min());

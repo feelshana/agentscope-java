@@ -728,7 +728,7 @@ final class DataEaseCanvasEditor {
         ObjectNode view = template.path("view").deepCopy();
         ObjectNode component = template.path("component").deepCopy();
         DataEaseDashboardDesigner.style(view, component, type, limit);
-        if (look != DataEaseTheme.LIGHT) builder.paint(look, view, component);
+        builder.paint(look, view, component);
         return view;
     }
 
@@ -793,7 +793,7 @@ final class DataEaseCanvasEditor {
                             DataEaseCanvasBuilder.fieldsByName(source.fields()),
                             dashboardId);
             String title = drawn.view().path("title").asText();
-            if (look != DataEaseTheme.LIGHT) builder.paint(look, drawn.view(), drawn.component());
+            builder.paint(look, drawn.view(), drawn.component());
             if (builder.dragIds()) drawn.component().put("_dragId", ++drag);
             page.views().set(drawn.id(), drawn.view());
             for (ObjectNode cond : page.dateConditions()) uncover(cond, drawn.id());

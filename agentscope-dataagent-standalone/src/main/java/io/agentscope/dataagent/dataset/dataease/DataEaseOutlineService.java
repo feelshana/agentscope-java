@@ -119,6 +119,9 @@ public class DataEaseOutlineService {
 
     private static final int CHECKS = 200;
 
+    /** Charts of a page that its small picture is drawn from. */
+    private static final int PICTURED = 8;
+
     // ---- dataset checks ----
 
     /** What is known about a dataset so far; asking starts the check. */
@@ -1669,9 +1672,12 @@ public class DataEaseOutlineService {
     public List<Map<String, Object>> conversations(String userId) {
         List<Map<String, Object>> all = dashboards.conversations(userId);
         for (Map<String, Object> row : all) {
-            if (row.get("dashboardId") != null) continue;
-            DataEaseOutline draft = store.latest(userId, (String) row.get("conversationId"));
-            if (draft != null) row.put("draftName", draft.title());
+            DataEaseOutline o = store.latest(userId, (String) row.get("conversationId"));
+            if (o == null) continue;
+            if (row.get("dashboardId") == null) row.put("draftName", o.title());
+            // Enough for a small picture of the page; what was changed later need not show in it.
+            row.put("types", o.charts().stream().map(Item::type).limit(PICTURED).toList());
+            row.put("theme", o.theme());
         }
         return all;
     }

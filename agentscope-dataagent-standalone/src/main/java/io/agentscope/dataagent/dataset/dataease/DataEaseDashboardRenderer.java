@@ -521,6 +521,21 @@ public final class DataEaseDashboardRenderer {
         JsonNode attr = view.path("customAttr");
         if (attr.isTextual()) attr = read(attr.asText("{}"));
         if (attr.path("label").path("show").asBoolean(false)) out.put("labels", true);
+        JsonNode basic = attr.path("basicStyle");
+        String type = view.path("type").asText();
+        if (type.startsWith("bar") || DataEaseDualAxis.is(type))
+            out.put("barWidth", basic.path("columnWidthRatio").asInt(50));
+        if (type.endsWith("-horizontal")) {
+            JsonNode custom = view.path("customStyle");
+            if (custom.isTextual()) custom = read(custom.asText("{}"));
+            out.put("scale", custom.at("/xAxis/axisLabel/show").asBoolean(true));
+        }
+        if (type.startsWith("pie"))
+            out.put(
+                    "ring",
+                    List.of(
+                            basic.path("radius").asInt(80),
+                            type.contains("donut") ? basic.path("innerRadius").asInt(60) : 0));
         DataEaseReading.drawn(view, out);
         return out;
     }
