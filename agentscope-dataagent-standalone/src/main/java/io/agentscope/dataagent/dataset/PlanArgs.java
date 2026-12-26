@@ -218,10 +218,15 @@ final class PlanArgs {
         return out;
     }
 
+    /** Whether a grouping means the period. */
+    static boolean period(String w) {
+        return w.equalsIgnoreCase(CaliberCompiler.PERIOD)
+                || Set.of("日期", "时间", "账期", "日", "月").contains(w);
+    }
+
     private static String groupName(List<CaliberRows.Dimension> dimensions, String g) {
         String w = g == null ? "" : g.strip();
-        if (w.equalsIgnoreCase(CaliberCompiler.PERIOD)
-                || Set.of("日期", "时间", "账期", "日", "月").contains(w)) return CaliberCompiler.PERIOD;
+        if (period(w)) return CaliberCompiler.PERIOD;
         CaliberRows.Dimension d = dimension(dimensions, w);
         return d == null ? null : d.name();
     }

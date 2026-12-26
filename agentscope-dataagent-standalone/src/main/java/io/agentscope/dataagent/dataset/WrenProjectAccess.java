@@ -446,7 +446,7 @@ public final class WrenProjectAccess {
     }
 
     /**
-     * spec173: what the data says about a table holding summary rows next to detail rows; null
+     * spec177: what the data says about a table holding summary rows next to detail rows; null
      * when it was not read or a person chose to keep the table's type.
      */
     public TableMix mix(Project project, String model) {

@@ -101,7 +101,36 @@ public class RowCatalogs {
             store(target, e.getKey(), catalog, rows);
         }
         issues.addAll(writeDetails(groupId, project, target));
+        writeValues(groupId, project, target);
         return issues;
+    }
+
+    /**
+     * spec178: ships the sampled values of every table read by SQL. Tables with a caliber list or
+     * a declaration have their own catalog; columns the model leaves out are not shipped.
+     */
+    private void writeValues(String groupId, Path project, Path target) {
+        Set<String> governed = CaliberCompiler.governedModels(project);
+        Map<String, String> models = new LinkedHashMap<>();
+        CaliberService.datasetMapping(project.resolveSibling("workspace"))
+                .forEach((model, id) -> models.put(id, model));
+        CaliberService.datasetMapping(project).forEach((model, id) -> models.put(id, model));
+        for (DatasetEntity d : repository.findByGroupId(groupId)) {
+            String model = models.getOrDefault(d.getId(), d.getTableName());
+            if (model == null || governed.contains(model.toLowerCase(java.util.Locale.ROOT)))
+                continue;
+            DatasetSampling.Summary sample = DatasetSampling.decode(d.getSampleSummaryJson());
+            CaliberCompiler.ModelColumns columns = CaliberCompiler.modelColumns(project, model);
+            if (sample == null || columns == null) continue;
+            // An uploaded table cannot be sampled again, and reading it here is cheap.
+            ColumnValues read =
+                    sample.values() == null && !"datasource".equals(d.getOrigin())
+                            ? datasets.columnValues(d, sample)
+                            : sample.values();
+            if (read == null) continue;
+            ColumnValues values = read.only(columns.types().keySet());
+            if (!values.isEmpty()) ColumnValues.store(target, model, values);
+        }
     }
 
     /**
@@ -119,7 +148,7 @@ public class RowCatalogs {
                             .findFirst()
                             .orElse(null);
             CaliberCompiler.ModelColumns model = CaliberCompiler.modelColumns(project, d.model());
-            // spec173: the type is decided by the data the release will query.
+            // spec177: the type is decided by the data the release will query.
             if (table != null && !TableMix.kept(project.resolveSibling("workspace"), d.model())) {
                 TableMix mix =
                         datasets.tableMix(

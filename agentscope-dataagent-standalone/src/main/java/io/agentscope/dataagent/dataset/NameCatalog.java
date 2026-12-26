@@ -488,7 +488,7 @@ public final class NameCatalog {
     }
 
     /**
-     * spec173: the columns whose values list one object's parts because the table has no summary
+     * spec177: the columns whose values list one object's parts because the table has no summary
      * row for it (咪咕视频 包月 exists only as 存量 and 新增), or null when the cells mean
      * different things and a person has to choose. {@code grouped} are the columns the question
      * splits by; cells of one group may only differ in columns that hold summary rows elsewhere

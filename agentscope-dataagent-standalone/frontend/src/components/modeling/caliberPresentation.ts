@@ -22,12 +22,12 @@ export function caliberRequest(table: CaliberTable): string {
     : `请按业务文档${documents}为模型 ${table.model} 起草口径清单。`;
 }
 
-/** spec173: the columns that make a table mixed, e.g. "lvl2_pay_freq 列既有“全部”又有明细". */
+/** spec177: the columns that make a table mixed, e.g. "lvl2_pay_freq 列既有“全部”又有明细". */
 export function mixText(table: Pick<CaliberTable, 'mix'>): string {
   return (table.mix?.columns ?? []).map(c => `${c.column} 列既有“${c.totals.join('”“')}”又有明细`).join('；');
 }
 
-/** spec173: tables whose type the platform has not read, e.g. those added before it was detected. */
+/** spec177: tables whose type the platform has not read, e.g. those added before it was detected. */
 export function unreadMix(tables: Pick<CaliberTable, 'mix' | 'model'>[]): string[] {
   return tables.filter(t => t.mix?.status === 'UNKNOWN').map(t => t.model);
 }
@@ -500,6 +500,8 @@ export function formatWhereConditions(whereSql: string | null | undefined): stri
 
 /** The implicit caliber of a list that writes none: the whole table is one statistic. */
 export const WHOLE_TABLE = '整表';
+/** The calibers people configured; the whole-table placeholder is not one. */
+export const namedRows = (table: CaliberTable) => table.rows.filter(r => r.name !== WHOLE_TABLE);
 
 /** Whether a summary table's list writes no calibers, so its only row is the implicit one. */
 export function isWholeTable(table: CaliberTable): boolean {
@@ -541,7 +543,7 @@ export function dimensionProblems(columns: DimensionColumn[]): string[] {
 export function toDimensionSettings(columns: DimensionColumn[]): DimensionColumnSetting[] {
   return columns.map(c => ({
     column: c.column, role: c.role, label: c.label || null, words: c.words,
-    total: c.role === 'scope' ? c.total : null, defaultValue: c.role === 'scope' ? c.defaultValue : null,
+    total: c.role === 'scope' ? c.total : null, defaultValue: c.role === 'scope' || c.role === 'condition' ? c.defaultValue : null,
     parent: c.role === 'scope' ? c.parent : null, probe: c.probe,
     // spec164: upper values come from the hierarchy combinations, so none are saved per value.
     values: c.values.filter(v => v.aliases.length || v.description || v.hidden || v.keep)
@@ -587,6 +589,18 @@ export function lookupDraft(table: CaliberTable): CaliberLookup {
   if (table.lookup) return { ...table.lookup, totals: table.lookup.totals ?? [], defaults: table.lookup.defaults ?? {}, words: table.lookup.words ?? [] };
   const totals = (table.scenario?.scope ?? []).map(s => s.total).filter((t): t is string => !!t);
   return { totals: [...new Set(['全部', ...totals])], defaults: {}, words: [], read: null };
+}
+
+/**
+ * What a filter column of a combination table can take when the question does not say: its sampled detail values.
+ * A default the sampling did not return stays selectable, so it is never hidden or dropped.
+ */
+export function defaultChoices(c: DimensionColumn): { total: string | null; options: string[] } {
+  const sampled = c.profile === 'PROFILED' ? c.values.filter(v => !v.hidden && !v.total && v.inData !== false).map(v => v.value) : [];
+  return {
+    total: c.values.find(v => v.total && v.inData)?.value ?? null,
+    options: c.defaultValue && !sampled.includes(c.defaultValue) ? [c.defaultValue, ...sampled] : sampled,
+  };
 }
 
 /**

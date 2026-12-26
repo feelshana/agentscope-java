@@ -80,6 +80,10 @@ final class RowChoices {
         return replaced;
     }
 
+    /** Values that only say "not limited"; 全国 is a place, so it is not one of them. */
+    private static final java.util.Set<String> OVERALL =
+            java.util.Set.of("整体", "总体", "全部", "汇总", "合计", "总计");
+
     static final String ABSENT = "本表的业务叫法和维度值里都没有";
 
     /**
@@ -136,6 +140,12 @@ final class RowChoices {
             List<NameCatalog.Pin> pins = vocabulary.configured(value);
             if (pins == null) {
                 String name = names.get(QuestionWords.normalize(value));
+                if (name == null && OVERALL.contains(value.strip())) {
+                    // The table has no total under any name: the object is simply not limited,
+                    // and the query lists its parts when it has no total row.
+                    add(c.word(), c.word(), List.of(), Grounding.Source.USER);
+                    continue;
+                }
                 if (name == null) {
                     missing.add(c.word());
                     String where = elsewhere.apply(value);

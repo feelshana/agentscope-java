@@ -102,6 +102,12 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
             String text = gateway.mdlResource(id);
             if (text == null || text.isBlank()) return "";
             var root = publishedRoot == null ? null : publishedRoot.apply(id);
+            // spec178: many tables are listed first and read one by one.
+            String directory =
+                    root == null || !layeredContext || visible.get(0).isCaliberMode()
+                            ? null
+                            : io.agentscope.dataagent.dataset.ModelDirectory.describe(root);
+            if (directory != null) return directory;
             String shorter =
                     root == null
                             ? null
@@ -140,6 +146,7 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
         java.util.List<io.agentscope.core.message.Msg> messages =
                 new java.util.ArrayList<>(input.messages());
         Layered layered = context == null ? null : context.get(Layered.class);
+        if (layered != null) messages.replaceAll(WrenQueryContextMiddleware::withoutUsage);
         messages.add(
                 io.agentscope.core.message.Msg.builder()
                         .role(io.agentscope.core.message.MsgRole.SYSTEM)
@@ -151,6 +158,25 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
         return next.apply(
                 new io.agentscope.core.middleware.ModelCallInput(
                         messages, input.tools(), input.options(), input.model()));
+    }
+
+    private static final java.util.regex.Pattern USAGE_SKILL =
+            java.util.regex.Pattern.compile(
+                    "<skill>\\s*<name>usage</name>.*?</skill>\\s*", java.util.regex.Pattern.DOTALL);
+
+    /**
+     * spec178: the official usage skill explains reading the MDL and writing SQL with the wren
+     * CLI, none of which a layered knowledge base offers, so its entry is left out.
+     */
+    static io.agentscope.core.message.Msg withoutUsage(io.agentscope.core.message.Msg message) {
+        if (message.getRole() != io.agentscope.core.message.MsgRole.SYSTEM) return message;
+        String text = message.getTextContent();
+        if (text == null || !text.contains("<name>usage</name>")) return message;
+        return message.withContent(
+                java.util.List.of(
+                        io.agentscope.core.message.TextBlock.builder()
+                                .text(USAGE_SKILL.matcher(text).replaceFirst(""))
+                                .build()));
     }
 
     @Override
@@ -201,6 +227,15 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
                                                         .describe(
                                                                 publishedRoot.apply(group.getId()),
                                                                 rules));
+                                    if (publishedRoot != null && !group.isCaliberMode())
+                                        text.append(
+                                                io.agentscope.dataagent.dataset.ColumnValues
+                                                        .describe(
+                                                                publishedRoot.apply(group.getId()),
+                                                                ZonedDateTime.now(clock)
+                                                                        .toLocalDate(),
+                                                                new java.util.HashSet<>(
+                                                                        limitedTables)));
                                     text.append("当前数据库时间策略（仅运行参考，不写入MDL）：")
                                             .append(
                                                     new com.fasterxml.jackson.databind
@@ -297,7 +332,12 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
         text.append("\n# 采样使用约束\n")
                 .append(io.agentscope.dataagent.dataset.DatasetSampleDocuments.POLICY)
                 .append('\n');
-        context.put(Layered.class, new Layered(serviceDate(clock)));
+        context.put(
+                Layered.class,
+                new Layered(
+                        serviceDate(clock)
+                                + io.agentscope.dataagent.dataset.DefaultPeriods.describe(
+                                        ZonedDateTime.now(clock).toLocalDate())));
         return text.toString();
     }
 
@@ -330,8 +370,9 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
      */
     static String dateRules(java.util.List<String> limitedTables) {
         if (limitedTables.isEmpty())
-            return "\n# 受限事实表日期约束\n当前选中知识库没有登记受限事实表：问题未写日期时不因此追问，按问题直接分析，并在答案中说明所用数据范围。"
-                    + "用户写了月日未写年份时按当前年份理解，不再确认。\n";
+            return "\n"
+                       + "# 受限事实表日期约束\n"
+                       + "当前选中知识库没有登记受限事实表：问题未写日期时不因此追问：列出了默认日期的统计表按默认日期查一期，其余表按问题直接分析，并在答案中说明所用数据范围。用户写了月日未写年份时按当前年份理解，不再确认。\n";
         return "\n# 问数最高优先级：受限事实表缺少日期先询问\n受限事实表："
                 + String.join("、", new java.util.LinkedHashSet<>(limitedTables))
                 + "\n"

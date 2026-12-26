@@ -49,7 +49,7 @@ public final class CaliberContext {
             1. 先弄清用户问的是几件事、每件事统计的是什么，再从下面的“表目录”自己选表；一句话涉及几张表就分别查。几张表都说得通而含义不同时请用户选；哪张表都不统计用户问的内容时直接说明，不拿相近的数代替，也不用“不含”所列的表回答。
             2. 选中表后调用 open_table 读这张表的说明（同一会话里已经读过的表不用再读），按说明写 query_cube；对象统计表按说明对它的查询入口写 run_sql。
             3. 说明里没有列出、或你拿不准的名称，可以用 find_names 查这张表里有哪些相近的名称；也可以直接按说明的写法查询，由平台核对。
-            4. 平台在执行时检查口径、范围、时间和不可相加，写错时报错会给出正确写法，照着改一次；平台说没有这个组合或要求先问用户时，照实告诉用户，不换条件凑数。
+            4. 平台在执行时检查口径、范围、时间和不可相加，写错时报错会给出正确写法，照着改一次；用户没说产品这类范围、而它只有几个取值（不超过 6 个）时，不反问，直接逐个列出；用户没说的是哪个指标（如只问“有多少人”，付费、活跃、会员都说得通）时仍先问；平台说没有这个组合或要求先问用户时，照实告诉用户，不换条件凑数。
             5. 答案中的数字只来自本轮查询和计算的结果：每次查询结果登记为 q1、q2……，差值、环比、同比、占比、排名、跨表对比等用 compute 对这些结果表写 SQL（结果登记为 c1、c2……），不心算、不手算。几步分析时先取数、再计算，每一步都引用对应的结果表。
             """;
 
@@ -64,20 +64,22 @@ public final class CaliberContext {
         if (lists.isEmpty() && details.isEmpty()) return "";
         StringBuilder out = new StringBuilder(STEPS);
         out.append("\n# 表目录\n\n")
-                .append("每张表一段：业务和统计对象用来选表，指标、口径和常见问法帮助判断；查询的具体写法在 open_table 返回的说明里。\n");
+                .append(
+                        "每张表一段，只写选表要看的内容；指标的字段名、时间和查询写法、只对这张表生效的业务规则，都在 open_table"
+                                + " 返回的说明里。没注明查法的表用 query_cube 查，表里各分类、渠道等名称也能直接按用户的原词查。\n");
         boolean assessed = false;
         for (Map.Entry<String, String> e : sources.entrySet()) {
             CaliberList list = CaliberList.parse(e.getKey(), e.getValue()).list();
             if (list == null || !lists.contains(list)) continue;
             assessed |= assessed(list);
-            CaliberRows.card(out, list);
+            DimensionDictionary dict = DimensionDictionary.read(published, e.getKey());
+            CaliberRows.card(out, list, dict);
             boolean words =
                     list.lookup() != null && RowCatalogs.load(published, e.getKey()) != null;
             if (words) {
-                List<String> terms = terms(list, DimensionDictionary.read(published, e.getKey()));
+                List<String> terms = terms(list, dict);
                 if (!terms.isEmpty())
                     out.append("- 业务叫法：").append(String.join("｜", terms)).append('\n');
-                out.append("- 表里各分类、渠道等名称也能直接按用户的原词查，名称清单见表说明\n");
             } else out.append("- 口径：").append(CaliberCompiler.caliberWords(list)).append('\n');
         }
         if (assessed)
@@ -102,7 +104,7 @@ public final class CaliberContext {
         out.append("\n# 通用规则\n\n")
                 .append(CaliberCompiler.answerRules(published, lists, details, models));
         if (assessed) out.append(CaliberCompiler.assessmentRules().replaceFirst("\n## ", "\n# "));
-        String human = humanRules(published);
+        String human = TableRules.read(published, humanRules(published)).shared();
         if (!human.isEmpty()) out.append("\n# 人写的业务规则\n\n").append(human);
         out.append(Playbooks.catalog(Playbooks.read(published)));
         return out.toString();
@@ -149,6 +151,13 @@ public final class CaliberContext {
 
     /** What {@code open_table} returns for a table, or null when the table is not in the index. */
     public static String table(Path published, String name) {
+        String card = card(published, name);
+        if (card == null) return null;
+        String rules = TableRules.read(published, humanRules(published)).of(name.strip());
+        return rules.isEmpty() ? card : card.stripTrailing() + "\n\n## 这张表的业务规则\n\n" + rules;
+    }
+
+    private static String card(Path published, String name) {
         if (published == null || name == null || name.isBlank()) return null;
         String key = name.strip().toLowerCase(Locale.ROOT);
         if (key.equals(CaliberAssessment.CUBE) || key.equals("考核结果")) {
@@ -290,7 +299,7 @@ public final class CaliberContext {
                         - 按维度拆开看（如“按渠道”“各省”）写 groupBy，平台去掉汇总行并另给总数；同一维度有多级、没说哪一级时用最上一级。看走势时 groupBy 写 period。
                         - 趋势、峰值、对比、占比、原因这类分析要求写进 analysis，不写进 scope；语气词和展示要求什么都不用写。
                         - 业务和统计对象只用来选表，不写进 scope。用户没有限定对象时 scope 留空。一次查询对应一个对象；并列比较几个对象时每个对象各查一次，其他对象的词写进 separate。追问时把上文仍然有效的限定词一起写上。
-                        - 没说时间时不写 period，平台取最新一期；说了时间在 filters 写 period 条件（见上面的“时间”），filters 里不写别的条件。
+                        - 没说时间时不写 period，由平台按默认日期规则补；说了时间在 filters 写 period 条件（见上面的“时间”），filters 里不写别的条件。
                         某个组合有没有数据以查询结果为准，不要没查就回答“没有”；平台查到几处含义不同的数时都列给用户，平台要求先问用户时不给数字。
                         """
                                 .formatted(
@@ -406,26 +415,30 @@ public final class CaliberContext {
         for (Map.Entry<String, String> e : CaliberCompiler.lists(published).entrySet()) {
             CaliberList list = CaliberList.parse(e.getKey(), e.getValue()).list();
             if (list == null || !names(list).contains(key)) continue;
-            Map<String, String> pool = pool(published, e.getKey(), list);
-            StringBuilder out = new StringBuilder();
-            for (String word : words == null ? List.<String>of() : words) {
-                if (word == null || word.isBlank()) continue;
-                List<Found> found = search(pool, word.strip());
-                out.append("「").append(word.strip()).append("」：");
-                if (found.isEmpty()) out.append("这张表里没有相近的名称\n");
-                else
-                    out.append(
-                                    String.join(
-                                            "｜",
-                                            found.stream()
-                                                    .map(f -> f.name() + "（" + f.where() + "）")
-                                                    .toList()))
-                            .append('\n');
-            }
-            if (out.isEmpty()) return "请在 words 里写上要查的词。";
-            return out.append("以上只是字面相近的候选，是否同一个意思由你判断；只是相关、同类或所属大类的不算对应。").toString();
+            return found(pool(published, e.getKey(), list), words);
         }
         return null;
+    }
+
+    /** The candidates of each word in a pool of names. */
+    static String found(Map<String, String> pool, List<String> words) {
+        StringBuilder out = new StringBuilder();
+        for (String word : words == null ? List.<String>of() : words) {
+            if (word == null || word.isBlank()) continue;
+            List<Found> found = search(pool, word.strip());
+            out.append("「").append(word.strip()).append("」：");
+            if (found.isEmpty()) out.append("这张表里没有相近的名称\n");
+            else
+                out.append(
+                                String.join(
+                                        "｜",
+                                        found.stream()
+                                                .map(f -> f.name() + "（" + f.where() + "）")
+                                                .toList()))
+                        .append('\n');
+        }
+        if (out.isEmpty()) return "请在 words 里写上要查的词。";
+        return out.append("以上只是字面相近的候选，是否同一个意思由你判断；只是相关、同类或所属大类的不算对应。").toString();
     }
 
     /** Every name of the table a question may use, with where it is. */

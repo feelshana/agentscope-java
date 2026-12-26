@@ -43,6 +43,59 @@ public final class DetailQueryGate {
 
     private DetailQueryGate() {}
 
+    /** spec178: a point query on a table's query entry for one period. */
+    public record Probe(String period, String sql) {}
+
+    /**
+     * The point queries finding the newest period of the one query entry the SQL reads, newest
+     * first; empty when it reads none or several.
+     */
+    public static List<Probe> latestProbes(Path published, String sql, java.time.LocalDate today) {
+        if (published == null || sql == null) return List.of();
+        Set<String> tables;
+        try {
+            tables = new TablesNamesFinder().getTables(CCJSqlParserUtil.parse(sql));
+        } catch (JSQLParserException | RuntimeException e) {
+            return List.of();
+        }
+        List<DetailDeclaration> used =
+                DetailDeclaration.compiled(published).values().stream()
+                        .filter(
+                                d ->
+                                        tables.stream()
+                                                .anyMatch(t -> bare(t).equalsIgnoreCase(d.entry())))
+                        .toList();
+        if (used.size() != 1) return List.of();
+        DetailDeclaration d = used.get(0);
+        return probes(
+                d.entry(),
+                new CaliberList.Time(
+                        d.time().column(),
+                        "yyyymm".equals(d.time().format()) ? "month" : "day",
+                        d.time().format()),
+                today);
+    }
+
+    static List<Probe> probes(String table, CaliberList.Time time, java.time.LocalDate today) {
+        return RowQuery.probedPeriods(time, today).stream()
+                .map(p -> probe(table, time.column(), p))
+                .toList();
+    }
+
+    static Probe probe(String table, String column, String period) {
+        return new Probe(
+                period,
+                "SELECT "
+                        + column
+                        + " FROM "
+                        + table
+                        + " WHERE "
+                        + column
+                        + " = '"
+                        + period
+                        + "' LIMIT 1");
+    }
+
     public static String check(Path published, String sql) {
         Map<String, DetailDeclaration> details =
                 published == null ? Map.of() : DetailDeclaration.compiled(published);
@@ -97,6 +150,8 @@ public final class DetailQueryGate {
         for (PlainSelect p : selects) {
             if (p.getWhere() != null) where.append(' ').append(p.getWhere());
             if (p.getGroupBy() != null) grouped.append(' ').append(p.getGroupBy());
+            // Listed next to each row, a range is as visible as a group.
+            if (p.getSelectItems() != null) grouped.append(' ').append(p.getSelectItems());
         }
         String whereCode = CaliberQueryGate.stripLiterals(where.toString());
         String groupCode = CaliberQueryGate.stripLiterals(grouped.toString());
@@ -113,9 +168,9 @@ public final class DetailQueryGate {
                         + t.column()
                         + " = '"
                         + DetailDeclaration.latest(t, java.time.LocalDate.now())
-                        + "'；用户没说日期时取服务时间往前 "
-                        + t.latestLagDays()
-                        + " 天。";
+                        + "'（用户没说日期时就用这个"
+                        + DetailDeclaration.latestText(t)
+                        + "日期）。";
             for (DetailDeclaration.Scope s : d.scope())
                 if (!mentions(whereCode, s.column()) && !mentions(groupCode, s.column()))
                     return "查询 "
@@ -124,7 +179,7 @@ public final class DetailQueryGate {
                             + s.column()
                             + " 分组"
                             + (s.defaultValue() == null
-                                    ? "，用户没说时先问。"
+                                    ? "；用户没说时把它写进 SELECT 逐个列出，取值超过 6 个时先问。"
                                     : "；用户没说时写 WHERE "
                                             + s.column()
                                             + " = '"
@@ -272,7 +327,7 @@ public final class DetailQueryGate {
     }
 
     /** "db.`play_detail`" → "play_detail". */
-    private static String bare(String table) {
+    static String bare(String table) {
         String name = table;
         int dot = name.lastIndexOf('.');
         if (dot >= 0) name = name.substring(dot + 1);

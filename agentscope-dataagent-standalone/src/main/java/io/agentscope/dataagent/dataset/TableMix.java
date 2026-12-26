@@ -23,7 +23,7 @@ import java.util.TreeSet;
 import java.util.regex.Pattern;
 
 /**
- * spec173: whether a table holds summary rows next to detail rows, read from its data. A column is
+ * spec177: whether a table holds summary rows next to detail rows, read from its data. A column is
  * mixed when one period holds both a summary value (全部, 全国) and another value; a table with a
  * mixed column is answered from its value combinations, never as an object statistics table.
  *
@@ -215,7 +215,7 @@ public record TableMix(String status, String period, List<Column> columns) {
         }
     }
 
-    private static String period(
+    static String period(
             Statement st,
             String table,
             String quote,

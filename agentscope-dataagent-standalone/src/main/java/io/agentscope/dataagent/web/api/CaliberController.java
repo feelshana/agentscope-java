@@ -79,7 +79,7 @@ public class CaliberController {
         return blocking(() -> calibers.saveLookup(userId, groupId, req.listPath(), req.lookup()));
     }
 
-    /** spec173: reads the type of every table not read before. */
+    /** spec177: reads the type of every table not read before. */
     @PostMapping("/mix/detect")
     public Mono<List<CaliberService.Table>> detectMix(
             @PathVariable String groupId, Authentication auth) {
@@ -90,7 +90,7 @@ public class CaliberController {
     /** {@code combine}: answer by value combinations; false keeps the table's current type. */
     public record MixRequest(String listPath, boolean combine) {}
 
-    /** spec173: a person decides how a table mixing summary and detail rows is answered. */
+    /** spec177: a person decides how a table mixing summary and detail rows is answered. */
     @PutMapping("/mix")
     public Mono<CaliberService.Table> saveMix(
             @PathVariable String groupId, @RequestBody MixRequest req, Authentication auth) {

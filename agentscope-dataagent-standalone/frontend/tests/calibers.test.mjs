@@ -373,8 +373,22 @@ test('spec165: lookup settings start from the scope totals and keep what was sav
   const saved = { totals: ['全部'], defaults: { scene: 'APP' }, words: [{ say: ['电视端'], where: { screen: '大屏' } }], read: 'full' };
   assert.deepEqual(lookupDraft(table({ lookup: saved })), saved);
 });
+test('defaults of filter columns are chosen on the dimensions page and saved with it', async () => {
+  const { defaultChoices, namedRows, toDimensionSettings } = await import('../src/components/modeling/caliberPresentation.ts');
+  const column = over => ({ column: 'bus_type', label: '付费或订购', role: 'condition', scopeName: null, total: null, defaultValue: null, skipReason: null,
+    profile: 'PROFILED', words: [], parent: null, probe: 'auto', usedBy: [], values: [], ...over });
+  const value = (v, over = {}) => ({ value: v, total: false, writtenIn: [], inData: true, aliases: [], description: null, parent: null, hidden: false, keep: false, ...over });
+  assert.deepEqual(defaultChoices(column({ values: [value('全国', { total: true }), value('上海'), value('旧', { hidden: true })] })), { total: '全国', options: ['上海'] });
+  assert.deepEqual(defaultChoices(column({ values: [value('付费'), value('订购')] })), { total: null, options: ['付费', '订购'] });
+  // A saved default the sampling did not return stays visible; an unsampled column offers nothing.
+  assert.deepEqual(defaultChoices(column({ defaultValue: '免费', values: [value('免费', { inData: false }), value('付费')] })).options, ['免费', '付费']);
+  assert.deepEqual(defaultChoices(column({ profile: 'PENDING', values: [value('付费', { inData: null })] })).options, []);
+  assert.deepEqual(toDimensionSettings([column({ defaultValue: '付费' }), column({ role: 'unset', defaultValue: '付费' })]).map(c => c.defaultValue), ['付费', null]);
+  // The whole-table placeholder is not a caliber.
+  assert.equal(namedRows(table({ rows: [{ name: '整表' }] })).length, 0);
+});
 
-test('a table mixing summary and detail rows asks for a decision before release (spec173)', async () => {
+test('a table mixing summary and detail rows asks for a decision before release (spec177)', async () => {
   const { mixText, publishCheck, unreadMix } = await import('../src/components/modeling/caliberPresentation.ts');
   const mix = { status: 'MIXED', period: '202611', columns: [{ column: 'lvl2', totals: ['全部'] }], kept: false, suggest: true };
   const detail = table({ model: 'freq', kind: 'DETAIL', listPath: 'details/freq.yml', status: 'CURRENT', scenarioReviewed: true, scopeIssues: [], ruleWarnings: [],

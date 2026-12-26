@@ -304,15 +304,14 @@ public final class CaliberRows {
     }
 
     /** What a table counts and can answer, for the model to choose the table by. */
-    static void card(StringBuilder out, CaliberList list) {
+    static void card(StringBuilder out, CaliberList list, DimensionDictionary dict) {
         CaliberList.Scenario s = list.scenario();
-        out.append("\n## ")
-                .append(list.cubeName())
-                .append("（")
-                .append(s.subject())
-                .append("）\n- 查法：query_cube，")
-                .append(list.lookup() == null ? "按口径名查，写法见该指标说明" : "按原词查")
-                .append('\n');
+        String grain = s.time() == null ? "" : "month".equals(s.time().grain()) ? "，按月" : "，按日";
+        out.append("\n## ").append(list.cubeName()).append("（").append(s.subject());
+        // The subject usually says the grain already.
+        if (!grain.isEmpty() && !s.subject().contains(grain.substring(1))) out.append(grain);
+        out.append("）\n");
+        if (list.lookup() == null) out.append("- 查法：query_cube，按口径名查\n");
         if (s.business() != null)
             out.append("- 业务：")
                     .append(String.join("、", new LinkedHashSet<>(s.business().all())))
@@ -321,23 +320,43 @@ public final class CaliberRows {
             out.append("- 统计对象：")
                     .append(String.join("、", new LinkedHashSet<>(s.audience().all())))
                     .append('\n');
-        if (s.time() != null)
-            out.append("- 时间：")
-                    .append("month".equals(s.time().grain()) ? "按月" : "按日")
-                    .append("，")
-                    .append(CaliberCompiler.periodFilterExample(s.time()))
-                    .append('\n');
-        out.append("- 指标：").append(CaliberCompiler.measureWords(s)).append('\n');
-        for (CaliberList.Route r : s.routes()) {
-            out.append("- 常见问法：").append(String.join("、", r.ask()));
-            if (!r.measures().isEmpty()) out.append(" → ").append(String.join("、", r.measures()));
-            if (!r.calibers().isEmpty()) out.append("，口径 ").append(String.join("、", r.calibers()));
-            if (r.note() != null && !r.note().isBlank())
-                out.append("（").append(r.note()).append("）");
-            out.append('\n');
-        }
+        // spec178: what the numbers are called; their names to query are in the description.
+        out.append("- 指标：")
+                .append(
+                        String.join(
+                                "；", s.measures().stream().map(CaliberRows::measureLabel).toList()))
+                .append('\n');
+        for (CaliberList.Route r : s.routes())
+            out.append("- 常见问法：").append(String.join("、", r.ask())).append('\n');
+        // Which splits a table has decides whether it can answer; levels count as one.
+        List<String> splits =
+                (list.lookup() == null
+                                ? s.scope().stream().map(CaliberCompiler::label)
+                                : dimensions(list, dict).stream().map(Dimension::label))
+                        .map(l -> LEVEL.matcher(l).replaceAll(""))
+                        .distinct()
+                        .toList();
+        if (!splits.isEmpty()) out.append("- 可按：").append(String.join("、", splits)).append('\n');
         if (!s.notFor().isEmpty())
             out.append("- 不含：").append(String.join("；", s.notFor())).append('\n');
+    }
+
+    /** A measure's label with the wordings that say more than the label does. */
+    private static String measureLabel(CaliberList.Measure m) {
+        String label = m.label() == null ? m.name() : m.label();
+        String bare = bare(label);
+        List<String> more =
+                m.synonyms().stream()
+                        .filter(w -> !bare.contains(bare(w)) && !bare(w).contains(bare))
+                        .distinct()
+                        .toList();
+        return more.isEmpty() ? label : label + "（" + String.join("、", more) + "）";
+    }
+
+    /** 活跃用户数, 活跃用户 and 活跃数 name one thing when only 数 or 用户 differs. */
+    private static String bare(String name) {
+        String text = name.replaceAll("[（(].*?[）)]", "").replaceAll("用户数|人数|用户|数$", "");
+        return text.isEmpty() ? name : text;
     }
 
     // ------------------------------------------------------------------ wordings

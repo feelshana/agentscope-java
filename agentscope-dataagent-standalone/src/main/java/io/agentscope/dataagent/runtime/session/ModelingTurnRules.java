@@ -111,7 +111,7 @@ public final class ModelingTurnRules {
             description: 补充说明（照抄文档，可省略）
             fixed: {列: 取值}   # 文档“固定条件”逐格照抄，每列一个取值；平台把它们写进查询入口，这些列不再列进 columns
             columns: [列, …]   # 文档“使用的列”逐个照抄
-            time: {column: 时间列, format: date、yyyymmdd 或 yyyymm, latest_lag_days: 天数}   # 文档写“最新取前天”时 latest_lag_days 写 2，“取昨天”写 1，没写时写 0
+            time: {column: 时间列, format: date、yyyymmdd 或 yyyymm, latest_lag_days: 天数}   # 文档写“最新取前天”时 latest_lag_days 写 2，“取昨天”写 1，没写时写 0（问数时按前日取；月表一律取上月）
             grain: [列, …]   # 文档写的“一行代表什么”/粒度
             scope:   # 文档要求“必须指定或按它分组”的列，每列一项
               - {column: 列, default: 用户没说时取的值}

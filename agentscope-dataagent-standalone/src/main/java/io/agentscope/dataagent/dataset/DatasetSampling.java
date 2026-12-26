@@ -48,8 +48,35 @@ public final class DatasetSampling {
             List<ColumnSample> columns,
             String tableRole,
             boolean tableRoleConfirmed,
-            // spec173: summary rows next to detail rows; null when not read.
-            TableMix mix) {
+            // spec177: summary rows next to detail rows; null when not read.
+            TableMix mix,
+            // spec178: the values of the text columns; null when not read.
+            ColumnValues values) {
+        public Summary(
+                int version,
+                String status,
+                String sampledAt,
+                int sampledRows,
+                int rowLimit,
+                String method,
+                List<ColumnSample> columns,
+                String tableRole,
+                boolean tableRoleConfirmed,
+                TableMix mix) {
+            this(
+                    version,
+                    status,
+                    sampledAt,
+                    sampledRows,
+                    rowLimit,
+                    method,
+                    columns,
+                    tableRole,
+                    tableRoleConfirmed,
+                    mix,
+                    null);
+        }
+
         public Summary(
                 int version,
                 String status,
@@ -116,7 +143,24 @@ public final class DatasetSampling {
                 summary.columns(),
                 normalized,
                 confirmed,
-                summary.mix());
+                summary.mix(),
+                summary.values());
+    }
+
+    static Summary withValues(Summary summary, ColumnValues values) {
+        if (summary == null) return null;
+        return new Summary(
+                summary.version(),
+                summary.status(),
+                summary.sampledAt(),
+                summary.sampledRows(),
+                summary.rowLimit(),
+                summary.method(),
+                summary.columns(),
+                summary.tableRole(),
+                summary.tableRoleConfirmed(),
+                summary.mix(),
+                values);
     }
 
     static Summary withMix(Summary summary, TableMix mix) {
@@ -131,7 +175,8 @@ public final class DatasetSampling {
                 summary.columns(),
                 summary.tableRole(),
                 summary.tableRoleConfirmed(),
-                mix);
+                mix,
+                summary.values());
     }
 
     public static Summary empty(String status) {

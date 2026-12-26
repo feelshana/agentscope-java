@@ -1,4 +1,4 @@
-# spec 173: 按数据判断表类型，汇总与明细混合的表一律走维度组合表
+# spec 177: 按数据判断表类型，汇总与明细混合的表一律走维度组合表
 
 > 状态：已确认（用户 2026-12-26“开始写代码”），本地已实现。
 
@@ -28,7 +28,7 @@
 - 后端：`DatasetSampling`、`DatasetService`、`BusinessDocumentService#detailModels` 的调用处、`ModelingTurnRules`、`WrenProjectFilesystem`、`CaliberService`、`RowCatalogs`、`RowQuery`
 - 前端：口径页显示判断结果、混合的列和汇总值，以及“改为组合表”
 - 数据：探测结果存进现有采样 JSON，不加列
-- 文档：ARCHITECTURE 第 14 章、AGENTS 第 5、6 节；ADR0177
+- 文档：ARCHITECTURE 第 14 章、AGENTS 第 5、6 节；ADR0185
 
 ## 验收标准
 
@@ -53,5 +53,5 @@
 
 ## 关联
 
-- ADR：[ADR0177](../adr/0177-table-type-decided-by-data.md)，部分取代 [ADR0161](../adr/0161-caliber-kb-detail-tables-and-single-federated-source.md)、[ADR0168](../adr/0168-question-words-located-in-existing-rows.md)
+- ADR：[ADR0185](../adr/0185-table-type-decided-by-data.md)，部分取代 [ADR0161](../adr/0161-caliber-kb-detail-tables-and-single-federated-source.md)、[ADR0168](../adr/0168-question-words-located-in-existing-rows.md)
 - 相关：[spec165](165-question-words-to-existing-row.md)、[spec160](160-content-play-detail-in-caliber-kb.md)

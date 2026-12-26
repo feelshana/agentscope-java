@@ -126,7 +126,7 @@ class RowQueryTest {
                         "c1_dim:eq:全部",
                         "c2_dim:eq:全部",
                         "channel_dim:eq:端内渠道");
-        assertThat(q.defaultPeriod().notice()).contains("最新一天（20261205）");
+        assertThat(q.defaultPeriod().notice()).contains("20261205", "采样期");
         assertThat(String.join("", q.notes())).contains("统计范围", "渠道=端内渠道");
         // The phrase may be copied whole.
         assertThat(filters(ask("大屏自主付费用户有多少", said("大屏自主付费用户")))).isEqualTo(filters(q));
@@ -283,7 +283,7 @@ class RowQueryTest {
         var probes =
                 RowQuery.latestProbes(
                         published, said("大屏"), true, java.time.LocalDate.of(2026, 12, 11));
-        assertThat(probes).hasSize(RowQuery.PROBED_DAYS);
+        assertThat(probes).hasSize(DefaultPeriods.DAYS);
         assertThat(CaliberList.texts(probes.get(0).get("filters")))
                 .startsWith("period:eq:20261209")
                 .contains("screen_dim:eq:全部", "channel_dim:eq:全部");
@@ -303,6 +303,22 @@ class RowQueryTest {
         var sampled = prepare(said("大屏"), new RowQuery.Asked("大屏会员有多少", List.of(), Set.of()));
         assertThat(sampled.defaultPeriod().sampled()).isTrue();
         assertThat(sampled.defaultPeriod().notice()).contains("采样期");
+    }
+
+    /** spec178: 整体 only says "not limited", so a table without that name still answers. */
+    @Test
+    void anOverallValueSetsNoCondition() {
+        var limited = prepare(plan("整体"), RowQuery.Asked.NOTHING);
+        assertThat(limited.refusal()).isNull();
+        assertThat(filters(limited)).contains("screen_dim:eq:全部");
+        // 全国 is a place: a table that does not hold it cannot answer for it.
+        assertThat(prepare(plan("全国"), RowQuery.Asked.NOTHING).refusal()).contains("都没有");
+    }
+
+    private static Map<String, Object> plan(String value) {
+        Map<String, Object> out = new java.util.LinkedHashMap<>(args(List.of(), List.of()));
+        out.put("scope", List.of(Map.of("mention", value, "value", value)));
+        return out;
     }
 
     @Test

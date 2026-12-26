@@ -170,9 +170,10 @@ class RowQueryTablesTest {
     void everyTableIsDescribedForTheModelToChooseFrom() throws Exception {
         assertThat(CaliberContext.catalog(published))
                 .contains("## active_metrics", "## play_m_metrics", "## member_metrics")
-                .contains("按月，period:eq:", "常见问法：会员活跃", "open_table")
+                .contains("按月", "常见问法：会员活跃", "open_table")
+                .doesNotContain("period:eq:")
                 // A table without lookup is there too, with its own way to be read.
-                .contains("## kpi_metrics（考核指标）\n- 查法：query_cube，按口径名查", "乙音乐大屏（电视）总播放时长");
+                .contains("## kpi_metrics（考核指标，按月）\n- 查法：query_cube，按口径名查", "乙音乐大屏（电视）总播放时长");
         for (String t : List.of("active", "play_d", "play_m", "best_m", "member"))
             Files.delete(published.resolve("calibers/" + t + ".yml"));
         assertThat(CaliberContext.catalog(published))

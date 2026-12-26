@@ -4,7 +4,7 @@ import type { CaliberColumn, CaliberTable } from '../../api/calibers';
 import CaliberLookupCard from './CaliberLookupCard';
 import CaliberRowForm from './CaliberRowForm';
 import CaliberStepper from './CaliberStepper';
-import { batchRows, columnText, conditionColumns, emptyRowEdit } from './caliberPresentation';
+import { batchRows, columnText, conditionColumns, emptyRowEdit, namedRows } from './caliberPresentation';
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const REVIEW_TEXT: Record<string, string> = { REVIEW_PENDING: '待核对', VERIFY_PENDING: '待验证', PROBLEM: '有问题', PASSED: '已通过' };
@@ -34,7 +34,7 @@ export default function CaliberRows({ groupId, table, onBack, onDimensions, onRe
     getDimensions(groupId, listPath).then(v => setColumns(conditionColumns(v.columns))).catch(e => setError(message(e)));
   }, [groupId, listPath]);
 
-  const rows = table.rows.filter(r => r.name !== '整表');
+  const rows = namedRows(table);
   const remove = async (name: string) => {
     setBusy(true); setError('');
     try { onReplace(await saveCaliberRows(groupId, listPath, [{ original: name, name: null, row: null, delete: true }])); setDeleting(null); }
@@ -56,7 +56,7 @@ export default function CaliberRows({ groupId, table, onBack, onDimensions, onRe
       </>} />
     {error && <div role="alert" className="da-alert da-alert-error">{error}</div>}
     {columns && table.rows.length > 0 && <CaliberLookupCard groupId={groupId} table={table} columns={columns} onSaved={onReplace} />}
-    {columns && !columns.length && <div className="da-alert" role="status">还没有可用作口径条件的列：先到“维度”把相应列的用途设为“口径条件”。</div>}
+    {columns && !columns.length && <div className="da-alert" role="status">还没有可用来筛选的列：先到“维度”把相应列的用途设为“筛选条件”。</div>}
     {batch && columns && <BatchForm columns={columns} existing={rows.map(r => r.name)} busy={busy}
       onCancel={() => setBatch(false)}
       onSubmit={async changes => {

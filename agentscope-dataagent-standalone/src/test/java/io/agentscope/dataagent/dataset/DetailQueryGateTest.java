@@ -98,6 +98,13 @@ class DetailQueryGateTest {
                                 published,
                                 "SELECT pid FROM play_detail WHERE dayid = '2026-12-06'"))
                 .contains("必须筛选或按 scene_type_five 分组", "咪咕视频APP");
+        // spec178: listed next to each row, the range needs no condition.
+        assertThat(
+                        DetailQueryGate.check(
+                                published,
+                                "SELECT scene_type_five, pid FROM play_detail WHERE dayid ="
+                                        + " '2026-12-06'"))
+                .isNull();
         // A literal mentioning the column does not count as a condition.
         assertThat(
                         DetailQueryGate.check(

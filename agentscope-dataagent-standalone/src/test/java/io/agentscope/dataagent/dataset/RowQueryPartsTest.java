@@ -13,7 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** spec173: an object without a summary row (咪咕视频包月) is listed part by part, not asked about. */
+/** spec177: an object without a summary row (咪咕视频包月) is listed part by part, not asked about. */
 class RowQueryPartsTest {
     private static final String LIST = "calibers/freq.yml";
     private static final String YAML =
@@ -126,6 +126,17 @@ class RowQueryPartsTest {
         var whole = ask("咪咕快游包月和点播各多少", List.of("lvl1"), "咪咕快游");
         assertThat(whole.refusal()).isNull();
         assertThat(filters(whole.args())).contains("lvl1_dim:in:包月,点播", "lvl2_dim:eq:全部");
+    }
+
+    /** spec178: products with and without a summary row are read by one query each, not asked. */
+    @Test
+    void everyProductIsListedAtTheLevelItHas() {
+        var q = ask("包月的多还是单点的多", List.of("client_name", "lvl1"));
+        assertThat(q.refusal()).isNull();
+        assertThat(filters(q.args())).contains("lvl2_dim:eq:全部", "index_name_dim:eq:付费活跃用户");
+        assertThat(q.companions()).hasSize(1);
+        assertThat(filters(q.companions().get(0).args()))
+                .contains("client_name_dim:eq:咪咕视频", "lvl1_dim:eq:包月", "lvl2_dim:in:存量包月,新增包月");
     }
 
     /** The two columns are always set together, so the data does not say which is the upper one. */

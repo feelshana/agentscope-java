@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.mcp.McpClientWrapper;
 import io.agentscope.dataagent.dataset.CaliberQueryGate;
+import io.agentscope.dataagent.dataset.ColumnValues;
 import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.FactQueryWindowPolicy;
 import io.agentscope.dataagent.dataset.MdlCatalog;
@@ -249,6 +250,41 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
         return out;
     }
 
+    /** spec178: the value search of a knowledge base without caliber lists. */
+    private static McpSchema.Tool valueSearch() {
+        return new McpSchema.Tool(
+                io.agentscope.dataagent.dataset.CaliberContext.FIND_NAMES,
+                null,
+                "在一张表已读到的维度取值里查与用户的词字面相近的原值，返回候选及其所在列。取值没有全部列出、或用户的词与列出的原值不一致时使用；只给候选，是否同一个意思由你判断。",
+                new McpSchema.JsonSchema(
+                        "object",
+                        Map.of(
+                                "table",
+                                Map.of("type", "string", "description", "“各表的维度取值”里的表名"),
+                                "words",
+                                Map.of(
+                                        "type",
+                                        "array",
+                                        "items",
+                                        Map.of("type", "string"),
+                                        "description",
+                                        "用户说的词，照抄原文")),
+                        List.of("table", "words"),
+                        false,
+                        null,
+                        null),
+                null,
+                null,
+                null);
+    }
+
+    /** Tables whose missing date is asked for rather than defaulted. */
+    private java.util.Set<String> datedTables() {
+        java.util.Set<String> out = new java.util.HashSet<>();
+        if (windowPolicy != null) windowPolicy.rules(groupId).forEach(r -> out.add(r.table()));
+        return out;
+    }
+
     private static List<McpSchema.Tool> platformReadTools() {
         Map<String, Object> table =
                 Map.of("type", "string", "description", "表目录里的表名（指标名、查询入口或 assessment_results）");
@@ -414,7 +450,12 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
     }
 
     private McpSchema.CallToolResult local(String tool, Map<String, Object> arguments) {
-        if (!layered()) throw new DatasetException("当前知识库不提供 " + tool, 400);
+        boolean layered = layered();
+        if (!layered
+                && (projects == null
+                        || access.resolve(context, groupId).isCaliberMode()
+                        || !io.agentscope.dataagent.dataset.CaliberContext.FIND_NAMES.equals(tool)))
+            throw new DatasetException("当前知识库不提供 " + tool, 400);
         java.nio.file.Path root = projects.publishedRoot(groupId);
         Object table = arguments == null ? null : arguments.get("table");
         if (!(table instanceof String name) || name.isBlank())
@@ -428,7 +469,10 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                     raw instanceof List<?> l
                             ? l.stream().map(String::valueOf).toList()
                             : raw == null ? List.of() : List.of(String.valueOf(raw));
-            text = io.agentscope.dataagent.dataset.CaliberContext.find(root, name, words);
+            text =
+                    layered
+                            ? io.agentscope.dataagent.dataset.CaliberContext.find(root, name, words)
+                            : ColumnValues.find(root, name, words);
         }
         if (text == null) throw new DatasetException("表目录里没有「" + name + "」，请用表目录中的表名", 400);
         return McpSchema.CallToolResult.builder()
@@ -483,7 +527,10 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                     tools.add(PlaybookRun.openSchema());
                                     tools.add(PlaybookRun.stepSchema());
                                 }
-                            }
+                            } else if (projects != null
+                                    && !access.resolve(context, groupId).isCaliberMode()
+                                    && !ColumnValues.load(projects.publishedRoot(groupId))
+                                            .isEmpty()) tools.add(valueSearch());
                             // Discovery is re-authorized; cached definitions are not an
                             // authorization decision.
                             cachedTools.clear();
@@ -567,6 +614,14 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                     String refused =
                                             io.agentscope.dataagent.dataset.CaliberQueryGate
                                                     .checkSql(projects.publishedRoot(groupId), sql);
+                                    if (refused == null
+                                            && !access.resolve(context, groupId).isCaliberMode())
+                                        refused =
+                                                ColumnValues.check(
+                                                        projects.publishedRoot(groupId),
+                                                        sql,
+                                                        LocalDate.now(clock),
+                                                        datedTables());
                                     if (refused != null) throw new DatasetException(refused, 400);
                                 }
                             }
@@ -646,7 +701,7 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                             cached, defaultPeriod, scopeNotes, grounding);
                                 }
                                 long started = System.nanoTime();
-                                var result =
+                                WrenQueryGateway.WrenCallResult result =
                                         gateway.callAuthorized(
                                                 groupId, tool, args, this::authorize);
                                 io.agentscope.dataagent.runtime.observability
@@ -665,7 +720,11 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                                             projects.publishedRoot(groupId),
                                                             args,
                                                             compactRows(result.payload()));
-                                    if (refused != null) throw new DatasetException(refused, 400);
+                                    if (refused != null && !hasRows(args, result.payload()))
+                                        // spec178: no row in this period, not several rows.
+                                        result = new WrenQueryGateway.WrenCallResult(true, NO_ROWS);
+                                    else if (refused != null)
+                                        throw new DatasetException(refused, 400);
                                 }
                                 String payload =
                                         query && result.ok()
@@ -699,15 +758,40 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                                     : null;
                                     if (grouped != null) payload += grouped;
                                     String latest =
-                                            "query_cube".equals(tool) && projects != null
-                                                    ? latest(args, false)
-                                                    : null;
+                                            projects == null
+                                                    ? null
+                                                    : "query_cube".equals(tool)
+                                                            ? latest(args, false)
+                                                            : latestOfEntry(args.get("sql"));
                                     if (latest != null)
                                         payload +=
                                                 "\n\n**数据日期（平台）：** 本表最新一期是 "
                                                         + latest
-                                                        + "。用户说的是“最近”“近几天”“昨天”这类相对时间时，以最新一期为准重查一次，"
+                                                        + "。用户没说日期，或说的是“最近”“近几天”“昨天”这类相对时间时，以最新一期为准重查一次，"
                                                         + "并说明数据截至哪一期；用户指定了具体日期时，如实说明这一期没有数据。";
+                                }
+                                if ("describe_model".equals(tool)
+                                        && result.ok()
+                                        && projects != null
+                                        && layeredContext
+                                        && !access.resolve(context, groupId).isCaliberMode())
+                                    payload +=
+                                            ColumnValues.describeTable(
+                                                    projects.publishedRoot(groupId),
+                                                    String.valueOf(args.get("name")),
+                                                    LocalDate.now(clock),
+                                                    datedTables());
+                                if ("run_sql".equals(tool)
+                                        && result.ok()
+                                        && analysis == null
+                                        && projects != null
+                                        && nothingFound(payload)
+                                        && !access.resolve(context, groupId).isCaliberMode()) {
+                                    String near =
+                                            ColumnValues.nearValues(
+                                                    projects.publishedRoot(groupId),
+                                                    String.valueOf(args.get("sql")));
+                                    if (near != null) payload += "\n\n**取值核对（平台）：** " + near;
                                 }
                                 boolean partial =
                                         analysis != null
@@ -785,6 +869,14 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                                         && result.ok()
                                                         && projects != null
                                                         && !emptyRows(compactRows(result.payload()))
+                                                        // Later than the default period only: an
+                                                        // earlier one that returned rows is there.
+                                                        && io.agentscope.dataagent.dataset.RowQuery
+                                                                .afterDefault(
+                                                                        projects.publishedRoot(
+                                                                                groupId),
+                                                                        args,
+                                                                        LocalDate.now(clock))
                                                 ? io.agentscope.dataagent.dataset.RowQuery
                                                         .beyondLatest(args, latest(args, false))
                                                 : null;
@@ -936,6 +1028,75 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
         return found;
     }
 
+    /**
+     * spec178: the newest period of the object statistics table the SQL reads, by point queries
+     * on its query entry; null when it reads none, or no recent period has rows.
+     */
+    private String latestOfEntry(Object sql) {
+        if (!(sql instanceof String text)) return null;
+        java.nio.file.Path root = projects.publishedRoot(groupId);
+        LocalDate today = LocalDate.now(clock);
+        for (var probe :
+                access.resolve(context, groupId).isCaliberMode()
+                        ? io.agentscope.dataagent.dataset.DetailQueryGate.latestProbes(
+                                root, text, today)
+                        : ColumnValues.latestProbes(root, text, today)) {
+            var result =
+                    gateway.callAuthorized(
+                            groupId, "run_sql", Map.of("sql", probe.sql()), this::authorize);
+            if (!result.ok()) return null;
+            if (!emptyRows(compactRows(result.payload()))) return probe.period();
+        }
+        return null;
+    }
+
+    /** Whether a query matched nothing: no row, or one row of nulls and zeros. */
+    private static boolean nothingFound(String payload) {
+        try {
+            var rows = JSON.readTree(rowsOf(payload)).path("rows");
+            if (!rows.isArray() || rows.size() > 1) return false;
+            for (var row : rows)
+                for (var value : row)
+                    if (!value.isNull() && !(value.isNumber() && value.asDouble() == 0))
+                        return false;
+            return true;
+        } catch (JsonProcessingException e) {
+            return false;
+        }
+    }
+
+    /** The result without the platform notes after it. */
+    private static String rowsOf(String payload) {
+        int notes = payload.indexOf("\n\n**");
+        return notes < 0 ? payload : payload.substring(0, notes);
+    }
+
+    private static final String NO_ROWS = "{\"columns\":[],\"rows\":[],\"row_count\":0}";
+
+    /**
+     * Whether rows stand behind a result without values. An aggregate over nothing is one row of
+     * nulls; the same conditions grouped by period return no group then. Only an ungrouped result
+     * needs the check.
+     */
+    private boolean hasRows(Map<String, Object> args, String payload) {
+        if (args.get("dimensions") instanceof List<?> dims && !dims.isEmpty()) return true;
+        if (!(args.get("filters") instanceof List<?> filters)
+                || filters.stream().noneMatch(f -> String.valueOf(f).startsWith("period:")))
+            return true;
+        try {
+            var rows = JSON.readTree(compactRows(payload)).path("rows");
+            if (rows.size() != 1) return true;
+            for (var value : rows.get(0)) if (!value.isNull()) return true;
+        } catch (JsonProcessingException e) {
+            return true;
+        }
+        Map<String, Object> grouped = new LinkedHashMap<>(args);
+        grouped.put("dimensions", List.of("period"));
+        grouped.remove("order_by");
+        var result = gateway.callAuthorized(groupId, "query_cube", grouped, this::authorize);
+        return !result.ok() || !emptyRows(compactRows(result.payload()));
+    }
+
     private final Map<String, java.util.Optional<String>> latestPeriods =
             new java.util.concurrent.ConcurrentHashMap<>();
 
@@ -955,7 +1116,8 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
             String refused =
                     CaliberQueryGate.checkResult(
                             projects.publishedRoot(groupId), companion.args(), rows);
-            body = refused != null ? refused : emptyRows(rows) ? "这一期没有这一行数据。" : rows;
+            boolean none = emptyRows(rows) || refused != null && !hasRows(companion.args(), rows);
+            body = none ? "这一期没有这一行数据。" : refused != null ? refused : rows;
             if (refused == null && !emptyRows(rows))
                 try {
                     var parsed = JSON.readTree(rows);
