@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import * as echarts from 'echarts';
 import type { DeBlock, DeChartData, DeLook, DeRange, DeRender } from '../../api/dataease';
-import { chartKind, chartOption, full, indicator, quickRanges, shown } from '../../utils/deChart';
+import { chartKind, chartOption, cutOff, full, indicator, quickRanges, shown } from '../../utils/deChart';
 
 export interface PickedChart { viewId: string; title: string }
 
@@ -63,6 +63,9 @@ function ChartBody({ chart }: { chart: DeChartData }) {
   return <EChart chart={chart} />;
 }
 
+/** The year is the first thing to go where there is no room for both dates. */
+const Day = ({ value }: { value: string }) => <span title={value}><span className="des-year">{value.slice(0, 5)}</span>{value.slice(5)}</span>;
+
 function RangeControl({ range, onChange, disabled, note = '只改变这里的查看范围；仪表盘保存的默认范围不变。' }: { range: DeRange; onChange?: (r: { from: string; to: string }) => void; disabled?: boolean; note?: string }) {
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement | null>(null);
@@ -78,7 +81,7 @@ function RangeControl({ range, onChange, disabled, note = '只改变这里的查
       <span className="des-range-label">{range.label}</span>
       <button type="button" className="des-range-btn" disabled={disabled || !onChange} onClick={() => setOpen(v => !v)} aria-expanded={open}>
         <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 2v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2H7Zm12 8H5v10h14V10Z" /></svg>
-        {range.from} <span className="des-muted">至</span> {range.to}
+        <Day value={range.from} /><span className="des-muted">至</span><Day value={range.to} />
       </button>
       {open && (
         <div className="des-range-pop" role="dialog" aria-label="选择时间范围">
@@ -95,9 +98,9 @@ function RangeControl({ range, onChange, disabled, note = '只改变这里的查
   );
 }
 
-function Block({ block, range, selected, onSelect, onRange, note, loading }: {
+function Block({ block, range, selected, onSelect, onRange, onUnbound, note, loading }: {
   block: DeBlock; range: DeRange | null; selected: boolean; loading: boolean;
-  onSelect?: (c: PickedChart | null) => void; onRange?: (r: { from: string; to: string }) => void; note?: string;
+  onSelect?: (c: PickedChart | null) => void; onRange?: (r: { from: string; to: string }) => void; onUnbound?: (viewId: string, right: boolean) => void; note?: string;
 }) {
   const card = useRef<HTMLDivElement | null>(null);
   // Picked in the list: bring it into view.
@@ -131,6 +134,11 @@ function Block({ block, range, selected, onSelect, onRange, note, loading }: {
         onClick={() => onSelect?.(selected ? null : picked)}
         onKeyDown={e => { if (onSelect && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(selected ? null : picked); } }}>
         {!kpi && <div className="des-chart-head"><span className="des-chart-title" title={chart.title}>{chart.title}</span></div>}
+        {!kpi && !chart.pending && !chart.error && cutOff(chart).map(c => (
+          <div key={String(c.right)} className="des-cut" role="note">{c.text}
+            {onUnbound && <button type="button" className="des-link" onClick={e => { e.stopPropagation(); onUnbound(chart.viewId, c.right); }} onKeyDown={e => e.stopPropagation()}>恢复自动</button>}
+          </div>
+        ))}
         <div className="des-chart-body"><ChartBody chart={chart} /></div>
       </div>
     );
@@ -149,9 +157,11 @@ function colours(look?: DeLook): CSSProperties {
 }
 
 /** The dashboard as DataEase lays it out: a 72-column grid, rows about 1.5 columns tall. */
-export default function DeCanvas({ page, loading = false, selected, onSelect, onRange, note }: {
+export default function DeCanvas({ page, loading = false, selected, onSelect, onRange, onUnbound, note }: {
   page: DeRender; loading?: boolean; selected?: string | null;
   onSelect?: (c: PickedChart | null) => void; onRange?: (r: { from: string; to: string }) => void;
+  /** Gives an axis its own scale back, where the data has outgrown the fixed one. */
+  onUnbound?: (viewId: string, right: boolean) => void;
   /** Said under the date choices: what picking one does and does not change. */
   note?: string;
 }) {
@@ -174,7 +184,7 @@ export default function DeCanvas({ page, loading = false, selected, onSelect, on
         {page.blocks.map(b => (
           <div key={b.id} className="des-slot" style={{ left: (b.x - 1) * cell, top: (b.y - 1) * row, width: b.w * cell, height: b.h * row }}>
             <Block block={b} range={page.range} loading={loading} selected={!!selected && b.chart?.viewId === selected}
-              onSelect={onSelect} onRange={onRange} note={note} />
+              onSelect={onSelect} onRange={onRange} onUnbound={onUnbound} note={note} />
           </div>
         ))}
       </div>

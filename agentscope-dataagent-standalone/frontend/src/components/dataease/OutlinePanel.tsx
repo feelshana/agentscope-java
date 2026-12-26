@@ -1,9 +1,10 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
-import { ChartUpdate, FieldValues, OutlineBlock, OutlineEdit, OutlineFilter, OutlineItem, OutlineMeasure, OutlineView, PageLayout, PageTheme, dataEaseFieldValues } from '../../api/dataease';
+import { AidName, ChartUpdate, FieldValues, OutlineBlock, OutlineEdit, OutlineFilter, OutlineItem, OutlineMeasure, OutlineTarget, OutlineView, PageLayout, PageTheme, dataEaseFieldValues } from '../../api/dataease';
+import { DUAL } from '../../utils/deChart';
 import {
-  AGG_LABELS, CHART_TYPES, COMPARES, ChartState, GRANULARITY, LAYOUTS, PERIODS, STATE_TEXT, Scope, THEMES, TimeKey, aggChoices, chartIcon, compareWhy, dateRow,
-  filterFields, filterText, granularityWhy, groupChoices, isDated, isDays, isTable, limitChoices, measureChoices, neighbour, ownDays, periodChoice,
-  plainType, splitChoices, timeChange, timeOf, typeChoices, valuesText,
+  AGG_LABELS, CHART_TYPES, COMPARES, ChartState, GRANULARITY, LAYOUTS, PERIODS, STATE_TEXT, Scope, THEMES, TimeKey, aggChoices, averageChange, axisChange,
+  chartIcon, compareWhy, dateRow, filterFields, filterText, granularityWhy, groupChoices, isDated, isDays, isTable, limitChoices, measureChoices, measureKey,
+  neighbour, numberText, ownDays, periodChoice, plainType, readingOf, splitChoices, timeChange, timeOf, typeChoices, typedNumber, valuesText,
 } from '../../utils/dataeaseOutline';
 import Icon, { DesIconName } from './DesIcon';
 
@@ -57,6 +58,7 @@ function Measures({ item, block, busy, onChange }: { item: OutlineItem; block: O
       const aggs = aggChoices(field(m.field));
       return (
         <div key={`${m.field}-${i}`} className="des-measure">
+          {item.type === DUAL && <small>{i ? '右轴' : '左轴'}</small>}
           <select value={m.field} disabled={busy} aria-label={`第 ${i + 1} 个指标`} onChange={e => set(i, { field: e.target.value, agg: field(e.target.value)?.fixed ? undefined : field(e.target.value)?.agg })}>
             {!field(m.field) && <option value={m.field}>{m.field}</option>}
             {options(measures, counted)}
@@ -68,7 +70,7 @@ function Measures({ item, block, busy, onChange }: { item: OutlineItem; block: O
           {why !== undefined && (!why || m.compare) && <select value={m.compare ?? ''} disabled={busy} aria-label={`${m.field}看原值还是涨跌`} onChange={e => set(i, { field: m.field, agg: m.agg, compare: (e.target.value || undefined) as OutlineMeasure['compare'] })}>
             {COMPARES.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
           </select>}
-          {item.measures.length > 1 && <button type="button" className="des-icon-btn" disabled={busy} aria-label={`去掉指标 ${m.field}`} onClick={() => set(i, null)}><Icon name="close" size={12} /></button>}
+          {item.measures.length > 1 && item.type !== DUAL && <button type="button" className="des-icon-btn" disabled={busy} aria-label={`去掉指标 ${m.field}`} onClick={() => set(i, null)}><Icon name="close" size={12} /></button>}
         </div>
       );
     })}
@@ -137,15 +139,102 @@ function Conditions({ item, block, busy, onChange }: { item: OutlineItem; block:
   </>;
 }
 
+/** A number people type; what is no number stays in the box and is said to be none. */
+function NumberBox({ value, label, placeholder, disabled, turn, onSave }: {
+  value: number | null | undefined; label: string; placeholder: string; disabled: boolean; turn: number; onSave: (v: number | null) => void;
+}) {
+  const box = useRef<HTMLInputElement | null>(null);
+  const [text, setText] = useState(numberText(value));
+  const [wrong, setWrong] = useState(false);
+  const dropped = useRef(false);
+  const put = () => { setText(numberText(value)); setWrong(false); };
+  // Also when a change was refused: the box shows what the chart has, not what was asked for.
+  // Somebody typing in it meanwhile is left alone.
+  useEffect(() => { if (document.activeElement !== box.current) put(); }, [value, turn]);
+  const save = () => {
+    if (dropped.current) { dropped.current = false; return; }
+    const v = typedNumber(text);
+    if (v === undefined) { setWrong(true); return; }
+    setWrong(false);
+    if (v !== (value ?? null)) onSave(v);
+  };
+  return <input ref={box} type="text" inputMode="decimal" className={`des-number ${wrong ? 'is-wrong' : ''}`} value={text} maxLength={20} aria-label={label} aria-invalid={wrong} title={wrong ? '请填一个数，如 2000、50万' : label}
+    placeholder={placeholder} disabled={disabled} onChange={e => { setText(e.target.value); setWrong(false); }} onBlur={save}
+    onKeyDown={e => {
+      if (e.key === 'Enter' && !e.nativeEvent.isComposing) e.currentTarget.blur();
+      if (e.key === 'Escape') { dropped.current = true; put(); e.currentTarget.blur(); }
+    }} />;
+}
+
+/** Bounds, marks and lines of one chart; what does not fit it says why. */
+function ReadingAids({ item, aids, busy, turn, onChange }: {
+  item: OutlineItem; aids: Record<AidName, string | null> | null; busy: boolean; turn: number; onChange: (c: Omit<ChartUpdate, 'id'>) => void;
+}) {
+  if (!aids) return <Field name="读数"><small><span className="des-dot" /> 正在看这张图能加什么…</small></Field>;
+  // Cards, pies and tables have no axis, so nothing of all this.
+  if (aids.axis) return <Field name="读数" why={aids.axis.replace(/，不能设.*/, '，不能加平均线、目标线')}><span className="des-muted">—</span></Field>;
+  const r = readingOf(item);
+  const dual = item.type === DUAL;
+  const across = item.type.endsWith('-horizontal') ? '横轴' : '纵轴';
+  const targets = (next: OutlineTarget[]) => onChange({ targets: next });
+  const bounds = (right: boolean) => {
+    const key = right ? 'axisRight' : 'axis';
+    const name = dual ? (right ? '右轴' : '左轴') : across;
+    const now = r[key];
+    return (
+      <Field key={key} name={name}>
+        <div className="des-bounds">
+          <NumberBox value={now?.min} label={`${name}最小值`} placeholder="自动" disabled={busy} turn={turn} onSave={v => onChange({ [key]: axisChange(now, 'min', v) })} />
+          <span>到</span>
+          <NumberBox value={now?.max} label={`${name}最大值`} placeholder="自动" disabled={busy} turn={turn} onSave={v => onChange({ [key]: axisChange(now, 'max', v) })} />
+          {now && <button type="button" className="des-link" disabled={busy} onClick={() => onChange({ [key]: {} })}>恢复自动</button>}
+        </div>
+      </Field>
+    );
+  };
+  return <>
+    {bounds(false)}
+    {dual && bounds(true)}
+    <Field name="最高最低" why={aids.extremes}>
+      <div className="des-seg"><Choice on={!r.extremes} disabled={busy} onClick={() => r.extremes && onChange({ extremes: false })}>不标</Choice><Choice on={r.extremes} why={aids.extremes} disabled={busy} onClick={() => !r.extremes && onChange({ extremes: true })}>标出来</Choice></div>
+    </Field>
+    <Field name="平均线" why={aids.average}>
+      <div className="des-seg">
+        <Choice on={!r.average.length} disabled={busy} onClick={() => r.average.length > 0 && onChange({ average: [] })}>不加</Choice>
+        {item.measures.map(m => {
+          const name = measureKey(m);
+          return <Choice key={name} on={r.average.includes(name)} why={aids.average} disabled={busy} onClick={() => onChange({ average: averageChange(item, name) })}>{item.measures.length > 1 ? name.replace(/\*$/, '') : '加上'}</Choice>;
+        })}
+      </div>
+    </Field>
+    <Field name="目标线" why={aids.target}>
+      {r.targets.map((t, i) => {
+        const change = (c: Partial<OutlineTarget> | null) => targets(r.targets.flatMap((x, at) => (at !== i ? [x] : c ? [{ ...x, ...c }] : [])));
+        return (
+          <div key={`${t.name}-${t.value}-${i}`} className="des-bounds">
+            <NumberBox value={t.value} label={`目标线「${t.name}」的数值`} placeholder="数值" disabled={busy} turn={turn} onSave={v => change(v === null ? null : { value: v })} />
+            <InlineText value={t.name ?? ''} label="目标线的名字" max={20} disabled={busy} onSave={name => name && change({ name })} />
+            {dual && <select value={t.axis ?? 'left'} disabled={busy} aria-label={`目标线「${t.name}」按哪个轴`} onChange={e => change({ axis: e.target.value as 'left' | 'right' })}><option value="left">左轴</option><option value="right">右轴</option></select>}
+            <button type="button" className="des-icon-btn" disabled={busy} aria-label={`去掉目标线 ${t.name}`} onClick={() => change(null)}><Icon name="close" size={12} /></button>
+          </div>
+        );
+      })}
+      {!aids.target && r.targets.length < 2 && <NumberBox key={r.targets.length} value={null} label="加一条目标线，填数值" placeholder={r.targets.length ? '再加一条，填数值' : '填数值，如 1500'} disabled={busy} turn={turn} onSave={v => v !== null && targets([...r.targets, { value: v, name: r.targets.length ? '目标 2' : '目标' }])} />}
+    </Field>
+  </>;
+}
+
 const TIMES: [TimeKey, string][] = [['page', '随页面变化'], ['7', '近 7 天'], ['30', '近 30 天'], ['all', '全部数据']];
 
 /** Everything about one chart that can be changed without words. */
-function Editor({ item, block, items, busy, built, filterOn, onEdit }: {
-  item: OutlineItem; block: OutlineBlock; items: OutlineItem[]; busy: boolean; built: boolean; filterOn: boolean; onEdit: (e: OutlineEdit) => void;
+function Editor({ item, block, items, aids, turn, busy, built, filterOn, onEdit }: {
+  item: OutlineItem; block: OutlineBlock; items: OutlineItem[]; aids: Record<AidName, string | null> | null; turn: number; busy: boolean; built: boolean; filterOn: boolean;
+  onEdit: (e: OutlineEdit) => void;
 }) {
   const set = (change: Omit<ChartUpdate, 'id'>) => onEdit({ update: [{ id: item.id, ...change }] });
   const types = typeChoices(item, block);
-  const whys = [...new Set(types.map(t => t.why).filter(Boolean))];
+  // Why there can be no second axis is said on the button: it holds for nearly every chart.
+  const whys = [...new Set(types.filter(t => t.type !== DUAL).map(t => t.why).filter(Boolean))];
   const groups = groupChoices(item.type, block);
   const limits = limitChoices(item, block);
   const few = limits?.find(l => l.why)?.why;
@@ -205,6 +294,7 @@ function Editor({ item, block, items, busy, built, filterOn, onEdit }: {
       <Field name="时间" why={why} warn={block.dateState === 'STALE'}>
         <div className="des-seg">{TIMES.map(([key, label]) => <Choice key={key} on={time === key} why={timeWhy(key)} disabled={busy} onClick={() => time !== key && set(timeChange(item, key, block.dateField ?? ''))}>{label}</Choice>)}</div>
       </Field>
+      <ReadingAids key={item.id} item={item} aids={aids} busy={busy} turn={turn} onChange={set} />
       <div className="des-editor-foot">
         <button type="button" className="des-btn des-btn-sm" disabled={busy || !up} onClick={() => up && onEdit({ swap: [[item.id, up]] })}><Icon name="up" size={12} />前移</button>
         <button type="button" className="des-btn des-btn-sm" disabled={busy || !down} onClick={() => down && onEdit({ swap: [[item.id, down]] })}><Icon name="down" size={12} />后移</button>
@@ -272,13 +362,17 @@ function DateCard({ view, items, on, busy, built, onEdit }: { view: OutlineView;
 }
 
 /** The page as a list: before the dashboard exists its outline, afterwards the charts that are on it. */
-export default function OutlinePanel({ view, items, built, title, range, look, states, scope, busy, onScope, onEdit, onFill, onDatasets }: {
+export default function OutlinePanel({ view, items, built, title, range, look, states, scope, aids, turn, busy, onScope, onEdit, onFill, onDatasets }: {
   view: OutlineView; items: OutlineItem[]; built: boolean; title: string;
   /** Afterwards: the period the page opens with. */
   range: { from: string; to: string } | null;
   /** Afterwards: the page's look and arrangement; null inside when somebody made their own. */
   look: { theme: PageTheme | null; layout: PageLayout | null } | null;
   states: Record<string, ChartState>; scope: Scope; busy: boolean;
+  /** Why the picked chart cannot have each reading aid; null until that is known. */
+  aids: Record<AidName, string | null> | null;
+  /** Counts the changes made here, refused ones too. */
+  turn: number;
   onScope: (s: Scope) => void; onEdit: (e: OutlineEdit) => void; onFill: (datasetId: string) => void; onDatasets: () => void;
 }) {
   const outline = view.outline;
@@ -296,7 +390,7 @@ export default function OutlinePanel({ view, items, built, title, range, look, s
       <div key={item.id}>
         <Row item={item} open={open} state={states[item.id] ?? 'pending'} filterOn={filterOn} onOpen={() => onScope(open ? { kind: 'page' } : { kind: 'chart', id: item.id })} />
         {open && (block && chartIcon(item.type)
-          ? <Editor item={item} block={block} items={items} busy={busy} built={built} filterOn={filterOn} onEdit={onEdit} />
+          ? <Editor item={item} block={block} items={items} aids={aids} turn={turn} busy={busy} built={built} filterOn={filterOn} onEdit={onEdit} />
           : <div className="des-editor"><small className="des-muted">这张图是在自助报表里做的，请在自助报表里修改。</small></div>)}
       </div>
     );

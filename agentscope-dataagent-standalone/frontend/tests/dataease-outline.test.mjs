@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DataEaseError, buildDataEaseDashboard, dataEaseEditUrl, editDataEaseDashboard, editDataEaseOutline, renderDataEaseOutline, startDataEaseOutline,
+  DataEaseError, buildDataEaseDashboard, dataEaseAsks, dataEaseEditUrl, editDataEaseDashboard, editDataEaseOutline, renderDataEaseOutline, startDataEaseOutline,
   undoDataEaseOutline,
 } from '../src/api/dataease.ts';
 import {
-  CHART_TYPES, PAGE, PERIODS, aggChoices, builtItems, chartState, compareWhy, dateRow, editedResult, filterText, granularityWhy, groupChoices, keepData, limitChoices,
-  measureChoices, neighbour, pageState, periodChoice, profileText, requestScope, scopeKey, scopeOf, splitChoices, timeChange, timeOf, typeChoices,
+  CHART_TYPES, PAGE, PERIODS, aggChoices, askKinds, averageChange, axisChange, builtItems, chartState, compareWhy, dateRow, editedResult, filterText, granularityWhy, groupChoices, keepData, limitChoices,
+  measureChoices, neighbour, pageState, periodChoice, profileText, readingOf, refusals, requestScope, scopeKey, scopeOf, slotOf, splitChoices, timeChange, timeOf, typeChoices, typedNumber,
 } from '../src/utils/dataeaseOutline.ts';
 
 const field = (name, more = {}) => ({ name, agg: 'sum', number: true, id: false, ratio: false, fixed: false, ...more });
@@ -181,6 +181,8 @@ test('outline requests carry the version on screen, and a conflict can be told f
   await buildDataEaseDashboard('c1', 9);
   await editDataEaseDashboard('c1', { remove: ['1'] });
   await renderDataEaseOutline('c1', { from: '2026-12-01', to: '2026-12-07' });
+  await dataEaseAsks('c1', requestScope(PAGE));
+  await dataEaseAsks('c1', requestScope(scopeOf('chart:c3')));
   assert.deepEqual(calls, [
     ['POST', '/a%2Fb/outline', { mode: 'rules', datasetId: '900' }],
     ['PATCH', '/c1/outline', { version: 7, edit: { remove: ['c3'] } }],
@@ -188,6 +190,8 @@ test('outline requests carry the version on screen, and a conflict can be told f
     ['POST', '/c1/build', { version: 9 }],
     ['POST', '/c1/edits', { remove: ['1'] }],
     ['GET', '/c1/outline/render?from=2026-12-01&to=2026-12-07', null],
+    ['GET', '/c1/asks', null],
+    ['GET', '/c1/asks?chartId=c3', null],
   ]);
   globalThis.fetch = async () => new Response(JSON.stringify({ message: '大纲刚刚在别处改过' }), { status: 409 });
   await assert.rejects(editDataEaseOutline('c1', 7, {}), e => e instanceof DataEaseError && e.status === 409 && /别处改过/.test(e.message));
@@ -198,7 +202,7 @@ test('a new layout keeps the data of charts that would show the same', () => {
   const chart = (viewId, more) => ({ id: viewId, kind: 'chart', x: 1, y: 1, w: 36, h: 12, chart: { viewId, type: 'bar', title: viewId, ...more } });
   const shown = { blocks: [
     chart('a', { key: 'k1', rows: [['x', 1]], columns: [{ label: 'x', role: 'dimension' }], total: 1 }),
-    chart('b', { key: 'k2', rows: [['y', 2]] }),
+    chart('b', { key: 'k2', rows: [['y', 2]], lineValues: { '7|avg': 2 } }),
     chart('c', { key: 'k3', error: '读取失败', rows: [] }),
   ] };
   const next = { theme: 'dark', blocks: [
@@ -212,4 +216,55 @@ test('a new layout keeps the data of charts that would show the same', () => {
   assert.equal(got.blocks[2].chart.pending, true, 'a failed read is tried again');
   assert.equal(got.blocks[3], next.blocks[3]);
   assert.deepEqual(keepData(next, null).blocks, next.blocks);
+  const lined = keepData({ blocks: [chart('b', { key: 'k2', pending: true, lines: [{ name: '平均', key: '7|avg' }] })] }, shown).blocks[0].chart;
+  assert.deepEqual([lined.lineValues, lined.lines.length, lined.pending], [{ '7|avg': 2 }, 1, false]);
+});
+
+test('numbers are read the way people type them', () => {
+  for (const [text, value] of [['2000', 2000], ['2,000', 2000], ['2，000', 2000], ['50万', 500000], ['1.1万', 11000], ['1.5 亿', 150000000], ['60%', 0.6], ['-3.5', -3.5], ['', null], [' ', null]])
+    assert.equal(typedNumber(text), value, text);
+  for (const text of ['很多', '12a', '1.2.3', '万']) assert.equal(typedNumber(text), undefined, text);
+});
+
+test('an axis is set end by end and goes back to its own scale when both are gone', () => {
+  assert.deepEqual(axisChange(null, 'max', 2000), { max: 2000 });
+  assert.deepEqual(axisChange({ min: 0, max: 2000 }, 'max', 3000), { min: 0, max: 3000 });
+  assert.deepEqual(axisChange({ min: null, max: 2000 }, 'max', null), {});
+});
+
+test('one average per axis', () => {
+  const measures = [{ field: '访问编号', agg: 'count', label: '访问次数' }, { field: '用户编号', agg: 'count_distinct' }];
+  const reading = average => ({ axis: null, axisRight: null, extremes: false, average, targets: [] });
+  assert.deepEqual(averageChange(item({ measures }), '用户编号'), ['用户编号']);
+  assert.deepEqual(averageChange(item({ measures, reading: reading(['访问次数']) }), '用户编号'), ['用户编号']);
+  assert.deepEqual(averageChange(item({ measures, type: 'chart-mix', reading: reading(['访问次数']) }), '用户编号'), ['访问次数', '用户编号']);
+  assert.deepEqual(averageChange(item({ measures, reading: reading(['访问次数']) }), '访问次数'), []);
+  // Outlines from before there were reading aids have none.
+  assert.deepEqual(readingOf(item()).targets, []);
+});
+
+test('a second axis needs a trend of exactly two numbers', () => {
+  const two = [{ field: '记录数*', agg: 'count' }, { field: '操作人', agg: 'count_distinct' }];
+  const trend = more => item({ dimensions: ['操作时间'], measures: two, ...more });
+  assert.equal(why(typeChoices(trend(), block()), 'chart-mix'), null);
+  for (const more of [{ dimensions: ['部门'] }, { measures: two.slice(0, 1) }, { series: '终端' }]) assert.match(why(typeChoices(trend(more), block()), 'chart-mix'), /正好 2 个指标/);
+  assert.deepEqual(groupChoices('chart-mix', block()).map(d => d.name), ['操作时间']);
+  assert.equal(compareWhy(trend({ type: 'chart-mix' }), block()), undefined);
+});
+
+test('sentences are listed by kind, searched, and their gap found', () => {
+  const all = [{ ability: 'type', kind: '图和数据', say: '换成折线图', edit: {} }, { ability: 'average', kind: '读数', say: '加平均线', why: '没有坐标轴' }, { ability: 'target', kind: '读数', say: '加一条目标线，数值是 ___' }];
+  assert.deepEqual(askKinds(all, '').map(k => [k.kind, k.asks.length]), [['图和数据', 1], ['读数', 2]]);
+  assert.deepEqual(askKinds(all, ' 目标 ').flatMap(k => k.asks.map(a => a.ability)), ['target']);
+  assert.deepEqual(askKinds(all, '没有这种'), []);
+  assert.deepEqual(slotOf(all[2].say), [11, 14]);
+  assert.equal(all[2].say.slice(...slotOf(all[2].say)), '___');
+  assert.equal(slotOf('加平均线'), null);
+});
+
+test('what was left out is kept apart from what was done', () => {
+  const r = editedResult({ dashboardName: 'd', changed: ['「a」：标出最高和最低'], added: [], removed: [], notes: ['纵轴放宽'], refused: ['加不了平均线'] });
+  assert.deepEqual(r, { ok: ['「a」：标出最高和最低', '纵轴放宽'], no: ['加不了平均线'] });
+  assert.deepEqual(refusals('{"changed":[],"refused":["a","b"]}'), ['a', 'b']);
+  for (const text of ['{"changed":[]}', 'error: 失败', '']) assert.deepEqual(refusals(text), []);
 });

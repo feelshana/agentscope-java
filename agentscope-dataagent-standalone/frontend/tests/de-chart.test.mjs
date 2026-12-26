@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chartKind, chartOption, compact, dayLabels, indicator, percent, pivot, quickRanges, shown } from '../src/utils/deChart.ts';
+import { chartKind, chartOption, compact, cutOff, dayLabels, drawnLines, indicator, percent, pivot, quickRanges, shown } from '../src/utils/deChart.ts';
 
 const trend = {
   type: 'area', title: '每日访问',
@@ -122,4 +122,58 @@ test('round numbers on an axis have no empty decimals', () => {
   const option = chartOption({ type: 'bar', title: 't', columns: [{ label: 'a', role: 'dimension' }, { label: 'n', role: 'measure' }], rows: [['x', 9000], ['y', 12000]] });
   const label = option.yAxis.axisLabel.formatter;
   assert.deepEqual([8000, 10000, 12500, 100000, 3e8].map(label), ['8,000', '1万', '1.25万', '10万', '3亿']);
+});
+
+const visits = (more = {}) => ({
+  type: 'bar', title: '每日访问', columns: [{ label: '访问时间', role: 'dimension' }, { label: '访问次数', role: 'measure' }],
+  rows: [['2026-12-19', 600], ['2026-12-20', 1857], ['2026-12-21', 80]], ...more,
+});
+const both = (more = {}) => visits({
+  type: 'chart-mix', rightColor: '#D9780F', columns: [{ label: '访问时间', role: 'dimension' }, { label: '访问次数', role: 'measure' }, { label: '使用人数（右轴）', role: 'measure' }],
+  rows: [['2026-12-19', 600, 120], ['2026-12-20', 1857, 340], ['2026-12-21', 80, null]], ...more,
+});
+
+test('lines stand where the data puts them, and only when it does', () => {
+  const lines = [{ name: '日均', key: '15|avg', right: false, color: '#63686C', type: 'dashed' }, { name: '目标', value: 1500, right: false, color: '#C2255C', type: 'solid' }];
+  assert.deepEqual(drawnLines(visits({ lines })).map(l => l.name), ['目标']);
+  const o = chartOption(visits({ lines, lineValues: { '15|avg': 845.6666 }, decimals: 0 }));
+  const [average, target] = o.series[0].markLine.data;
+  assert.equal(average.yAxis, 845.6666);
+  assert.equal(average.label.formatter, '日均 846');
+  assert.equal(average.lineStyle.type, 'dashed');
+  assert.equal(target.label.formatter, '目标 1,500');
+  assert.deepEqual([target.lineStyle.type, target.lineStyle.color], ['solid', '#C2255C']);
+  assert.equal(chartOption(visits()).series[0].markLine, undefined);
+});
+
+test('fixed bounds and marked points reach the axis they belong to', () => {
+  const o = chartOption(visits({ axis: { min: 0, max: 2000 }, extremes: true }));
+  assert.deepEqual([o.yAxis.min, o.yAxis.max], [0, 2000]);
+  assert.deepEqual(o.series[0].markPoint.data.map(d => d.type), ['max', 'min']);
+  const across = chartOption(visits({ type: 'bar-horizontal', axis: { min: 0, max: 2000 } }));
+  assert.equal(across.xAxis.max, 2000);
+  assert.ok(!('min' in chartOption(visits()).yAxis));
+});
+
+test('two axes: bars on the left, a line on the right, each with its own lines', () => {
+  assert.equal(chartKind('chart-mix'), 'echarts');
+  const o = chartOption(both({ axisRight: { min: 0, max: 400 }, lines: [{ name: '目标', value: 300, right: true, color: '#C2255C', type: 'solid' }] }));
+  assert.deepEqual(o.series.map(s => [s.type, s.yAxisIndex]), [['bar', undefined], ['line', 1]]);
+  assert.equal(o.series[1].lineStyle.color, '#D9780F');
+  assert.equal(o.series[0].markLine, undefined);
+  assert.equal(o.series[1].markLine.data[0].yAxis, 300);
+  assert.equal(o.yAxis[0].max, undefined);
+  assert.equal(o.yAxis[1].max, 400);
+  assert.ok(o.legend);
+});
+
+test('data that has outgrown fixed bounds is told, each axis by its own numbers', () => {
+  assert.deepEqual(cutOff(visits({ axis: { min: 0, max: 2000 } })), []);
+  assert.match(cutOff(visits({ axis: { min: 0, max: 1500 } }))[0].text, /超过轴的最大值 1,500/);
+  assert.match(cutOff(visits({ type: 'line', axis: { min: 100, max: 2000 } }))[0].text, /低于轴的最小值 100/);
+  assert.deepEqual(cutOff(both({ axis: { min: 0, max: 2000 }, axisRight: { min: 0, max: 300 } })).map(c => c.right), [true]);
+  // A stacked bar is as high as its parts together.
+  const stacked = { type: 'bar-stack', title: 't', axis: { min: 0, max: 100 }, columns: [{ label: '日', role: 'dimension' }, { label: '类型', role: 'series' }, { label: '量', role: 'measure' }], rows: [['1', 'A', 60], ['1', 'B', 60]] };
+  assert.equal(cutOff(stacked).length, 1);
+  assert.deepEqual(cutOff(visits({ axis: { min: 0, max: 5 }, rows: [] })), []);
 });

@@ -3,10 +3,10 @@
  * grey out what it would refuse anyway and put the state of a dataset or chart into words.
  */
 import type {
-  ChartUpdate, DashboardEdited, DataEaseChart, DatasetProfile, DeChartData, DeRender, OutlineBlock, OutlineDimension, OutlineField,
-  OutlineFilter, OutlineItem, OutlinePeriod, PageLayout, PageTheme,
+  ChartUpdate, DashboardEdited, DataEaseAsk, DataEaseChart, DatasetProfile, DeChartData, DeRender, OutlineAxis, OutlineBlock, OutlineDimension,
+  OutlineField, OutlineFilter, OutlineItem, OutlinePeriod, OutlineReading, PageLayout, PageTheme,
 } from '../api/dataease';
-import { chartKind, indicator } from './deChart';
+import { DUAL, chartKind, indicator } from './deChart';
 
 /** What the next words are about: the whole page, one dataset, or one chart. */
 export type Scope = { kind: 'page' } | { kind: 'dataset'; id: string } | { kind: 'chart'; id: string };
@@ -26,12 +26,13 @@ export function requestScope(s: Scope): { chartId?: string; datasetId?: string }
   return s.kind === 'dataset' ? { datasetId: s.id } : undefined;
 }
 
-export type ChartIcon = 'number' | 'trend' | 'bars' | 'rank' | 'pie' | 'table';
+export type ChartIcon = 'number' | 'trend' | 'bars' | 'rank' | 'pie' | 'table' | 'dual';
 export const CHART_TYPES: { type: string; label: string; icon: ChartIcon }[] = [
   { type: 'indicator', label: '指标卡', icon: 'number' },
   { type: 'line', label: '折线', icon: 'trend' },
   { type: 'area', label: '面积', icon: 'trend' },
   { type: 'bar', label: '柱状', icon: 'bars' },
+  { type: DUAL, label: '双轴', icon: 'dual' },
   { type: 'bar-horizontal', label: '排行', icon: 'rank' },
   { type: 'pie-donut', label: '环形', icon: 'pie' },
   { type: 'pie', label: '饼图', icon: 'pie' },
@@ -63,7 +64,9 @@ export function typeChoices(item: OutlineItem, block: OutlineBlock): TypeChoice[
   return CHART_TYPES.map(({ type, label }) => {
     let why: string | null = null;
     if (type === plainType(item.type)) return { type, label, why };
-    if (TRENDS.includes(type) && block.dateState === 'NO_DATE_FIELD') why = '没有日期字段，画不了趋势';
+    if (type === DUAL) {
+      if (!isDated(item, block) || item.series || item.measures.length !== 2 || item.measures.some(m => m.compare)) why = '双轴要按时间画，正好 2 个指标，不拆分、不看环比';
+    } else if (TRENDS.includes(type) && block.dateState === 'NO_DATE_FIELD') why = '没有日期字段，画不了趋势';
     else if (PIES.includes(type)) {
       if (category) {
         if (category.values !== null && category.values > PIE_VALUES) why = `「${category.name}」有 ${valuesText(category.values)}，环形图看不清`;
@@ -101,7 +104,7 @@ export function measureChoices(block: OutlineBlock): { measures: OutlineField[];
 /** What a chart of this type can be grouped by. */
 export function groupChoices(type: string, block: OutlineBlock): OutlineDimension[] {
   if (type === 'indicator') return [];
-  if (TRENDS.includes(plainType(type))) return block.dimensions.filter(d => d.date);
+  if (type === DUAL || TRENDS.includes(plainType(type))) return block.dimensions.filter(d => d.date);
   if (plainType(type) === 'bar') return block.dimensions;
   return block.dimensions.filter(d => !d.date);
 }
@@ -143,7 +146,7 @@ export function keepData(next: DeRender, shown: DeRender | null): DeRender {
     blocks: next.blocks.map(b => {
       const same = b.chart?.pending && b.chart.key ? had.get(b.chart.key) : undefined;
       if (!same) return b;
-      return { ...b, chart: { ...b.chart!, pending: false, columns: same.columns, rows: same.rows, total: same.total } };
+      return { ...b, chart: { ...b.chart!, pending: false, columns: same.columns, rows: same.rows, total: same.total, ...(same.lineValues ? { lineValues: same.lineValues } : {}) } };
     }),
   };
 }
@@ -213,6 +216,71 @@ export function timeChange(item: OutlineItem, key: TimeKey, dateField: string): 
   return { filter: [...rest, { field: dateField, op: 'recent', values: [key] }] };
 }
 
+// ---- reading aids ----
+
+const PLAIN: OutlineReading = { axis: null, axisRight: null, extremes: false, average: [], targets: [] };
+export const readingOf = (item: OutlineItem): OutlineReading => item.reading ?? PLAIN;
+/** What the lines and axes call a measure, the same way the server does. */
+export const measureKey = (m: OutlineItem['measures'][number]) => (m.label || m.field).trim();
+
+/** A number as people type it: 2,000、50万、1.5亿、60%; null for nothing, undefined for no number. */
+export function typedNumber(text: string): number | null | undefined {
+  const t = text.replace(/[,，\s]/g, '');
+  if (!t) return null;
+  const m = /^([+-]?\d+(?:\.\d+)?|[+-]?\.\d+)(万|亿|%|％)?$/.exec(t);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  const v = m[2] === '万' ? n * 1e4 : m[2] === '亿' ? n * 1e8 : m[2] ? n / 100 : n;
+  // 1.1万 is 11000, not 11000.000000000002.
+  return Number(v.toPrecision(12));
+}
+export const numberText = (v: number | null | undefined): string => (v === null || v === undefined ? '' : v.toLocaleString('zh-CN', { maximumFractionDigits: 6 }));
+
+/** One end of an axis set or taken away; the server finds the other end, and an empty axis its own scale. */
+export function axisChange(axis: OutlineAxis | null | undefined, end: 'min' | 'max', value: number | null): OutlineAxis {
+  const next = { ...(axis ?? {}), [end]: value };
+  return Object.fromEntries(Object.entries(next).filter(([, v]) => v !== null && v !== undefined));
+}
+
+/** Averages after a click on one measure: a chart has one, a chart with two axes one for each. */
+export function averageChange(item: OutlineItem, name: string): string[] {
+  const had = readingOf(item).average;
+  if (had.includes(name)) return had.filter(x => x !== name);
+  return item.type === DUAL ? [...had, name] : [name];
+}
+
+// ---- what people can say ----
+
+export const SLOT = '___';
+/** Kinds in the order the server lists them. */
+export function askKinds(all: DataEaseAsk[], query: string): { kind: string; asks: DataEaseAsk[] }[] {
+  const q = query.trim().toLowerCase();
+  const out: { kind: string; asks: DataEaseAsk[] }[] = [];
+  for (const a of all) {
+    if (q && !`${a.say} ${a.kind}`.toLowerCase().includes(q)) continue;
+    const group = out.find(g => g.kind === a.kind);
+    if (group) group.asks.push(a);
+    else out.push({ kind: a.kind, asks: [a] });
+  }
+  return out;
+}
+
+/** What a tool of the assistant says it did not do. */
+export function refusals(result: string): string[] {
+  try {
+    const no = (JSON.parse(result) as { refused?: unknown }).refused;
+    return Array.isArray(no) ? no.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Where the gap of a sentence is, to be typed over; null when there is none. */
+export function slotOf(say: string): [number, number] | null {
+  const at = say.indexOf(SLOT);
+  return at < 0 ? null : [at, at + SLOT.length];
+}
+
 // ---- date filter ----
 
 export type DateMark = 'on' | 'off' | 'none' | 'warn';
@@ -271,7 +339,7 @@ export function chartState(chart: DeChartData | undefined): ChartState {
   if (!rows.length) return 'empty';
   const at = (chart.columns ?? []).findIndex(c => c.role === 'dimension');
   const points = new Set(rows.map(r => r[Math.max(0, at)])).size;
-  return TRENDS.includes(plainType(chart.type)) && points < 3 ? 'few' : 'ok';
+  return (chart.type === DUAL || TRENDS.includes(plainType(chart.type))) && points < 3 ? 'few' : 'ok';
 }
 
 export const STATE_TEXT: Record<ChartState, string> = {
@@ -293,7 +361,7 @@ export function builtItems(charts: DataEaseChart[]): OutlineItem[] {
     .map(c => ({
       id: c.id, dataset: c.datasetId, type: c.type, title: c.title, dimensions: c.dimensions, measures: c.measures,
       sort: c.sort, limit: c.limit, granularity: c.granularity, dateFilter: c.dateFilter === true,
-      series: c.series, filter: c.filter ?? [], note: c.note,
+      series: c.series, filter: c.filter ?? [], reading: c.reading, note: c.note,
     }));
 }
 
@@ -313,6 +381,6 @@ export interface Result { ok: string[]; no: string[] }
 export function editedResult(e: DashboardEdited): Result {
   return {
     ok: [...(e.changed ?? []), ...(e.added ?? []).map(t => `加了「${t}」`), ...(e.removed ?? []).map(t => `删了「${t}」`), ...(e.notes ?? [])],
-    no: [],
+    no: e.refused ?? [],
   };
 }

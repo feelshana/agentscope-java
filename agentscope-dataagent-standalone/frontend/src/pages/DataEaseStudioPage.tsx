@@ -3,19 +3,20 @@ import { useHref, useSearchParams } from 'react-router-dom';
 import Markdown from '../components/Markdown';
 import DeCanvas, { DeCanvasSkeleton } from '../components/dataease/DeCanvas';
 import Icon, { DesIconName } from '../components/dataease/DesIcon';
+import AskCatalogue, { Say } from '../components/dataease/AskCatalogue';
 import OutlinePanel from '../components/dataease/OutlinePanel';
 import { stream } from '../api/chat';
 import { turns } from '../api/sessions';
 import {
-  DATAEASE_AGENT_ID, DataEaseChart, DataEaseConversation, DataEaseDataset, DataEaseDirectory, DataEaseError, DataEaseSession,
+  DATAEASE_AGENT_ID, DataEaseAsk, DataEaseAsks, DataEaseChart, DataEaseConversation, DataEaseDataset, DataEaseDirectory, DataEaseError, DataEaseSession,
   DataEaseStatus, DatasetProfile, DeChartData, DeRender, OutlineEdit, OutlineView, bindDataEaseSession, buildDataEaseDashboard,
-  dataEaseChartData, dataEaseConversationName, dataEaseConversations, dataEaseDatasets, dataEaseDirectories, dataEaseEditUrl,
+  dataEaseAsks, dataEaseChartData, dataEaseConversationName, dataEaseConversations, dataEaseDatasets, dataEaseDirectories, dataEaseEditUrl,
   dataEaseOutline, dataEaseProfile, dataEaseSession, dataEaseStatus, dataEaseViewUrl, editDataEaseDashboard, editDataEaseOutline,
   outlineChartData, renderDataEaseDashboard, renderDataEaseOutline, startDataEaseOutline, undoDataEaseDashboard, undoDataEaseOutline,
 } from '../api/dataease';
 import { replay, selfReportProjectName, unscoped } from '../utils/dataeaseAssist';
 import {
-  ChartState, PAGE, Result, Scope, builtItems, chartIcon, chartState, editedResult, keepData, pageState, profileText, requestScope, scopeKey, scopeOf,
+  ChartState, PAGE, Result, Scope, builtItems, chartIcon, chartState, editedResult, keepData, pageState, profileText, refusals, requestScope, scopeKey, scopeOf, slotOf,
 } from '../utils/dataeaseOutline';
 import './DataEaseStudio.css';
 
@@ -23,7 +24,8 @@ type Msg = { id: string; role: 'user' | 'assistant' | 'note' | 'error'; text: st
 type Range = { from: string; to: string };
 /** What is under way; one thing at a time, so that no change meets another. */
 type Work = 'bind' | 'draft' | 'chat' | 'edit' | 'build' | 'undo' | null;
-type Last = Result & { text?: string; tone?: 'ok' | 'no' };
+/** left: how many things the platform did not do, counted by it and not by the assistant. */
+type Last = Result & { text?: string; tone?: 'ok' | 'no'; left?: number };
 /** A chart of the outline that is being written. */
 type Drafted = { type: string; title: string; dataset: string };
 
@@ -85,12 +87,23 @@ function projectName(projectId?: string) {
 }
 
 /** What the last change did and what it left out. */
-function LastResult({ last }: { last: Last }) {
-  if (last.text) return <div className={`des-last ${last.tone === 'no' ? 'is-no' : ''}`} role="status"><Markdown>{last.text}</Markdown></div>;
+function LastResult({ last, onUndo }: { last: Last; onUndo?: () => void }) {
+  const undo = onUndo && <button type="button" className="des-link" onClick={onUndo}>撤销</button>;
+  if (last.text) {
+    return (
+      <div className={`des-last ${last.tone === 'no' ? 'is-no' : ''}`} role="status">
+        {!!last.left && <p className="des-last-no"><b>有 {last.left} 项没有做</b></p>}
+        <Markdown>{last.text}</Markdown>{last.tone === 'ok' && undo}
+      </div>
+    );
+  }
   return (
     <div className={`des-last ${last.ok.length ? '' : 'is-no'}`} role="status">
-      {last.ok.length > 0 && <div>{last.ok.join('；')}</div>}
-      {last.no.length > 0 && <div className="des-last-no"><b>没有改：</b>{last.no.join('；')}</div>}
+      <ul className="des-last-items">
+        {last.ok.map(t => <li key={t}><Icon name="check" size={13} /><span>{t}</span></li>)}
+        {last.no.map(t => <li key={t} className="is-no"><Icon name="warn" size={13} /><span>{last.ok.length ? `没有改：${t}` : t}</span></li>)}
+      </ul>
+      {last.ok.length > 0 && undo}
     </div>
   );
 }
@@ -135,6 +148,11 @@ export default function DataEaseStudioPage() {
   const [viewRange, setViewRange] = useState<Range | null>(null);
   const [opened, setOpened] = useState<Range | null>(null);
   const [editHint, setEditHint] = useState(false);
+  /** What can be said about what is picked, as the server found it. */
+  const [asks, setAsks] = useState<(DataEaseAsks & { about: string }) | null>(null);
+  const [catalogue, setCatalogue] = useState(false);
+  /** Changes made by clicking, done or refused: boxes then show what the chart has. */
+  const [turn, setTurn] = useState(0);
   const [opening, setOpening] = useState(!!params.get('c'));
   const abort = useRef<AbortController | null>(null);
   const skipped = useRef(false);
@@ -304,6 +322,23 @@ export default function DataEaseStudioPage() {
   // A chart that is gone cannot be talked about any more.
   useEffect(() => { if (scope.kind === 'chart' && !busy && items.length && !items.some(i => i.id === scope.id)) setScope(PAGE); }, [scope, items, busy]);
 
+  // What can be said follows what is picked and what the page looks like now.
+  const about = `${conversationId}|${scopeKey(scope)}`;
+  const known = !!view && view.blocks.every(b => b.complete);
+  const ready = !!view && !busy && !picking && !gone && (!built || charts.length > 0);
+  useEffect(() => {
+    if (!ready) return;
+    const stop = new AbortController();
+    dataEaseAsks(conversationId, requestScope(scope), stop.signal)
+      .then(a => setAsks({ ...a, about }))
+      // Suggestions are a help, not a need: without them everything else goes on.
+      .catch(() => { if (!stop.signal.aborted) setAsks({ recommended: [], all: [], about }); });
+    return () => stop.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, about, known, charts, outline?.version]);
+  useEffect(() => { setCatalogue(false); }, [about]);
+  const mine = asks?.about === about ? asks : null;
+
   // Slow dataset checks go on after the outline is there; pick up what they found.
   const waiting = !!view && !built && !busy && view.blocks.some(b => !b.complete);
   const polls = useRef(0);
@@ -402,6 +437,7 @@ export default function DataEaseStudioPage() {
     let answer = '';
     let problem = '';
     let wrote = false;
+    let left = 0;
     let call = '';
     // The outline is shown as soon as it is saved; the assistant's closing words may take longer.
     let shown: Promise<number | null> = Promise.resolve(null);
@@ -441,12 +477,15 @@ export default function DataEaseStudioPage() {
           setPhase(p => (p === 'check' ? 'write' : p));
         } else if (event.type === 'tool_result' && event.toolResult && !event.toolResult.startsWith('error')) {
           if (event.toolName === 'de_edit_dashboard') wrote = true;
+          if (event.toolName === 'de_edit_dashboard' || OUTLINE_TOOLS.has(event.toolName ?? '')) left = refusals(event.toolResult).length;
           if (OUTLINE_TOOLS.has(event.toolName ?? '')) {
             wrote = true;
             setPhase('preview');
             shown = show();
           }
         } else if (event.type === 'error') problem = event.error || event.message || '执行失败';
+        // The connection may stay open for a while after the last word; the turn is over all the same.
+        if (event.type === 'done') break;
       }
     } catch (e) {
       if (!controller.signal.aborted) problem = words(e);
@@ -475,7 +514,7 @@ export default function DataEaseStudioPage() {
         setMessages(prev => [...prev, { id: nextId(), role: 'note', text: note }]);
       } else if (stopped) setLast(wrote ? null : { ok: [], no: ['已停止'] });
       else if (problem) setLast({ ok: [], no: [problem] });
-      else if (answer.trim()) setLast({ ok: [], no: [], text: answer.trim(), tone: wrote ? 'ok' : 'no' });
+      else if (answer.trim()) setLast({ ok: [], no: [], text: answer.trim(), tone: wrote ? 'ok' : 'no', left });
     } catch (e) {
       setLast({ ok: [], no: [words(e)] });
     } finally {
@@ -549,6 +588,7 @@ export default function DataEaseStudioPage() {
       await failed(e);
     } finally {
       setWork(null);
+      setTurn(n => n + 1);
     }
   };
 
@@ -614,7 +654,27 @@ export default function DataEaseStudioPage() {
   };
 
   const changeRange = (r: Range) => { setViewRange(r); void draw(conversationId, built, r); };
-  const send = (e?: FormEvent) => { e?.preventDefault(); if (!busy) void ask(input); };
+  /** Selects the gap of a sentence, so that typing fills it in. */
+  const fillIn = (text: string) => {
+    const slot = slotOf(text);
+    window.requestAnimationFrame(() => { composer.current?.focus(); if (slot) composer.current?.setSelectionRange(...slot); });
+    return !!slot;
+  };
+  const send = (e?: FormEvent) => { e?.preventDefault(); if (!busy && !fillIn(input)) void ask(input); };
+  /** A sentence from the list: done at once, or put into the box to be completed. */
+  const pick = (a: DataEaseAsk) => {
+    setCatalogue(false);
+    if (a.why || busy) return;
+    if (a.edit) { edit(a.edit); return; }
+    setInput(a.say);
+    fillIn(a.say);
+  };
+  const closeCatalogue = useCallback(() => { setCatalogue(false); composer.current?.focus(); }, []);
+  const type = (text: string) => {
+    // "、" is what the same key gives with a Chinese input method.
+    if (!input && (text === '/' || text === '、')) { setCatalogue(true); return; }
+    setInput(text);
+  };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); }
   };
@@ -645,9 +705,16 @@ export default function DataEaseStudioPage() {
   const scopeItem = scope.kind === 'chart' ? items.find(i => i.id === scope.id) : null;
   const scopeBlock = scope.kind === 'dataset' ? view?.blocks.find(b => b.id === scope.id) : null;
   const canUndo = built ? !!page?.undoable : outline?.undoTo != null;
-  const placeholder = scopeItem ? `说说「${scopeItem.title}」怎么改，如：换成柱状图、只看前 5`
+  // Right after a change its result stands above: fewer sentences, as what to do next.
+  const followUp = tab === 'plan' && !!last;
+  const chips = (mine?.recommended ?? []).slice(0, followUp ? 2 : 3);
+  // Only what this chart can really have, and nothing the buttons above already say.
+  const fits = (mine?.all ?? []).filter(a => a.edit && !a.why && !chips.some(c => c.say === a.say)).slice(0, 2).map(a => a.say);
+  const placeholder = scopeItem ? `说说「${scopeItem.title}」怎么改${fits.length ? `，如：${fits.join('、')}` : ''}`
     : scopeBlock ? `想从「${scopeBlock.name}」看什么，如：${scopeBlock.suggestions[0]?.title ?? '各类别的排行'}`
       : built ? '说说整个页面怎么改，如：默认看近 7 天' : '说说整个页面怎么改，如：默认看近 7 天、精简到 8 张图';
+
+  const aboutText = scopeItem ? `图：${scopeItem.title}` : scopeBlock ? `数据集：${scopeBlock.name}` : '整个页面';
 
   const picker = (
     <main className="des-pick">
@@ -792,7 +859,7 @@ export default function DataEaseStudioPage() {
             </div>
             {tab === 'plan' ? (
               <div className="des-plan-scroll">
-                <OutlinePanel view={view} items={items} built={built} title={name} range={built ? opened : null} look={built ? { theme: page?.theme ?? null, layout: page?.layout ?? null } : null} states={states} scope={scope} busy={busy && work !== 'edit' || gone}
+                <OutlinePanel view={view} items={items} built={built} title={name} range={built ? opened : null} look={built ? { theme: page?.theme ?? null, layout: page?.layout ?? null } : null} states={states} scope={scope} aids={mine?.aids ?? null} turn={turn} busy={busy && work !== 'edit' || gone}
                   onScope={talkAbout} onEdit={edit}
                   onFill={id => void ask('给这个数据集配一组图，挑最值得看的。', { kind: 'dataset', id }, { datasetId: id })}
                   onDatasets={() => { setChosen(bound!.map(d => d.id)); bound!.forEach(d => { if (!profiles[d.id]) void check(d.id); }); setRepick(true); }} />
@@ -823,7 +890,14 @@ export default function DataEaseStudioPage() {
               </div>
             )}
             {tab === 'plan' && (work === 'chat' ? <div className="des-last is-live" role="status"><span className="des-dot" />{doing ?? live?.steps?.[live.steps.length - 1] ?? '正在想'}… {elapsed}s</div>
-              : last && <LastResult last={last} />)}
+              : last && <LastResult last={last} onUndo={canUndo && !busy ? () => void undo() : undefined} />)}
+            {catalogue && <AskCatalogue about={aboutText} asks={mine?.all ?? null} busy={busy} onPick={pick} onClose={closeCatalogue} />}
+            {chips.length > 0 && !gone && (
+              <div className="des-asks" aria-label="可以这样说">
+                {followUp && <span>接着可以</span>}
+                {chips.map(a => <button key={a.say} type="button" className={a.edit ? '' : 'is-fill'} disabled={busy} title={a.edit ? '点一下直接改，可以撤销' : '填好空位再发送'} onClick={() => pick(a)}><Say text={a.say} /></button>)}
+              </div>
+            )}
             <form className="des-composer" onSubmit={send}>
               <div className="des-talk">对
                 <select value={scopeKey(scope)} onChange={e => setScope(scopeOf(e.target.value))} disabled={busy} aria-label="这句话说的是哪一块">
@@ -832,9 +906,10 @@ export default function DataEaseStudioPage() {
                   {scopeItem && <option value={scopeKey(scope)}>只改：{scopeItem.title}</option>}
                 </select>说
               </div>
-              <textarea ref={composer} value={input} onChange={e => setInput(e.target.value)} onKeyDown={onKey} rows={2} placeholder={placeholder} aria-label="对话输入" disabled={gone} />
+              <textarea ref={composer} value={input} onChange={e => type(e.target.value)} onKeyDown={onKey} rows={2} placeholder={placeholder} aria-label="对话输入" disabled={gone} />
               <div className="des-composer-bar">
-                <span className="des-hint">Enter 发送，Shift+Enter 换行</span>
+                <button type="button" className="des-link" disabled={gone} aria-expanded={catalogue} onMouseDown={e => e.stopPropagation()} onClick={() => setCatalogue(v => !v)}><Icon name="bulb" size={13} />能怎么说</button>
+                <span className="des-hint">按 / 查看全部说法，Enter 发送</span>
                 {work === 'chat' || work === 'draft'
                   ? <button type="button" className="des-send is-stop" onClick={() => abort.current?.abort()} aria-label="停止"><i /></button>
                   : <button type="submit" className="des-send" disabled={!input.trim() || busy} aria-label="发送"><Icon name="send" /></button>}
@@ -907,6 +982,7 @@ export default function DataEaseStudioPage() {
                   {page.blocks.length ? <>
                     <DeCanvas page={page} loading={busy} selected={scope.kind === 'chart' ? scope.id : null}
                       onSelect={busy ? undefined : c => setScope(c ? { kind: 'chart', id: c.viewId } : PAGE)} onRange={changeRange}
+                      onUnbound={busy ? undefined : (id, right) => edit({ update: [{ id, [right ? 'axisRight' : 'axis']: {} }] })}
                       note={built ? undefined : '只改变这里的预览范围；默认时间在左边大纲里改。'} />
                     <div className="des-board-foot">图表数据由自助报表按当前时间范围实时查询；点一张图可以只改它。</div>
                   </> : <div className="des-ghost">还没有图。在左边选一个数据集，说想看什么，或点一个推荐的图。</div>}

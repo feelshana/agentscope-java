@@ -61,7 +61,7 @@
 }
 .des-top-name { display: flex; flex-direction: column; min-width: 0; max-width: 320px; }
 .des-top-name strong { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.des-top-name span { font-size: 12px; color: var(--des-muted); }
+.des-top-name span { font-size: 12px; color: var(--des-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .des-steps { display: flex; align-items: center; gap: 4px; margin: 0 auto; padding: 0; list-style: none; }
 .des-steps li { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--des-muted); white-space: nowrap; }
 .des-steps li + li::before { content: ''; width: 28px; height: 1px; background: var(--des-line); margin-right: 4px; }
@@ -274,6 +274,7 @@
   .des-query .des-range .des-range-btn { padding: 0 4px; gap: 4px; font-size: 12px; justify-content: center; }
   .des-query .des-range .des-range-btn svg { display: none; }
 }
+@container (max-width: 162px) { .des-year { display: none; } }
 .des-range-btn svg { color: var(--des-muted); flex-shrink: 0; }
 .des-range-pop {
   position: absolute; top: 40px; right: 0; width: 360px; font-size: 14px; background: #fff; border-radius: 12px; border: 1px solid var(--des-line);
@@ -378,7 +379,8 @@
 .des-seg button:hover:not(:disabled) { border-color: var(--des-primary); }
 .des-seg button.is-on { border-color: var(--des-primary); background: var(--des-primary-soft); color: var(--des-primary); font-weight: 500; }
 .des-seg button:disabled:not(.is-on) { opacity: .45; cursor: not-allowed; }
-.des-measure { display: flex; gap: 4px; align-items: center; }
+.des-measure { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.des-measure select:first-of-type { flex: 1 1 120px; }
 .des-measure select + select { flex: 0 0 auto; width: 84px; }
 .des-app .des-add-measure { border-style: dashed; color: var(--des-text-2); }
 .des-cond { display: flex; align-items: center; min-width: 0; border-radius: 7px; background: var(--des-primary-soft); }
@@ -457,3 +459,44 @@
 .des-lib .des-btn-ghost:hover { background: var(--des-fill); }
 .des-lib .des-btn-danger:hover { background: #fef2f2; color: #b91c1c; }
 .des-lib-draft { display: inline-block; margin-right: 6px; padding: 0 6px; border-radius: 4px; background: #fff3e8; color: #b35600; font-size: 12px; font-style: normal; font-weight: 500; line-height: 20px; vertical-align: 1px; }
+
+/* ---- reading aids, sentences to say ---- */
+.des-bounds { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.des-bounds > span { color: var(--des-muted); font-size: 12px; }
+.des-app .des-bounds .des-number { flex: 0 1 84px; width: 84px; min-width: 0; }
+.des-app .des-bounds input:not(.des-number) { flex: 1 1 60px; min-width: 0; }
+.des-app .des-bounds select { flex: 0 0 auto; width: 72px; }
+.des-bounds .des-link { flex: none; }
+.des-app .des-number.is-wrong { border-color: var(--des-red); }
+.des-measure > small { flex: none; color: var(--des-muted); font-size: 12px; }
+.des-cut { margin: 4px 0 0; padding: 3px 8px; border-radius: 6px; background: var(--des-warn-soft); color: var(--des-warn); font-size: 12px; line-height: 1.5; }
+.des-cut .des-link { margin-left: 8px; }
+.des-last { max-height: 176px; }
+.des-last-items { display: grid; gap: 4px; }
+.des-last ul.des-last-items { margin: 0; padding: 0; list-style: none; }
+.des-last-items li { display: grid; grid-template-columns: 14px minmax(0, 1fr); gap: 6px; align-items: start; }
+.des-last-items svg { margin-top: 3px; color: var(--des-ok); }
+.des-last-items .is-no, .des-last-items .is-no svg { color: var(--des-warn); }
+.des-last > .des-link { margin-top: 4px; }
+.des-asks { flex-shrink: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 12px 0; }
+.des-asks > span { color: var(--des-muted); font-size: 12px; }
+.des-asks button { max-width: 100%; padding: 3px 11px; border: 1px solid var(--des-line); border-radius: 14px; background: #fff; font-size: 12.5px; text-align: left; cursor: pointer; }
+.des-asks button.is-fill { border-style: dashed; border-color: #b9c0cc; }
+.des-asks button:hover:not(:disabled) { border-color: var(--des-primary); color: var(--des-primary); }
+.des-asks button:disabled { opacity: .5; cursor: not-allowed; }
+.des-asks u, .des-cat u { display: inline-block; width: 26px; height: 1em; margin: 0 2px; border-bottom: 1.5px solid currentColor; text-decoration: none; vertical-align: baseline; }
+.des-composer-bar .des-link { display: inline-flex; align-items: center; gap: 4px; }
+.des-chat { position: relative; }
+.des-cat { position: absolute; left: 10px; right: 10px; bottom: 10px; z-index: 6; display: flex; flex-direction: column; max-height: calc(100% - 20px); border: 1px solid var(--des-line); border-radius: 12px; background: #fff; box-shadow: 0 10px 36px rgba(29, 33, 41, .18); }
+.des-cat header { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 14px; }
+.des-cat header small { flex: 1; min-width: 0; color: var(--des-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.des-app .des-cat > input { flex: none; margin: 0 12px 6px; height: 32px; padding: 0 10px; border: 1px solid var(--des-line); border-radius: 8px; font: inherit; font-size: 13px; }
+.des-app .des-cat > input:focus { outline: 0; border-color: var(--des-primary); }
+.des-cat-list { flex: 1; min-height: 0; overflow-y: auto; padding: 0 8px 6px; }
+.des-cat-list p { margin: 10px 8px; font-size: 13px; }
+.des-cat-list h5 { margin: 8px 8px 3px; color: var(--des-muted); font-size: 12px; font-weight: 500; }
+.des-cat-item { display: block; width: 100%; padding: 6px 8px; border: 0; border-radius: 7px; background: none; font-size: 13px; text-align: left; cursor: pointer; }
+.des-cat-item.is-at:not(:disabled) { background: var(--des-primary-soft); }
+.des-app .des-cat-item:disabled { color: #717b8a; cursor: not-allowed; }
+.des-cat-item small { display: block; color: var(--des-muted); font-size: 12px; line-height: 1.45; }
+.des-cat footer { padding: 7px 14px 9px; border-top: 1px solid var(--des-line); color: var(--des-muted); font-size: 12px; }

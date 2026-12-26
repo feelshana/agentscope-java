@@ -149,6 +149,10 @@ export interface OutlineMeasure {
 /** One condition of a chart; op is "in" when left out. */
 export interface OutlineFilter { field: string; op?: string | null; values: string[] }
 export interface OutlineSort { field: string; order: string }
+/** What helps people to read a chart; axisRight and a target's axis only matter with two value axes. */
+export interface OutlineAxis { min?: number | null; max?: number | null }
+export interface OutlineTarget { value: number; name?: string | null; axis?: 'left' | 'right' | null }
+export interface OutlineReading { axis?: OutlineAxis | null; axisRight?: OutlineAxis | null; extremes: boolean; average: string[]; targets: OutlineTarget[] }
 export interface OutlineItem {
   id: string; dataset: string; type: string; title: string; question?: string | null;
   dimensions: string[]; measures: OutlineMeasure[]; sort?: OutlineSort | null; limit?: number | null;
@@ -156,6 +160,7 @@ export interface OutlineItem {
   /** Category that splits every bar or line. */
   series?: string | null;
   filter?: OutlineFilter[];
+  reading?: OutlineReading;
   /** Why its conditions cannot be changed here: someone set others in the editor. */
   note?: string;
 }
@@ -171,7 +176,9 @@ export interface Outline {
   version: number; undoTo: number | null; status: 'DRAFT' | 'CONFIRMED' | 'BUILT'; origin: 'MANUAL' | 'MODEL' | 'RULES';
   title: string; audience: string | null; dateFilter: OutlinePeriod; theme: PageTheme; layout: PageLayout; datasets: OutlinePart[]; charts: OutlineItem[]; notes: string[];
 }
-export type NewChart = Partial<Omit<OutlineItem, 'id'>>;
+/** An empty axis goes back to its own scale; an empty list takes the lines away. */
+export type ReadingChange = Partial<OutlineReading>;
+export type NewChart = Partial<Omit<OutlineItem, 'id' | 'reading'>> & ReadingChange;
 export interface OutlineDimension { name: string; date: boolean; values: number | null; /** Empty in more than half of the rows. */ sparse?: boolean }
 export interface OutlineField { name: string; agg: string; number: boolean; id: boolean; ratio: boolean; fixed: boolean }
 /** A dataset with what can be chosen from it. */
@@ -186,7 +193,7 @@ export interface OutlineView {
 }
 
 /** A change to named charts: the same words before and after the dashboard is made. */
-export type ChartUpdate = { id: string } & Partial<Omit<OutlineItem, 'id' | 'dataset'>>;
+export type ChartUpdate = { id: string } & Partial<Omit<OutlineItem, 'id' | 'dataset' | 'reading'>> & ReadingChange;
 export interface OutlineEdit {
   title?: string; audience?: string;
   dateFilter?: { recent?: number; unit?: string; preset?: string }; dateFilterOn?: boolean;
@@ -224,16 +231,43 @@ export function buildDataEaseDashboard(conversationId: string, version: number):
   return post(at(conversationId, 'build'), { version }, '生成失败');
 }
 
-export interface DashboardEdited { dashboardName: string; changed: string[]; added: string[]; removed: string[]; notes: string[] }
+export interface DashboardEdited {
+  dashboardName: string; changed: string[]; added: string[]; removed: string[]; notes: string[];
+  /** Asked for and left out, with the reason. */
+  refused?: string[];
+}
 
 /** Changes the finished dashboard, saved and published at once. */
 export function editDataEaseDashboard(conversationId: string, edit: DashboardEdit): Promise<DashboardEdited> {
   return post(at(conversationId, 'edits'), edit, '修改失败');
 }
 
+/** One sentence people can say. */
+export interface DataEaseAsk {
+  ability: string; kind: string;
+  /** "___" is what people have to fill in. */
+  say: string;
+  /** The change it stands for, tried by the server before it was offered; none when something is to be filled in. */
+  edit?: OutlineEdit;
+  /** Why it does not fit now. */
+  why?: string;
+}
+export type AidName = 'axis' | 'extremes' | 'average' | 'target' | 'dual';
+export interface DataEaseAsks {
+  recommended: DataEaseAsk[]; all: DataEaseAsk[];
+  /** For a chart: why it cannot have each of the reading aids, null for those it can have. */
+  aids?: Record<AidName, string | null>;
+}
+
+/** What can be said about the page, one dataset or one chart as it is now. */
+export async function dataEaseAsks(conversationId: string, scope?: { chartId?: string; datasetId?: string }, signal?: AbortSignal): Promise<DataEaseAsks> {
+  const q = new URLSearchParams(scope as Record<string, string> | undefined).toString();
+  return read(await apiFetch(at(conversationId, `asks${q ? `?${q}` : ''}`), { headers: headers(), signal }), '无法读取可以怎么说');
+}
+
 export interface DataEaseChart {
   id: string; type: string; title: string; dataset: string; datasetId: string; dimensions: string[]; measures: OutlineMeasure[];
-  sort?: OutlineSort; limit?: number; granularity?: string; dateFilter?: boolean; series?: string; filter?: OutlineFilter[]; note?: string;
+  sort?: OutlineSort; limit?: number; granularity?: string; dateFilter?: boolean; series?: string; filter?: OutlineFilter[]; reading?: OutlineReading; note?: string;
   position: { x: number; y: number; width: number; height: number };
 }
 
@@ -251,6 +285,10 @@ export interface DeChartData {
   columns?: DeColumn[]; rows?: (string | number | null)[][]; total?: number; error?: string; pending?: boolean;
   /** Same key, same data: only its looks or its place can differ. */
   key?: string;
+  /** Second colour, bounds, marks and lines as the dashboard has them. */
+  rightColor?: string; axis?: OutlineAxis; axisRight?: OutlineAxis; extremes?: boolean;
+  lines?: { name: string; value?: number; key?: string; right?: boolean; color?: string; type?: string }[];
+  lineValues?: Record<string, number | null>; decimals?: number; decimalsRight?: number;
 }
 /** Colours of the page's look, for what is drawn here instead of by DataEase. */
 export interface DeLook {

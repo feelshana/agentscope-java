@@ -6,14 +6,26 @@
 import type { DeLook } from '../api/dataease';
 
 export interface ChartColumn { label: string; role: 'dimension' | 'series' | 'measure'; percent?: number }
+/** Where a value axis starts and ends; a missing end finds its own place. */
+export interface ChartAxis { min?: number | null; max?: number | null }
+/** A line across the chart: at a number of its own, or at one read together with the data. */
+export interface ChartLine { name: string; value?: number; key?: string; right?: boolean; color?: string; type?: string }
 export interface ChartInput {
   type: string; title: string; colors?: string[];
   columns?: ChartColumn[]; rows?: (string | number | null)[][]; total?: number; error?: string;
+  /** Colour of the line on the right axis. */
+  rightColor?: string;
+  axis?: ChartAxis; axisRight?: ChartAxis; extremes?: boolean; lines?: ChartLine[];
+  lineValues?: Record<string, number | null>;
+  /** Decimals the axes, and with them the lines, are written with. */
+  decimals?: number; decimalsRight?: number;
 }
 
 export const PALETTE = ['#1664FF', '#1AC6FF', '#FF8A00', '#3CC780', '#7442D4', '#FFC400', '#304D77', '#B48DEB', '#009488', '#FF7DDA'];
 
-const AXIS = new Set(['bar', 'bar-horizontal', 'bar-stack', 'bar-stack-horizontal', 'bar-group', 'line', 'area', 'area-stack']);
+/** Bars on the left axis and a line on the right one. */
+export const DUAL = 'chart-mix';
+const AXIS = new Set(['bar', 'bar-horizontal', 'bar-stack', 'bar-stack-horizontal', 'bar-group', 'line', 'area', 'area-stack', DUAL]);
 const PIE = new Set(['pie', 'pie-donut', 'pie-rose', 'pie-donut-rose']);
 const TABLE = new Set(['table-normal', 'table-info', 'table-pivot']);
 
@@ -109,6 +121,41 @@ export function pivot(chart: ChartInput): Pivot {
   };
 }
 
+/** A line of the chart with the number it stands at; those without one are not drawn. */
+export function drawnLines(chart: ChartInput): (ChartLine & { at: number })[] {
+  return (chart.lines ?? []).flatMap(l => {
+    const at = toNumber(l.value ?? (l.key ? chart.lineValues?.[l.key] : null));
+    return at === null ? [] : [{ ...l, at }];
+  });
+}
+
+/** The lowest and highest number one value axis has to show; a stacked bar counts as a whole. */
+function reach(chart: ChartInput, right: boolean): [number, number] | null {
+  const { categories, series } = pivot(chart);
+  const mine = chart.type === DUAL ? series.slice(right ? 1 : 0, right ? 2 : 1) : series;
+  const stacked = chart.type.includes('stack');
+  const all = stacked
+    ? categories.flatMap((_, i) => [1, -1].map(sign => mine.reduce((s, x) => s + (Math.sign(x.values[i] ?? 0) === sign ? x.values[i]! : 0), 0)))
+    : mine.flatMap(s => s.values.filter((v): v is number => v !== null));
+  return all.length ? [Math.min(...all), Math.max(...all)] : null;
+}
+
+/** What the fixed axes cut off now, in words; DataEase itself does not say. */
+export function cutOff(chart: ChartInput): { right: boolean; text: string }[] {
+  return [false, true].flatMap(right => {
+    const axis = right ? chart.axisRight : chart.axis;
+    if (!axis || (right && chart.type !== DUAL)) return [];
+    const range = reach(chart, right);
+    const min = toNumber(axis.min);
+    const max = toNumber(axis.max);
+    const name = chart.type === DUAL ? (right ? '右轴' : '左轴') : '轴';
+    if (!range) return [];
+    if (max !== null && range[1] > max) return [{ right, text: `有数据超过${name}的最大值 ${full(max)}，自助报表里会被截掉` }];
+    if (min !== null && range[0] < min) return [{ right, text: `有数据低于${name}的最小值 ${full(min)}，自助报表里看不到` }];
+    return [];
+  });
+}
+
 /** Colours a chart takes from the page it stands on. */
 export type ChartLook = Pick<DeLook, 'card' | 'text' | 'label' | 'muted' | 'line' | 'tooltip'>;
 const PLAIN: ChartLook = { card: '#fff', text: '#1D2129', label: '#4E5969', muted: '#86909C', line: '#E5E6EB', tooltip: '#fff' };
@@ -133,7 +180,7 @@ export function chartOption(chart: ChartInput, look: ChartLook = PLAIN): Record<
       confine: true,
       backgroundColor: look.tooltip, borderColor: LINE, textStyle: { color: look.text },
       valueFormatter: (v: unknown) => (share ? percent(v, digits) : full(v)),
-      axisPointer: { type: chart.type.startsWith('bar') ? 'shadow' : 'line', lineStyle: { color: MUTED }, shadowStyle: { color: 'rgba(76,141,246,0.1)' } },
+      axisPointer: { type: chart.type.startsWith('bar') || chart.type === DUAL ? 'shadow' : 'line', lineStyle: { color: MUTED }, shadowStyle: { color: 'rgba(76,141,246,0.1)' } },
     },
   };
   if (PIE.has(chart.type)) {
@@ -153,6 +200,7 @@ export function chartOption(chart: ChartInput, look: ChartLook = PLAIN): Record<
       }],
     };
   }
+  const dual = chart.type === DUAL;
   const horizontal = chart.type.endsWith('-horizontal');
   const area = chart.type.startsWith('area');
   const line = chart.type === 'line' || area;
@@ -167,17 +215,55 @@ export function chartOption(chart: ChartInput, look: ChartLook = PLAIN): Record<
     axisLabel: { color: MUTED, fontSize: small, ...(horizontal ? { width: 96, overflow: 'truncate', interval: 0 } : { hideOverlap: true, ...(line ? { alignMinLabel: 'left', alignMaxLabel: 'right', showMinLabel: true, showMaxLabel: true } : {}), ...(days ? { formatter: (_: string, i: number) => days[i] ?? '' } : {}) }) },
     boundaryGap: !line,
   };
+  const scale = (bounds?: ChartAxis) => ({ ...(toNumber(bounds?.min) !== null ? { min: toNumber(bounds!.min) } : {}), ...(toNumber(bounds?.max) !== null ? { max: toNumber(bounds!.max) } : {}) });
   const valueAxis = {
-    type: 'value', axisLabel: { show: !(dense && series.length === 1), hideOverlap: true, color: MUTED, fontSize: 12, formatter: (v: number) => (share ? percent(v, 0) : compact(v).replace(/\.?0+(?=[万亿]$)/, '')) },
+    type: 'value', ...scale(chart.axis), axisLabel: { show: !(dense && series.length === 1), hideOverlap: true, color: MUTED, fontSize: 12, formatter: (v: number) => (share || (dual && measures[0]?.percent !== undefined) ? percent(v, 0) : compact(v).replace(/\.?0+(?=[万亿]$)/, '')) },
     splitLine: { lineStyle: { color: LINE, type: 'dashed' } },
+  };
+  const rightAxis = {
+    ...valueAxis, min: undefined, max: undefined, ...scale(chart.axisRight), splitLine: { show: false },
+    axisLabel: { ...valueAxis.axisLabel, formatter: (v: number) => (measures[1]?.percent !== undefined ? percent(v, 0) : compact(v).replace(/\.?0+(?=[万亿]$)/, '')) },
+  };
+  const lines = drawnLines(chart);
+  /** A number as the axis it belongs to writes it. */
+  const onAxis = (v: number, right: boolean) => {
+    const as = measures[right ? 1 : 0]?.percent;
+    const places = right ? chart.decimalsRight : chart.decimals;
+    return as !== undefined ? percent(v, as) : v.toLocaleString('zh-CN', { maximumFractionDigits: places ?? 2 });
+  };
+  /** What stands on top of a series: its two ends, and the lines of its axis. */
+  const reading = (i: number) => {
+    const right = dual && i === 1;
+    const mine = i === 0 || right ? lines.filter(l => !!l.right === right) : [];
+    return {
+      ...(chart.extremes && !dual && !horizontal && !stack ? { markPoint: {
+        symbol: 'circle', symbolSize: 7, itemStyle: { color: CARD, borderColor: colors[i % colors.length], borderWidth: 2 },
+        label: { show: true, position: 'top', distance: 6, color: look.text, fontSize: 12, fontWeight: 600, formatter: (p: { value: number }) => onAxis(p.value, false) },
+        data: [{ type: 'max', name: '最高' }, { type: 'min', name: '最低' }],
+      } } : {}),
+      ...(mine.length ? { markLine: {
+        symbol: 'none', silent: true, animation: false,
+        data: mine.map(l => ({
+          name: l.name, yAxis: l.at, lineStyle: { color: l.color || LABEL, type: l.type === 'solid' ? 'solid' : 'dashed', width: 1.5 },
+          label: { show: true, position: right ? 'insideEndTop' : 'insideStartTop', color: l.color || LABEL, fontSize: 12, formatter: `${l.name} ${onAxis(l.at, right)}`, textBorderColor: CARD, textBorderWidth: 3 },
+        })),
+      } } : {}),
+    };
   };
   return {
     ...base,
     legend: legend ? { type: 'scroll', top: 0, left: 'auto', right: 0, icon: 'roundRect', itemWidth: 10, itemHeight: 4, textStyle: { color: LABEL, fontSize: 12 } } : undefined,
     grid: { left: 4, right: horizontal ? 48 : 20, top: legend ? 30 : 14, bottom: 4, containLabel: true },
     xAxis: horizontal ? valueAxis : categoryAxis,
-    yAxis: horizontal ? categoryAxis : valueAxis,
-    series: series.map((s, i) => ({
+    yAxis: horizontal ? categoryAxis : dual ? [valueAxis, rightAxis] : valueAxis,
+    series: series.map((s, i) => (dual && i === 1 ? {
+      name: s.name, type: 'line', yAxisIndex: 1, data: s.values, z: 3,
+      showSymbol: categories.length <= 12, symbolSize: 6, smooth: 0.35,
+      lineStyle: { width: 2.5, color: chart.rightColor }, itemStyle: { color: chart.rightColor },
+      tooltip: { valueFormatter: (v: unknown) => shown(v, measures[1]) },
+      emphasis: { focus: 'series' }, ...reading(i),
+    } : {
+      ...(dual ? { tooltip: { valueFormatter: (v: unknown) => shown(v, measures[0]) } } : {}),
       name: s.name, type: line ? 'line' : 'bar', data: s.values, stack: stack ? 'all' : undefined,
       smooth: line ? 0.35 : undefined,
       showSymbol: line ? categories.length <= 12 : undefined, symbolSize: 6,
@@ -187,7 +273,7 @@ export function chartOption(chart: ChartInput, look: ChartLook = PLAIN): Record<
       barMaxWidth: horizontal ? 18 : 28,
       itemStyle: line ? undefined : stack ? { borderColor: CARD, borderWidth: 1 } : { borderRadius: horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] },
       label: horizontal && !legend ? { show: true, position: 'right', color: LABEL, fontSize: small, formatter: (p: { value: number }) => short(p.value) } : undefined,
-      emphasis: { focus: 'series' },
+      emphasis: { focus: 'series' }, ...reading(i),
     })),
   };
 }
