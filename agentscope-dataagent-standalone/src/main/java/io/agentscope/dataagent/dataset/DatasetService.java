@@ -271,7 +271,16 @@ public class DatasetService implements DatasetContextProvider {
                                             provisioner.dateRange(tableName, "`" + column + "`"))));
             entity.setRowCount(importResult.totalRows());
             if (importResult.sampling() != null)
-                entity.setSampleSummaryJson(DatasetSampling.encode(importResult.sampling()));
+                entity.setSampleSummaryJson(
+                        DatasetSampling.encode(
+                                DatasetSampling.withMix(
+                                        importResult.sampling(),
+                                        tableMix(
+                                                entity,
+                                                TableMix.timeOf(
+                                                        importResult.sampling(),
+                                                        lowerTypes(importResult.columns())),
+                                                Map.of()))));
             entity.setSourceFileName(fileName);
             entity.setCreatedAt(Instant.now());
             entity.setUpdatedAt(Instant.now());
@@ -549,7 +558,13 @@ public class DatasetService implements DatasetContextProvider {
             List<String> columnTypes = new ArrayList<>();
             Map<String, String> jdbcComments = new LinkedHashMap<>();
             DatasetSampling.Summary sample =
-                    DatasetSampling.read(introspector, source, schema, table, columns, sampling);
+                    withMix(
+                            source,
+                            schema,
+                            table,
+                            columns,
+                            DatasetSampling.read(
+                                    introspector, source, schema, table, columns, sampling));
             Map<String, List<String>> columnSamples = DatasetSampling.examples(sample);
             for (DataSourceIntrospector.ColumnInfo column : columns) {
                 columnNames.add(column.name());
@@ -762,6 +777,7 @@ public class DatasetService implements DatasetContextProvider {
                         true);
         if (!"SUCCESS".equals(sampled.status()))
             throw new DatasetException("样本采集失败，已保留上次成功摘要", 503);
+        var profiled = withMix(source, pre.getSchemaName(), pre.getTableName(), columns, sampled);
         return inTransaction(
                 () -> {
                     var currentSource =
@@ -792,7 +808,7 @@ public class DatasetService implements DatasetContextProvider {
                     }
                     var summary =
                             DatasetSampling.withRole(
-                                    sampled,
+                                    profiled,
                                     DatasetSampling.role(previous),
                                     previous != null && previous.tableRoleConfirmed());
                     entity.setSampleSummaryJson(DatasetSampling.encode(summary));
@@ -804,6 +820,102 @@ public class DatasetService implements DatasetContextProvider {
                         markDraftChanged(entity.getGroupId());
                     else markMdlDirty(entity.getGroupId());
                     return entity;
+                });
+    }
+
+    /** spec173: the sample with whether the table mixes summary and detail rows. */
+    private DatasetSampling.Summary withMix(
+            ExternalDataSourceEntity source,
+            String schema,
+            String table,
+            List<DataSourceIntrospector.ColumnInfo> columns,
+            DatasetSampling.Summary sample) {
+        if (!"SUCCESS".equals(sample.status())) return sample;
+        Map<String, String> types = TableMix.types(columns);
+        Map<String, String> lower = new HashMap<>();
+        types.forEach((c, t) -> lower.put(c.toLowerCase(java.util.Locale.ROOT), t));
+        String quote = "postgresql".equalsIgnoreCase(source.getKind()) ? "\"" : "`";
+        TableMix mix;
+        try (java.sql.Connection c = introspector.open(source)) {
+            mix =
+                    TableMix.read(
+                            c,
+                            quote + schema + quote + "." + quote + table + quote,
+                            quote,
+                            types,
+                            TableMix.timeOf(sample, lower),
+                            Map.of(),
+                            java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")));
+        } catch (java.sql.SQLException | RuntimeException e) {
+            log.warn("Summary values of {}.{} unavailable: {}", schema, table, e.getMessage());
+            mix = null;
+        }
+        return DatasetSampling.withMix(sample, mix == null ? TableMix.unknown() : mix);
+    }
+
+    private static Map<String, String> lowerTypes(List<ColumnSchema> columns) {
+        Map<String, String> out = new HashMap<>();
+        for (ColumnSchema c : columns)
+            if (c.name() != null) out.put(c.name().toLowerCase(java.util.Locale.ROOT), c.sqlType());
+        return out;
+    }
+
+    /**
+     * spec173: whether the table mixes summary and detail rows, read now. {@code time} null reads
+     * the whole table; {@code fixed} limits it to the rows a declaration keeps. Status UNKNOWN
+     * when it cannot be read.
+     */
+    TableMix tableMix(DatasetEntity entity, CaliberList.Time time, Map<String, String> fixed) {
+        Map<String, String> types = new LinkedHashMap<>();
+        for (ColumnSchema c : readColumns(entity))
+            if (c.name() != null) types.put(c.name(), c.sqlType());
+        try (java.sql.Connection c = openFor(entity)) {
+            TableMix mix =
+                    TableMix.read(
+                            c,
+                            qualifiedTable(entity),
+                            quoteOf(entity),
+                            types,
+                            time,
+                            fixed,
+                            java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai")));
+            return mix == null ? TableMix.unknown() : mix;
+        } catch (java.sql.SQLException | RuntimeException e) {
+            log.warn("Summary values of {} unavailable: {}", entity.getTableName(), e.getMessage());
+            return TableMix.unknown();
+        }
+    }
+
+    /**
+     * spec173: reads and stores the finding of a table associated before it was detected. Nothing
+     * else of the sample changes, so the draft is not marked.
+     */
+    TableMix detectMix(String actor, DatasetEntity dataset) {
+        access.requireManage(actor, dataset.getGroupId());
+        DatasetSampling.Summary sample = DatasetSampling.decode(dataset.getSampleSummaryJson());
+        if (sample == null || !"SUCCESS".equals(sample.status())) return TableMix.unknown();
+        TableMix mix =
+                tableMix(
+                        dataset,
+                        TableMix.timeOf(sample, lowerTypes(readColumns(dataset))),
+                        Map.of());
+        if (TableMix.UNKNOWN.equals(mix.status())) return mix;
+        return inTransaction(
+                () -> {
+                    DatasetEntity entity =
+                            repository
+                                    .lockById(dataset.getId())
+                                    .orElseThrow(() -> new DatasetException("数据集不存在", 404));
+                    // Re-check after the read: access may have been revoked meanwhile.
+                    access.requireManage(actor, entity.getGroupId());
+                    DatasetSampling.Summary latest =
+                            DatasetSampling.decode(entity.getSampleSummaryJson());
+                    if (latest != null) {
+                        entity.setSampleSummaryJson(
+                                DatasetSampling.encode(DatasetSampling.withMix(latest, mix)));
+                        repository.save(entity);
+                    }
+                    return mix;
                 });
     }
 

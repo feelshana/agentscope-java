@@ -16,10 +16,13 @@ import org.mockito.Mockito;
 class DetailValuesTest {
     private static final String PATH = "details/scene.yml";
 
-    @TempDir Path published;
+    @TempDir Path home;
+    private Path published;
+    private TableMix mix;
 
     @BeforeEach
     void publish() throws Exception {
+        published = home.resolve("published");
         DetailDeclarationTest.write(
                 published,
                 "models/pay_scene/metadata.yml",
@@ -65,6 +68,7 @@ class DetailValuesTest {
                 Mockito.mock(
                         DatasetService.class,
                         call -> {
+                            if ("tableMix".equals(call.getMethod().getName())) return mix;
                             if (!"detailValues".equals(call.getMethod().getName())) return null;
                             asked.add(call.getArgument(2));
                             return values;
@@ -92,6 +96,31 @@ class DetailValuesTest {
                 .contains("没有总数行，总数查考核指标表", "平台读自 202611 这一期")
                 .contains("- client_name = 咪咕悦看与云书店；index_name：付费活跃用户；scene_type：咪咕悦看APP\n")
                 .contains("- client_name = 咪咕视频；index_name：付费活跃用户、体育会员付费用户；scene_type：咪咕爱看APP\n");
+    }
+
+    /** spec173: summary rows next to detail rows stop the release until a person decides. */
+    @Test
+    void aMixedTableDoesNotShipAsAnObjectStatisticsTableUnlessKept() {
+        mix =
+                new TableMix(
+                        TableMix.MIXED,
+                        "202611",
+                        List.of(new TableMix.Column("scene_type", List.of("全部"))));
+        DetailValues none = new DetailValues(null, List.of(), List.of(), List.of());
+        assertThat(write(none, new java.util.ArrayList<>()))
+                .singleElement()
+                .satisfies(
+                        i -> {
+                            assertThat(i.severity()).isEqualTo("error");
+                            assertThat(i.message()).contains("scene_type", "全部", "改为组合表");
+                        });
+        TableMix.keep(published.resolveSibling("workspace"), "pay_scene", true);
+        try {
+            assertThat(write(none, new java.util.ArrayList<>()))
+                    .noneMatch(i -> "error".equals(i.severity()));
+        } finally {
+            TableMix.keep(published.resolveSibling("workspace"), "pay_scene", false);
+        }
     }
 
     @Test

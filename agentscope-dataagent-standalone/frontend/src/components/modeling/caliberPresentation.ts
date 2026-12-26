@@ -22,6 +22,16 @@ export function caliberRequest(table: CaliberTable): string {
     : `请按业务文档${documents}为模型 ${table.model} 起草口径清单。`;
 }
 
+/** spec173: the columns that make a table mixed, e.g. "lvl2_pay_freq 列既有“全部”又有明细". */
+export function mixText(table: Pick<CaliberTable, 'mix'>): string {
+  return (table.mix?.columns ?? []).map(c => `${c.column} 列既有“${c.totals.join('”“')}”又有明细`).join('；');
+}
+
+/** spec173: tables whose type the platform has not read, e.g. those added before it was detected. */
+export function unreadMix(tables: Pick<CaliberTable, 'mix' | 'model'>[]): string[] {
+  return tables.filter(t => t.mix?.status === 'UNKNOWN').map(t => t.model);
+}
+
 /** Short source label; the document name goes into the cell's title. */
 export function caliberSource(row: Pick<CaliberRow, 'source'>): string {
   if (!row.source) return '—';
@@ -279,6 +289,8 @@ export function publishCheck(tables: CaliberTable[]): { blocking: CheckItem[]; h
         : { title: `${name}：还没有口径清单`, detail: '由助手照抄业务文档中的表说明和口径起草。', model: t.model, step: 'draft' });
       continue;
     }
+    if (t.kind === 'DETAIL' && t.mix?.suggest) blocking.push({ title: `${name}：汇总与明细混在一起`,
+      detail: `${mixText(t)}，不能按对象统计表查询。在总览里点“改为组合表”，或点“保持现状”。` });
     if (t.status === 'OUTDATED') blocking.push({ title: `${name}：文档有更新`,
       detail: `文档${t.changedDocuments.map(d => `《${d}》`).join('、')}在上次起草后有变化，需按文档更新。`, model: t.model, step: 'draft' });
     for (const issue of t.routeIssues ?? []) blocking.push({ title: `${name}：问题路由冲突`, detail: issue, model: t.model, step: 'review' });

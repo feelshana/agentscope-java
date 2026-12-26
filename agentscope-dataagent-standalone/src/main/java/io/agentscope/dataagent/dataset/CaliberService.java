@@ -194,7 +194,51 @@ public class CaliberService {
             // and its one row is the declaration.
             String kind,
             // spec165: set when the table is answered by the user's own words; null otherwise.
-            CaliberList.Lookup lookup) {}
+            CaliberList.Lookup lookup,
+            // spec173: what the data says about the table's type; null for a ref_sql model.
+            Mix mix) {
+        Table withMix(Mix value) {
+            return new Table(
+                    model,
+                    listPath,
+                    subject,
+                    status,
+                    documents,
+                    changedDocuments,
+                    viewName,
+                    cubeName,
+                    errors,
+                    rows,
+                    conflicts,
+                    scenarioReviewed,
+                    publishable,
+                    published,
+                    viewYaml,
+                    cubeYaml,
+                    ruleWarnings,
+                    scenario,
+                    scopeIssues,
+                    columns,
+                    routeIssues,
+                    ruleConditions,
+                    ruleReferences,
+                    kind,
+                    lookup,
+                    value);
+        }
+    }
+
+    /**
+     * spec173: {@code status} is MIXED, PLAIN or UNKNOWN ({@link TableMix}). {@code suggest}: the
+     * data is mixed but the draft is not answered by value combinations and nobody chose to keep
+     * it that way ({@code kept}).
+     */
+    public record Mix(
+            String status,
+            String period,
+            List<TableMix.Column> columns,
+            boolean kept,
+            boolean suggest) {}
 
     public static final String KIND_CALIBER = "CALIBER";
     public static final String KIND_DETAIL = "DETAIL";
@@ -247,7 +291,8 @@ public class CaliberService {
         Map<String, ValueEvidence> values = values(groupId, snapshot);
         long valuesDone = System.nanoTime();
         List<Table> out = new ArrayList<>();
-        for (String model : snapshot.models()) out.add(table(snapshot, model, values.get(model)));
+        for (String model : snapshot.models())
+            out.add(withMix(snapshot, table(snapshot, model, values.get(model))));
         long done = System.nanoTime();
         long elapsed = TimeUnit.NANOSECONDS.toMillis(done - start);
         if (elapsed >= 3_000) {
@@ -288,7 +333,9 @@ public class CaliberService {
             Map<String, String> detailPathByModel,
             Map<String, String> draftDetails,
             Map<String, String> publishedDetails,
-            Set<String> documentDetails) {}
+            Set<String> documentDetails,
+            // spec173: findings by lower-cased model; UNKNOWN when the table was not read.
+            Map<String, TableMix> mixes) {}
 
     private Snapshot snapshot(String groupId, boolean allTables) {
         Path root = workspace.workspaceRoot(groupId);
@@ -335,6 +382,7 @@ public class CaliberService {
             documentsByModel.put(model, docs);
             models.add(model);
         }
+        Map<String, TableMix> mixes = mixes(groupId);
         return new Snapshot(
                 root,
                 List.copyOf(models),
@@ -354,7 +402,106 @@ public class CaliberService {
                 detailPathByModel,
                 draftDetails,
                 DetailDeclaration.declarations(root.getParent().resolve("published")),
-                BusinessDocumentService.detailModels(root, modelNames(root)));
+                documentDetails(root, mixes),
+                mixes);
+    }
+
+    /** Tables a document declares object statistics tables and the data does not contradict. */
+    private static Set<String> documentDetails(Path root, Map<String, TableMix> mixes) {
+        Set<String> out =
+                new LinkedHashSet<>(BusinessDocumentService.detailModels(root, modelNames(root)));
+        out.removeIf(
+                m -> mixes.containsKey(m) && mixes.get(m).isMixed() && !TableMix.kept(root, m));
+        return out;
+    }
+
+    private Map<String, TableMix> mixes(String groupId) {
+        if (datasets == null) return Map.of();
+        return TableMix.byModel(workspace.workspaceRoot(groupId), datasets.findByGroupId(groupId));
+    }
+
+    /** spec173: reads the type of every table not read before, e.g. those added earlier. */
+    public List<Table> detectMix(String userId, String groupId) {
+        groups.getGroup(userId, groupId);
+        List<String> failed = new ArrayList<>();
+        for (DatasetEntity d : datasets.findByGroupId(groupId))
+            if (d.getTableName() != null
+                    && TableMix.stored(d.getSampleSummaryJson()) == null
+                    && TableMix.UNKNOWN.equals(datasetService.detectMix(userId, d).status()))
+                failed.add(d.getTableName());
+        if (!failed.isEmpty()) log.warn("[table-mix] group={} unreadable={}", groupId, failed);
+        return overview(userId, groupId);
+    }
+
+    /**
+     * spec173: a person answers a mixed table by its value combinations: an object statistics
+     * declaration becomes a caliber list, an existing list gets its lookup. The result has to be
+     * reviewed and verified before it ships.
+     */
+    public Table combine(String userId, String groupId, String listPath) {
+        groups.getGroup(userId, groupId);
+        String path =
+                workspace.withWorkspaceLock(
+                        groupId,
+                        () -> {
+                            // Re-check after waiting for the lock: access may have been revoked.
+                            groups.getGroup(userId, groupId);
+                            Path root = workspace.workspaceRoot(groupId);
+                            Map<String, TableMix> found = mixes(groupId);
+                            String next = listPath;
+                            String model;
+                            if (DetailDeclaration.isPath(listPath)) {
+                                String yaml = DetailDeclaration.declarations(root).get(listPath);
+                                if (yaml == null)
+                                    throw new DatasetException("明细声明不存在：" + listPath, 404);
+                                DetailDeclaration d =
+                                        DetailDeclaration.parse(listPath, yaml).declaration();
+                                if (d == null) throw new DatasetException("明细声明有问题，先修正", 409);
+                                model = d.model();
+                                next =
+                                        TableMixDraft.convert(
+                                                root, listPath, d, mixed(found, model));
+                                // The list says what the declaration said, so no document is new.
+                                CaliberSources.drafted(
+                                        root,
+                                        next,
+                                        BusinessDocumentService.documentsFor(root, model));
+                                DraftChangeLog.record(
+                                        root, listPath, ModelingTurnPurpose.EDIT, userId);
+                            } else {
+                                CaliberList list = requireList(root, listPath);
+                                model = list.model();
+                                if (list.lookup() == null)
+                                    TableMixDraft.open(root, listPath, mixed(found, model));
+                            }
+                            TableMix.keep(root, model, false);
+                            CaliberCompiler.sync(root);
+                            DraftChangeLog.record(root, next, ModelingTurnPurpose.EDIT, userId);
+                            return next;
+                        });
+        groups.markMdlDirty(userId, groupId);
+        return tableOf(userId, groupId, path);
+    }
+
+    private static TableMix mixed(Map<String, TableMix> found, String model) {
+        TableMix mix = found.get(model.toLowerCase(Locale.ROOT));
+        if (mix == null || !mix.isMixed())
+            throw new DatasetException("这张表没有发现汇总值与明细混在同一列，不能改为组合表", 409);
+        return mix;
+    }
+
+    /** spec173: a person keeps a mixed table as it is, or takes that back. */
+    public Table keepMix(String userId, String groupId, String listPath, boolean keep) {
+        groups.getGroup(userId, groupId);
+        Table table = tableOf(userId, groupId, listPath);
+        workspace.withWorkspaceLock(
+                groupId,
+                () -> {
+                    groups.getGroup(userId, groupId);
+                    TableMix.keep(workspace.workspaceRoot(groupId), table.model(), keep);
+                    return null;
+                });
+        return tableOf(userId, groupId, listPath);
     }
 
     private static Map<String, List<String>> ruleWarnings(Path root, boolean caliberKb) {
@@ -388,7 +535,7 @@ public class CaliberService {
         }
     }
 
-    private static Map<String, String> datasetMapping(Path root) {
+    static Map<String, String> datasetMapping(Path root) {
         Path file = root.resolve(".platform/datasets.json");
         Map<String, String> out = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
         if (!Files.isRegularFile(file)) return out;
@@ -437,6 +584,7 @@ public class CaliberService {
                     s.documentDetails().contains(model.toLowerCase(Locale.ROOT))
                             ? KIND_DETAIL
                             : KIND_CALIBER,
+                    null,
                     null);
         Map<String, String> drafted = s.sources().documents().getOrDefault(listPath, Map.of());
         List<String> changed = new ArrayList<>();
@@ -501,7 +649,26 @@ public class CaliberService {
                 s.ruleConditions(),
                 s.ruleReferences(),
                 KIND_CALIBER,
-                list == null ? null : list.lookup());
+                list == null ? null : list.lookup(),
+                null);
+    }
+
+    /** spec173: the table with its type finding; read from the stored sample, never queried. */
+    private static Table withMix(Snapshot s, Table t) {
+        TableMix found = s.mixes().get(t.model().toLowerCase(Locale.ROOT));
+        if (found == null) return t;
+        boolean kept = TableMix.kept(s.root(), t.model());
+        TableMix left = found;
+        if (KIND_DETAIL.equals(t.kind()) && !t.rows().isEmpty())
+            left = found.without(t.rows().get(0).where().keySet());
+        else if (t.scenario() != null) left = found.without(t.scenario().fixedScope().keySet());
+        return t.withMix(
+                new Mix(
+                        left.status(),
+                        left.period(),
+                        left.columns(),
+                        kept,
+                        left.isMixed() && !kept && t.listPath() != null && t.lookup() == null));
     }
 
     /**
@@ -573,6 +740,7 @@ public class CaliberService {
                 s.ruleConditions(),
                 s.ruleReferences(),
                 KIND_DETAIL,
+                null,
                 null);
     }
 
@@ -1180,6 +1348,8 @@ public class CaliberService {
                         throw new DatasetException("保存口径清单失败：" + e.getMessage(), e);
                     }
                     stampReviewed(root, listPath, compiled.list(), Set.of(), true, userId);
+                    // spec173: turning it off is the person's decision about a mixed table.
+                    TableMix.keep(root, compiled.list().model(), lookup == null);
                     CaliberCompiler.sync(root);
                     DraftChangeLog.record(root, listPath, ModelingTurnPurpose.EDIT, userId);
                     return null;

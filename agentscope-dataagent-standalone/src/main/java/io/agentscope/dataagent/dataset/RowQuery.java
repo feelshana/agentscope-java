@@ -365,6 +365,19 @@ public final class RowQuery {
                                                 + "按"
                                                 + name
                                                 + "统计”，让用户能马上看出是否对上。"));
+        choices.replaced()
+                .forEach(
+                        (word, value) ->
+                                notes.add(
+                                        "「"
+                                                + word
+                                                + "」是知识库里人配置的业务叫法，已按它的条件取数，没有用你写的「"
+                                                + value
+                                                + "」：回答按「"
+                                                + word
+                                                + "」说明统计范围，不要写成按「"
+                                                + value
+                                                + "」统计。"));
         List<String> unused = new ArrayList<>();
         List<String> written = new ArrayList<>();
         if (asked.question() != null) {
@@ -418,7 +431,7 @@ public final class RowQuery {
         if (plan != null) {
             String misplaced = PlanArgs.pin(plan.scope(), catalog, dimensions, pins);
             if (misplaced != null) return refuse(args, misplaced);
-            notes.addAll(PlanArgs.notes(plan));
+            notes.addAll(PlanArgs.notes(plan, choices.replaced().keySet()));
         }
 
         NameCatalog.Location place = catalog.locate(pins, defaults);
@@ -426,7 +439,14 @@ public final class RowQuery {
         if (place.kind() == NameCatalog.Kind.NONE)
             return refuse(args, missing(list, dict, catalog, defaults, used, meant) + seen(loaded));
         boolean several = place.kind() == NameCatalog.Kind.SEVERAL;
-        if (several && (!grouped.isEmpty() || place.cells().size() > MAX_PLACES))
+        // spec173: no summary row for the object, only its parts: list them instead of asking.
+        Set<String> parts = several ? catalog.parts(place.cells(), grouped, pins) : null;
+        List<NameCatalog.Cell> listed =
+                parts == null
+                        ? List.of()
+                        : listed(catalog, place.cells(), parts, grouped, pins, defaults);
+        if (parts != null && (listed.isEmpty() || !catalog.exact(listed))) parts = null;
+        if (several && parts == null && (!grouped.isEmpty() || place.cells().size() > MAX_PLACES))
             return refuse(
                     args,
                     "「"
@@ -463,7 +483,26 @@ public final class RowQuery {
         Map<String, Object> total = query(args, plain, periods, catalog, dimensions, List.of(cell));
         Map<String, Object> main = total;
         List<CaliberQueryGate.Companion> companions = new ArrayList<>();
-        if (!grouped.isEmpty()) {
+        List<String> shownBy = grouped;
+        if (parts != null) {
+            main = query(args, plain, periods, catalog, dimensions, listed);
+            List<NameCatalog.Cell> wholes =
+                    place.cells().stream().filter(c -> !listed.contains(c)).toList();
+            for (NameCatalog.Cell w : wholes)
+                companions.add(
+                        new CaliberQueryGate.Companion(
+                                "不拆分的总数：" + RowCatalogs.label(list, dict, w),
+                                query(args, plain, periods, catalog, dimensions, List.of(w))));
+            Set<String> shown = new LinkedHashSet<>(parts);
+            shown.addAll(grouped);
+            shownBy = List.copyOf(shown);
+            notes.add(
+                    "「"
+                            + object
+                            + "」在表里没有总数行，上面按"
+                            + labels(dimensions, shownBy)
+                            + "逐个列出：回答时直接逐个给出数值，写明表里没有总数、各项可能重叠不能相加，不要自行合计，也不用再问用户指哪一个。");
+        } else if (!grouped.isEmpty()) {
             List<NameCatalog.Cell> split = catalog.split(pins, defaults, grouped);
             if (split.isEmpty()) {
                 List<String> able =
@@ -517,7 +556,7 @@ public final class RowQuery {
             total.remove("limit");
             companions.add(new CaliberQueryGate.Companion("不拆分的总数（各组可能重叠，不能用各组相加代替）", total));
         }
-        if (several) {
+        if (several && parts == null) {
             notes.add(
                     "「"
                             + object
@@ -534,7 +573,7 @@ public final class RowQuery {
                                 "第 " + (i + 1) + " 处：" + RowCatalogs.label(list, dict, next),
                                 query(args, plain, periods, catalog, dimensions, List.of(next))));
             }
-        } else
+        } else if (parts == null)
             notes.add(
                     "统计范围："
                             + RowCatalogs.label(list, dict, cell)
@@ -546,7 +585,7 @@ public final class RowQuery {
                         list,
                         dimensions,
                         catalog,
-                        grouped,
+                        shownBy,
                         cell,
                         meant,
                         sources,
@@ -667,6 +706,27 @@ public final class RowQuery {
                         : to.minusDays(CaliberQueryGate.DEFAULT_DAYS - 1L);
         return new CaliberQueryGate.DefaultPeriod(
                 time.grain(), CaliberCompiler.periodValue(time, from), last, sampled);
+    }
+
+    /**
+     * The rows answering an object without a summary row: its parts themselves, or, split by a
+     * further column, the parts' own splits and the parts that have none.
+     */
+    private static List<NameCatalog.Cell> listed(
+            NameCatalog catalog,
+            List<NameCatalog.Cell> cells,
+            Set<String> parts,
+            List<String> grouped,
+            List<NameCatalog.Pin> pins,
+            Map<String, String> defaults) {
+        if (grouped.stream().allMatch(g -> parts.stream().anyMatch(g::equalsIgnoreCase)))
+            return cells;
+        List<NameCatalog.Cell> split = catalog.split(pins, defaults, grouped);
+        if (split.isEmpty()) return List.of();
+        List<NameCatalog.Cell> out = new ArrayList<>(split);
+        for (NameCatalog.Cell w : cells)
+            if (split.stream().noneMatch(s -> NameCatalog.within(w, s))) out.add(w);
+        return out;
     }
 
     /** Every condition of the cells, written out; a column telling them apart is also grouped. */
