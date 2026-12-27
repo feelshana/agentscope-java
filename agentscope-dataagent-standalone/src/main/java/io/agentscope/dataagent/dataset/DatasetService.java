@@ -825,7 +825,7 @@ public class DatasetService implements DatasetContextProvider {
                 });
     }
 
-    /** spec177: the sample with whether the table mixes summary and detail rows. */
+    /** spec180: the sample with whether the table mixes summary and detail rows. */
     private DatasetSampling.Summary withMix(
             ExternalDataSourceEntity source,
             String schema,
@@ -853,7 +853,7 @@ public class DatasetService implements DatasetContextProvider {
                 DatasetSampling.withMix(sample, mix == null ? TableMix.unknown() : mix), values);
     }
 
-    /** spec178: the values help write conditions, so a failure never fails the sample. */
+    /** spec181: the values help write conditions, so a failure never fails the sample. */
     private static ColumnValues columnValues(
             java.sql.Connection c,
             String table,
@@ -905,7 +905,7 @@ public class DatasetService implements DatasetContextProvider {
     }
 
     /**
-     * spec177: whether the table mixes summary and detail rows, read now. {@code time} null reads
+     * spec180: whether the table mixes summary and detail rows, read now. {@code time} null reads
      * the whole table; {@code fixed} limits it to the rows a declaration keeps. Status UNKNOWN
      * when it cannot be read.
      */
@@ -931,7 +931,7 @@ public class DatasetService implements DatasetContextProvider {
     }
 
     /**
-     * spec177: reads and stores the finding of a table associated before it was detected. Nothing
+     * spec180: reads and stores the finding of a table associated before it was detected. Nothing
      * else of the sample changes, so the draft is not marked.
      */
     TableMix detectMix(String actor, DatasetEntity dataset) {

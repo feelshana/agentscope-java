@@ -216,7 +216,7 @@ public final class WrenProjectContextMiddleware implements HarnessRuntimeMiddlew
                 + "\n没有单独的采样文件：采样结论已写在各模型的列描述和 properties（含 temporal_columns）中。\n";
     }
 
-    /** spec177: tables whose type the data decides, so a caliber turn drafts the right file. */
+    /** spec180: tables whose type the data decides, so a caliber turn drafts the right file. */
     static String mixedTables(
             java.nio.file.Path root,
             List<DatasetEntity> tables,

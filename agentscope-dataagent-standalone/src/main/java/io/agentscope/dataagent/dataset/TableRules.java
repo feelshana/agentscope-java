@@ -10,7 +10,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * spec178: places the hand-written rules where they are needed. A section naming tables says two
+ * spec181: places the hand-written rules where they are needed. A section naming tables says two
  * things: which table to choose, needed before a table is opened, and how to read those tables,
  * needed only then. The first stays in the system prompt, the second comes with
  * {@code open_table}. A section naming no table applies to everything and stays whole. This

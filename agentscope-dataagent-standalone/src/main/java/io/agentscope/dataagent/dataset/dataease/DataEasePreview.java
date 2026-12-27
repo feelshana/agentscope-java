@@ -6,11 +6,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 
 /**
@@ -29,13 +36,44 @@ final class DataEasePreview {
     private final DataEaseDashboardRenderer renderer;
     private final Clock clock;
     private final Map<String, Answer> answers = new ConcurrentHashMap<>();
+    private final DataEaseOutcomes outcomes;
+
+    /**
+     * Reads that nobody waits for to the end. None of them queues: a page asking for the same chart
+     * joins the read, and must not stand in line behind other people's slow datasets.
+     */
+    private static final Executor BEHIND =
+            new ThreadPoolExecutor(
+                    0,
+                    24,
+                    30,
+                    TimeUnit.SECONDS,
+                    new SynchronousQueue<>(),
+                    r -> {
+                        Thread t = new Thread(r, "dataease-look");
+                        t.setDaemon(true);
+                        return t;
+                    });
 
     DataEasePreview(ObjectMapper json, DataEaseCanvasBuilder builder, Clock clock) {
+        this(json, builder, clock, new DataEaseOutcomes(clock));
+    }
+
+    DataEasePreview(
+            ObjectMapper json,
+            DataEaseCanvasBuilder builder,
+            Clock clock,
+            DataEaseOutcomes outcomes) {
         this.json = json;
         this.builder = builder;
         this.renderer = new DataEaseDashboardRenderer(json, clock);
         this.clock = clock;
+        this.outcomes = outcomes;
     }
+
+    /** What a read brings, as opposed to how the chart is drawn. */
+    private static final List<String> ANSWER =
+            List.of("columns", "rows", "cut", "lineValues", "cells");
 
     /** The canvas under the outline's own chart ids, so a chart stays the same one on the page. */
     ObjectNode page(DataEaseOutline outline, List<DataEaseCanvasBuilder.Source> sources) {
@@ -77,7 +115,7 @@ final class DataEasePreview {
             Map<String, Object> known = known(key);
             if (known == null) continue;
             chart.remove("pending");
-            for (String part : List.of("columns", "rows", "total"))
+            for (String part : ANSWER)
                 if (known.containsKey(part)) chart.put(part, known.get(part));
         }
         return page;
@@ -91,6 +129,54 @@ final class DataEasePreview {
             DataEaseDashboardRenderer.Range asked,
             Function<JsonNode, JsonNode> fetch) {
         String key = key(owner, dv, id, asked);
+        try {
+            return drawn(dv, id, key, ask(key, dv, id, asked, fetch, Runnable::run).join());
+        } catch (CompletionException e) {
+            throw e.getCause() instanceof RuntimeException cause ? cause : e;
+        }
+    }
+
+    /**
+     * The same for the default period, waited for only so long. The read itself goes on, and the
+     * page that asks for the chart next finds it under way or done.
+     *
+     * @return the data, or an error when it did not come in time
+     */
+    Map<String, Object> data(
+            String owner,
+            ObjectNode dv,
+            String id,
+            Function<JsonNode, JsonNode> fetch,
+            Duration patience) {
+        String key = key(owner, dv, id, null);
+        try {
+            var read =
+                    ask(key, dv, id, null, fetch, BEHIND)
+                            .get(Math.max(0, patience.toMillis()), TimeUnit.MILLISECONDS);
+            return drawn(dv, id, key, read);
+        } catch (TimeoutException e) {
+            return Map.of("error", LATE);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return Map.of("error", LATE);
+        } catch (ExecutionException e) {
+            throw e.getCause() instanceof RuntimeException cause
+                    ? cause
+                    : new IllegalStateException(e.getCause());
+        }
+    }
+
+    /** Why there are no numbers when somebody did not wait for them. */
+    static final String LATE = "自助报表还没有返回这张图的数据";
+
+    /** The answer to a question, asked now unless it was asked in the last minutes. */
+    private CompletableFuture<Map<String, Object>> ask(
+            String key,
+            ObjectNode dv,
+            String id,
+            DataEaseDashboardRenderer.Range asked,
+            Function<JsonNode, JsonNode> fetch,
+            Executor on) {
         Instant now = clock.instant();
         CompletableFuture<Map<String, Object>> mine = new CompletableFuture<>();
         Answer answer =
@@ -100,24 +186,41 @@ final class DataEasePreview {
                                 had != null && had.at().plus(KEEP).isAfter(now)
                                         ? had
                                         : new Answer(mine, now));
-        if (answer.data() == mine) {
-            if (answers.size() > MOST)
-                answers.values().removeIf(a -> !a.at().plus(KEEP).isAfter(now));
-            try {
-                Map<String, Object> read = renderer.chartData(dv, id, asked, numbered(fetch));
-                // A failed read is worth trying again at once.
-                if (read.get("error") != null) answers.remove(key, answer);
-                mine.complete(read);
-            } catch (RuntimeException e) {
-                answers.remove(key, answer);
-                mine.completeExceptionally(e);
-                throw e;
-            }
+        if (answer.data() != mine) return answer.data();
+        if (answers.size() > MOST) answers.values().removeIf(a -> !a.at().plus(KEEP).isAfter(now));
+        outcomes.started(key);
+        try {
+            on.execute(
+                    () -> {
+                        try {
+                            Map<String, Object> read =
+                                    renderer.chartData(dv, id, asked, numbered(fetch));
+                            // A failed read is worth trying again at once.
+                            if (read.get("error") != null) answers.remove(key, answer);
+                            outcomes.ended(key, read);
+                            mine.complete(read);
+                        } catch (RuntimeException e) {
+                            answers.remove(key, answer);
+                            outcomes.ended(key, null);
+                            mine.completeExceptionally(e);
+                        }
+                    });
+        } catch (RejectedExecutionException e) {
+            answers.remove(key, answer);
+            outcomes.ended(key, null);
+            mine.complete(Map.of("error", LATE));
         }
-        Map<String, Object> out = new LinkedHashMap<>(answer.data().join());
-        JsonNode view = dv.path("canvasViewInfo").path(id);
+        return mine;
+    }
+
+    /** The same numbers may be drawn in another way now: only the answer itself is reused. */
+    private Map<String, Object> drawn(
+            ObjectNode dv, String id, String key, Map<String, Object> read) {
+        Map<String, Object> out = renderer.meta(dv.path("canvasViewInfo").path(id));
+        for (String part : ANSWER) if (read.containsKey(part)) out.put(part, read.get(part));
+        for (String part : List.of("error", "late"))
+            if (read.containsKey(part)) out.put(part, read.get(part));
         out.put("viewId", id);
-        out.put("title", view.path("title").asText(""));
         out.put("key", key.substring(key.lastIndexOf('|') + 1));
         return out;
     }
@@ -130,10 +233,9 @@ final class DataEasePreview {
         };
     }
 
-    /** Rows a chart of the outline was last seen with, null when it has not been read lately. */
-    Integer rows(String owner, ObjectNode dv, String id) {
-        Map<String, Object> known = known(key(owner, dv, id, null));
-        return known == null || !(known.get("rows") instanceof List<?> rows) ? null : rows.size();
+    /** How the last read of a chart ended, in words; null when nobody has read it lately. */
+    String outcome(String owner, ObjectNode dv, String id) {
+        return outcomes.of(key(owner, dv, id, null));
     }
 
     private Map<String, Object> known(String key) {
@@ -149,15 +251,6 @@ final class DataEasePreview {
     /** Answers are kept per person: a dataset may show different rows to each. */
     private String key(
             String owner, ObjectNode dv, String id, DataEaseDashboardRenderer.Range asked) {
-        String[] key = new String[1];
-        renderer.chartData(
-                dv,
-                id,
-                asked,
-                r -> {
-                    key[0] = DataEaseDashboardRenderer.question(r);
-                    return json.createObjectNode();
-                });
-        return owner + "|" + key[0];
+        return owner + "|" + renderer.key(dv, id, asked);
     }
 }

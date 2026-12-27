@@ -43,7 +43,7 @@ public final class DetailQueryGate {
 
     private DetailQueryGate() {}
 
-    /** spec178: a point query on a table's query entry for one period. */
+    /** spec181: a point query on a table's query entry for one period. */
     public record Probe(String period, String sql) {}
 
     /**

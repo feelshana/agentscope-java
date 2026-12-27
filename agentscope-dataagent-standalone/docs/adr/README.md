@@ -277,5 +277,5 @@ ADR 记录"为什么这样做"。规则：
 | [0174](0174-platform-analysis-operators.md) | 同比、环比、占比、归因由平台算子组合受控查询完成 | 已被 ADR0175 取代（提议未实施） | — |
 | [0175](0175-metric-ontology-architecture.md) | 口径问数改为指标本体驱动：模型给意图与计划，本体核对、编译、计算并溯源 | 已被 ADR0176 取代（提议未实施） | 取代 ADR0174 |
 | [0176](0176-free-query-with-fact-checks-and-evals.md) | 自由问数采用“语义层 + 事实检查 + 评测闭环”，不自造封闭步骤语言 | 提议，2026-12-18；spec171 | 取代 ADR0175 |
-| [0185](0185-table-type-decided-by-data.md) | 汇总与明细混合的表由平台读数据判断，一律走维度组合表 | 已接受，2026-12-26；实施 spec177 | 部分取代 ADR0161、ADR0168 |
-| [0186](0186-one-default-date-and-published-values.md) | 没说日期时全平台一条规则，普通知识库的维度取值由平台采样发布 | 已接受，2026-12-26；实施 spec178 | 部分取代 ADR0163 |
+| [0185](0185-table-type-decided-by-data.md) | 汇总与明细混合的表由平台读数据判断，一律走维度组合表 | 已接受，2026-12-26；实施 spec180 | 部分取代 ADR0161、ADR0168 |
+| [0186](0186-one-default-date-and-published-values.md) | 没说日期时全平台一条规则，普通知识库的维度取值由平台采样发布 | 已接受，2026-12-26；实施 spec181 | 部分取代 ADR0163 |

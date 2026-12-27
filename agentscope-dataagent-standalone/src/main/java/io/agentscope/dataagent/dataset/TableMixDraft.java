@@ -19,7 +19,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * spec177: draft files of a table that mixes summary and detail rows. The platform fills in what
+ * spec180: draft files of a table that mixes summary and detail rows. The platform fills in what
  * the data decides (summary values, the columns telling rows apart); names, descriptions and
  * measures stay as documents or people wrote them. Callers hold the workspace lock.
  */

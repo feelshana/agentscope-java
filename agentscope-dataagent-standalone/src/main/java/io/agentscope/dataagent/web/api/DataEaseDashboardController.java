@@ -87,7 +87,7 @@ public class DataEaseDashboardController {
 
     /**
      * datasetIds: the chosen datasets; datasetId alone is the single-dataset form. directoryId:
-     * the self-report directory the first save files the dashboard into.
+     * the self-report directory to file the dashboard into; usually chosen later, with the name.
      */
     public record Bind(String datasetId, List<String> datasetIds, String directoryId) {
         List<String> ids() {
@@ -216,6 +216,22 @@ public class DataEaseDashboardController {
                 () -> outlines.values((String) auth.getPrincipal(), datasetId, field));
     }
 
+    /** What people can say about the page, a dataset or a chart, and why the rest does not fit. */
+    @GetMapping("/sessions/{conversationId}/asks")
+    public Mono<Map<String, Object>> asks(
+            Authentication auth,
+            ServerWebExchange exchange,
+            @PathVariable String conversationId,
+            @RequestParam(required = false) String chartId,
+            @RequestParam(required = false) String datasetId) {
+        return run(
+                auth,
+                exchange,
+                () ->
+                        outlines.asks(
+                                (String) auth.getPrincipal(), conversationId, chartId, datasetId));
+    }
+
     @GetMapping("/sessions/{conversationId}/outline")
     public Mono<DataEaseOutlineService.View> outline(
             Authentication auth, ServerWebExchange exchange, @PathVariable String conversationId) {
@@ -304,8 +320,12 @@ public class DataEaseDashboardController {
                                 (String) auth.getPrincipal(), conversationId, chartId, from, to));
     }
 
-    /** version: the outline version the user agreed to. */
-    public record Build(Integer version) {}
+    /**
+     * @param version the outline version the user agreed to
+     * @param name what they called it when they confirmed; null keeps the outline's title
+     * @param directoryId where to file it; null keeps the directory chosen before
+     */
+    public record Build(Integer version, String name, String directoryId) {}
 
     /** Boxed above: a request without it must be answered with what is missing. */
     private static int version(Integer version) {
@@ -326,7 +346,32 @@ public class DataEaseDashboardController {
                         outlines.build(
                                 (String) auth.getPrincipal(),
                                 conversationId,
-                                version(body.version())));
+                                version(body.version()),
+                                body.name(),
+                                body.directoryId()));
+    }
+
+    /** Which step the dashboard being made is at. */
+    @GetMapping("/sessions/{conversationId}/build")
+    public Mono<Map<String, Object>> making(
+            Authentication auth, ServerWebExchange exchange, @PathVariable String conversationId) {
+        return run(
+                auth,
+                exchange,
+                () -> outlines.making((String) auth.getPrincipal(), conversationId));
+    }
+
+    /** What a dashboard of this name would be saved as, as names must differ. */
+    @GetMapping("/sessions/{conversationId}/naming")
+    public Mono<Map<String, Object>> naming(
+            Authentication auth,
+            ServerWebExchange exchange,
+            @PathVariable String conversationId,
+            @RequestParam String name) {
+        return run(
+                auth,
+                exchange,
+                () -> dashboards.naming((String) auth.getPrincipal(), conversationId, name));
     }
 
     /** A change made by clicking on the finished dashboard; the rest of it stays as it is. */

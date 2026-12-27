@@ -15,12 +15,18 @@
  */
 package io.agentscope.dataagent.dataset.dataease;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Axis;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Chart;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.DateFilter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Filter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Reading;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Sort;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Target;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Trend;
+import io.agentscope.dataagent.dataset.dataease.DataEaseReading.Wanted;
 import java.util.List;
 
 /**
@@ -66,7 +72,90 @@ public record DataEaseDashboardEdit(
             /* Field to split by; empty puts the parts together again. */
             String series,
             /* All conditions of this chart; an empty list takes them off. */
-            List<Filter> filter) {}
+            List<Filter> filter,
+            /* Bounds of the value axis; {} lets the chart find its own again. */
+            Axis axis,
+            Axis axisRight,
+            Boolean extremes,
+            List<String> average,
+            List<Target> targets,
+            /* Indicator trend: latest or total, and the comparisons under every number. */
+            String value,
+            List<String> compares,
+            /* What the rules made of the reading aids, for the whole chart; nobody else writes it. */
+            @JsonIgnore Reading settled,
+            /* The same for the cells of an indicator trend. */
+            @JsonIgnore Trend trend) {
+        Wanted reading() {
+            return new Wanted(axis, axisRight, extremes, average, targets);
+        }
+
+        /** The same change to a card, which has room for this number only. */
+        Update only(Measure one) {
+            return new Update(
+                    id,
+                    type,
+                    title,
+                    dataset,
+                    List.of(),
+                    List.of(one),
+                    null,
+                    null,
+                    null,
+                    dateFilter,
+                    dateField,
+                    null,
+                    filter,
+                    axis,
+                    axisRight,
+                    extremes,
+                    average,
+                    targets,
+                    null,
+                    null,
+                    null,
+                    null);
+        }
+
+        public Update(
+                String id,
+                String type,
+                String title,
+                String dataset,
+                List<String> dimensions,
+                List<Measure> measures,
+                Sort sort,
+                Integer limit,
+                String granularity,
+                Boolean dateFilter,
+                String dateField,
+                String series,
+                List<Filter> filter) {
+            this(
+                    id,
+                    type,
+                    title,
+                    dataset,
+                    dimensions,
+                    measures,
+                    sort,
+                    limit,
+                    granularity,
+                    dateFilter,
+                    dateField,
+                    series,
+                    filter,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null,
+                    null);
+        }
+    }
 
     /**
      * A new chart. It goes into the section of similar charts; the rest only moves over for it.
@@ -89,7 +178,23 @@ public record DataEaseDashboardEdit(
             Boolean dateFilter,
             String dateField,
             String series,
-            List<Filter> filter) {
+            List<Filter> filter,
+            Axis axis,
+            Axis axisRight,
+            Boolean extremes,
+            List<String> average,
+            List<Target> targets,
+            /* Indicator trend: latest or total, and the comparisons under every number. */
+            String value,
+            List<String> compares,
+            /* What the rules made of the reading aids, for the whole chart; nobody else writes it. */
+            @JsonIgnore Reading settled,
+            /* The same for the cells of an indicator trend. */
+            @JsonIgnore Trend trend) {
+        Wanted reading() {
+            return new Wanted(axis, axisRight, extremes, average, targets);
+        }
+
         Chart chart() {
             return new Chart(
                     type,
@@ -105,7 +210,9 @@ public record DataEaseDashboardEdit(
                     dateFilter,
                     dataset,
                     series,
-                    filter);
+                    filter,
+                    settled,
+                    trend);
         }
     }
 }

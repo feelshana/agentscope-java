@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * spec178 (ADR0186): the one rule for a question without a date. A daily table is read for the
+ * spec181 (ADR0186): the one rule for a question without a date. A daily table is read for the
  * day before yesterday, a monthly one for last month; when that period has no rows yet, for the
  * newest earlier one that has. Only a question about a trend reads a run of periods up to it.
  */

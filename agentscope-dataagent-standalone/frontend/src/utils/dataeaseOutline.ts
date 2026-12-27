@@ -3,10 +3,10 @@
  * grey out what it would refuse anyway and put the state of a dataset or chart into words.
  */
 import type {
-  ChartUpdate, DashboardEdited, DataEaseChart, DatasetProfile, DeChartData, DeRender, OutlineBlock, OutlineDimension, OutlineField,
-  OutlineFilter, OutlineItem, OutlinePeriod, PageLayout, PageTheme,
+  ChartUpdate, DashboardEdited, DataEaseAsk, DataEaseChart, DatasetProfile, DeChartData, DeRender, OutlineAxis, OutlineBlock, OutlineDimension,
+  OutlineField, OutlineFilter, OutlineItem, OutlinePeriod, OutlineReading, PageLayout, PageTheme, TrendCells, TrendValue,
 } from '../api/dataease';
-import { chartKind, indicator } from './deChart';
+import { DUAL, TREND, chartKind, indicator } from './deChart';
 
 /** What the next words are about: the whole page, one dataset, or one chart. */
 export type Scope = { kind: 'page' } | { kind: 'dataset'; id: string } | { kind: 'chart'; id: string };
@@ -26,17 +26,19 @@ export function requestScope(s: Scope): { chartId?: string; datasetId?: string }
   return s.kind === 'dataset' ? { datasetId: s.id } : undefined;
 }
 
-export type ChartIcon = 'number' | 'trend' | 'bars' | 'rank' | 'pie' | 'table';
+export type ChartIcon = 'number' | 'trend' | 'bars' | 'rank' | 'pie' | 'table' | 'dual' | 'cells' | 'area' | 'ring' | 'list';
 export const CHART_TYPES: { type: string; label: string; icon: ChartIcon }[] = [
   { type: 'indicator', label: '指标卡', icon: 'number' },
+  { type: TREND, label: '指标趋势', icon: 'cells' },
   { type: 'line', label: '折线', icon: 'trend' },
-  { type: 'area', label: '面积', icon: 'trend' },
+  { type: 'area', label: '面积', icon: 'area' },
   { type: 'bar', label: '柱状', icon: 'bars' },
+  { type: DUAL, label: '双轴', icon: 'dual' },
   { type: 'bar-horizontal', label: '排行', icon: 'rank' },
-  { type: 'pie-donut', label: '环形', icon: 'pie' },
+  { type: 'pie-donut', label: '环形', icon: 'ring' },
   { type: 'pie', label: '饼图', icon: 'pie' },
   { type: 'table-normal', label: '汇总表', icon: 'table' },
-  { type: 'table-info', label: '明细表', icon: 'table' },
+  { type: 'table-info', label: '明细表', icon: 'list' },
 ];
 /** Types that show the plain one split into parts. */
 const SPLIT: Record<string, string> = { 'bar-stack': 'bar', 'bar-group': 'bar', 'bar-stack-horizontal': 'bar-horizontal', 'area-stack': 'area' };
@@ -46,12 +48,14 @@ const PIES = ['pie', 'pie-donut'];
 const TRENDS = ['line', 'area'];
 /** More slices than this cannot be told apart; same limit as the server's. */
 const PIE_VALUES = 6;
-/** The server stops counting here. */
+/** Beyond this the exact number changes nothing. */
 const MANY = 21;
 
 export const chartIcon = (type: string): ChartIcon | null => CHART_TYPES.find(t => t.type === plainType(type))?.icon ?? null;
 export const isTable = (type: string) => type === 'table-normal' || type === 'table-info';
-export const valuesText = (n: number) => (n >= MANY ? '20 个以上' : `${n} 个`);
+/** How many values a field has: the least there are, as a sample never tells whether it is all. */
+export const valuesText = (n: number) => (n >= MANY ? '20 个以上' : `至少 ${n} 个`);
+const hasValues = (name: string, n: number) => `「${name}」${n >= MANY ? '有 ' : ''}${valuesText(n).replace('至少 ', '至少有 ')}`;
 
 export interface TypeChoice { type: string; label: string; why: string | null }
 
@@ -63,10 +67,13 @@ export function typeChoices(item: OutlineItem, block: OutlineBlock): TypeChoice[
   return CHART_TYPES.map(({ type, label }) => {
     let why: string | null = null;
     if (type === plainType(item.type)) return { type, label, why };
-    if (TRENDS.includes(type) && block.dateState === 'NO_DATE_FIELD') why = '没有日期字段，画不了趋势';
+    if (type === DUAL) {
+      if (!isDated(item, block) || item.series || item.measures.length !== 2 || item.measures.some(m => m.compare)) why = '双轴要按时间画，正好 2 个指标，不拆分、不看环比';
+    } else if ((TRENDS.includes(type) || type === TREND) && block.dateState === 'NO_DATE_FIELD') why = '没有日期字段，画不了趋势';
+    else if (type === 'bar-horizontal' && !category && block.complete && !block.dimensions.some(d => !d.date && d.values !== null)) why = '没有适合分组的字段';
     else if (PIES.includes(type)) {
       if (category) {
-        if (category.values !== null && category.values > PIE_VALUES) why = `「${category.name}」有 ${valuesText(category.values)}，环形图看不清`;
+        if (category.values !== null && category.values > PIE_VALUES) why = `${hasValues(category.name, category.values)}，环形图看不清`;
       } else if (block.complete && !small) why = `没有不超过 ${PIE_VALUES} 个分类的字段，画不成环形图`;
     }
     return { type, label, why };
@@ -101,7 +108,7 @@ export function measureChoices(block: OutlineBlock): { measures: OutlineField[];
 /** What a chart of this type can be grouped by. */
 export function groupChoices(type: string, block: OutlineBlock): OutlineDimension[] {
   if (type === 'indicator') return [];
-  if (TRENDS.includes(plainType(type))) return block.dimensions.filter(d => d.date);
+  if (type === DUAL || type === TREND || TRENDS.includes(plainType(type))) return block.dimensions.filter(d => d.date);
   if (plainType(type) === 'bar') return block.dimensions;
   return block.dimensions.filter(d => !d.date);
 }
@@ -109,15 +116,55 @@ export function groupChoices(type: string, block: OutlineBlock): OutlineDimensio
 export const isDated = (item: OutlineItem, block: OutlineBlock) =>
   item.type !== 'table-info' && !!block.dimensions.find(d => d.name === item.dimensions[0])?.date;
 
-/** "Top n" choices for a chart by category; null when the chart has no such setting. */
-export function limitChoices(item: OutlineItem, block: OutlineBlock): { limit: number; label: string; why: string | null }[] | null {
+/** "Top n" choices for a chart by category and the rows of a detail table; null when the chart has no such setting. */
+export function limitChoices(item: OutlineItem, block: OutlineBlock): { limit: number; label: string }[] | null {
   // Of a split chart the first few are a condition on its groups, listed with the others.
-  if (!item.dimensions.length || item.type === 'table-info' || item.series || isDated(item, block)) return null;
-  const values = block.dimensions.find(d => d.name === item.dimensions[0])?.values ?? null;
-  const few = (n: number) => (values !== null && values < MANY && values <= n ? `「${item.dimensions[0]}」只有 ${values} 个` : null);
-  const out = [5, 10].map(n => ({ limit: n, label: `前 ${n}`, why: few(n) }));
-  if (item.limit && item.limit !== 5 && item.limit !== 10) out.push({ limit: item.limit, label: `前 ${item.limit}`, why: null });
-  return [...out, { limit: 0, label: '全部', why: null }];
+  if (!item.dimensions.length || item.series || isDated(item, block)) return null;
+  const rows = item.type === 'table-info';
+  const usual = rows ? [20, 100] : [5, 10];
+  // The self-report itself stops at 1000 rows.
+  return [...[...new Set([...usual, ...(item.limit ? [item.limit] : [])])].map(n => ({ limit: n, label: `前 ${n}${rows ? ' 条' : ''}` })), { limit: 0, label: rows ? '最多 1000 条' : '全部' }];
+}
+
+export interface SortWay { order: string; label: string }
+export interface SortField { field: string; label: string; ways: SortWay[] }
+export interface SortSetting {
+  /** What can be sorted by; more than one needs a choice. */
+  fields: SortField[];
+  /** The field the ways belong to; '' while a table has no order. */
+  field: string;
+  ways: (SortWay & { field: string; on: boolean })[];
+}
+
+const SEQUENCE = 'sequence';
+const BY_SIZE: SortWay[] = [{ order: 'desc', label: '从大到小' }, { order: 'asc', label: '从小到大' }];
+const BY_DATE: SortWay[] = [{ order: 'desc', label: '最新在前' }, { order: 'asc', label: '最早在前' }];
+const BY_TEXT: SortWay[] = [{ order: 'asc', label: '正序' }, { order: 'desc', label: '倒序' }];
+const IN_ORDER: SortWay = { order: SEQUENCE, label: '按先后' };
+
+/** How the groups of a chart or the rows of a table can be put in order; null when time does that. */
+export function sortSetting(item: OutlineItem, block: OutlineBlock): SortSetting | null {
+  const group = block.dimensions.find(d => d.name === item.dimensions[0]);
+  const table = isTable(item.type);
+  if (!group || item.type === DUAL || item.type === TREND || group.date && !table) return null;
+  const rows = item.type === 'table-info';
+  const fields: SortField[] = item.measures.map(m => ({ field: m.field, label: measureKey(m).replace(/\*$/, ''), ways: BY_SIZE }));
+  if (table) for (const name of item.dimensions) {
+    const d = block.dimensions.find(x => x.name === name);
+    fields.push({ field: name, label: name, ways: d?.date ? BY_DATE : d?.steps && !rows && d === group ? [IN_ORDER] : BY_TEXT });
+  }
+  if (!fields.length) return null;
+  const now = item.sort;
+  const chosen = fields.find(f => f.field === now?.field) ?? (table && !now ? null : fields[0]);
+  // A date kept as text is in order as it is written; the groups can also be in an order somebody wrote.
+  const known = group.steps ?? [];
+  const wrote = now?.values?.filter(v => known.includes(v)) ?? [];
+  const own = now?.order === SEQUENCE && !!now.values?.length && (!group.steps || wrote.join('\n') !== known.filter(v => wrote.includes(v)).join('\n'));
+  const same = (field: string, order: string) => now?.field === field && (order === SEQUENCE ? !own && (now.order === SEQUENCE || !known.length && now.order === 'asc') : now.order === order);
+  const ways = (chosen?.ways ?? []).map(w => ({ ...w, field: chosen!.field, on: same(chosen!.field, w.order) }));
+  if (!table && group.steps) ways.push({ ...IN_ORDER, field: group.name, on: same(group.name, SEQUENCE) });
+  if (own) ways.push({ order: SEQUENCE, label: '自定义顺序', field: now.field, on: true });
+  return { fields, field: chosen?.field ?? '', ways };
 }
 
 // ---- split, comparison, conditions ----
@@ -137,15 +184,22 @@ export const LAYOUTS: { id: PageLayout; label: string; hint: string }[] = [
 
 /** A new layout of the page with the data already on screen, for charts that would show the same. */
 export function keepData(next: DeRender, shown: DeRender | null): DeRender {
-  const had = new Map((shown?.blocks ?? []).flatMap(b => (b.chart?.key && b.chart.rows && !b.chart.error ? [[b.chart.key, b.chart] as const] : [])));
+  const had = new Map((shown?.blocks ?? []).flatMap(b => (b.chart?.key && (b.chart.rows && !b.chart.error || b.chart.late) ? [[b.chart.key, b.chart] as const] : [])));
   return {
     ...next,
     blocks: next.blocks.map(b => {
       const same = b.chart?.pending && b.chart.key ? had.get(b.chart.key) : undefined;
       if (!same) return b;
-      return { ...b, chart: { ...b.chart!, pending: false, columns: same.columns, rows: same.rows, total: same.total } };
+      // Asking a slow dataset again with every change elsewhere helps nobody: the chart has its own button for that.
+      return { ...b, chart: answered(b.chart!, same) };
     }),
   };
+}
+
+/** A chart as it is drawn now with the numbers that were read for its question, maybe under other looks. */
+export function answered(chart: DeChartData, read: DeChartData): DeChartData {
+  if (read.error) return { ...chart, pending: false, error: read.error, ...(read.late ? { late: true } : {}) };
+  return { ...chart, pending: false, columns: read.columns, rows: read.rows, ...(read.cut ? { cut: true } : {}), ...(read.cells ? { cells: read.cells } : {}), ...(read.lineValues ? { lineValues: read.lineValues } : {}) };
 }
 
 /** Fields a chart can be split by, why it cannot be, and what to expect; null when this type cannot be split at all. */
@@ -157,7 +211,7 @@ export function splitChoices(item: OutlineItem, block: OutlineBlock): { fields: 
     : item.measures.some(m => m.compare) ? '看环比、同比时不能再拆分'
       : !fields.length ? `没有不超过 ${PARTS} 个分类的其他字段` : null;
   const group = isDated(item, block) ? null : block.dimensions.find(d => d.name === item.dimensions[0]);
-  return { fields, why, note: group?.values && group.values >= MANY ? `「${group.name}」有 ${valuesText(group.values)}，拆分后超过 ${GROUPS} 个时，只看现在最多的 10 个` : null };
+  return { fields, why, note: group?.values && group.values >= MANY ? `${hasValues(group.name, group.values)}，拆分后超过 ${GROUPS} 个时，只看现在最多的 10 个` : null };
 }
 
 export const COMPARES = [['', '原值'], ['mom', '环比'], ['yoy', '同比']] as const;
@@ -173,6 +227,7 @@ export function compareWhy(item: OutlineItem, block: OutlineBlock): string | nul
 export const GRANULARITY = [['day', '按天'], ['week', '按周'], ['month', '按月'], ['quarter', '按季'], ['year', '按年']] as const;
 
 export function granularityWhy(value: string, item: OutlineItem, block: OutlineBlock): string | null {
+  if (item.type === TREND && (value === 'week' || value === 'quarter')) return '指标趋势图没有按周、按季的对比，请用折线图看';
   if (block.dateState === 'MONTHLY' && (value === 'day' || value === 'week')) return '每月只有一条数据';
   return (value === 'week' || value === 'quarter') && item.measures.some(m => m.compare) ? '按周、按季不能看环比、同比' : null;
 }
@@ -213,9 +268,133 @@ export function timeChange(item: OutlineItem, key: TimeKey, dateField: string): 
   return { filter: [...rest, { field: dateField, op: 'recent', values: [key] }] };
 }
 
+// ---- key figures with their trend ----
+
+const LAST: Record<string, string> = { day: '最新一天', month: '最新一个月', year: '最新一年' };
+/** What the big numbers can be; the total is that of the days the chart shows. */
+export function trendValues(item: OutlineItem, filterOn: boolean): { value: TrendValue; label: string }[] {
+  const time = timeOf(item);
+  return [
+    { value: 'latest', label: LAST[item.granularity ?? 'day'] ?? '最新' },
+    { value: 'total', label: time === 'all' || (time === 'page' && !filterOn) ? '全部时间合计' : time === 'page' ? '所选时间合计' : `近 ${time} 天合计` },
+  ];
+}
+
+/** Comparisons after a click on one; when there is no room for another it takes the last one's place. */
+export function trendCompares(item: OutlineItem, kind: string, cells: TrendCells): string[] {
+  const had = item.trend?.compares ?? [];
+  const next = had.includes(kind) ? had.filter(k => k !== kind) : [...had.slice(0, cells.most - 1), kind];
+  return cells.compares.map(c => c.kind).filter(k => next.includes(k));
+}
+
+// ---- reading aids ----
+
+const PLAIN: OutlineReading = { axis: null, axisRight: null, extremes: false, average: [], targets: [] };
+export const readingOf = (item: OutlineItem): OutlineReading => item.reading ?? PLAIN;
+/** What the lines and axes call a measure, the same way the server does. */
+export const measureKey = (m: OutlineItem['measures'][number]) => (m.label || m.field).trim();
+
+/** A number as people type it: 2,000、50万、1.5亿、60%; null for nothing, undefined for no number. */
+export function typedNumber(text: string): number | null | undefined {
+  const t = text.replace(/[,，\s]/g, '');
+  if (!t) return null;
+  const m = /^([+-]?\d+(?:\.\d+)?|[+-]?\.\d+)(万|亿|%|％)?$/.exec(t);
+  if (!m) return undefined;
+  const n = Number(m[1]);
+  const v = m[2] === '万' ? n * 1e4 : m[2] === '亿' ? n * 1e8 : m[2] ? n / 100 : n;
+  // 1.1万 is 11000, not 11000.000000000002.
+  return Number(v.toPrecision(12));
+}
+export const numberText = (v: number | null | undefined): string => (v === null || v === undefined ? '' : v.toLocaleString('zh-CN', { maximumFractionDigits: 6 }));
+
+/** One end of an axis set or taken away; the server finds the other end, and an empty axis its own scale. */
+export function axisChange(axis: OutlineAxis | null | undefined, end: 'min' | 'max', value: number | null): OutlineAxis {
+  const next = { ...(axis ?? {}), [end]: value };
+  return Object.fromEntries(Object.entries(next).filter(([, v]) => v !== null && v !== undefined));
+}
+
+/** Averages after a click on one measure: a chart has one, a chart with two axes one for each. */
+export function averageChange(item: OutlineItem, name: string): string[] {
+  const had = readingOf(item).average;
+  if (had.includes(name)) return had.filter(x => x !== name);
+  return item.type === DUAL ? [...had, name] : [name];
+}
+
+/** What a chart consists of, in short. */
+export function dataText(item: OutlineItem): string {
+  const parts = [
+    item.dimensions.length ? (item.type === 'table-info' ? `${item.dimensions.length} 列` : `按${[...item.dimensions, ...(item.series ? [item.series] : [])].join('、')}`) : '',
+    item.measures.map(m => m.label || m.field.replace(/\*$/, '')).join('、'), item.limit ? `前 ${item.limit}${item.type === 'table-info' ? ' 条' : ''}` : '',
+    item.sort?.order === SEQUENCE ? '按先后' : '',
+    (item.filter ?? []).filter(f => !isDays(f)).map(filterText).join('、'),
+  ];
+  return parts.filter(Boolean).join(' · ');
+}
+
+/** What time it covers and how finely, in short. */
+export function timeText(item: OutlineItem, block: OutlineBlock, filterOn: boolean): string {
+  const time = item.dateFilter && !filterOn ? 'all' : timeOf(item);
+  const what = time === 'page' ? '随页面变化' : time === 'all' ? '全部数据' : `近 ${time} 天`;
+  const by = isDated(item, block) ? GRANULARITY.find(([v]) => v === item.granularity)?.[1] : undefined;
+  return by ? `${by} · ${what}` : what;
+}
+
+/** What helps to read it, in short: comparisons, bounds, marks and lines. */
+export function readingText(item: OutlineItem): string {
+  const r = readingOf(item);
+  const compare = item.measures.find(m => m.compare)?.compare;
+  const parts = [
+    item.trend ? (item.trend.value === 'total' ? '看合计' : `看${LAST[item.granularity ?? 'day'] ?? '最新'}`) : '',
+    item.trend?.compares.length ? `${item.trend.compares.length} 个对比` : '',
+    compare ? COMPARES.find(([v]) => v === compare)![1] : '',
+    r.axis || r.axisRight ? '轴范围' : '', r.extremes ? '最高最低' : '', r.average.length ? '平均线' : '',
+    r.targets.length ? `目标线 ${r.targets.map(t => numberText(t.value)).join('、')}` : '',
+  ];
+  return parts.filter(Boolean).join('、') || '没有设置';
+}
+
+// ---- what people can say ----
+
+export const SLOT = '___';
+/** Kinds in the order the server lists them. */
+export function askKinds(all: DataEaseAsk[], query: string): { kind: string; asks: DataEaseAsk[] }[] {
+  const q = query.trim().toLowerCase();
+  const out: { kind: string; asks: DataEaseAsk[] }[] = [];
+  for (const a of all) {
+    if (q && !`${a.say} ${a.kind}`.toLowerCase().includes(q)) continue;
+    const group = out.find(g => g.kind === a.kind);
+    if (group) group.asks.push(a);
+    else out.push({ kind: a.kind, asks: [a] });
+  }
+  return out;
+}
+
+/** What a tool of the assistant says it did not do. */
+export function refusals(result: string): string[] {
+  try {
+    const no = (JSON.parse(result) as { refused?: unknown }).refused;
+    return Array.isArray(no) ? no.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Whether an answer of the change tools changed anything; one that only says no did not. */
+export function didChange(result: string): boolean {
+  if (!refusals(result).length) return true;
+  const r = JSON.parse(result) as Record<string, unknown>;
+  return ['changed', 'added', 'removed'].some(k => Array.isArray(r[k]) && (r[k] as unknown[]).length > 0);
+}
+
+/** Where the gap of a sentence is, to be typed over; null when there is none. */
+export function slotOf(say: string): [number, number] | null {
+  const at = say.indexOf(SLOT);
+  return at < 0 ? null : [at, at + SLOT.length];
+}
+
 // ---- date filter ----
 
-export type DateMark = 'on' | 'off' | 'none' | 'warn';
+export type DateMark = 'on' | 'off' | 'none';
 export interface DateRow { mark: DateMark; text: string; linked: number; total: number }
 
 /** How a dataset stands to the page's date filter. */
@@ -227,8 +406,17 @@ export function dateRow(block: DatasetProfile, items: OutlineItem[], enabled = t
   if (!mine.length) return row('off', '还没加图');
   if (!enabled) return row('off', '日期筛选已关闭，显示全部数据');
   if (!linked) return row('off', block.reason ?? '没有图关联');
-  const count = `${linked}/${mine.length} 张图关联`;
-  return block.dateState === 'STALE' ? row('warn', `${count}，但${block.reason ?? '数据已停更'}`) : row('on', count);
+  return row('on', `${linked}/${mine.length} 张图关联`);
+}
+
+/**
+ * The charts of a dataset that follow the page's dates, when all of them turned out empty: it has
+ * nothing in that time, which only the charts themselves can tell. Null when there is no such case.
+ */
+export function withoutRecent(block: OutlineBlock, items: OutlineItem[], states: Record<string, ChartState>, enabled = true): OutlineItem[] | null {
+  const linked = enabled ? items.filter(i => i.dataset === block.id && i.dateFilter) : [];
+  const nothing = linked.every(i => states[i.id] === 'empty' || states[i.id] === 'zero');
+  return nothing && linked.some(i => states[i.id] === 'empty' && (isDated(i, block) || i.type === TREND)) ? linked : null;
 }
 
 export interface PeriodChoice { key: string; label: string; period: { recent: number } }
@@ -248,35 +436,56 @@ export function periodChoice(p: OutlinePeriod): { key: string; label: string } {
   return { key: 'other', label: '原来设置的时间' };
 }
 
-/** One line about a dataset on the picker. */
-export function profileText(p: DatasetProfile): { text: string; tone: 'ok' | 'warn' | 'plain' } {
-  const rows = p.rows === null ? '' : `${p.rows.toLocaleString('zh-CN')} 行 · `;
-  if (p.dateState === 'NO_DATE_FIELD') return { text: `${rows}没有日期字段`, tone: 'plain' };
-  const date = p.dates.find(d => d.field === p.dateField);
-  if (p.dateState === 'STALE') return { text: `${rows}数据只到 ${p.latest ?? '较早以前'}`, tone: 'warn' };
-  if (date?.earliest && date.latest) return { text: `${rows}${date.earliest} 至 ${date.latest}`, tone: 'ok' };
-  return { text: p.complete ? `${rows}有日期字段` : `${rows}正在查日期范围`, tone: p.complete ? 'ok' : 'plain' };
+/** The period a finished page opens with, in words when it is one of the choices. */
+export function rangeText(range: { from: string; to: string }, today = new Date()): string {
+  const day = (text: string) => Date.parse(`${text}T00:00:00Z`);
+  const now = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const n = Math.round((day(range.to) - day(range.from)) / 864e5) + 1;
+  return now - day(range.to) === 864e5 && PERIODS.some(p => p.period.recent === n) ? `近 ${n} 天` : `${range.from} 至 ${range.to}`;
+}
+
+/** What to say about the dates of a dataset before it is chosen. */
+export function datesText(p: DatasetProfile): string {
+  if (!p.dates.length) return '没有，图不能随日期变化';
+  const field = p.dateField ?? p.dates[0].field;
+  return p.dates.length > 1 ? `${field}（共 ${p.dates.length} 个，大纲里可以换）` : field;
 }
 
 // ---- charts of the page ----
 
-export type ChartState = 'pending' | 'ok' | 'empty' | 'few' | 'error';
+export type ChartState = 'pending' | 'ok' | 'empty' | 'zero' | 'few' | 'error';
+
+/** Measures that show nothing but zero. */
+function zeros(chart: DeChartData): boolean[] {
+  return (chart.columns ?? []).flatMap((c, at) => {
+    if (c.role !== 'measure') return [];
+    const seen = (chart.rows ?? []).map(r => r[at]).filter(v => v !== null && v !== undefined);
+    return [seen.length > 0 && seen.every(v => Number(v) === 0)];
+  });
+}
 
 /** Whether a chart, once read, shows something worth looking at. */
 export function chartState(chart: DeChartData | undefined): ChartState {
   if (!chart || chart.pending) return 'pending';
   if (chart.error) return 'error';
   const rows = chart.rows ?? [];
-  if (chartKind(chart.type) === 'indicator') return indicator(chart).raw === null ? 'empty' : 'ok';
+  if (chartKind(chart.type) === 'indicator') return indicator(chart).raw === null ? 'empty' : Number(indicator(chart).raw) === 0 ? 'zero' : 'ok';
   if (!rows.length) return 'empty';
   const at = (chart.columns ?? []).findIndex(c => c.role === 'dimension');
   const points = new Set(rows.map(r => r[Math.max(0, at)])).size;
-  return TRENDS.includes(plainType(chart.type)) && points < 3 ? 'few' : 'ok';
+  if (chart.type === TREND && rows[rows.length - 1].slice(1).every(v => v === null)) return 'empty';
+  // One figure of a trend chart or one column of a table reads as bad news; a line among others is seen for what it is.
+  const flat = zeros(chart);
+  if (flat.length && (chart.type === TREND || chartKind(chart.type) === 'table' ? flat.some(Boolean) : flat.every(Boolean))) return 'zero';
+  return (chart.type === DUAL || chart.type === TREND || TRENDS.includes(plainType(chart.type))) && points < 3 ? 'few' : 'ok';
 }
 
 export const STATE_TEXT: Record<ChartState, string> = {
-  pending: '正在取数', ok: '有数据', empty: '当前时间范围内没有数据', few: '只有一两个点，看不出趋势', error: '取数失败',
+  pending: '正在取数', ok: '有数据', empty: '当前时间范围内没有数据', zero: '有指标全是 0，可能是字段没有填', few: '只有一两个点，看不出趋势', error: '取数失败',
 };
+
+/** The same in a word, for a list; nothing to say about a chart that is fine. */
+export const STATE_TAG: Partial<Record<ChartState, string>> = { error: '没取到数', empty: '没有数据', zero: '有全是 0 的', few: '点太少' };
 
 export function pageState(states: ChartState[]): { text: string; tone: 'ok' | 'warn' | 'plain' } {
   const left = states.filter(s => s === 'pending').length;
@@ -286,23 +495,46 @@ export function pageState(states: ChartState[]): { text: string; tone: 'ok' | 'w
   return look ? { text: `${look} 张图需要看一下`, tone: 'warn' } : { text: `${states.length} 张图都有数据`, tone: 'ok' };
 }
 
+const TROUBLE: ChartState[] = ['error', 'empty', 'zero', 'few'];
+/** Charts worth a look, the worst first; the one after the picked one comes next. */
+export function troubled(items: OutlineItem[], states: Record<string, ChartState>): OutlineItem[] {
+  return TROUBLE.flatMap(s => items.filter(i => states[i.id] === s));
+}
+export function nextTrouble(list: OutlineItem[], picked: string | null): string | null {
+  return list.length ? list[(list.findIndex(i => i.id === picked) + 1) % list.length].id : null;
+}
+
+/** Charts that may be empty once the dashboard is made, each with what is wrong with it now. */
+export function maybeEmpty(items: OutlineItem[], states: Record<string, ChartState>): { item: OutlineItem; why: string }[] {
+  const WHY: Partial<Record<ChartState, string>> = { error: '没取到数', empty: '没有数据' };
+  return troubled(items, states).flatMap(item => { const why = WHY[states[item.id]]; return why ? [{ item, why }] : []; });
+}
+
+/** Ids of the charts that are new or show something else than before. */
+export function changedCharts(before: OutlineItem[], after: OutlineItem[]): string[] {
+  const text = ({ note: _note, question: _question, ...shown }: OutlineItem) => JSON.stringify(shown);
+  const had = new Map(before.map(i => [i.id, text(i)]));
+  return after.filter(i => had.get(i.id) !== text(i)).map(i => i.id);
+}
+
 /** The finished dashboard's charts in the outline's words, in the order they stand on the page. */
 export function builtItems(charts: DataEaseChart[]): OutlineItem[] {
   return [...charts]
     .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x)
     .map(c => ({
       id: c.id, dataset: c.datasetId, type: c.type, title: c.title, dimensions: c.dimensions, measures: c.measures,
-      sort: c.sort, limit: c.limit, granularity: c.granularity, dateFilter: c.dateFilter === true,
-      series: c.series, filter: c.filter ?? [], note: c.note,
+      sort: c.sorted ?? c.sort, limit: c.limit, granularity: c.granularity, dateFilter: c.dateFilter === true,
+      series: c.series, filter: c.filter ?? [], reading: c.reading, trend: c.trend, note: c.note,
     }));
 }
 
-/** The chart this one would trade places with: number cards among themselves, others in their block. */
+const isKey = (item: OutlineItem) => item.type === 'indicator' || item.type === TREND;
+/** The chart this one would trade places with: key figures among themselves, others in their block. */
 export function neighbour(items: OutlineItem[], id: string, step: -1 | 1): string | null {
   const item = items.find(i => i.id === id);
   if (!item) return null;
-  const kpi = item.type === 'indicator';
-  const peers = items.filter(i => (i.type === 'indicator') === kpi && (kpi || i.dataset === item.dataset));
+  const key = isKey(item);
+  const peers = items.filter(i => isKey(i) === key && (key || i.dataset === item.dataset));
   return peers[peers.indexOf(item) + step]?.id ?? null;
 }
 
@@ -313,6 +545,6 @@ export interface Result { ok: string[]; no: string[] }
 export function editedResult(e: DashboardEdited): Result {
   return {
     ok: [...(e.changed ?? []), ...(e.added ?? []).map(t => `加了「${t}」`), ...(e.removed ?? []).map(t => `删了「${t}」`), ...(e.notes ?? [])],
-    no: [],
+    no: e.refused ?? [],
   };
 }

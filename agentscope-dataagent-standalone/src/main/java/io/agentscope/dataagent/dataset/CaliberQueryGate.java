@@ -33,7 +33,7 @@ public final class CaliberQueryGate {
     public record RegistrationGap(String dimension, String label, String value, boolean caliber) {}
 
     /**
-     * The period the platform filled in. {@code expected}: the one the rule asks for (spec178),
+     * The period the platform filled in. {@code expected}: the one the rule asks for (spec181),
      * which differs from {@code to} when it had no rows; {@code sampled}: no recent period had.
      */
     public record DefaultPeriod(
@@ -502,7 +502,7 @@ public final class CaliberQueryGate {
                 + " suggest_modeling_update 展示维护引导卡片，不要编造页面菜单路径。";
     }
 
-    /** spec178: the default period, or the run up to it when the query is grouped by period. */
+    /** spec181: the default period, or the run up to it when the query is grouped by period. */
     static DefaultPeriod defaultPeriod(
             CaliberList.Time time, LocalDate today, String latest, boolean byPeriod) {
         String expected = DefaultPeriods.expected(time, today);

@@ -75,6 +75,13 @@ final class DataEaseSpecReader {
                     ? "这里只能写 true 或 false（是否随页面的日期筛选变化）；默认时间写在最外层的 dateFilter"
                     : "这里只能写 true 或 false";
         if (type == Integer.class) return "这里要写整数";
+        if (type == java.math.BigDecimal.class) return "这里要写数字，不带单位和逗号";
+        if (type == DataEaseDashboardSpec.Axis.class)
+            return "轴的范围要写成 {\"min\":0,\"max\":2000}，恢复自动写 {}";
+        if (type == DataEaseDashboardSpec.Target.class)
+            return "目标线要写成 {\"value\":1500,\"name\":\"目标\"}，数值只能是用户说的";
+        if (type == DataEaseDashboardSpec.Sort.class)
+            return "排序要写成 {\"field\":\"字段名\",\"order\":\"desc\"}";
         if (type == String.class) return "这里要写一段文字";
         if (type == DataEaseDashboardSpec.Filter.class)
             return "条件要写成 {\"field\":\"字段名\",\"op\":\"in\",\"values\":[\"取值\"]}";
@@ -110,10 +117,28 @@ final class DataEaseSpecReader {
 
     /** Where something the platform does under another name is written; null for the rest. */
     private static String elsewhere(String name) {
+        if (contains(name, "axisright", "axis_right", "rightaxis", "right_axis"))
+            return "右轴的范围写在 axisRight 里，如 {\"min\":0,\"max\":500}，只有双轴图有";
+        if (contains(name, "secondary", "dual", "yaxis2", "y2"))
+            return "双轴把图的 type 写成 chart-mix，按日期分组，正好 2 个指标：第一个左轴画柱子，第二个右轴画线";
+        if (Set.of("min", "max", "ymin", "ymax", "y_min", "y_max", "range", "scale", "domain")
+                        .contains(name)
+                || contains(name, "axis"))
+            return "数值轴的范围写在图的 axis 里，如 \"axis\":{\"min\":0,\"max\":2000}";
+        if (contains(name, "extrem", "highest", "lowest", "peak", "markpoint"))
+            return "标出最高和最低写 \"extremes\":true";
+        if (contains(name, "average", "avg", "mean")) return "平均线写 \"average\":[\"指标名\"]";
+        if (contains(name, "target", "goal", "threshold", "baseline")
+                || contains(name, "line") && !contains(name, "style", "width", "color"))
+            return "平均线写 \"average\":[\"指标名\"]，目标线写 \"targets\":[{\"value\":用户给的数}]";
         if (contains(name, "filter", "where", "condition"))
             return "只看一部分数据写在图的 filter 里，如 \"filter\":[{\"field\":\"字段名\",\"values\":[\"取值\"]}]";
+        if (contains(name, "sparkline", "minitrend", "trend", "valuemode", "value_mode"))
+            return "带走势的核心指标写 \"type\":\"indicator-trend\"，大数写 \"value\":\"latest\" 或 \"total\"，对比写"
+                    + " \"compares\":[\"day_mom\",\"month_yoy\"]";
         if (contains(name, "compare", "yoy", "mom", "growth", "同比", "环比"))
-            return "环比、同比写在指标里，如 {\"field\":\"指标\",\"compare\":\"mom\"}，图按日、按月或按年画";
+            return "指标趋势图的对比写在图的 compares 里，如 [\"day_mom\",\"month_yoy\"]；其他图的环比、同比写在指标里，如"
+                    + " {\"field\":\"指标\",\"compare\":\"mom\"}，图按日、按月或按年画";
         if (contains(name, "stack", "group", "series", "breakdown", "color_by", "colorby"))
             return "再按一个字段拆分写 series（字段名），图用 bar-stack、bar-group、line 等类型";
         return null;
@@ -123,7 +148,7 @@ final class DataEaseSpecReader {
     private static String reason(String name) {
         if (contains(name, "having")) return "不能按统计结果筛选，要看最高的几个请用 limit";
         if (contains(name, "ratio", "percent")) return "不能现算比率；看构成用环形图，看涨跌用指标里的 compare";
-        if (contains(name, "axisright", "secondary", "dual", "yaxis2")) return "还不能做双轴、组合图";
+
         if (Set.of("x", "y", "width", "height", "section", "position", "layout", "after", "before")
                 .contains(name)) return "不能单独改位置、大小和分区（两个组件可用 swap 互换位置）";
         if (contains(name, "color", "style", "font", "theme", "label", "legend", "format"))

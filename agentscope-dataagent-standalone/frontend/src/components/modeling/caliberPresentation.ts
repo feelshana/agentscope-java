@@ -22,12 +22,12 @@ export function caliberRequest(table: CaliberTable): string {
     : `请按业务文档${documents}为模型 ${table.model} 起草口径清单。`;
 }
 
-/** spec177: the columns that make a table mixed, e.g. "lvl2_pay_freq 列既有“全部”又有明细". */
+/** spec180: the columns that make a table mixed, e.g. "lvl2_pay_freq 列既有“全部”又有明细". */
 export function mixText(table: Pick<CaliberTable, 'mix'>): string {
   return (table.mix?.columns ?? []).map(c => `${c.column} 列既有“${c.totals.join('”“')}”又有明细`).join('；');
 }
 
-/** spec177: tables whose type the platform has not read, e.g. those added before it was detected. */
+/** spec180: tables whose type the platform has not read, e.g. those added before it was detected. */
 export function unreadMix(tables: Pick<CaliberTable, 'mix' | 'model'>[]): string[] {
   return tables.filter(t => t.mix?.status === 'UNKNOWN').map(t => t.model);
 }

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { openAuthenticatedTab } from '../utils/openAuthenticatedTab';
 import { DataEaseConversation, DataEaseStatus, dataEaseConversationName, dataEaseConversations, dataEaseStatus, dataEaseViewUrl } from '../api/dataease';
+import { PageSketch } from '../components/dataease/ChartSketch';
 import DataEaseDeleteDialog from '../components/dataease/DataEaseDeleteDialog';
 import './DataEaseStudio.css';
 
@@ -13,7 +14,7 @@ function when(ms: number) {
 const STEPS = [
   { n: '1', t: '选择数据', d: '从有权限的自助报表数据集中选一个或多个' },
   { n: '2', t: '定大纲', d: '先看要画哪些图，用真实数据预览，点选或对话调整' },
-  { n: '3', t: '生成仪表盘', d: '确认后保存发布到自助报表，可继续修改' },
+  { n: '3', t: '生成并发布', d: '确认名称和目录后发布到自助报表，可继续修改' },
 ];
 
 /** "数据集建仪表盘": the user's AI-built DataEase dashboards; building happens in the full-screen studio. */
@@ -58,7 +59,7 @@ export default function DataEaseDashboardsPage() {
         <div className="des-lib-empty"><p>{!status!.enabled ? '未启用 DataEase 对接：请在服务端配置 dataagent.dataease.*。'
           : status!.selfReport ? (status!.reason || '请先登录自助报表，再从自助报表进入。') : '数据集建仪表盘目前仅对平台管理员开放。'}</p></div>
       ) : items === null ? (
-        <div className="des-lib-grid">{Array.from({ length: 6 }, (_, i) => <div key={i} className="des-ds is-ghost" style={{ minHeight: 150 }} />)}</div>
+        <div className="des-lib-grid">{Array.from({ length: 6 }, (_, i) => <div key={i} className="des-lib-card is-ghost" />)}</div>
       ) : items.length === 0 ? (
         <div className="des-lib-empty">
           <div className="des-lib-steps">
@@ -76,7 +77,7 @@ export default function DataEaseDashboardsPage() {
           <div className="des-lib-grid">
             {shown.map(c => (
               <article key={c.conversationId} className="des-lib-card">
-                <div className="des-lib-thumb" aria-hidden="true"><i /><i /><i /><i /></div>
+                <div className="des-lib-thumb" onClick={() => openStudio(c.conversationId)}><PageSketch types={c.types} theme={c.theme} /></div>
                 <div className="des-lib-body">
                   <b title={dataEaseConversationName(c)}>{!c.dashboardId && <em className="des-lib-draft">草稿</em>}{dataEaseConversationName(c)}</b>
                   <span className="des-lib-meta">{c.datasets.map(d => d.name).join('、')}</span>

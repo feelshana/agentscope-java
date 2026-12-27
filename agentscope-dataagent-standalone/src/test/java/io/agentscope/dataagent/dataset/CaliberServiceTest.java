@@ -748,7 +748,7 @@ class CaliberServiceTest {
                 .isEqualTo(CaliberReviews.VERIFY_PENDING);
     }
 
-    /** spec177: only a person with MANAGE decides how a mixed table is answered. */
+    /** spec180: only a person with MANAGE decides how a mixed table is answered. */
     @Test
     void aManagerSwitchesAMixedDeclarationToACombinationTableOrKeepsIt() throws Exception {
         String path = "details/vip_m.yml";

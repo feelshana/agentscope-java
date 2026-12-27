@@ -17,7 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** spec178 (ADR0186): the dimension values of a knowledge base without caliber lists. */
+/** spec181 (ADR0186): the dimension values of a knowledge base without caliber lists. */
 class ColumnValuesTest {
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 1);
     private static final CaliberList.Time MONTH = new CaliberList.Time("PERIOD", "month", "yyyymm");

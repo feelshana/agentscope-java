@@ -50,7 +50,7 @@ class DataEaseRowsTest {
         dashboard.put("componentData", canvas.componentData());
         assertThat(rows())
                 .containsExactly(
-                        "访问 48|查询组件 24",
+                        "访问 50|查询组件 22",
                         "核心指标 72",
                         "次数 36|时长 36",
                         "趋势 72",
@@ -194,7 +194,7 @@ class DataEaseRowsTest {
                 """);
         assertThat(rows())
                 .containsExactly(
-                        "访问 48|查询组件 24",
+                        "访问 50|查询组件 22",
                         "核心指标 72",
                         "次数 24|时长 24|均时 24",
                         "趋势 72",

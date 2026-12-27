@@ -102,7 +102,7 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
             String text = gateway.mdlResource(id);
             if (text == null || text.isBlank()) return "";
             var root = publishedRoot == null ? null : publishedRoot.apply(id);
-            // spec178: many tables are listed first and read one by one.
+            // spec181: many tables are listed first and read one by one.
             String directory =
                     root == null || !layeredContext || visible.get(0).isCaliberMode()
                             ? null
@@ -165,7 +165,7 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
                     "<skill>\\s*<name>usage</name>.*?</skill>\\s*", java.util.regex.Pattern.DOTALL);
 
     /**
-     * spec178: the official usage skill explains reading the MDL and writing SQL with the wren
+     * spec181: the official usage skill explains reading the MDL and writing SQL with the wren
      * CLI, none of which a layered knowledge base offers, so its entry is left out.
      */
     static io.agentscope.core.message.Msg withoutUsage(io.agentscope.core.message.Msg message) {

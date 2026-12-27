@@ -316,6 +316,31 @@ class DataEaseCanvasBuilderTest {
     }
 
     @Test
+    void groupsInTheirOwnOrderAreTheEditorsCustomSort() throws Exception {
+        String chart =
+                "{\"charts\":[{\"type\":\"bar\",\"dimensions\":[\"区域\"],\"measures\":[{\"field\":\"销售额\"}]%s,\"sort\":{\"field\":\"%s\",\"order\":\"sequence\"%s}}]}";
+        String values = ",\"values\":[\"华东\",\"华北\",\"华南\"]";
+        JsonNode view =
+                builder.build(spec(chart.formatted("", "区域", values)), "9", null, fields())
+                        .canvasViewInfo()
+                        .elements()
+                        .next();
+        assertThat(view.at("/xAxis/0/sort").asText()).isEqualTo("custom_sort");
+        assertThat(view.at("/xAxis/0/customSort").toString()).isEqualTo("[\"华东\",\"华北\",\"华南\"]");
+        assertThat(view.at("/yAxis/0/sort").asText()).isEqualTo("none");
+        assertThat(view.at("/customAttr/label/show").asBoolean()).as("few bars").isTrue();
+
+        for (var wrong :
+                java.util.Map.of(
+                                "不能只显示前几个", chart.formatted(",\"limit\":5", "区域", values),
+                                "只能用图上的分组字段", chart.formatted("", "销售额", values),
+                                "values 里按顺序写出取值", chart.formatted("", "区域", ""))
+                        .entrySet())
+            assertThatThrownBy(() -> builder.build(spec(wrong.getValue()), "9", null, fields()))
+                    .hasMessageContaining(wrong.getKey());
+    }
+
+    @Test
     void aSortMayNameWhatTheChartShows() throws Exception {
         String ranked =
                 "{\"charts\":[{\"type\":\"bar\",\"dimensions\":[\"区域\"],\"measures\":[{\"field\":\"销售额\",\"label\":\"成交金额\"}],\"sort\":{\"field\":\"%s\",\"order\":\"desc\"}}]}";
@@ -393,7 +418,7 @@ class DataEaseCanvasBuilderTest {
         JsonNode title = all.get(0);
         assertThat(title.path("innerType").asText()).isEqualTo("rich-text");
         assertThat(title.path("x").asInt()).isEqualTo(1);
-        assertThat(title.path("sizeX").asInt()).isEqualTo(48);
+        assertThat(title.path("sizeX").asInt()).isEqualTo(50);
         assertThat(title.path("propValue").path("textValue").asText())
                 .contains("销售看板", "数据来源：销售日报", "近 30 天（截至昨天）");
         assertThat(canvas.canvasViewInfo().path(title.path("id").asText()).path("type").asText())
@@ -401,8 +426,8 @@ class DataEaseCanvasBuilderTest {
 
         JsonNode query = all.get(1);
         assertThat(query.path("component").asText()).isEqualTo("VQuery");
-        assertThat(query.path("x").asInt()).isEqualTo(49);
-        assertThat(query.path("sizeX").asInt()).isEqualTo(24);
+        assertThat(query.path("x").asInt()).isEqualTo(51);
+        assertThat(query.path("sizeX").asInt()).isEqualTo(22);
         JsonNode cond = query.path("propValue").get(0);
         assertThat(cond.path("displayType").asText()).isEqualTo("7");
         assertThat(cond.path("timeGranularityMultiple").asText()).isEqualTo("daterange");
@@ -473,6 +498,9 @@ class DataEaseCanvasBuilderTest {
                                 .path("thousandSeparator")
                                 .asBoolean())
                 .isTrue();
+        // Merged, twenty rows of one day show their date once, somewhere below the visible rows.
+        assertThat(tableView.at("/customAttr/tableCell/mergeCells"))
+                .isEqualTo(json.getNodeFactory().booleanNode(false));
         assertThat(barView.path("customAttr").path("label").path("show").asBoolean()).isTrue();
         assertThat(barView.path("yAxis").get(0).path("sort").asText()).isEqualTo("desc");
         assertThat(
@@ -555,17 +583,77 @@ class DataEaseCanvasBuilderTest {
     }
 
     @Test
-    void theDateFilterFitsOnOneLineWithItsButton() throws Exception {
+    void theDateFilterFitsOnOneLineAndNeedsNoButton() throws Exception {
         var canvas = selfReport().build(spec(FULL_PAGE), "900", "销售日报", "800", fields());
         JsonNode query = json.readTree(canvas.componentData()).get(1);
-        // The box is twice this wide; with label, gaps and button it must fit a third of 1366px.
+        // The box is twice this wide; with label and gaps it must fit its part of 1366px.
         int box = 2 * query.at("/propValue/0/queryConditionWidth").asInt();
-        assertThat(box).isBetween(220, 1366 / 3 - 5 - 24 - 8 - 64 - 16 - 67);
-        assertThat(query.path("sizeY").asInt()).isEqualTo(5);
+        assertThat(box)
+                .isBetween(220, 1366 * query.path("sizeX").asInt() / 72 - 5 - 24 - 8 - 64 - 16);
         JsonNode padding = query.at("/commonBackground/innerPadding");
         assertThat(padding.path("mode").asText()).isEqualTo("per_edge");
-        assertThat(padding.path("top").asInt()).isZero();
         assertThat(padding.path("left").asInt()).isEqualTo(12);
+        // Its own space, the control and the padding fit the card in a window 600px high.
+        assertThat(query.path("sizeY").asInt()).isEqualTo(4);
+        assertThat(16 + 5 + 32 + 5 + 4 + padding.path("top").asInt())
+                .isLessThanOrEqualTo(4 * 600 / 36);
+        assertThat(padding.path("bottom").asInt()).isZero();
+        // Without a button the charts follow as soon as dates are picked.
+        JsonNode style =
+                canvas.canvasViewInfo()
+                        .path(query.path("id").asText())
+                        .at("/customStyle/component");
+        assertThat(style.path("btnList").isArray()).isTrue();
+        assertThat(style.path("btnList")).isEmpty();
+        assertThat(style.path("labelShow").asBoolean()).isTrue();
+    }
+
+    @Test
+    void chartsComeWithFlatColoursAndCleanShapes() throws Exception {
+        var canvas =
+                selfReport()
+                        .build(
+                                spec(
+                                        """
+                                        {"title":"t","charts":[
+                                         {"type":"bar","title":"柱","dimensions":["区域"],"measures":[{"field":"销售额"}]},
+                                         {"type":"bar-horizontal","title":"排行","dimensions":["区域"],"measures":[{"field":"销售额"}]},
+                                         {"type":"bar-stack","title":"堆叠","dimensions":["日期"],"series":"区域","measures":[{"field":"销售额"}]},
+                                         {"type":"pie-donut","title":"环","dimensions":["区域"],"measures":[{"field":"销售额"}],"limit":6}]}
+                                        """),
+                                "900",
+                                "销售日报",
+                                "800",
+                                fields());
+        java.util.Map<String, JsonNode> views = new java.util.HashMap<>();
+        for (JsonNode v : canvas.canvasViewInfo()) views.put(v.path("title").asText(), v);
+        for (String title : List.of("柱", "排行", "堆叠")) {
+            JsonNode basic = views.get(title).at("/customAttr/basicStyle");
+            assertThat(basic.path("gradient").asBoolean(true)).isFalse();
+            assertThat(basic.path("radiusColumnBar").asText())
+                    .isEqualTo("堆叠".equals(title) ? "rightAngle" : "topRoundAngle");
+            assertThat(basic.path("columnBarRightAngleRadius").asInt()).isEqualTo(4);
+        }
+        // Every bar of a ranking says its number: no scale, and no rules through the bars.
+        JsonNode axes = views.get("排行").path("customStyle");
+        assertThat(axes.at("/yAxis/splitLine/show").asBoolean(true)).isFalse();
+        assertThat(axes.at("/xAxis/splitLine/show").asBoolean(true)).isFalse();
+        assertThat(axes.at("/xAxis/axisLabel/show").asBoolean(true)).isFalse();
+        assertThat(axes.at("/xAxis/show").asBoolean()).isTrue();
+        assertThat(axes.at("/yAxis/axisLabel/show").asBoolean()).isTrue();
+        assertThat(views.get("柱").at("/customStyle/yAxis/splitLine/show").asBoolean()).isTrue();
+        JsonNode ring = views.get("环").at("/customAttr/basicStyle");
+        assertThat(ring.path("innerRadius").asInt()).isLessThan(70);
+        assertThat(ring.path("radius").asInt()).isLessThan(80);
+        JsonNode legend = views.get("堆叠").at("/customStyle/legend");
+        assertThat(legend.path("show").asBoolean()).isTrue();
+        assertThat(legend.path("vPosition").asText()).isEqualTo("top");
+        assertThat(legend.path("hPosition").asText()).isEqualTo("right");
+        // Every look brings its own colours, the plain one too.
+        assertThat(views.get("柱").at("/customAttr/basicStyle/colors"))
+                .isEqualTo(views.get("环").at("/customAttr/basicStyle/colors"));
+        assertThat(views.get("柱").at("/customAttr/basicStyle/colors").toString())
+                .doesNotContain("#04CFD9");
     }
 
     @Test

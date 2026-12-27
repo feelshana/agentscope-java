@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import * as echarts from 'echarts';
 import type { DeBlock, DeChartData, DeLook, DeRange, DeRender } from '../../api/dataease';
-import { chartKind, chartOption, full, indicator, quickRanges, shown } from '../../utils/deChart';
+import ChartSketch from './ChartSketch';
+import { chartKind, chartOption, cutOff, dayLabels, full, indicator, quickRanges, shown, sparkline, trendCell } from '../../utils/deChart';
 
 export interface PickedChart { viewId: string; title: string }
 
@@ -28,7 +29,47 @@ function Indicator({ chart }: { chart: DeChartData }) {
   return (
     <div className="des-kpi">
       <div className="des-kpi-label" title={chart.title || k.label}>{chart.title || k.label}</div>
-      <div className="des-kpi-value" title={k.raw === null ? '' : full(k.raw)}>{k.value}</div>
+      <div className="des-kpi-value" style={wide(k.value)}>{k.value}</div>
+    </div>
+  );
+}
+
+/** Long numbers are written smaller, not cut. */
+const wide = (text: string) => ({ '--len': Math.max(6, text.length) }) as CSSProperties;
+
+/** Key figures with their comparisons and a small line; pointing at the line shows that day. */
+function Cells({ chart }: { chart: DeChartData }) {
+  const [over, setOver] = useState<{ cell: number; row: number } | null>(null);
+  const count = Math.max(0, (chart.columns ?? []).length - 1);
+  const across = Math.max(1, Math.min(chart.trend?.perRow ?? 4, count));
+  const point = (cell: number, e: PointerEvent<HTMLDivElement>, days: number) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const row = Math.max(0, Math.min(days - 1, Math.round(((e.clientX - box.left) / box.width) * (days - 1))));
+    if (over?.cell !== cell || over.row !== row) setOver({ cell, row });
+  };
+  return (
+    <div className={`des-cells ${chart.trend?.stacked ? 'is-stacked' : ''}`} style={{ gridTemplateColumns: `repeat(${across}, minmax(0, 1fr))`, '--de-sep': chart.trend?.separator || 'transparent' } as CSSProperties}>
+      {Array.from({ length: count }, (_, n) => {
+        const at = over?.cell === n ? over.row : null;
+        const c = trendCell(chart, n, at);
+        const days = dayLabels(c.days) ?? c.days;
+        const last = days.length - 1;
+        const x = days.length < 2 ? 50 : 1.5 + (97 * (at ?? 0)) / last;
+        return (
+          <div key={n} className={`des-cell ${n % across ? '' : 'is-first'}`}>
+            <div className="des-cell-name"><span title={c.label}>{c.label}</span>{c.note && <i role="note" tabIndex={0} title={c.note} aria-label={c.note}>?</i>}</div>
+            <div className="des-cell-value" style={wide(c.value)}>{c.value}</div>
+            {c.compares.length > 0 && <div className="des-cell-compares">{c.compares.map(x => <span key={x.label}>{x.label} <b>{x.text}</b></span>)}</div>}
+            <div className="des-spark" onPointerMove={e => point(n, e, days.length)} onPointerLeave={() => setOver(null)}>
+              <svg viewBox="0 0 200 40" preserveAspectRatio="none" role="img" aria-label={`${c.label}走势，${c.days[0]} 至 ${c.days[last]}`}>
+                <path d={sparkline(c.points, 200, 40)} fill="none" stroke={chart.colors?.[n % (chart.colors.length || 1)] ?? '#4080FF'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+              </svg>
+              {at !== null && <i style={{ left: `${x}%` }} />}
+            </div>
+            <div className="des-cell-days"><span>{days[0]}</span>{at !== null ? <b>{days[at]}</b> : c.late ? <em title="最后一天的数比前两周最低的一天还少一半以上">{days[last]} 可能还没更新完</em> : null}{!(at === null && c.late) && <span>{days[last]}</span>}</div>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -37,31 +78,57 @@ function Table({ chart }: { chart: DeChartData }) {
   const cols = chart.columns ?? [];
   const rows = chart.rows ?? [];
   if (!rows.length) return <div className="des-empty-chart">当前时间范围内没有数据</div>;
+  // As wide as in the dashboard: with set widths a long text is cut, without them it pushes the rest aside.
+  const widths = chart.widths?.length === cols.length ? chart.widths : null;
+  const whole = widths ? Math.max(100, widths.reduce((sum, w) => sum + w, 0)) : 100;
   return (
     <div className="des-table-wrap">
-      <table className="des-table">
+      <table className={`des-table ${widths ? 'is-fixed' : ''}`} style={widths ? { width: `${whole}%` } : undefined}>
+        {widths && <colgroup>{widths.map((w, i) => <col key={i} style={{ width: `${(w / whole) * 100}%` }} />)}</colgroup>}
         <thead><tr>{cols.map((c, i) => <th key={i} className={c.role === 'measure' ? 'num' : ''}>{c.label}</th>)}</tr></thead>
         <tbody>
           {rows.map((r, i) => (
-            <tr key={i}>{r.map((v, j) => <td key={j} className={cols[j]?.role === 'measure' ? 'num' : ''}>{cols[j]?.role === 'measure' ? shown(v, cols[j]) : (v === null || v === '' ? '-' : v)}</td>)}</tr>
+            <tr key={i}>{r.map((v, j) => <td key={j} className={cols[j]?.role === 'measure' ? 'num' : ''} title={typeof v === 'string' && v.length > 12 ? v : undefined}>{cols[j]?.role === 'measure' ? shown(v, cols[j]) : (v === null || v === '' ? '-' : v)}</td>)}</tr>
           ))}
         </tbody>
       </table>
-      {chart.total !== undefined && chart.total > rows.length && <div className="des-table-more">共 {chart.total} 行，这里显示前 {rows.length} 行</div>}
+      {chart.cut && <div className="des-table-more">这里只显示前 {rows.length} 行，在自助报表里往下滚动可以看更多</div>}
     </div>
   );
 }
 
-function ChartBody({ chart }: { chart: DeChartData }) {
-  if (chart.pending) return <div className="des-chart-pending"><i /><i /><i /></div>;
-  if (chart.error) return <div className="des-chart-error"><b>图表读取失败</b><span>{chart.error}</span></div>;
+/** A chart on its way; one that takes long says so, or its card looks like it has nothing to show. */
+function Pending({ chart }: { chart: DeChartData }) {
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const t = window.setTimeout(() => setLong(true), 6000);
+    return () => window.clearTimeout(t);
+  }, []);
+  const number = chartKind(chart.type) === 'indicator';
+  return (
+    <div className={`des-chart-pending ${number ? 'is-number' : ''}`} aria-busy="true">
+      {number && <div className="des-kpi-label" title={chart.title}>{chart.title}</div>}
+      <ChartSketch type={chart.type} />
+      {long && <span role="status">取数较慢，请稍候</span>}
+    </div>
+  );
+}
+
+function ChartBody({ chart, onRetry }: { chart: DeChartData; onRetry?: (viewId: string) => void }) {
+  if (chart.pending) return <Pending chart={chart} />;
+  if (chart.error) return <div className="des-chart-error"><b>{chart.late ? '取数超时' : '图表读取失败'}</b><span>{chart.late ? '这个数据集查询很慢，一分钟内没有返回' : chart.error}</span>
+    {onRetry && <button type="button" className="des-link" onClick={e => { e.stopPropagation(); onRetry(chart.viewId); }} onKeyDown={e => e.stopPropagation()}>重试</button>}</div>;
   const kind = chartKind(chart.type);
   if (kind === 'indicator') return <Indicator chart={chart} />;
   if (kind === 'table') return <Table chart={chart} />;
   if (kind === 'unsupported') return <div className="des-empty-chart">此类图表请在仪表盘配置中查看</div>;
   if (!chart.rows?.length) return <div className="des-empty-chart">当前时间范围内没有数据</div>;
+  if (kind === 'cells') return <Cells chart={chart} />;
   return <EChart chart={chart} />;
 }
+
+/** The year is the first thing to go where there is no room for both dates. */
+const Day = ({ value }: { value: string }) => <span title={value}><span className="des-year">{value.slice(0, 5)}</span>{value.slice(5)}</span>;
 
 function RangeControl({ range, onChange, disabled, note = '只改变这里的查看范围；仪表盘保存的默认范围不变。' }: { range: DeRange; onChange?: (r: { from: string; to: string }) => void; disabled?: boolean; note?: string }) {
   const [open, setOpen] = useState(false);
@@ -78,7 +145,7 @@ function RangeControl({ range, onChange, disabled, note = '只改变这里的查
       <span className="des-range-label">{range.label}</span>
       <button type="button" className="des-range-btn" disabled={disabled || !onChange} onClick={() => setOpen(v => !v)} aria-expanded={open}>
         <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7 2v2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2V2h-2v2H9V2H7Zm12 8H5v10h14V10Z" /></svg>
-        {range.from} <span className="des-muted">至</span> {range.to}
+        <Day value={range.from} /><span className="des-muted">至</span><Day value={range.to} />
       </button>
       {open && (
         <div className="des-range-pop" role="dialog" aria-label="选择时间范围">
@@ -95,13 +162,23 @@ function RangeControl({ range, onChange, disabled, note = '只改变这里的查
   );
 }
 
-function Block({ block, range, selected, onSelect, onRange, note, loading }: {
-  block: DeBlock; range: DeRange | null; selected: boolean; loading: boolean;
-  onSelect?: (c: PickedChart | null) => void; onRange?: (r: { from: string; to: string }) => void; note?: string;
+function Block({ block, range, selected, spot, onSelect, onRange, onUnbound, onRetry, note, loading }: {
+  block: DeBlock; range: DeRange | null; selected: boolean; spot: { id: string } | null; loading: boolean; onRetry?: (viewId: string) => void;
+  onSelect?: (c: PickedChart | null) => void; onRange?: (r: { from: string; to: string }) => void; onUnbound?: (viewId: string, right: boolean) => void; note?: string;
 }) {
   const card = useRef<HTMLDivElement | null>(null);
   // Picked in the list: bring it into view.
   useEffect(() => { if (selected) card.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [selected]);
+  // Just changed: go where it is now, and point it out for a moment.
+  const here = spot !== null && spot.id === block.chart?.viewId;
+  const [flash, setFlash] = useState(false);
+  useEffect(() => {
+    if (!here) return;
+    card.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    setFlash(true);
+    const t = window.setTimeout(() => setFlash(false), 2400);
+    return () => { window.clearTimeout(t); setFlash(false); };
+  }, [here, spot]);
   if (block.kind === 'text') {
     const size = block.fontSize ?? 14;
     const title = size >= 20;
@@ -125,13 +202,18 @@ function Block({ block, range, selected, onSelect, onRange, note, loading }: {
     const picked = { viewId: chart.viewId, title: chart.title };
     const kpi = chartKind(chart.type) === 'indicator';
     return (
-      <div ref={card} className={`des-card des-chart ${selected ? 'is-selected' : ''} ${onSelect ? 'is-selectable' : ''}`}
+      <div ref={card} className={`des-card des-chart ${selected ? 'is-selected' : ''} ${flash ? 'is-changed' : ''} ${onSelect ? 'is-selectable' : ''}`}
         role={onSelect ? 'button' : undefined} tabIndex={onSelect ? 0 : undefined} aria-pressed={onSelect ? selected : undefined}
         aria-label={onSelect ? `选中图表：${chart.title}` : undefined}
         onClick={() => onSelect?.(selected ? null : picked)}
         onKeyDown={e => { if (onSelect && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(selected ? null : picked); } }}>
         {!kpi && <div className="des-chart-head"><span className="des-chart-title" title={chart.title}>{chart.title}</span></div>}
-        <div className="des-chart-body"><ChartBody chart={chart} /></div>
+        {!kpi && !chart.pending && !chart.error && cutOff(chart).map(c => (
+          <div key={String(c.right)} className="des-cut" role="note">{c.text}
+            {onUnbound && <button type="button" className="des-link" onClick={e => { e.stopPropagation(); onUnbound(chart.viewId, c.right); }} onKeyDown={e => e.stopPropagation()}>恢复自动</button>}
+          </div>
+        ))}
+        <div className="des-chart-body"><ChartBody chart={chart} onRetry={onRetry} /></div>
       </div>
     );
   }
@@ -149,9 +231,15 @@ function colours(look?: DeLook): CSSProperties {
 }
 
 /** The dashboard as DataEase lays it out: a 72-column grid, rows about 1.5 columns tall. */
-export default function DeCanvas({ page, loading = false, selected, onSelect, onRange, note }: {
+export default function DeCanvas({ page, loading = false, selected, spot = null, onSelect, onRange, onUnbound, onRetry, note }: {
   page: DeRender; loading?: boolean; selected?: string | null;
+  /** A chart that was just changed; a new object each time, to go there once more. */
+  spot?: { id: string } | null;
+  /** Asks again for the data of a chart that did not get any. */
+  onRetry?: (viewId: string) => void;
   onSelect?: (c: PickedChart | null) => void; onRange?: (r: { from: string; to: string }) => void;
+  /** Gives an axis its own scale back, where the data has outgrown the fixed one. */
+  onUnbound?: (viewId: string, right: boolean) => void;
   /** Said under the date choices: what picking one does and does not change. */
   note?: string;
 }) {
@@ -174,7 +262,7 @@ export default function DeCanvas({ page, loading = false, selected, onSelect, on
         {page.blocks.map(b => (
           <div key={b.id} className="des-slot" style={{ left: (b.x - 1) * cell, top: (b.y - 1) * row, width: b.w * cell, height: b.h * row }}>
             <Block block={b} range={page.range} loading={loading} selected={!!selected && b.chart?.viewId === selected}
-              onSelect={onSelect} onRange={onRange} note={note} />
+              spot={spot} onSelect={onSelect} onRange={onRange} onUnbound={onUnbound} onRetry={onRetry} note={note} />
           </div>
         ))}
       </div>

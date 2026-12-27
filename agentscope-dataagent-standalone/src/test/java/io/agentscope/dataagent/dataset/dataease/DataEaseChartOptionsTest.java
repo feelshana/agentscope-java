@@ -70,27 +70,20 @@ class DataEaseChartOptionsTest {
                                 "1",
                                 "访问日志",
                                 true,
-                                5000L,
-                                List.of(
-                                        new DateField(
-                                                "访问时间",
-                                                DateRole.BUSINESS,
-                                                "2025-01-02",
-                                                "2026-12-24",
-                                                false)),
+                                List.of(new DateField("访问时间", DateRole.BUSINESS, false)),
                                 List.of(),
                                 categories("部门", 4, "用户类型", 3, "页面", 21)),
                         new DataEaseFilterRules.Values() {
                             @Override
-                            public Found of(String field) {
-                                return values.containsKey(field)
-                                        ? new Found(values.get(field), true)
-                                        : null;
+                            public List<String> of(String field) {
+                                return values.get(field);
                             }
 
                             @Override
                             public List<String> like(String field, String text) {
-                                return null;
+                                return values.getOrDefault(field, List.of()).stream()
+                                        .filter(v -> v.contains(text))
+                                        .toList();
                             }
 
                             @Override
@@ -118,19 +111,13 @@ class DataEaseChartOptionsTest {
                                 "2",
                                 "收入汇总",
                                 true,
-                                24L,
-                                List.of(
-                                        new DateField(
-                                                "账期",
-                                                DateRole.BUSINESS,
-                                                "2025-01-01",
-                                                "2026-11-01",
-                                                true)),
+                                List.of(new DateField("账期", DateRole.BUSINESS, true)),
                                 List.of(),
                                 Map.of()));
         outline = outliner().blank();
         outline =
                 outliner()
+                        .reading(null, "访问次数用指标卡")
                         .propose(
                                 outline,
                                 read(
@@ -138,7 +125,7 @@ class DataEaseChartOptionsTest {
                                         {"title":"访问","charts":[
                                          {"dataset":"访问日志","type":"indicator","title":"访问次数","measures":[{"field":"记录数*"}]},
                                          {"dataset":"访问日志","type":"line","title":"每日访问次数","dimensions":["访问时间"],"measures":[{"field":"记录数*","label":"访问次数"}]},
-                                         {"dataset":"访问日志","type":"bar","title":"各部门访问次数","dimensions":["部门"],"measures":[{"field":"记录数*","label":"访问次数"}]},
+                                         {"dataset":"访问日志","type":"bar","title":"各部门访问次数","dimensions":["部门"],"measures":[{"field":"记录数*","label":"访问次数"}],"limit":0},
                                          {"dataset":"访问日志","type":"bar-horizontal","title":"热门页面前 10","dimensions":["页面"],"measures":[{"field":"记录数*"}],"limit":10}]}
                                         """,
                                         DataEaseOutlineEdit.Proposal.class),
@@ -190,6 +177,24 @@ class DataEaseChartOptionsTest {
                                 Scope.PAGE);
         outline = r.outline();
         return r;
+    }
+
+    /** What the assistant may not do, while people clicking are only told. */
+    private void refusesTheAssistant(String message, String text, Object... args) {
+        assertThatThrownBy(
+                        () ->
+                                outliner()
+                                        .reading(null, "只看一部分")
+                                        .apply(
+                                                outline,
+                                                read(
+                                                        text.formatted(args),
+                                                        DataEaseOutlineEdit.class),
+                                                Scope.PAGE))
+                .as(text)
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining(message)
+                .hasMessageNotContaining("李四");
     }
 
     private void refuses(String message, String text, Object... args) {
@@ -269,12 +274,12 @@ class DataEaseChartOptionsTest {
     @Test
     void aConditionThatWouldLeaveTheChartEmptyIsRefusedWithWhatThereIs() {
         String bars = id("各部门访问次数");
-        refuses(
-                "没有「兼职」，全部取值：自有、外协人员、实习",
+        refusesTheAssistant(
+                "没有「兼职」，近期有的是：自有、外协人员、实习",
                 "{\"update\":[{\"id\":\"%s\",\"filter\":[{\"field\":\"用户类型\",\"values\":[\"兼职\"]}]}]}",
                 bars);
         // Two departments could be meant.
-        refuses(
+        refusesTheAssistant(
                 "没有「市场」",
                 "{\"update\":[{\"id\":\"%s\",\"filter\":[{\"field\":\"部门\",\"values\":[\"市场\"]}]}]}",
                 bars);
@@ -295,14 +300,10 @@ class DataEaseChartOptionsTest {
     @Test
     void peopleAreNeitherListedNorGuessed() {
         String card = id("访问次数");
-        assertThatThrownBy(
-                        () ->
-                                edit(
-                                        "{\"update\":[{\"id\":\"%s\",\"filter\":[{\"field\":\"姓名\",\"values\":[\"张\"]}]}]}",
-                                        card))
-                .hasMessageContaining("没有「张」")
-                .hasMessageNotContaining("张三")
-                .hasMessageNotContaining("李四");
+        refusesTheAssistant(
+                "没有「张」，请核对后再试",
+                "{\"update\":[{\"id\":\"%s\",\"filter\":[{\"field\":\"姓名\",\"values\":[\"张\"]}]}]}",
+                card);
         edit(
                 "{\"update\":[{\"id\":\"%s\",\"filter\":[{\"field\":\"姓名\",\"values\":[\"张三\"]}]}]}",
                 card);

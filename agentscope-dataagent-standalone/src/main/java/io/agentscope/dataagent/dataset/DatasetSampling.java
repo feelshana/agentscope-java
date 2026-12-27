@@ -48,9 +48,9 @@ public final class DatasetSampling {
             List<ColumnSample> columns,
             String tableRole,
             boolean tableRoleConfirmed,
-            // spec177: summary rows next to detail rows; null when not read.
+            // spec180: summary rows next to detail rows; null when not read.
             TableMix mix,
-            // spec178: the values of the text columns; null when not read.
+            // spec181: the values of the text columns; null when not read.
             ColumnValues values) {
         public Summary(
                 int version,

@@ -21,15 +21,35 @@ package io.agentscope.dataagent.dataset.dataease;
  * @param chartId the chart the user limited this turn to; it may change nothing else. Null when no
  *     chart is picked.
  * @param datasetId the dataset the user limited this turn to, null for the whole page
+ * @param said the user's own words lately: a target line may only stand at a number in them. Null
+ *     for a change made by clicking, where people type the number themselves.
  */
-public record DataEaseTurn(String conversationId, String chartId, String datasetId) {
+public record DataEaseTurn(String conversationId, String chartId, String datasetId, String said) {
+    /** Enough for the question before this one: "加一条目标线" - "1500". */
+    private static final int KEPT = 2000;
+
     public DataEaseTurn {
         chartId = blank(chartId) ? null : chartId.trim();
         datasetId = blank(datasetId) || chartId != null ? null : datasetId.trim();
     }
 
+    public DataEaseTurn(String conversationId, String chartId, String datasetId) {
+        this(conversationId, chartId, datasetId, null);
+    }
+
     public DataEaseTurn(String conversationId) {
-        this(conversationId, null, null);
+        this(conversationId, null, null, null);
+    }
+
+    /** This turn with what was said in the ones before it. */
+    public DataEaseTurn after(DataEaseTurn earlier) {
+        if (earlier == null || blank(earlier.said()) || said == null) return this;
+        String all = earlier.said() + "\n" + said;
+        return new DataEaseTurn(
+                conversationId,
+                chartId,
+                datasetId,
+                all.substring(Math.max(0, all.length() - KEPT)));
     }
 
     private static boolean blank(String s) {

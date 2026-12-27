@@ -22,6 +22,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Chart;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Trend;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -105,6 +106,13 @@ public class DataEaseCanvasBuilder {
         for (String split : SPLIT_TYPES)
             if (!types.has(split) && types.has(DataEaseSeries.plain(split)))
                 types.set(split, split(types.path(DataEaseSeries.plain(split)).deepCopy(), split));
+        if (!types.has(DataEaseDualAxis.TYPE) && types.has("bar"))
+            types.set(
+                    DataEaseDualAxis.TYPE, DataEaseDualAxis.template(types.path("bar").deepCopy()));
+        if (!types.has(DataEaseIndicatorTrend.TYPE) && types.has("indicator"))
+            types.set(
+                    DataEaseIndicatorTrend.TYPE,
+                    DataEaseIndicatorTrend.template(types.path("indicator").deepCopy()));
     }
 
     private static final List<String> SPLIT_TYPES =
@@ -165,7 +173,7 @@ public class DataEaseCanvasBuilder {
             String type = drawn.type();
             int[] size =
                     DataEaseDashboardDesigner.preferredSize(
-                            type, chart.limit(), chart.width(), chart.height());
+                            drawn.view(), chart.limit(), chart.width(), chart.height());
             String section =
                     chart.section() != null && !chart.section().isBlank()
                             ? chart.section().trim()
@@ -214,10 +222,13 @@ public class DataEaseCanvasBuilder {
 
         ObjectNode canvasStyle =
                 DataEaseDashboardDesigner.canvasStyle(defaults.path("canvasStyle"));
-        // Everything above is drawn in the light look.
-        DataEaseTheme theme = DataEaseTheme.named(spec.theme());
-        if (theme != DataEaseTheme.LIGHT)
-            paint(theme, DataEasePage.over(page.components(), views), canvasStyle, dashboardId);
+        DataEasePage drawn = DataEasePage.over(page.components(), views);
+        paint(DataEaseTheme.named(spec.theme()), drawn, canvasStyle, dashboardId);
+        // One date range needs no button: without it the charts follow as soon as it is picked.
+        for (JsonNode c : page.components())
+            if (DataEasePage.isFilter(c)
+                    && views.at("/" + c.path("id").asText() + "/customStyle/component")
+                            instanceof ObjectNode style) style.putArray("btnList");
         return new Canvas(canvasStyle.toString(), page.components().toString(), views, ids);
     }
 
@@ -225,7 +236,7 @@ public class DataEaseCanvasBuilder {
 
     /** Gives the whole page a look, what stands inside tabs and groups included. */
     void paint(DataEaseTheme theme, DataEasePage page, ObjectNode canvasStyle, String dashboardId) {
-        theme.paintCanvas(canvasStyle, seriesColors());
+        theme.paintCanvas(canvasStyle);
         for (DataEasePage.Placed p : page.placed().values()) {
             ObjectNode c = p.component();
             if (DataEasePage.isText(c)) theme.paintText(c, DataEasePage.isTitleCard(c));
@@ -240,17 +251,7 @@ public class DataEaseCanvasBuilder {
     }
 
     void paint(DataEaseTheme theme, JsonNode view, ObjectNode component) {
-        if (view instanceof ObjectNode v) theme.paintChart(v, component, seriesColors());
-    }
-
-    /** The series colours of the editor this platform writes for. */
-    private List<String> seriesColors() {
-        List<String> out = new ArrayList<>();
-        for (JsonNode t : defaults.path("types")) {
-            for (JsonNode c : t.at("/view/customAttr/basicStyle/colors")) out.add(c.asText());
-            break;
-        }
-        return out;
+        if (view instanceof ObjectNode v) theme.paintChart(v, component);
     }
 
     /** The view that holds a filter's colours, made when the page has none yet. */
@@ -323,11 +324,27 @@ public class DataEaseCanvasBuilder {
         // the chart area (and requests data) once the component is "ready".
         component.put("state", "ready");
         component.remove("_dragId"); // numbered by the page it goes onto
-        DataEaseDashboardDesigner.style(view, component, type, chart.limit());
+        DataEaseDashboardDesigner.style(view, component, type, groups(chart.limit(), chart.sort()));
         DataEaseCompare.axis(view);
         DataEaseDashboardDesigner.setLegend(view, type);
         DataEaseDashboardDesigner.labelFormats(view, type);
+        if (DataEaseColumns.table(view)) DataEaseColumns.fit(view);
+        if (chart.reading() != null)
+            DataEaseReading.write(view, chart.reading(), DataEaseTheme.LIGHT);
+        if (DataEaseIndicatorTrend.is(type)) {
+            DataEaseIndicatorTrend.write(view, null, trend(chart));
+            DataEaseIndicatorTrend.lines(view);
+        }
         return new Drawn(id, type, view, component);
+    }
+
+    /** What the cells show when nobody said: the last period with its usual comparisons. */
+    private static Trend trend(Chart chart) {
+        return chart.trend() != null
+                ? chart.trend()
+                : new Trend(
+                        DataEaseIndicatorTrend.LATEST,
+                        DataEaseIndicatorTrend.usual(chart.granularity()));
     }
 
     /** Template of a chart type; refuses types the platform cannot make. */
@@ -408,11 +425,12 @@ public class DataEaseCanvasBuilder {
         refuseMislabelled(label, chart.title(), measures, x, y);
         order(x, y, chart.sort(), chart.limit() != null);
         view.set("xAxis", x);
-        view.set("yAxis", y);
+        DataEaseDualAxis.put(view, type, y);
         boolean split = chart.series() != null && !chart.series().isBlank();
         checkSplit(type, split, x, y, limited(chart.limit()), label);
         if (split) series(view, type, dimension(byName, chart.series()));
-        if (chart.filter() != null && !chart.filter().isEmpty() || DataEaseCompare.any(y))
+        String over = DataEaseCompare.over(type, x, y);
+        if (chart.filter() != null && !chart.filter().isEmpty() || over != null)
             view.set(
                     "customFilter",
                     new DataEaseChartFilter(json)
@@ -420,7 +438,7 @@ public class DataEaseCanvasBuilder {
                                     chart.filter() == null ? List.of() : chart.filter(),
                                     byName,
                                     x.path(0),
-                                    DataEaseCompare.over(x, y)));
+                                    over));
     }
 
     private static boolean limited(Integer limit) {
@@ -454,10 +472,37 @@ public class DataEaseCanvasBuilder {
             require(
                     y.size() == 1 || !DataEaseCompare.any(y),
                     label + "看环比或同比时只能放这 1 个指标：百分比和原值差得太远，画在一起看不清；请另加一张图");
+        } else if (DataEaseDualAxis.is(type)) {
+            require(
+                    x.size() == 1 && x.get(0).path("deType").asInt() == 1,
+                    label + "是双轴图，需要且只能有 1 个日期维度");
+            require(y.size() == 2, label + "是双轴图，正好要 2 个指标：第一个用左轴，第二个用右轴");
         } else if (PIE_CHARTS.contains(type)) {
             require(x.size() == 1 && y.size() == 1, label + "需要 1 个维度和 1 个指标");
         } else if ("indicator".equals(type)) {
             require(x.isEmpty() && y.size() == 1, label + "只能有 1 个指标，不能有维度");
+        } else if (DataEaseIndicatorTrend.is(type)) {
+            require(
+                    x.size() == 1 && x.get(0).path("deType").asInt() == 1,
+                    label + "是指标趋势图，需要且只能有 1 个日期维度");
+            require(!y.isEmpty(), label + "是指标趋势图，至少要 1 个指标");
+            require(
+                    y.size() <= DataEaseIndicatorTrend.MEASURES,
+                    label + "最多放 " + DataEaseIndicatorTrend.MEASURES + " 个指标，再多每格就太窄；请另加一张");
+            require(
+                    !DataEaseCompare.any(y),
+                    label
+                            + "的环比、同比写在图的 compares 里，不写在指标里，如"
+                            + " \"compares\":[\"day_mom\",\"month_yoy\"]");
+            Set<String> ids = new java.util.HashSet<>();
+            for (JsonNode f : y)
+                require(
+                        ids.add(f.path("id").asText()),
+                        label
+                                + "里「"
+                                + f.path("name").asText()
+                                + "」只能放一次：自助报表按字段区分每一格，同一个字段的两种算法会串在一起");
+            require(DataEaseCompare.over(type, x, y) != null, DataEaseIndicatorTrend.coarse());
         } else if ("table-normal".equals(type)) {
             require(x.size() >= 1 && y.size() >= 1, label + "需要至少 1 个维度和 1 个指标");
             Map<String, Boolean> compared = new java.util.HashMap<>();
@@ -499,21 +544,31 @@ public class DataEaseCanvasBuilder {
                             + "的标题或显示名写了“"
                             + word
                             + "”，但图上显示的是原值。要看环比或同比，请在指标里写 compare（mom 环比、yoy 同比），图要按日、按月或按年画；"
-                            + "指标卡做不到，请改用趋势图",
+                            + "要在数字下面看对比，请用指标趋势图 indicator-trend",
                     400);
         }
+    }
+
+    /** How many groups a chart will show at most, null when nobody can say. */
+    static Integer groups(Integer limit, DataEaseDashboardSpec.Sort sort) {
+        if (limit != null && limit > 0) return limit;
+        return sort == null || sort.values().isEmpty() ? null : (Integer) sort.values().size();
     }
 
     /** Sorts by the named field; "Top N" without an order ranks by the first measure. */
     static void order(ArrayNode x, ArrayNode y, DataEaseDashboardSpec.Sort sort, boolean limited) {
         if (sort != null && sort.field() != null) {
+            if (sort.inSequence()) {
+                sequence(x, y, sort, limited);
+                return;
+            }
             String order = sort.order() == null ? "desc" : sort.order();
             if (!Set.of("asc", "desc").contains(order))
-                throw new DatasetException("排序方向只能是 asc 或 desc", 400);
+                throw new DatasetException("排序方向只能是 desc、asc 或 sequence（按先后）", 400);
             JsonNode by = shown(x, y, sort.field().trim());
             for (JsonNode f : (Iterable<JsonNode>) () -> concat(x, y))
-                if (f == by) ((ObjectNode) f).put("sort", order);
-                else if (sorted(f)) ((ObjectNode) f).put("sort", "none");
+                if (f == by) sorted((ObjectNode) f, order);
+                else if (sorted(f)) sorted((ObjectNode) f, "none");
             return;
         }
         if (!limited || y.isEmpty() || (!x.isEmpty() && x.get(0).path("deType").asInt() == 1))
@@ -522,6 +577,37 @@ public class DataEaseCanvasBuilder {
         // "Top N" without an order returns arbitrary rows; rank by the first measure.
         ((ObjectNode) y.get(0)).put("sort", "desc");
     }
+
+    /**
+     * The editor's own "custom sort": it is applied to the rows that came back, so together with
+     * "the first five" it would put five arbitrary groups in order.
+     */
+    private static void sequence(
+            ArrayNode x, ArrayNode y, DataEaseDashboardSpec.Sort sort, boolean limited) {
+        if (limited) throw new DatasetException("按先后排列时不能只显示前几个", 400);
+        String wanted = sort.field().trim();
+        ObjectNode by = null;
+        for (JsonNode f : x)
+            if (by == null && wanted.equals(f.path("name").asText())) by = (ObjectNode) f;
+        if (by == null) throw new DatasetException("按先后排列只能用图上的分组字段，图上没有「" + wanted + "」", 400);
+        boolean had = CUSTOM.equals(by.path("sort").asText());
+        if (sort.values().isEmpty() && !had)
+            throw new DatasetException("按「" + wanted + "」先后排列要在 values 里按顺序写出取值", 400);
+        for (JsonNode f : (Iterable<JsonNode>) () -> concat(x, y))
+            if (f != by && sorted(f)) sorted((ObjectNode) f, "none");
+        by.put("sort", CUSTOM);
+        if (sort.values().isEmpty()) return;
+        ArrayNode values = by.putArray("customSort");
+        sort.values().forEach(values::add);
+    }
+
+    private static void sorted(ObjectNode field, String order) {
+        if (CUSTOM.equals(field.path("sort").asText())) field.putArray("customSort");
+        field.put("sort", order);
+    }
+
+    /** What the self-report calls an order written out value by value. */
+    static final String CUSTOM = "custom_sort";
 
     /** The field on the chart a sort means: by its name, else by what the chart calls it. */
     private static JsonNode shown(ArrayNode x, ArrayNode y, String wanted) {
@@ -540,7 +626,7 @@ public class DataEaseCanvasBuilder {
     }
 
     static boolean sorted(JsonNode field) {
-        return Set.of("asc", "desc").contains(field.path("sort").asText());
+        return Set.of("asc", "desc", CUSTOM).contains(field.path("sort").asText());
     }
 
     private static java.util.Iterator<JsonNode> concat(ArrayNode a, ArrayNode b) {
@@ -596,7 +682,9 @@ public class DataEaseCanvasBuilder {
         if (compare != null) requireComparable(type, m.field());
         if (!group && copy.path("agg").asBoolean(false)) { // calculated: summary ""
             DataEaseCompare.set(copy, compare);
-            if (compare != null) copy.put("chartShowName", showName(m, ""));
+            if (compare != null || m.label() != null && !m.label().isBlank())
+                copy.put("chartShowName", showName(m, ""));
+            percent(copy, m);
             return copy;
         }
         String agg =
@@ -622,14 +710,29 @@ public class DataEaseCanvasBuilder {
         copy.put("summary", agg);
         copy.put("chartShowName", showName(m, agg));
         DataEaseCompare.set(copy, compare);
+        percent(copy, m);
         return copy;
+    }
+
+    /** Writes a share between 0 and 1 in percent. */
+    static void percent(ObjectNode measure, Measure m) {
+        if (m.percent() == null || m.compare() != null) return;
+        ObjectNode format =
+                measure.get("formatterCfg") instanceof ObjectNode o
+                        ? o
+                        : measure.putObject("formatterCfg");
+        format.put("type", "percent");
+        format.put("unit", 1);
+        format.put("suffix", "");
+        format.put("decimalCount", 1);
+        format.put("thousandSeparator", true);
     }
 
     /** Where DataEase computes a comparison that people can rely on. */
     private static void requireComparable(String type, String field) {
         if ("indicator".equals(type))
             throw new DatasetException(
-                    "指标卡做不到「" + field + "」的环比或同比：自助报表只会拿还没过完的当月去比，数会偏低；请改用按月的柱状图或折线图来看环比", 400);
+                    "指标卡做不到「" + field + "」的环比或同比：自助报表只会拿还没过完的当月去比，数会偏低；请改用指标趋势图，数字下面就有对比", 400);
         if (!Set.of("bar", "line", "area", "table-normal").contains(type))
             throw new DatasetException("环比、同比只能用在按日期画的柱状图、折线图、面积图或汇总表上", 400);
     }

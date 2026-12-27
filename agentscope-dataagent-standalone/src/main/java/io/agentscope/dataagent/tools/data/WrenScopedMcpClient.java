@@ -250,7 +250,7 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
         return out;
     }
 
-    /** spec178: the value search of a knowledge base without caliber lists. */
+    /** spec181: the value search of a knowledge base without caliber lists. */
     private static McpSchema.Tool valueSearch() {
         return new McpSchema.Tool(
                 io.agentscope.dataagent.dataset.CaliberContext.FIND_NAMES,
@@ -721,7 +721,7 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                                             args,
                                                             compactRows(result.payload()));
                                     if (refused != null && !hasRows(args, result.payload()))
-                                        // spec178: no row in this period, not several rows.
+                                        // spec181: no row in this period, not several rows.
                                         result = new WrenQueryGateway.WrenCallResult(true, NO_ROWS);
                                     else if (refused != null)
                                         throw new DatasetException(refused, 400);
@@ -1029,7 +1029,7 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
     }
 
     /**
-     * spec178: the newest period of the object statistics table the SQL reads, by point queries
+     * spec181: the newest period of the object statistics table the SQL reads, by point queries
      * on its query entry; null when it reads none, or no recent period has rows.
      */
     private String latestOfEntry(Object sql) {

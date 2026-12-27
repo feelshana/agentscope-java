@@ -31,7 +31,8 @@ public final class DataEaseContextMiddleware implements HarnessRuntimeMiddleware
     private static final Logger log = LoggerFactory.getLogger(DataEaseContextMiddleware.class);
     static final String REMINDER =
             "\n\n（平台附注，不是用户说的，不要提到它：能不能做、图现在是什么样，都只看系统提示，不看前面的对话。"
-                    + "单图筛选、环比、按周、按季、拆分、换外观、换版式现在都能做；前面说过做不到的，这次直接调用工具去做。"
+                    + DataEaseOutlineService.newlyPossible()
+                    + "，这些现在都能做；前面说过做不到的，这次直接调用工具去做。"
                     + "用户可能在页面上改过或撤销过，前面说改好了的，系统提示里不是那样就再改一次。）";
 
     private final Supplier<DataEaseOutlineService> outlines;

@@ -217,6 +217,28 @@ class DataEaseCanvasEditorTest {
     }
 
     @Test
+    void anOrderIsWrittenAndTakenBackOnThatChartOnly() throws Exception {
+        String top = id("部门 Top 10");
+        var r =
+                edit(
+                        "{\"update\":[{\"id\":\"%s\",\"limit\":0,\"sort\":{\"field\":\"部门\",\"order\":\"sequence\",\"values\":[\"甲\",\"乙\"]}}]}",
+                        top);
+        assertThat(touched(r)).containsExactly(top);
+        assertThat(view(r, top).at("/xAxis/0/sort").asText()).isEqualTo("custom_sort");
+        assertThat(view(r, top).at("/xAxis/0/customSort").toString()).isEqualTo("[\"甲\",\"乙\"]");
+        assertThat(view(r, top).at("/yAxis/0/sort").asText()).isEqualTo("none");
+
+        ((ObjectNode) dashboard.path("canvasViewInfo")).set(top, view(r, top).deepCopy());
+        r =
+                edit(
+                        "{\"update\":[{\"id\":\"%s\",\"sort\":{\"field\":\"人数\",\"order\":\"asc\"}}]}",
+                        top);
+        assertThat(view(r, top).at("/xAxis/0/sort").asText()).isEqualTo("none");
+        assertThat(view(r, top).at("/xAxis/0/customSort")).isEmpty();
+        assertThat(view(r, top).at("/yAxis/0/sort").asText()).isEqualTo("asc");
+    }
+
+    @Test
     void anotherTypeKeepsPlaceIdAndWhatPeopleRestyled() {
         String top = id("部门 Top 10");
         var r =
@@ -370,7 +392,8 @@ class DataEaseCanvasEditorTest {
                 "{\"update\":[{\"id\":\"%s\",\"granularity\":\"hour\"}]}",
                 id("每日访问"));
         refuses("没有日期维度", "{\"update\":[{\"id\":\"%s\",\"granularity\":\"month\"}]}", top);
-        refuses("不支持的图表类型", "{\"update\":[{\"id\":\"%s\",\"type\":\"chart-mix\"}]}", top);
+        refuses("需要且只能有 1 个日期维度", "{\"update\":[{\"id\":\"%s\",\"type\":\"chart-mix\"}]}", top);
+        refuses("不支持的图表类型", "{\"update\":[{\"id\":\"%s\",\"type\":\"radar\"}]}", top);
         refuses("只能有 1 个指标，不能有维度", "{\"update\":[{\"id\":\"%s\",\"type\":\"indicator\"}]}", top);
         refuses("没有字段", "{\"update\":[{\"id\":\"%s\",\"dimensions\":[\"岗位\"]}]}", top);
         refuses("不能直接换数据集", "{\"update\":[{\"id\":\"%s\",\"dataset\":\"访问明细\",\"limit\":3}]}", top);

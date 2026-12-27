@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>读数能力与提问引导 · 原型</title>
+<style>
+:root{--p:#1664ff;--p-soft:#e8f3ff;--t:#1d2129;--t2:#4e5969;--m:#6b7585;--line:#e5e6eb;--fill:#f2f3f5;--bg:#f7f8fa;--ok:#0a7d35;--ok-soft:#e8f7ee;--warn:#a34a06;--warn-soft:#fff6e6;--r:10px}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{font:14px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--t);background:var(--bg);overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+button:disabled{cursor:not-allowed}
+:focus-visible{outline:2px solid var(--p);outline-offset:1px}
+[hidden]{display:none!important}
+svg.i{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.app{height:100%;display:flex;flex-direction:column}
+.top{height:52px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px;background:#fff;border-bottom:1px solid var(--line)}
+.top b{font-size:15px}.top .sp{margin-left:auto}
+.pill{display:inline-flex;align-items:center;font-size:12.5px;border-radius:14px;padding:3px 11px;background:var(--ok-soft);color:var(--ok);white-space:nowrap}
+.btn{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px;white-space:nowrap}
+.btn:hover:not(:disabled){background:var(--bg)}.btn:disabled{opacity:.45}
+.btn.sm{height:25px;padding:0 9px;font-size:12px;border-radius:7px}
+.work{flex:1;min-height:0;display:flex}
+.side{width:404px;flex:none;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;position:relative}
+.scroll{flex:1;min-height:0;overflow:auto;padding:12px 14px}
+.page{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--t2);margin-bottom:10px}
+select,input[type=text]{height:29px;border:1px solid var(--line);border-radius:7px;background:#fff;padding:0 7px;font-size:13px;min-width:0}
+.it{display:grid;grid-template-columns:26px 1fr;gap:9px;align-items:center;width:100%;text-align:left;border:0;border-radius:8px;background:none;padding:7px 8px}
+.it:hover{background:var(--bg)}.it.on{background:var(--p-soft)}
+.it .ty{width:26px;height:26px;border-radius:7px;background:var(--fill);display:grid;place-items:center;color:var(--t2)}
+.it b{font-weight:500;font-size:13.5px;display:block}.it small{color:var(--m);font-size:12px;display:block}
+.ed{border:1px solid #cfe1ff;background:#f7fbff;border-radius:9px;padding:11px 12px;margin:4px 0 8px;display:grid;gap:9px}
+.ed h4{margin:0;font-size:12.5px;color:var(--t2);font-weight:600}
+.f{display:grid;grid-template-columns:70px 1fr;gap:8px;align-items:center;font-size:13px}
+.f>span{color:var(--t2)}
+.seg{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
+.seg button{height:27px;padding:0 9px;border:1px solid var(--line);background:#fff;border-radius:7px;font-size:12.5px}
+.seg button.on{border-color:var(--p);color:var(--p);background:var(--p-soft);font-weight:500}
+.seg input{width:58px}
+.why{grid-column:2;font-size:12px;color:var(--m);line-height:1.4}
+.f.off>.seg{display:none}
+/* result */
+.res{margin:0 14px 8px;padding:9px 11px;border-radius:9px;background:var(--bg);border:1px solid var(--line);font-size:12.5px}
+.res ul{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+.res li{display:grid;grid-template-columns:16px 1fr;gap:6px;align-items:start}
+.res li svg{margin-top:2px;width:14px;height:14px}
+.res .y svg{color:var(--ok)}.res .n svg{color:var(--warn)}
+.res small{display:block;color:var(--m);font-size:12px}
+.res .act{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+/* chips + composer */
+.ask{padding:0 14px 6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{border:1px solid var(--line);background:#fff;border-radius:14px;padding:3px 11px;font-size:12.5px;text-align:left}
+.chip:hover{border-color:var(--p);color:var(--p)}
+.chip.fill{border-style:dashed;border-color:#b9c0cc}
+.chip u{text-decoration:none;border-bottom:1.5px solid currentColor;padding:0 9px}
+.more{border:0;background:none;color:var(--p);font-size:12.5px;padding:3px 4px}
+.comp{padding:0 14px 14px}
+.box{border:1px solid #c9cdd4;border-radius:12px;padding:8px 10px;background:#fff}
+.box:focus-within{border-color:var(--p);box-shadow:0 0 0 3px rgba(22,100,255,.12)}
+.box textarea{width:100%;border:0;outline:0;resize:none;height:42px;background:none;padding:2px}
+.scope{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--t2)}
+.scope select{height:25px;border-radius:13px;background:var(--p-soft);border-color:transparent;color:var(--p);font-size:12px;font-weight:500;max-width:240px}
+.bar{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--m)}
+.send{width:30px;height:30px;border-radius:9px;border:0;background:var(--p);color:#fff;display:grid;place-items:center}
+.send:disabled{opacity:.4}
+/* catalogue */
+.cat{position:absolute;left:10px;right:10px;bottom:10px;max-height:calc(100% - 20px);background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 36px rgba(29,33,41,.18);display:flex;flex-direction:column;z-index:5}
+.cat header{padding:12px 14px 8px;display:flex;gap:8px;align-items:center}
+.cat header b{font-size:14px;white-space:nowrap}.cat header input{flex:1}
+.cat .list{overflow:auto;padding:0 8px 10px}
+.cat h5{margin:8px 6px 3px;font-size:12px;color:var(--m);font-weight:500}
+.op{display:block;width:100%;text-align:left;border:0;background:none;border-radius:7px;padding:6px 8px;font-size:13px}
+.op small{display:block;font-size:12px;color:var(--m)}
+.op:hover:not(:disabled),.op.at{background:var(--p-soft)}
+.op:disabled{color:#717b8a}
+.op u{text-decoration:none;border-bottom:1.5px solid currentColor;padding:0 9px}
+/* canvas */
+.cvs{flex:1;min-width:0;overflow:auto;padding:16px 18px 64px;background:var(--c-bg);color:var(--c-ink);--c-bg:#f0f2f5;--c-card:#fff;--c-ink:#1f2329;--c-ink2:#63686c;--c-line:#eaedf1;--c-head:#fff;--c-hink:#1f2329;--c-hink2:#63686c}
+.cvs.th1{--c-bg:#eaf1fb;--c-head:#1f4e9c;--c-hink:#fff;--c-hink2:#c9d8f2;--c-line:#e3eaf4}
+.cvs.th2{--c-bg:#111827;--c-card:#1b2436;--c-ink:#e6ebf5;--c-ink2:#a9b4c8;--c-line:#2c384f;--c-head:#1b2436;--c-hink:#e6ebf5;--c-hink2:#a9b4c8}
+.pg{max-width:1240px;margin:0 auto;display:grid;grid-template-columns:repeat(12,1fr);gap:12px}
+.hd{grid-column:1/-1;background:var(--c-head);color:var(--c-hink);border-radius:8px;padding:13px 18px;display:flex;align-items:center;gap:14px}
+.hd h2{font-size:18px;margin:0}.hd p{margin:1px 0 0;font-size:12.5px;color:var(--c-hink2)}.hd span{margin-left:auto;font-size:13px;white-space:nowrap}
+.ch{grid-column:span 6;background:var(--c-card);border-radius:8px;padding:12px 14px;border:1.5px solid transparent;cursor:pointer;min-width:0}
+.ch.w{grid-column:1/-1}.ch.k{grid-column:span 4}
+.ch:hover{border-color:#a9c8ff}.ch.on{border-color:var(--p)}
+.ch h3{margin:0;font-size:13.5px;font-weight:600}
+.ch .v{font-size:26px;font-weight:650;margin-top:4px}
+.ch .bad{margin-top:4px;font-size:12px;color:var(--warn);background:var(--warn-soft);border-radius:6px;padding:3px 8px}
+.plot{height:236px;margin-top:6px}.plot svg{display:block;width:100%;height:100%}
+.plot text{font-size:11px;fill:var(--c-ink2)}
+.tip{position:fixed;pointer-events:none;background:#1d2129;color:#fff;border-radius:7px;padding:6px 10px;font-size:12px;z-index:30;white-space:nowrap}
+.demo{position:fixed;right:14px;bottom:12px;background:#1d2129;color:#fff;border-radius:10px;padding:6px 8px 6px 12px;font-size:12px;display:flex;gap:5px;align-items:center;z-index:25}
+.demo button{border:0;background:#3a4150;color:#fff;border-radius:6px;padding:3px 9px;font-size:12px}
+.demo button:hover{background:#566076}
+body.shot .demo{display:none}
+@media (max-width:1100px){.side{width:350px}.ch{grid-column:1/-1}}
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<div class="tip" id="tip" hidden></div>
+<div class="demo" id="demo"></div>
+<script>
+'use strict';
+(() => {
+/* 可点击原型：数据是固定算法生成的示例，不连接任何服务。对话只认下面几种说法，用来演示结果。 */
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const P = { check: 'M20 6L9 17l-5-5', no: 'M12 7v6M12 16.5v.5M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', undo: 'M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3', send: 'M5 12h14M13 6l6 6-6 6', line: 'M3 17l6-6 4 4 8-8', bar: 'M5 21V9M12 21V4M19 21v-8', rank: 'M4 6h15M4 12h10M4 18h6', kpi: 'M4 6h16v12H4z', mix: 'M5 21v-7M12 21v-9M19 21v-6M3 9l6-4 5 3 7-5', close: 'M6 6l12 12M18 6L6 18' };
+const ic = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="${P[n]}"/></svg>`;
+const f = v => Math.round(v).toLocaleString('en-US');
+
+/* ---- 示例数据 ---- */
+const DAY = 864e5, FROM = Date.parse('2026-11-25T00:00:00Z');
+const wave = (i, k) => (Math.sin(i * 2.3 + k) + Math.sin(i * 1.1 + k * 2)) / 2;
+const days = Array.from({ length: 30 }, (_, i) => {
+  const d = new Date(FROM + i * DAY), off = [0, 6].includes(d.getUTCDay());
+  return { x: d.toISOString().slice(5, 10), 访问次数: Math.round(off ? 165 + 30 * wave(i, 1) : 1420 + 430 * wave(i, 1)), 使用人数: Math.round(off ? 72 + 9 * wave(i, 2) : 487 + 74 * wave(i, 2)) };
+});
+const months = Array.from({ length: 12 }, (_, i) => ({ x: `${i + 1} 月`, 访问次数: Math.round(24000 + 900 * i + 3800 * wave(i, 3)), 使用人数: Math.round(1150 + 45 * i + 120 * wave(i, 4)) }));
+const depts = ['数据部', '市场部', '运营部', '内容部', '产品部', '客服部', '财务部', '技术部', '法务部', '行政部'].map((x, i) => ({ x, 访问次数: Math.round(8600 * Math.pow(0.7, i) + 320) }));
+const kinds = days.map(d => ({ x: d.x, 自有: Math.round(d.使用人数 * 0.74), 外协: d.使用人数 - Math.round(d.使用人数 * 0.74) }));
+
+const TH = [{ n: '简洁白', s: ['#4080FF', '#04A5AF'], r: '#D9780F', g: '#C2255C', a: '#63686C', card: '#fff' }, { n: '商务蓝', s: ['#1F5FBF', '#2BA7B8'], r: '#D9780F', g: '#C2255C', a: '#63686C', card: '#fff' }, { n: '深色', s: ['#5B8FF9', '#35C2A5'], r: '#F2B04A', g: '#FF7AA8', a: '#A9B4C8', card: '#1B2436' }];
+const fresh = () => ({
+  theme: 1, sel: 'c1', text: '', cat: false, find: '', at: 0, last: null, hist: [],
+  charts: [
+    { id: 'c1', type: 'bar', title: '每日访问与使用', by: 'day', ms: ['访问次数', '使用人数'], w: 1 },
+    { id: 'c2', type: 'line', title: '每日使用人数', by: 'day', ms: ['使用人数'] },
+    { id: 'c3', type: 'rank', title: '部门访问次数前 10', by: 'dept', ms: ['访问次数'], limit: 10 },
+    { id: 'c4', type: 'stack', title: '每日使用人数（按用户类型）', by: 'day', ms: ['自有', '外协'], w: 1 },
+  ].map(c => ({ axis: null, ext: false, avg: [], targets: [], ...c })),
+});
+let S = fresh();
+const cur = () => S.charts.find(c => c.id === S.sel);
+const rows = c => c.type === 'stack' ? kinds : c.by === 'dept' ? depts.slice(0, c.limit) : c.by === 'month' ? months : days;
+const TYPE = { bar: '柱状图', line: '折线图', rank: '条形排行', stack: '堆叠柱', mix: '双轴图' };
+
+/* ---- 规则：与方案 4.2、4.3 一致 ---- */
+const nice = v => { const e = Math.pow(10, Math.floor(Math.log10(v))); return [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map(k => k * e).find(k => k >= v * 0.999); };
+const vals = (c, m) => rows(c).map(r => r[m]);
+const top = (c, ms) => c.type === 'stack' ? Math.max(...rows(c).map(r => r.自有 + r.外协)) : Math.max(...ms.flatMap(m => vals(c, m)));
+const low = (c, ms) => Math.min(...ms.flatMap(m => vals(c, m)));
+const left = c => c.type === 'mix' ? [c.ms[0]] : c.ms;
+const mean = (c, m) => vals(c, m).reduce((s, v) => s + v, 0) / rows(c).length;
+const avgName = (c, m) => (c.ms.length > 1 ? m : '') + ({ day: '日均', month: '月均' }[c.by] ?? `前 ${c.limit} 平均`);
+const RANK = '条形图上线名会竖着压在柱子上，读不清';
+const can = {
+  axis: () => true,
+  ext: c => c.type === 'rank' ? '已经按大小排好，第一条就是最高' : c.type === 'mix' ? '自助报表的双轴图不支持标最高最低' : c.type === 'stack' ? '按类型拆开后，标的是每一小段，不是整根柱子' : true,
+  avg: c => c.type === 'rank' ? RANK : c.type === 'stack' ? '按类型拆开后，算的是每一小段的平均，容易误读' : true,
+  target: c => c.type === 'rank' ? RANK : true,
+  mix: c => c.type === 'mix' ? '已经是双轴图' : c.by === 'dept' ? '没有按时间画；类别之间连线会让人误以为有走势' : c.ms.length !== 2 || c.type === 'stack' ? '要正好有两个指标' : true,
+};
+function setAxis(c, min, max) {
+  const lo = low(c, left(c)), hi = Math.max(top(c, left(c)), ...c.targets.map(t => t.value));
+  const gone = left(c).reduce((s, m) => s + vals(c, m).filter(v => v < min).length, 0);
+  if (c.type !== 'line' && min !== 0) return gone
+    ? { no: `纵轴没有从 ${f(min)} 开始`, why: `图上最低是 ${f(lo)}，低于 ${f(min)} 的 ${gone} 根柱子会整根消失。`, alt: null }
+    : { no: `纵轴没有从 ${f(min)} 开始`, why: '柱子从 0 画起，长短才代表大小。折线图可以不从 0 开始。', alt: c.type === 'bar' && c.by !== 'dept' ? ['换成折线图', () => { c.type = 'line'; c.axis = { min, max: Math.max(max, nice(hi)) }; }] : null };
+  if (max < hi) return { no: `最大值没有设成 ${f(max)}`, why: `图上最高是 ${f(hi)}，超出的部分会被齐顶截断，看不出来。`, alt: [`设成 ${f(nice(hi))}`, () => { c.axis = { min, max: nice(hi) }; }] };
+  if (min > lo) return { no: `最小值没有设成 ${f(min)}`, why: `图上最低是 ${f(lo)}，低于 ${f(min)} 的点会看不见。`, alt: null };
+  c.axis = { min, max };
+  return { ok: `纵轴固定为 ${f(min)} 到 ${f(max)}`, note: '以后数据超过这个范围时，这里会提醒你。' };
+}
+function addTarget(c, v) {
+  const y = can.target(c); if (y !== true) return refuse('没有加目标线', y, c, '高级 → 辅助线');
+  c.targets = [{ value: v, name: '目标' }];
+  const auto = nice(top(c, left(c)) * 1.02), hi = c.axis?.max ?? auto;
+  if (v > hi) { c.axis = { min: c.axis?.min ?? 0, max: nice(v * 1.05) }; return { ok: `加了目标线 ${f(v)}`, note: `目标高于现有刻度，纵轴一起放宽到 ${f(c.axis.max)}。` }; }
+  return { ok: `加了目标线 ${f(v)}` };
+}
+function addAvg(c, m) {
+  const y = can.avg(c); if (y !== true) return refuse('没有加平均线', y, c, '高级 → 辅助线');
+  m = m ?? (c.type === 'mix' ? c.ms[1] : c.ms[0]); if (!c.ms.includes(m)) m = c.ms[0];
+  c.avg = [m]; return { ok: `加了平均线「${avgName(c, m)} ${f(mean(c, m))}」`, note: c.by === 'dept' ? '只算图上显示的部门。' : null };
+}
+function addExt(c) { const y = can.ext(c); if (y !== true) return refuse('没有标最高最低', y, c); c.ext = true; return { ok: '标出了最高点和最低点' }; }
+function toMix(c) {
+  const y = can.mix(c); if (y !== true) return { no: '没有换成双轴', why: y + '。', alt: null, where: null };
+  c.type = 'mix'; const lost = c.ext; c.ext = false; c.avg = []; c.axis = null;
+  return { ok: `「${c.ms[1]}」放到右轴，画成折线`, note: lost ? '双轴图不能标最高最低，已去掉。' : null };
+}
+/* 会误导人的设置只说原因，不指路去编辑器里设 */
+const refuse = (no, why, c, where) => ({ no, why: why + '。', where: c.type === 'stack' ? null : where, alt: c.type === 'rank' ? ['换成柱状图', () => { c.type = 'bar'; }] : null });
+function setMonth(c) {
+  const gone = [c.targets.length && '目标线', c.axis && '固定的纵轴范围'].filter(Boolean);
+  c.by = 'month'; c.targets = []; c.axis = null; c.title = c.title.replace('每日', '每月');
+  return { ok: '改成按月', note: gone.length ? `${gone.join('和')}按天设的，已去掉；平均线改算月均。` : null };
+}
+
+/* ---- 能力清单：推荐、清单、置灰原因都从这里来 ---- */
+const gap = c => c.ms.length === 2 && c.type === 'bar' && Math.max(...vals(c, c.ms[0])) / Math.max(...vals(c, c.ms[1])) > 2.5;
+const ABLE = [
+  { id: 'mix', k: '读数', t: c => `把${c.ms[1] ?? '第二个指标'}放到右轴`, ok: can.mix, done: c => c.type === 'mix', first: gap, run: toMix },
+  { id: 'avg', k: '读数', t: c => c.ms.length > 1 && c.type !== 'stack' ? `加一条${c.type === 'mix' ? c.ms[1] : c.ms[0]}的平均线` : '加一条平均线', ok: can.avg, done: c => c.avg.length, run: c => addAvg(c) },
+  { id: 'ext', k: '读数', t: () => '标出最高和最低', ok: can.ext, done: c => c.ext, run: addExt },
+  { id: 'target', k: '读数', t: () => '加一条目标线，数值是 ___', ok: can.target, done: c => c.targets.length, fill: 1 },
+  { id: 'axis', k: '读数', t: () => '纵轴固定在 0 到 ___', ok: can.axis, done: c => c.axis, fill: 1 },
+  { id: 'auto', k: '读数', t: () => '纵轴恢复自动', ok: c => c.axis ? true : '现在就是自动的', done: c => !c.axis, run: c => { c.axis = null; return { ok: '纵轴恢复自动' }; } },
+  { id: 'line', k: '图和数据', t: () => '换成折线图', ok: c => c.by === 'dept' ? '没有按时间画' : c.type === 'stack' ? '示例没有做这一种' : true, done: c => c.type === 'line', run: c => { c.type = 'line'; return { ok: '换成折线图' }; } },
+  { id: 'bar', k: '图和数据', t: () => '换成柱状图', ok: c => c.type === 'stack' ? '已经是堆叠柱' : true, done: c => c.type === 'bar', first: c => c.type === 'rank', run: c => { c.type = 'bar'; return { ok: '换成柱状图' }; } },
+  { id: 'top', k: '图和数据', t: () => '只看前 ___ 个', ok: c => c.by === 'dept' ? true : '只有排行类的图可以', done: () => false, fill: 1 },
+  { id: 'month', k: '筛选和时间', t: () => '改成按月', ok: c => c.by === 'dept' ? '没有按时间画' : c.type === 'stack' ? '示例没有做这一种' : true, done: c => c.by === 'month', run: setMonth },
+  { id: 'only', k: '筛选和时间', t: () => '只看用户类型是 ___ 的', ok: () => true, done: () => false, fill: 1 },
+  { id: 'theme', k: '整页', t: () => '换成深色外观', ok: () => true, done: () => S.theme === 2, run: () => { S.theme = 2; return { ok: '整页换成深色' }; }, page: 1 },
+  { id: 'range', k: '整页', t: () => '整页只看近 7 天', ok: () => true, done: () => false, run: () => ({ no: '示例没有做这一项', why: '正式版会改页面日期。', alt: null }), page: 1 },
+];
+const PAGE = { ms: [], targets: [], avg: [] };
+function picks(n) {
+  const c = cur();
+  if (!c) return ABLE.filter(a => a.page && !a.done()).slice(0, n);
+  /* 双轴图不推荐换类型：那等于撤销刚做的事 */
+  const l = ABLE.filter(a => !a.page && a.id !== 'auto' && a.ok(c) === true && !a.done(c) && !(c.type === 'mix' && ['line', 'bar'].includes(a.id)));
+  return [...l.filter(a => a.first?.(c)), ...l.filter(a => !a.first?.(c))].slice(0, n);
+}
+
+/* ---- 对话：一句话可以提多项，逐项回报 ---- */
+const NUM = '([\\d,.]+)\\s*(亿|万|千)?';
+const num = (a, u) => parseFloat(a.replace(/,/g, '')) * ({ 亿: 1e8, 万: 1e4, 千: 1e3 }[u] || 1);
+function understand(t) {
+  const c = cur(), out = [], drop = /去掉|不要|取消|删掉/.test(t);
+  const m = r => t.match(new RegExp(r));
+  let x;
+  if (!c) return [{ no: '先选一张图', why: '示例里的读数设置都针对一张图，点右边任意一张。', alt: null }];
+  if (/右轴|双轴/.test(t)) out.push(drop ? () => { c.type = 'bar'; c.avg = []; return { ok: '变回一个纵轴' }; } : () => toMix(c));
+  if (/按月/.test(t)) out.push(() => setMonth(c));
+  if (/折线/.test(t)) out.push(() => { c.type = 'line'; return { ok: '换成折线图' }; });
+  else if (/柱状/.test(t)) out.push(() => { c.type = 'bar'; return { ok: '换成柱状图' }; });
+  if ((x = m('前\\s*(\\d+)')) && c.by === 'dept') out.push(() => { c.limit = Math.min(10, +x[1]); c.title = `部门访问次数前 ${c.limit}`; return { ok: `只看前 ${c.limit} 个部门` }; });
+  if (/恢复自动/.test(t)) out.push(() => { c.axis = null; return { ok: '纵轴恢复自动' }; });
+  else if ((x = m(`${NUM}\\s*(?:到|至|~|-)\\s*${NUM}`))) { const a = num(x[1], x[2]), b = num(x[3], x[4]); out.push(() => setAxis(c, a, b)); }
+  else if ((x = m(`最大值[^\\d]*${NUM}`))) { const b = num(x[1], x[2]); out.push(() => setAxis(c, c.axis?.min ?? 0, b)); }
+  else if ((x = m(`(?:从|最小值[^\\d]*)\\s*${NUM}`))) { const a = num(x[1], x[2]); out.push(() => setAxis(c, a, c.axis?.max ?? nice(top(c, left(c)) * 1.02))); }
+  if (/目标/.test(t)) {
+    x = m(`目标[^\\d]*${NUM}`) || m(`${NUM}\\s*的?目标`);
+    out.push(drop ? () => { c.targets = []; return { ok: '去掉了目标线' }; } : x ? () => addTarget(c, num(x[1], x[2])) : () => ({ no: '还没有加目标线', why: '目标是多少？发布后大家会当真，所以数值要由你来定。', alt: null, fill: '目标 ___' }));
+  }
+  if (/平均/.test(t)) out.push(drop && !/目标/.test(t) ? () => { c.avg = []; return { ok: '去掉了平均线' }; } : () => addAvg(c, c.ms.find(k => t.includes(k))));
+  if (/最高|最低|最大最小/.test(t)) out.push(drop ? () => { c.ext = false; return { ok: '去掉了最高最低点' }; } : () => addExt(c));
+  if (/预测|趋势线/.test(t)) out.push(() => ({ no: '没有加预测', why: '自助报表没有预测功能。', alt: null }));
+  return out.length ? out.map(fn => fn()) : [{ no: '示例没听懂这句话', why: '这里只演示读数相关的说法，可以点“能怎么说”看看。', alt: null }];
+}
+const snap = () => JSON.stringify([S.charts, S.theme]);
+function act(fn) { const b = snap(), r = fn(); if (snap() !== b) S.hist.push(b); S.last = [].concat(r); S.cat = false; S.text = ''; draw(); }
+function use(a) { if (a.fill) { S.cat = false; S.text = a.t(cur() ?? PAGE); draw(); blank(); } else act(() => a.run(cur() ?? PAGE)); }
+function blank() { const t = $('#tx'), i = t.value.indexOf('___'); t.focus(); if (i >= 0) t.setSelectionRange(i, i + 3); }
+
+/* ---- 画图 ---- */
+function plot(el, c) {
+  const W = el.clientWidth, H = el.clientHeight, th = TH[S.theme], R = rows(c), mix = c.type === 'mix';
+  if (c.type === 'rank') {
+    const mx = c.axis?.max ?? nice(top(c, c.ms) * 1.02), h = (H - 4) / R.length;
+    el.innerHTML = `<svg role="img" aria-label="${esc(c.title)}">${R.map((r, i) => `<g data-tip="${esc(r.x)}|访问次数 ${f(r.访问次数)}"><rect x="0" y="${i * h}" width="${W}" height="${h}" fill="transparent"/><text x="48" y="${i * h + h / 2 + 4}" text-anchor="end">${r.x}</text><rect x="56" y="${i * h + h * .24}" width="${(W - 116) * r.访问次数 / mx}" height="${h * .52}" rx="3" fill="${th.s[0]}"/><text x="${62 + (W - 116) * r.访问次数 / mx}" y="${i * h + h / 2 + 4}">${f(r.访问次数)}</text></g>`).join('')}</svg>`;
+    return;
+  }
+  const l = 44, r = mix ? 44 : 12, t = 24, b = H - 24, n = R.length, step = (W - l - r) / n, X = i => l + step * (i + .5);
+  const a = c.axis ?? { min: 0, max: nice(top(c, left(c)) * 1.02) }, ra = mix ? { min: 0, max: nice(top(c, [c.ms[1]]) * 1.35) } : null;
+  const Y = (v, k = a) => b - (b - t) * (v - k.min) / (k.max - k.min), T = 4, g = [], end = [];
+  for (let i = 0; i <= T; i++) {
+    const v = a.min + (a.max - a.min) * i / T;
+    g.push(`<line x1="${l}" x2="${W - r}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--c-line)"/><text x="${l - 6}" y="${Y(v) + 4}" text-anchor="end">${f(v)}</text>`);
+    if (mix) g.push(`<text x="${W - r + 6}" y="${Y(v) + 4}">${f(ra.max * i / T)}</text>`);
+  }
+  const every = Math.ceil(n / Math.max(4, Math.floor((W - l - r) / 52)));
+  R.forEach((d, i) => { if (i % every === 0) g.push(`<text x="${X(i)}" y="${H - 6}" text-anchor="middle">${d.x}</text>`); });
+  const bars = c.type === 'line' ? [] : c.type === 'mix' ? [c.ms[0]] : c.ms, lines = c.type === 'line' ? c.ms : mix ? [c.ms[1]] : [];
+  const bw = Math.min(26, step * .68 / (c.type === 'stack' ? 1 : Math.max(1, bars.length)));
+  R.forEach((d, i) => {
+    let base = 0;
+    bars.forEach((m, j) => {
+      const x = c.type === 'stack' ? X(i) - bw / 2 : X(i) - bw * bars.length / 2 + j * bw, y0 = Y(base), y1 = Y(base + d[m]);
+      g.push(`<rect x="${x + .5}" y="${y1}" width="${Math.max(1, bw - 1)}" height="${Math.max(0, y0 - y1 - (c.type === 'stack' && j ? 1.5 : 0))}" rx="${c.type === 'stack' && !j ? 0 : Math.min(3, bw / 3)}" fill="${th.s[j]}"/>`);
+      if (c.type === 'stack') base += d[m];
+    });
+  });
+  const colour = m => mix && m === c.ms[1] ? th.r : th.s[c.ms.indexOf(m)], scale = m => mix && m === c.ms[1] ? ra : a;
+  lines.forEach(m => {
+    const p = R.map((d, i) => [X(i), Y(d[m], scale(m))]);
+    g.push(`<polyline points="${p.map(q => q.map(v => v.toFixed(1)).join()).join(' ')}" fill="none" stroke="${colour(m)}" stroke-width="2" stroke-linejoin="round"/>`);
+    if (n <= 31) p.forEach(q => g.push(`<circle cx="${q[0]}" cy="${q[1]}" r="2.6" fill="${colour(m)}" stroke="${th.card}"/>`));
+  });
+  const rule = (v, k, name, color, dash, right) => end.push(`<line x1="${l}" x2="${W - r}" y1="${Y(v, k)}" y2="${Y(v, k)}" stroke="${color}" stroke-width="1.6" ${dash ? 'stroke-dasharray="6 5"' : ''}/><text x="${right ? W - r - 4 : l + 4}" y="${Y(v, k) - 5}" text-anchor="${right ? 'end' : 'start'}" style="fill:${color};font-size:12px;font-weight:600;paint-order:stroke;stroke:${th.card};stroke-width:3px">${name} : ${f(v)}</text>`);
+  c.targets.forEach(x => rule(x.value, a, x.name, th.g));
+  c.avg.forEach(m => rule(mean(c, m), scale(m), avgName(c, m), th.a, 1, mix && m === c.ms[1]));
+  if (c.ext) c.ms.forEach((m, j) => {
+    const v = vals(c, m), at = [v.indexOf(Math.max(...v)), v.indexOf(Math.min(...v))], off = bars.length > 1 ? (j - (bars.length - 1) / 2) * bw : 0;
+    at.forEach((i, lowest) => { const x = X(i) + off, y = Y(v[i]), w = f(v[i]).length * 7 + 10, up = y - 22; end.push(`<rect x="${x - w / 2}" y="${up}" width="${w}" height="17" rx="4" fill="${colour(m)}"/><path d="M${x - 4} ${up + 17}h8l-4 4z" fill="${colour(m)}"/><text x="${x}" y="${up + 12.5}" text-anchor="middle" style="fill:${S.theme === 2 ? '#111827' : '#fff'};font-weight:600">${f(v[i])}</text>`); });
+  });
+  if (c.ms.length > 1) { let x = W - r; [...c.ms].reverse().forEach(m => { const s = m + (mix && m === c.ms[1] ? '（右轴）' : ''); x -= s.length * 11.4; end.push(`<text x="${x}" y="11">${s}</text>${mix && m === c.ms[1] ? `<line x1="${x - 18}" x2="${x - 5}" y1="7" y2="7" stroke="${colour(m)}" stroke-width="2.5"/>` : `<rect x="${x - 14}" y="3" width="9" height="9" rx="2" fill="${colour(m)}"/>`}`); x -= 32; }); }
+  const hit = R.map((d, i) => `<rect x="${l + step * i}" y="${t}" width="${step}" height="${b - t}" fill="transparent" data-tip="${esc(d.x)}|${c.ms.map(m => `${m} ${f(d[m])}`).join('|')}"/>`).join('');
+  el.innerHTML = `<svg role="img" aria-label="${esc(c.title)}">${g.join('')}${end.join('')}${hit}</svg>`;
+}
+
+/* ---- 页面 ---- */
+const sentence = s => esc(s).replace('___', '<u></u>');
+const sub = c => [TYPE[c.type], c.targets.length && '目标线', c.avg.length && '平均线', c.ext && '最高最低', c.axis && '固定纵轴'].filter(Boolean).join(' · ');
+function panel(c) {
+  const row = (name, ok, body, note) => ok === true ? `<div class="f"><span>${name}</span><div class="seg">${body}</div>${note ? `<div class="why">${note}</div>` : ''}</div>` : `<div class="f"><span>${name}</span><div class="why">${ok}</div></div>`;
+  const b = (do_, on, t) => `<button data-do="${do_}" class="${on ? 'on' : ''}" aria-pressed="${!!on}">${t}</button>`;
+  return `<div class="ed"><h4>读数</h4>
+    ${row('平均线', can.avg(c), c.ms.map(m => b('avg:' + m, c.avg.includes(m), c.ms.length > 1 ? m : avgName(c, m))).join('') + b('avg:', !c.avg.length, '不要'))}
+    ${row('目标线', can.target(c), `<input type="text" inputmode="numeric" id="tg" aria-label="目标数值" placeholder="填数值" value="${c.targets[0] ? f(c.targets[0].value) : ''}">${c.targets.length ? b('target:', 0, '去掉') : ''}`)}
+    ${row('最高最低', can.ext(c), b('ext:1', c.ext, '标出') + b('ext:', !c.ext, '不标'))}
+    ${row('纵轴', true, b('axis:', !c.axis, '自动') + `<input type="text" inputmode="numeric" id="mn" aria-label="纵轴最小值" value="${c.axis ? f(c.axis.min) : ''}" placeholder="最小" ${c.type === 'line' ? '' : 'disabled title="柱子要从 0 开始"'}> 到 <input type="text" inputmode="numeric" id="mx" aria-label="纵轴最大值" value="${c.axis ? f(c.axis.max) : ''}" placeholder="最大">`, `图上现在是 ${f(low(c, left(c)))} 到 ${f(top(c, left(c)))}`)}
+    ${row('双轴', c.type === 'mix' ? true : can.mix(c), b('mix:', c.type !== 'mix', '一个纵轴') + b('mix:1', c.type === 'mix', `${c.ms[1]}放右轴`))}</div>`;
+}
+function result() {
+  if (!S.last) return '';
+  const alts = S.last.map((r, i) => r.alt ? `<button class="btn sm" data-alt="${i}">${esc(r.alt[0])}</button>` : r.fill ? `<button class="btn sm" data-fill="${esc(r.fill)}">填一个数</button>` : '').join('');
+  const did = S.last.some(r => r.ok), next = did ? picks(2).map(a => `<button class="chip ${a.fill ? 'fill' : ''}" data-use="${a.id}">${sentence(a.t(cur() ?? PAGE))}</button>`).join('') : '';
+  return `<div class="res" role="status"><ul>${S.last.map(r => r.ok ? `<li class="y">${ic('check')}<div>${esc(r.ok)}${r.note ? `<small>${esc(r.note)}</small>` : ''}</div></li>` : `<li class="n">${ic('no')}<div>${esc(r.no)}<small>${esc(r.why)}${r.where ? ` 一定要设，可在自助报表里改：${r.where}。` : ''}</small></div></li>`).join('')}</ul>
+    <div class="act">${did ? `<button class="btn sm" data-a="undo">${ic('undo')}撤销</button>` : ''}${alts}${next}</div></div>`;
+}
+function options() {
+  const c = cur() ?? PAGE, q = S.find.trim();
+  return ABLE.filter(a => cur() || a.page).map(a => ({ a, t: a.t(c), y: a.page ? true : a.ok(c) })).filter(o => !(o.a.id !== 'auto' && o.y === true && o.a.done(c)) && (!q || (o.t + o.a.k).includes(q)));
+}
+function catalogue() {
+  const l = options(), ks = ['读数', '图和数据', '筛选和时间', '整页']; let i = -1;
+  return `<div class="cat" role="dialog" aria-label="能怎么说"><header><b>${cur() ? '这张图能怎么说' : '整页能怎么说'}</b><input type="text" id="find" placeholder="搜索，如 平均" aria-label="搜索说法" value="${esc(S.find)}"><button class="btn sm" data-a="cat" aria-label="关闭">${ic('close')}</button></header><div class="list">${ks.map(k => {
+    const g = l.filter(o => o.a.k === k).sort((a, b) => (b.y === true) - (a.y === true));
+    return g.length ? `<h5>${k}</h5>` + g.map(o => { const on = o.y === true; if (on) i++; return `<button class="op ${on && i === S.at ? 'at' : ''}" ${on ? `data-use="${o.a.id}"` : 'disabled'}>${sentence(o.t)}${on ? '' : `<small>${o.y}</small>`}</button>`; }).join('') : '';
+  }).join('') || '<h5>没有找到，换个词试试</h5>'}</div></div>`;
+}
+function draw() {
+  const st = $('#cvs')?.scrollTop ?? 0, c = cur(), kp = [['访问次数', days.reduce((s, d) => s + d.访问次数, 0)], ['日均使用人数', mean(S.charts[1].by === 'day' ? S.charts[1] : { by: 'day', type: 'line' }, '使用人数')], ['仪表盘数', 2090]];
+  $('#app').innerHTML = `<header class="top"><b>仪表盘使用情况</b><span class="pill">已发布，每次修改立即生效</span><span class="sp"></span><button class="btn" data-a="undo" ${S.hist.length ? '' : 'disabled'}>${ic('undo')}撤销</button><button class="btn" data-a="none">在自助报表中编辑</button></header>
+  <div class="work"><aside class="side"><div class="scroll"><div class="page"><span>外观</span><select id="th" aria-label="外观">${TH.map((t, i) => `<option value="${i}" ${i === S.theme ? 'selected' : ''}>${t.n}</option>`).join('')}</select><span>点一张图，直接改或在下面说</span></div>
+    ${S.charts.map(x => `<button class="it ${x.id === S.sel ? 'on' : ''}" data-sel="${x.id}"><span class="ty">${ic({ stack: 'bar' }[x.type] ?? x.type)}</span><span><b>${esc(x.title)}</b><small>${sub(x)}</small></span></button>${x.id === S.sel ? panel(x) : ''}`).join('')}</div>
+    ${result()}
+    ${S.last?.some(r => r.ok) ? `<div class="ask"><button class="more" data-a="cat">能怎么说</button></div>` : `<div class="ask">${picks(3).map(a => `<button class="chip ${a.fill ? 'fill' : ''}" data-use="${a.id}">${sentence(a.t(c ?? PAGE))}</button>`).join('')}<button class="more" data-a="cat">能怎么说</button></div>`}
+    <div class="comp"><div class="box"><div class="scope">对<select id="sc" aria-label="这句话说的是哪一块"><option value="">整个页面</option>${S.charts.map(x => `<option value="${x.id}" ${x.id === S.sel ? 'selected' : ''}>只改：${esc(x.title)}</option>`).join('')}</select>说</div><textarea id="tx" aria-label="对话输入" placeholder="直接说，或按 / 看能怎么说">${esc(S.text)}</textarea><div class="bar"><span>Enter 发送，/ 打开清单</span><button class="send" data-a="send" aria-label="发送">${ic('send')}</button></div></div></div>
+    ${S.cat ? catalogue() : ''}</aside>
+  <main class="cvs th${S.theme}" id="cvs"><div class="pg"><div class="hd"><div><h2>仪表盘使用情况</h2><p>数据来源：仪表盘访问日志（示例数据）</p></div><span>近 30 天，截至昨天</span></div>
+    ${kp.map(k => `<div class="ch k"><h3>${k[0]}</h3><div class="v">${f(k[1])}</div></div>`).join('')}
+    ${S.charts.map(x => `<section class="ch ${x.w ? 'w' : ''} ${x.id === S.sel ? 'on' : ''}" data-sel="${x.id}"><h3>${esc(x.title)}</h3><div class="plot" data-c="${x.id}"></div></section>`).join('')}</div></main></div>`;
+  $$('.plot').forEach(el => plot(el, S.charts.find(x => x.id === el.dataset.c)));
+  $('#cvs').scrollTop = st;
+  if (S.show) { $('#cvs .ch.on')?.scrollIntoView({ block: 'nearest' }); S.show = 0; }
+  if (S.cat) { const i = $('#find'); i.focus(); i.setSelectionRange(99, 99); $('.op.at')?.scrollIntoView({ block: 'nearest' }); }
+}
+function send() { const t = $('#tx').value.trim(); if (!t) return; if (t.includes('___')) return blank(); act(() => understand(t)); }
+const number = id => { const m = $('#' + id).value.match(new RegExp(NUM)); return m ? num(m[1], m[2]) : null; };
+document.addEventListener('click', e => {
+  const q = s => e.target.closest(s); let el;
+  if ((el = q('[data-use]'))) return use(ABLE.find(a => a.id === el.dataset.use));
+  if ((el = q('[data-alt]'))) { const a = S.last[+el.dataset.alt].alt; return act(() => { a[1](); return { ok: a[0].startsWith('设成') ? '最大值' + a[0] : '已' + a[0] }; }); }
+  if ((el = q('[data-fill]'))) { S.text = el.dataset.fill; draw(); return blank(); }
+  if ((el = q('[data-do]'))) {
+    const [k, v] = el.dataset.do.split(':'), c = cur();
+    return act(() => k === 'avg' ? v ? addAvg(c, v) : (c.avg = [], { ok: '不显示平均线' }) : k === 'ext' ? v ? addExt(c) : (c.ext = false, { ok: '不标最高最低' }) : k === 'target' ? (c.targets = [], { ok: '去掉了目标线' }) : k === 'axis' ? (c.axis = null, { ok: '纵轴恢复自动' }) : v ? toMix(c) : (c.type = c.type === 'mix' ? 'bar' : c.type, c.avg = [], { ok: '用一个纵轴' }));
+  }
+  if ((el = q('[data-a]'))) {
+    const a = el.dataset.a;
+    if (a === 'send') return send();
+    if (a === 'cat') { S.cat = !S.cat; S.find = ''; S.at = 0; draw(); if (!S.cat) $('#tx').focus(); return; }
+    if (a === 'undo' && S.hist.length) { [S.charts, S.theme] = JSON.parse(S.hist.pop()); S.last = null; return draw(); }
+    return;
+  }
+  if ((el = q('[data-sel]'))) { S.sel = el.dataset.sel; S.last = null; S.cat = false; S.show = 1; return draw(); }
+  if ((el = q('[data-demo]'))) demo(+el.dataset.demo);
+});
+document.addEventListener('change', e => {
+  const c = cur(), id = e.target.id;
+  if (id === 'th') { S.hist.push(snap()); S.theme = +e.target.value; draw(); }
+  if (id === 'sc') { S.sel = e.target.value; S.last = null; draw(); }
+  if (id === 'tg') { const v = number('tg'); if (v) act(() => addTarget(c, v)); }
+  if (id === 'mx' || id === 'mn') { const v = number('mx'); if (v) act(() => setAxis(c, number('mn') ?? 0, v)); }
+});
+document.addEventListener('input', e => { if (e.target.id === 'tx') S.text = e.target.value; if (e.target.id === 'find') { S.find = e.target.value; S.at = 0; draw(); } });
+document.addEventListener('keydown', e => {
+  if (e.isComposing) return;
+  if (e.target.id === 'tx') { if (e.key === '/' && !e.target.value) { e.preventDefault(); S.cat = true; S.find = ''; S.at = 0; draw(); } else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } }
+  else if (S.cat) {
+    const n = $$('.op:not(:disabled)').length;
+    if (e.key === 'Escape') { S.cat = false; draw(); $('#tx').focus(); }
+    else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); S.at = (S.at + (e.key === 'ArrowDown' ? 1 : n - 1)) % n; draw(); }
+    else if (e.key === 'Enter' && e.target.id === 'find' && n) { e.preventDefault(); $('.op.at').click(); }
+  }
+});
+document.addEventListener('mousemove', e => { const h = e.target.closest?.('[data-tip]'), t = $('#tip'); t.hidden = !h; if (!h) return; t.innerHTML = h.dataset.tip.split('|').map((s, i) => i ? esc(s) : `<b>${esc(s)}</b>`).join('<br>'); t.style.left = Math.min(e.clientX + 14, innerWidth - t.offsetWidth - 8) + 'px'; t.style.top = Math.min(e.clientY + 14, innerHeight - t.offsetHeight - 8) + 'px'; });
+addEventListener('resize', draw);
+
+/* ---- 五个场景 ---- */
+const SCENES = ['选中一张图', '一句话加三项', '双轴', '会误导就拒绝', '能怎么说'];
+function demo(n) {
+  S = fresh();
+  if (n === 1) { S.sel = 'c2'; S.last = understand('目标 600，加平均线，标出最高和最低'); S.hist.push(JSON.stringify([fresh().charts, 1])); }
+  if (n === 2) { S.last = understand('把使用人数放到右轴，加一条平均线，目标 1500'); S.hist.push(JSON.stringify([fresh().charts, 1])); }
+  if (n === 3) S.last = understand('纵轴从 200 开始，再加一条目标线');
+  if (n === 4) { S.sel = 'c3'; S.cat = true; }
+  S.show = 1; draw();
+}
+$('#demo').innerHTML = '场景' + SCENES.map((s, i) => `<button data-demo="${i}">${i + 1} ${s}</button>`).join('');
+const h = new URLSearchParams(location.hash.slice(1));
+if (h.has('shot')) document.body.classList.add('shot');
+demo(+(h.get('s') ?? 1) - 1);
+if (h.has('th')) { S.theme = +h.get('th'); draw(); }
+})();
+</script>
+</body>
+</html>

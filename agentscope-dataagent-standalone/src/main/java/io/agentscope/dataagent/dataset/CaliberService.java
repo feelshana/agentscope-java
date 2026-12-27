@@ -195,7 +195,7 @@ public class CaliberService {
             String kind,
             // spec165: set when the table is answered by the user's own words; null otherwise.
             CaliberList.Lookup lookup,
-            // spec177: what the data says about the table's type; null for a ref_sql model.
+            // spec180: what the data says about the table's type; null for a ref_sql model.
             Mix mix) {
         Table withMix(Mix value) {
             return new Table(
@@ -229,7 +229,7 @@ public class CaliberService {
     }
 
     /**
-     * spec177: {@code status} is MIXED, PLAIN or UNKNOWN ({@link TableMix}). {@code suggest}: the
+     * spec180: {@code status} is MIXED, PLAIN or UNKNOWN ({@link TableMix}). {@code suggest}: the
      * data is mixed but the draft is not answered by value combinations and nobody chose to keep
      * it that way ({@code kept}).
      */
@@ -334,7 +334,7 @@ public class CaliberService {
             Map<String, String> draftDetails,
             Map<String, String> publishedDetails,
             Set<String> documentDetails,
-            // spec177: findings by lower-cased model; UNKNOWN when the table was not read.
+            // spec180: findings by lower-cased model; UNKNOWN when the table was not read.
             Map<String, TableMix> mixes) {}
 
     private Snapshot snapshot(String groupId, boolean allTables) {
@@ -420,7 +420,7 @@ public class CaliberService {
         return TableMix.byModel(workspace.workspaceRoot(groupId), datasets.findByGroupId(groupId));
     }
 
-    /** spec177: reads the type of every table not read before, e.g. those added earlier. */
+    /** spec180: reads the type of every table not read before, e.g. those added earlier. */
     public List<Table> detectMix(String userId, String groupId) {
         groups.getGroup(userId, groupId);
         List<String> failed = new ArrayList<>();
@@ -434,7 +434,7 @@ public class CaliberService {
     }
 
     /**
-     * spec177: a person answers a mixed table by its value combinations: an object statistics
+     * spec180: a person answers a mixed table by its value combinations: an object statistics
      * declaration becomes a caliber list, an existing list gets its lookup. The result has to be
      * reviewed and verified before it ships.
      */
@@ -490,7 +490,7 @@ public class CaliberService {
         return mix;
     }
 
-    /** spec177: a person keeps a mixed table as it is, or takes that back. */
+    /** spec180: a person keeps a mixed table as it is, or takes that back. */
     public Table keepMix(String userId, String groupId, String listPath, boolean keep) {
         groups.getGroup(userId, groupId);
         Table table = tableOf(userId, groupId, listPath);
@@ -653,7 +653,7 @@ public class CaliberService {
                 null);
     }
 
-    /** spec177: the table with its type finding; read from the stored sample, never queried. */
+    /** spec180: the table with its type finding; read from the stored sample, never queried. */
     private static Table withMix(Snapshot s, Table t) {
         TableMix found = s.mixes().get(t.model().toLowerCase(Locale.ROOT));
         if (found == null) return t;
@@ -1353,7 +1353,7 @@ public class CaliberService {
                         throw new DatasetException("保存口径清单失败：" + e.getMessage(), e);
                     }
                     stampReviewed(root, listPath, compiled.list(), Set.of(), true, userId);
-                    // spec177: turning it off is the person's decision about a mixed table.
+                    // spec180: turning it off is the person's decision about a mixed table.
                     TableMix.keep(root, compiled.list().model(), lookup == null);
                     CaliberCompiler.sync(root);
                     DraftChangeLog.record(root, listPath, ModelingTurnPurpose.EDIT, userId);

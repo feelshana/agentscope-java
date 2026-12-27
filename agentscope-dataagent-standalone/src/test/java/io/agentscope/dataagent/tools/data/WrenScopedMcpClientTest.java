@@ -558,7 +558,7 @@ class WrenScopedMcpClientTest {
                 .hasMessageContaining("当前知识库不提供 open_table");
     }
 
-    /** spec178: values are searched within the QUERY permission, checked on every call. */
+    /** spec181: values are searched within the QUERY permission, checked on every call. */
     @Test
     void ordinaryKnowledgeBasesSearchTheirShippedValues(
             @org.junit.jupiter.api.io.TempDir java.nio.file.Path published) throws Exception {
@@ -821,7 +821,7 @@ class WrenScopedMcpClientTest {
         verify(gateway, org.mockito.Mockito.times(2)).call(eq("a"), eq("query_cube"), anyMap());
         verify(gateway).call("a", "query_cube", expected);
 
-        // spec178: a period without rows is an aggregate over nothing, not several rows.
+        // spec181: a period without rows is an aggregate over nothing, not several rows.
         var none = new LinkedHashMap<>(original);
         none.put(
                 "filters",

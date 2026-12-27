@@ -267,6 +267,13 @@ public class DataEaseClient {
         }
     }
 
+    private static final String TIMED_OUT = "响应超时";
+
+    /** Whether these words, possibly passed on by a chart, say that nothing came back in time. */
+    static boolean timedOut(String message) {
+        return message != null && message.contains(TIMED_OUT);
+    }
+
     /** A failed call in words a page can show; whether the other side answered decides the advice. */
     static DatasetException unreachable(String system, IOException e) {
         if (e instanceof java.net.http.HttpConnectTimeoutException
@@ -274,7 +281,7 @@ public class DataEaseClient {
                 || e instanceof java.net.UnknownHostException)
             return new DatasetException("连不上" + system + "，请检查网络后重试", 502);
         if (e instanceof java.net.http.HttpTimeoutException)
-            return new DatasetException(system + "响应超时，请稍后重试", 502);
+            return new DatasetException(system + TIMED_OUT + "，请稍后重试", 502);
         return new DatasetException(system + "接口调用失败：" + e.getMessage(), 502);
     }
 

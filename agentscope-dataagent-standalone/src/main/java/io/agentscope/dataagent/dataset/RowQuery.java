@@ -64,7 +64,7 @@ public final class RowQuery {
         }
     }
 
-    /** spec170: the periods to try without a time in the question, newest first (spec178). */
+    /** spec170: the periods to try without a time in the question, newest first (spec181). */
     static List<String> probedPeriods(CaliberList.Time time, LocalDate today) {
         return DefaultPeriods.candidates(time.grain(), today).stream()
                 .map(day -> CaliberCompiler.periodValue(time, day))
@@ -144,7 +144,7 @@ public final class RowQuery {
         return out;
     }
 
-    /** spec178: whether the query asks for a period after the default one. */
+    /** spec181: whether the query asks for a period after the default one. */
     public static boolean afterDefault(Path published, Map<String, Object> args, LocalDate today) {
         String listPath = CaliberQueryGate.listPath(published, CaliberList.text(args.get("cube")));
         CaliberList list = listPath == null ? null : CaliberQueryGate.list(published, listPath);
@@ -443,13 +443,13 @@ public final class RowQuery {
         if (place.kind() == NameCatalog.Kind.NONE)
             return refuse(args, missing(list, dict, catalog, defaults, used, meant) + seen(loaded));
         boolean several = place.kind() == NameCatalog.Kind.SEVERAL;
-        // spec177: no summary row for the object, only its parts: list them instead of asking.
+        // spec180: no summary row for the object, only its parts: list them instead of asking.
         Set<String> parts = several ? catalog.parts(place.cells(), grouped, pins) : null;
         List<NameCatalog.Cell> listed =
                 parts == null
                         ? List.of()
                         : listed(catalog, place.cells(), parts, grouped, pins, defaults);
-        // spec178: what one query cannot read exactly is read by several, one per level.
+        // spec181: what one query cannot read exactly is read by several, one per level.
         List<List<NameCatalog.Cell>> blocks = parts == null ? List.of() : blocks(catalog, listed);
         if (blocks.isEmpty()) parts = null;
         if (several && parts == null && (!grouped.isEmpty() || place.cells().size() > MAX_PLACES))

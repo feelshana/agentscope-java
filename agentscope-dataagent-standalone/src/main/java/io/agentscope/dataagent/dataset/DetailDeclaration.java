@@ -323,7 +323,7 @@ public record DetailDeclaration(
         return sql.toString();
     }
 
-    /** A daily table's lag: the one the document states, else the platform's (spec178). */
+    /** A daily table's lag: the one the document states, else the platform's (spec181). */
     private static int lag(Time t) {
         return t.latestLagDays() == 0 ? DefaultPeriods.DAY_LAG : t.latestLagDays();
     }

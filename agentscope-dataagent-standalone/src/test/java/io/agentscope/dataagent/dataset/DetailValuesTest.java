@@ -98,7 +98,7 @@ class DetailValuesTest {
                 .contains("- client_name = 咪咕视频；index_name：付费活跃用户、体育会员付费用户；scene_type：咪咕爱看APP\n");
     }
 
-    /** spec177: summary rows next to detail rows stop the release until a person decides. */
+    /** spec180: summary rows next to detail rows stop the release until a person decides. */
     @Test
     void aMixedTableDoesNotShipAsAnObjectStatisticsTableUnlessKept() {
         mix =

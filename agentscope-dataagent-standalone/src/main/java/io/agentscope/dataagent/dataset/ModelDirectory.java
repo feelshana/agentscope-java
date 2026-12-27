@@ -11,7 +11,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * spec178: the tables of a large ordinary knowledge base in a few lines each, instead of the
+ * spec181: the tables of a large ordinary knowledge base in a few lines each, instead of the
  * whole compiled MDL on every turn. Columns are read with the official {@code describe_model}.
  */
 public final class ModelDirectory {

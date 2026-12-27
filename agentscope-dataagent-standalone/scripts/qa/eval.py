@@ -11,7 +11,7 @@ Each question keeps the fields of run_caliber_set.py (id, q, kind, expect, alt) 
   cube_ok     a successful query read the expected Cube (null when the question names none)
   refused     data queries the platform turned down (no query receipt came back)
   unverified  numbers in the answer found in no tool result (made up, or computed off the record)
-  misread     refusals saying "several rows" (spec178: an empty period must not look like one)
+  misread     refusals saying "several rows" (spec181: an empty period must not look like one)
   calls, secs model tool calls and wall time
 "compare" exits 1 when accuracy drops or made-up numbers rise, so it can gate a change.
 """

@@ -17,7 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** spec177: a table's type is decided by summary and detail values found in one column. */
+/** spec180: a table's type is decided by summary and detail values found in one column. */
 class TableMixTest {
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 26);
     private static final CaliberList.Time MONTH =

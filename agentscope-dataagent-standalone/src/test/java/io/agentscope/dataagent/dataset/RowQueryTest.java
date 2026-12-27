@@ -305,7 +305,7 @@ class RowQueryTest {
         assertThat(sampled.defaultPeriod().notice()).contains("采样期");
     }
 
-    /** spec178: 整体 only says "not limited", so a table without that name still answers. */
+    /** spec181: 整体 only says "not limited", so a table without that name still answers. */
     @Test
     void anOverallValueSetsNoCondition() {
         var limited = prepare(plan("整体"), RowQuery.Asked.NOTHING);

@@ -53,6 +53,9 @@ public final class DataEaseDashboardRenderer {
     /** Rows returned per chart; tables show this many, charts never need more. */
     static final int MAX_ROWS = 500;
 
+    /** Rows of a detail table shown on our own page. */
+    private static final int PREVIEW_ROWS = 50;
+
     private static final Set<String> CHART_FIELDS =
             Set.of(
                     "xAxis",
@@ -177,25 +180,125 @@ public final class DataEaseDashboardRenderer {
         return out;
     }
 
-    /** What decides a chart's data: its request without names, looks and made-up ids. */
+    /** What self-report writes into every chart it stores, which says no more than leaving it out. */
+    private static final Map<String, String> PLAIN =
+            Map.of(
+                    "chartType", "private",
+                    "dataFrom", "dataset",
+                    "datasetMode", "0",
+                    "stylePriority", "panel",
+                    "totalItems", "0",
+                    "totalPage", "0");
+
+    /** What tells a chart's own copy of a field from the field itself. */
+    private static final List<String> COPIED =
+            List.of(
+                    "id",
+                    "chartId",
+                    "originName",
+                    "dataeaseName",
+                    "fieldShortName",
+                    "description",
+                    "datasetGroupId",
+                    "datasetTableId",
+                    "datasourceId",
+                    "groupType",
+                    "extField");
+
+    /**
+     * What decides a chart's data: its request without names, looks and made-up ids. A chart asks
+     * the same before and after self-report has stored it, so the numbers of the preview hold for
+     * the finished dashboard.
+     */
     static String question(JsonNode request) {
-        ObjectNode o = request.deepCopy();
+        boolean trend = DataEaseIndicatorTrend.is(request);
+        // Its comparisons are part of what is asked, though they are kept with its looks.
+        ObjectNode o = trend ? DataEaseIndicatorTrend.lines(request) : request.deepCopy();
+        if (trend) o.put("asked", DataEaseIndicatorTrend.TYPE);
+        if (trend && DataEaseIndicatorTrend.summary(request)) o.put("total", true);
+        // How its numbers are written is decided after a first look at them.
+        if (trend) for (JsonNode f : o.path("yAxis")) ((ObjectNode) f).remove("formatterCfg");
         o.remove(List.of("id", "title", "sceneId", "customAttr", "customStyle"));
+        // Lines at an average are worked out with the data; names, colours and targets are not.
+        if (o.path("senior") instanceof ObjectNode senior && senior.has("assistLineCfg"))
+            senior.set("assistLineCfg", DataEaseReading.asked(request));
         for (JsonNode f : o.path("chartExtRequest").path("filter"))
             if (f instanceof ObjectNode filter) filter.remove("componentId");
+        PLAIN.forEach(
+                (k, plain) -> {
+                    if (plain.equals(o.path(k).asText())) o.remove(k);
+                });
+        for (String slot : List.of("yAxis", "yAxisExt"))
+            for (JsonNode f : o.path(slot)) if (f instanceof ObjectNode field) uncopied(field);
+        StringBuilder text = new StringBuilder();
+        write(o, text);
         try {
             byte[] hash =
                     java.security.MessageDigest.getInstance("SHA-256")
-                            .digest(o.toString().getBytes(StandardCharsets.UTF_8));
+                            .digest(text.toString().getBytes(StandardCharsets.UTF_8));
             return java.util.HexFormat.of().formatHex(hash, 0, 16);
         } catch (java.security.NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
     }
 
+    /** A dimension is counted through a copy of it once it is stored: the same is counted. */
+    private static void uncopied(ObjectNode field) {
+        if (!DataEaseCountedFields.countsDimension(field)) return;
+        // Encoded once by DataEase when it was stored and once more for the request.
+        String of = DataEaseCountedFields.plain(DataEaseCountedFields.source(field));
+        if (field.hasNonNull("chartShowName"))
+            field.put(
+                    "chartShowName",
+                    field.path("chartShowName").asText().replace(field.path("id").asText(), of));
+        field.remove(COPIED);
+        field.put("of", of);
+    }
+
+    /**
+     * The same text for the same request, in whatever order its parts come. What is empty or false
+     * says nothing; elements of lists stay, as an empty value can be asked for.
+     */
+    private static void write(JsonNode node, StringBuilder out) {
+        if (node instanceof ObjectNode o) {
+            java.util.TreeMap<String, String> parts = new java.util.TreeMap<>();
+            o.fields()
+                    .forEachRemaining(
+                            e -> {
+                                StringBuilder part = new StringBuilder();
+                                write(e.getValue(), part);
+                                if (!NOTHING.contains(part.toString()))
+                                    parts.put(e.getKey(), part.toString());
+                            });
+            out.append('{');
+            parts.forEach((k, v) -> out.append(k).append(':').append(v).append(','));
+            out.append('}');
+        } else if (node.isArray()) {
+            out.append('[');
+            for (JsonNode child : node) {
+                write(child, out);
+                out.append(',');
+            }
+            out.append(']');
+        } else if (node.isNull()) out.append("null");
+        else out.append(com.fasterxml.jackson.databind.node.TextNode.valueOf(node.asText()));
+    }
+
+    private static final java.util.Set<String> NOTHING =
+            java.util.Set.of("null", "{}", "[]", "\"\"", "\"false\"");
+
     /** One chart of the dashboard, read with the same date filter {@link #render} would use. */
     public Map<String, Object> chartData(
             JsonNode dv, String viewId, Range asked, Function<JsonNode, JsonNode> fetch) {
+        return chart(dv.path("canvasViewInfo").path(viewId), fetch, request(dv, viewId, asked));
+    }
+
+    /** The key of a chart's answer, without asking for it. */
+    String key(JsonNode dv, String viewId, Range asked) {
+        return question(request(dv, viewId, asked));
+    }
+
+    private JsonNode request(JsonNode dv, String viewId, Range asked) {
         JsonNode query = null;
         for (JsonNode c : read(dv.path("componentData").asText("[]")))
             if ("VQuery".equals(c.path("innerType").asText()) && query == null) query = c;
@@ -206,7 +309,7 @@ public final class DataEaseDashboardRenderer {
                 || view.path("tableId").isNull()
                 || view.path("tableId").asText().isBlank())
             throw new DatasetException("仪表盘里没有这个图表", 404);
-        return chart(view, fetch, request(view, condition, query, range));
+        return request(view, condition, query, range);
     }
 
     /** The range the editor shows by default: dynamic ranges move with today, fixed ones stay. */
@@ -280,7 +383,17 @@ public final class DataEaseDashboardRenderer {
         ext.put("resultCount", 1000);
         if ("table-info".equals(view.path("type").asText())) {
             ext.put("goPage", 1);
-            ext.put("pageSize", 50);
+            ext.put("pageSize", PREVIEW_ROWS);
+            // Paging makes DataEase count every row first; the first ones are enough to look at.
+            if (v.at("/customAttr/basicStyle") instanceof ObjectNode basic)
+                basic.put("tablePageMode", "pull");
+            boolean limited = "custom".equals(v.path("resultMode").asText());
+            v.put("resultMode", "custom");
+            v.put(
+                    "resultCount",
+                    limited
+                            ? Math.min(PREVIEW_ROWS, v.path("resultCount").asInt(PREVIEW_ROWS))
+                            : PREVIEW_ROWS);
         }
         return v;
     }
@@ -289,15 +402,23 @@ public final class DataEaseDashboardRenderer {
     Map<String, Object> chart(JsonNode view, Function<JsonNode, JsonNode> fetch, JsonNode request) {
         Map<String, Object> out = meta(view);
         try {
+            if (DataEaseIndicatorTrend.is(view)) {
+                cells(view, fetch, request, out);
+                return out;
+            }
             JsonNode result = fetch.apply(request);
             JsonNode data = result.path("data");
+            Map<String, Object> averages = DataEaseReading.answered(data);
+            if (!averages.isEmpty()) out.put("lineValues", averages);
+            boolean dual = DataEaseDualAxis.is(view);
+            if (dual) data = DataEaseDualAxis.merged(data);
             Map<String, String> roles = new HashMap<>();
             for (JsonNode f : view.path("xAxis")) roles.put(f.path("id").asText(), "dimension");
             for (JsonNode f : view.path("xAxisExt")) roles.put(f.path("id").asText(), "dimension");
             JsonNode split = DataEaseSeries.of(view);
             if (split != null) roles.put(split.path("id").asText(), "series");
             Map<String, JsonNode> formats = new HashMap<>();
-            for (JsonNode f : view.path("yAxis"))
+            for (JsonNode f : DataEaseDualAxis.measures(view))
                 formats.put(f.path("id").asText(), f.path("formatterCfg"));
             List<Map<String, Object>> columns = new ArrayList<>();
             List<String> keys = new ArrayList<>();
@@ -313,7 +434,8 @@ public final class DataEaseDashboardRenderer {
             for (JsonNode f : fields) {
                 Map<String, Object> col = new LinkedHashMap<>();
                 String label = f.path("chartShowName").asText("");
-                col.put("label", label.isBlank() ? f.path("name").asText() : label);
+                label = label.isBlank() ? f.path("name").asText() : label;
+                col.put("label", dual ? DataEaseDualAxis.plain(label) : label);
                 String role = roles.getOrDefault(f.path("id").asText(), "measure");
                 col.put("role", role);
                 JsonNode format = formats.get(f.path("id").asText());
@@ -328,22 +450,54 @@ public final class DataEaseDashboardRenderer {
             for (JsonNode r : data.path("tableRow")) {
                 if (rows.size() >= MAX_ROWS) break;
                 List<Object> row = new ArrayList<>();
-                for (String k : keys) row.add(value(r.path(k)));
+                for (int c = 0; c < keys.size(); c++) {
+                    JsonNode v = r.path(keys.get(c));
+                    row.add("measure".equals(columns.get(c).get("role")) ? measured(v) : value(v));
+                }
                 rows.add(row);
             }
             out.put("columns", columns);
             out.put("rows", rows);
-            out.put("total", result.path("totalItems").asLong(rows.size()));
+            // How many there are is not asked; only that there may be more than is shown.
+            boolean plain = "table-info".equals(view.path("type").asText());
+            if (rows.size() >= (plain ? PREVIEW_ROWS : MAX_ROWS)) out.put("cut", true);
         } catch (DatasetException e) {
             out.put("error", e.getMessage());
+            if (DataEaseClient.timedOut(e.getMessage())) out.put("late", true);
         } catch (RuntimeException e) {
             out.put("error", "图表数据读取失败");
         }
         return out;
     }
 
-    /** What a chart is, before its data: id, kind, title and its own colours. */
-    private Map<String, Object> meta(JsonNode view) {
+    /** Key of the numbers of an indicator trend that did not come back. */
+    static final String MISSING = "missing";
+
+    /** An indicator trend: its lines, and its totals when the big numbers are totals. */
+    private static void cells(
+            JsonNode view,
+            Function<JsonNode, JsonNode> fetch,
+            JsonNode request,
+            Map<String, Object> out) {
+        JsonNode lines = answered(fetch.apply(DataEaseIndicatorTrend.lines(request)));
+        JsonNode sums = DataEaseIndicatorTrend.totals(request);
+        JsonNode totals = sums == null ? null : answered(fetch.apply(sums));
+        List<String> missing = DataEaseIndicatorTrend.missing(view, lines);
+        if (!missing.isEmpty()) out.put(MISSING, missing);
+        if (!missing.isEmpty())
+            throw new DatasetException(
+                    "自助报表没有返回「" + String.join("、", missing) + "」的数据，显示出来会和别的指标串在一起", 502);
+        DataEaseIndicatorTrend.answer(view, lines, totals, out);
+    }
+
+    /** DataEase answers "nothing" instead of an error when it cannot make sense of a field. */
+    private static JsonNode answered(JsonNode result) {
+        if (result.path("data").isObject()) return result.path("data");
+        throw new DatasetException("自助报表没有返回数据，可能是图里的字段已经失效", 502);
+    }
+
+    /** What a chart is, before its data: id, kind, title, reading aids and its own colours. */
+    Map<String, Object> meta(JsonNode view) {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("viewId", view.path("id").asText());
         out.put("type", view.path("type").asText());
@@ -357,6 +511,32 @@ public final class DataEaseDashboardRenderer {
             colors.forEach(c -> list.add(c.asText()));
             out.put("colors", list);
         }
+        if (DataEaseDualAxis.is(view)) {
+            String right = view.at("/customAttr/basicStyle/subColors/0").asText("");
+            if (!right.isBlank()) out.put("rightColor", right);
+        }
+        if (DataEaseIndicatorTrend.is(view)) out.put("trend", DataEaseIndicatorTrend.drawn(view));
+        List<Double> widths = DataEaseColumns.drawn(view);
+        if (widths != null) out.put("widths", widths);
+        JsonNode attr = view.path("customAttr");
+        if (attr.isTextual()) attr = read(attr.asText("{}"));
+        if (attr.path("label").path("show").asBoolean(false)) out.put("labels", true);
+        JsonNode basic = attr.path("basicStyle");
+        String type = view.path("type").asText();
+        if (type.startsWith("bar") || DataEaseDualAxis.is(type))
+            out.put("barWidth", basic.path("columnWidthRatio").asInt(50));
+        if (type.endsWith("-horizontal")) {
+            JsonNode custom = view.path("customStyle");
+            if (custom.isTextual()) custom = read(custom.asText("{}"));
+            out.put("scale", custom.at("/xAxis/axisLabel/show").asBoolean(true));
+        }
+        if (type.startsWith("pie"))
+            out.put(
+                    "ring",
+                    List.of(
+                            basic.path("radius").asInt(80),
+                            type.contains("donut") ? basic.path("innerRadius").asInt(60) : 0));
+        DataEaseReading.drawn(view, out);
         return out;
     }
 
@@ -385,12 +565,22 @@ public final class DataEaseDashboardRenderer {
 
     private static Object value(JsonNode v) {
         if (v == null || v.isMissingNode() || v.isNull()) return null;
-        if (v.isNumber()) {
-            java.math.BigDecimal d = v.decimalValue();
-            if (d.signum() == 0 || d.stripTrailingZeros().scale() <= 0) return d.longValue();
-            return d.doubleValue();
+        return v.isNumber() ? number(v.decimalValue()) : v.asText();
+    }
+
+    /** DataEase counts a text field in text: "1140" is a number all the same. */
+    private static Object measured(JsonNode v) {
+        if (!v.isTextual()) return value(v);
+        try {
+            return number(new java.math.BigDecimal(v.asText().strip()));
+        } catch (NumberFormatException e) {
+            return v.asText();
         }
-        return v.asText();
+    }
+
+    private static Object number(java.math.BigDecimal d) {
+        if (d.signum() == 0 || d.stripTrailingZeros().scale() <= 0) return d.longValue();
+        return d.doubleValue();
     }
 
     private static String background(JsonNode style) {

@@ -79,13 +79,13 @@ public class DataEaseProperties {
      */
     private int usageDashboards = 3;
 
-    /** Queries of the dataset check that run at once, over all users. */
+    /** Reads of datasets (fields, samples, recent values) that run at once, over all users. */
     private int profileConcurrency = 8;
 
-    /** Longest wait for one query of the dataset check; what does not answer stays unknown. */
+    /** Longest wait for the recent values of one field; without them the sample has to do. */
     private int profileTimeoutSeconds = 15;
 
-    /** How long making an outline waits for dataset checks that are still running. */
+    /** How long making an outline waits for fields and samples that are still being read. */
     private int outlineWaitSeconds = 20;
 
     public int getUsageDashboards() {

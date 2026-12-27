@@ -261,7 +261,7 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
                             p.root(), relative, after);
             if (!compiled.ok())
                 return "未写入：口径清单有问题，请修正后重写：\n- " + String.join("\n- ", compiled.errors());
-            // spec177: the data decides the type before the document does.
+            // spec180: the data decides the type before the document does.
             var mix = mixes.apply(compiled.list().model());
             boolean mixed = mix != null && mix.isMixed();
             if (mixed && compiled.list().scenario().time() == null)
@@ -422,7 +422,7 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
         if (!compiled.ok())
             return "未写入：明细声明有问题，请修正后重写：\n- " + String.join("\n- ", compiled.errors());
         var d = compiled.declaration();
-        // spec177: whatever the document calls it, summary rows next to detail rows are found by
+        // spec180: whatever the document calls it, summary rows next to detail rows are found by
         // value combinations; an existing declaration stays editable until a person switches it.
         var mix = mixes.apply(d.model());
         if (mix != null) mix = mix.without(d.fixed().keySet());
@@ -458,7 +458,7 @@ public final class WrenProjectFilesystem implements AbstractFilesystem {
     }
 
     /**
-     * spec177: a new list of a mixed table gets its summary values and condition columns from the
+     * spec180: a new list of a mixed table gets its summary values and condition columns from the
      * platform. When that does not compile the list stays as written and the page offers the
      * switch.
      */

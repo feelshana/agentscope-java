@@ -25,7 +25,7 @@ import net.sf.jsqlparser.parser.CCJSqlParserUtil;
 import net.sf.jsqlparser.util.TablesNamesFinder;
 
 /**
- * spec178 (ADR0186): the values a table's text columns hold, for knowledge bases without caliber
+ * spec181 (ADR0186): the values a table's text columns hold, for knowledge bases without caliber
  * lists. The platform reads them with the sample, a release ships them next to the models, and the
  * model reads them before it writes a condition. They are facts of what was read, never a
  * complete domain, and which value a word means stays the model's decision.

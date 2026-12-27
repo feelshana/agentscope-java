@@ -297,6 +297,71 @@ class DataEaseDashboardRendererTest {
         assertThat(sent.get("v2").path("chartExtRequest").path("filter")).isEmpty();
     }
 
+    /** What the preview has read must not be read once more for the finished dashboard. */
+    @Test
+    void aStoredChartAsksWhatItAskedBefore() throws Exception {
+        JsonNode draft =
+                json.readTree(
+                        """
+                        {"id":"c1","title":"各部门人数","tableId":"900","type":"bar","render":"antv",
+                         "resultMode":"custom","resultCount":10,"plugin":{"isPlugin":false},
+                         "xAxis":[{"id":"12","name":"部门","groupType":"d","deType":0,"summary":"count","sort":"none"}],
+                         "yAxis":[{"id":"13","name":"工号","groupType":"d","deType":0,"extField":0,"summary":"count_distinct","sort":"desc","chartShowName":"人数","dataeaseName":"f_13"}],
+                         "customFilter":{"logic":"and","items":[{"fieldId":"14","filterType":"enum","enumValue":["","自有"]}]},
+                         "chartExtRequest":{"filter":[{"componentId":"q0","fieldId":"11","operator":"between","value":["1","2"],"isTree":false}]}}
+                        """);
+        JsonNode stored =
+                json.readTree(
+                        """
+                        {"id":"777","title":"各部门人数","tableId":"900","type":"bar","render":"antv","sceneId":"555",
+                         "resultMode":"custom","resultCount":10,"chartType":"private","dataFrom":"dataset","datasetMode":0,
+                         "stylePriority":"panel","totalItems":0,"totalPage":0,"isPlugin":false,"drillFields":[],"viewFields":null,
+                         "xAxis":[{"id":"12","name":"部门","groupType":"d","deType":0,"summary":"count","sort":"none","description":null}],
+                         "yAxis":[{"id":"9901","chartId":"777","name":"工号","groupType":"q","deType":0,"extField":2,"originName":"%s","summary":"count_distinct","sort":"desc","chartShowName":"人数","dataeaseName":"f_9901","datasetGroupId":"900"}],
+                         "customFilter":{"logic":"and","items":[{"fieldId":"14","filterType":"enum","enumValue":["","自有"]}]},
+                         "chartExtRequest":{"filter":[{"componentId":"q9","fieldId":"11","operator":"between","value":["1","2"],"isTree":false}]}}
+                        """
+                                .formatted(encoded(encoded("[13]"))));
+        String asked = DataEaseDashboardRenderer.question(draft);
+        assertThat(DataEaseDashboardRenderer.question(stored)).isEqualTo(asked);
+        // Neither request is changed by asking.
+        assertThat(stored.path("chartType").asText()).isEqualTo("private");
+
+        Map<String, String> others = new java.util.LinkedHashMap<>();
+        others.put("\"resultCount\":10", "\"resultCount\":5");
+        others.put("\"type\":\"bar\"", "\"type\":\"pie\"");
+        others.put("\"summary\":\"count_distinct\"", "\"summary\":\"count\"");
+        others.put("\"sort\":\"desc\"", "\"sort\":\"asc\"");
+        others.put("\"id\":\"12\"", "\"id\":\"15\"");
+        others.put("[\"\",\"自有\"]", "[\"自有\"]");
+        others.put("[\"1\",\"2\"]", "[\"1\",\"3\"]");
+        others.put("\"dataFrom\":\"dataset\"", "\"dataFrom\":\"template\"");
+        others.put("\"tableId\":\"900\"", "\"tableId\":\"901\"");
+        String text = stored.toString();
+        others.forEach(
+                (from, to) -> {
+                    assertThat(text).contains(from);
+                    try {
+                        assertThat(
+                                        DataEaseDashboardRenderer.question(
+                                                json.readTree(text.replace(from, to))))
+                                .as(to)
+                                .isNotEqualTo(asked);
+                    } catch (java.io.IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                });
+        // Another field counted the same way.
+        String copy = stored.at("/yAxis/0/originName").asText();
+        String other = encoded(encoded("[16]"));
+        assertThat(DataEaseDashboardRenderer.question(json.readTree(text.replace(copy, other))))
+                .isNotEqualTo(asked);
+    }
+
+    private static String encoded(String text) {
+        return java.util.Base64.getEncoder().encodeToString(text.getBytes());
+    }
+
     @Test
     void layoutOnlyMarksChartsPendingAndChartDataReadsOneWithTheSameFilter() throws Exception {
         Map<String, JsonNode> sent = new ConcurrentHashMap<>();
@@ -335,5 +400,67 @@ class DataEaseDashboardRendererTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(
                         () -> renderer.chartData(dv, "t1", null, fetch))
                 .isInstanceOf(DatasetException.class);
+    }
+
+    @Test
+    void countsOfTextFieldsComeBackAsTextAndAreNumbersAllTheSame() throws Exception {
+        Function<JsonNode, JsonNode> fetch =
+                r -> {
+                    JsonNode result = answer(r);
+                    ArrayNode rows = (ArrayNode) result.at("/data/tableRow");
+                    ((ObjectNode) rows.get(0)).put("*", "1140");
+                    ((ObjectNode) rows.get(1)).put("*", "0.25").put("f_a", "2026");
+                    rows.addObject().put("f_a", "2026-12-21").put("*", "未知");
+                    return result;
+                };
+        // The group stays the text it is, whatever it looks like.
+        assertThat(renderer.chartData(dashboard(dynamic(29)), "v2", null, fetch).get("rows"))
+                .isEqualTo(
+                        List.of(
+                                List.of("2026-12-19", 1140L),
+                                List.of("2026", 0.25),
+                                List.of("2026-12-21", "未知")));
+    }
+
+    @Test
+    void aTableOfRowsIsReadWithoutHavingItsRowsCounted() throws Exception {
+        ObjectNode table = view("v2", "table-info", "访问明细", List.of("d1"));
+        ((ObjectNode) table.putObject("customAttr"))
+                .putObject("basicStyle")
+                .put("tablePageMode", "page");
+        ObjectNode dv = dashboard(dynamic(29));
+        ((ObjectNode) dv.path("canvasViewInfo")).set("v2", table);
+        List<JsonNode> sent = new java.util.concurrent.CopyOnWriteArrayList<>();
+        ObjectNode many = json.createObjectNode();
+        ObjectNode data = many.putObject("data");
+        data.putArray("fields")
+                .addObject()
+                .put("id", "d1")
+                .put("name", "操作时间")
+                .put("dataeaseName", "f_a");
+        ArrayNode rows = data.putArray("tableRow");
+        for (int i = 0; i < 50; i++) rows.addObject().put("f_a", "2026-12-" + i);
+        many.put("totalItems", 0);
+
+        Map<String, Object> chart =
+                renderer.chartData(
+                        dv,
+                        "v2",
+                        null,
+                        r -> {
+                            sent.add(r);
+                            return many;
+                        });
+
+        assertThat(sent).hasSize(1);
+        // Pages make DataEase count the whole dataset for the number of pages.
+        assertThat(sent.get(0).at("/customAttr/basicStyle/tablePageMode").asText())
+                .isEqualTo("pull");
+        assertThat(sent.get(0).path("resultMode").asText()).isEqualTo("custom");
+        assertThat(sent.get(0).path("resultCount").asInt()).isEqualTo(50);
+        assertThat(chart).containsEntry("cut", true).doesNotContainKey("total");
+        assertThat(table.at("/customAttr/basicStyle/tablePageMode").asText())
+                .as("the dashboard itself is not touched")
+                .isEqualTo("page");
     }
 }

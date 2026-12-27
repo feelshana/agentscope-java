@@ -6,7 +6,7 @@ import java.util.Map;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
 
-/** spec178: where each hand-written rule is shown. */
+/** spec181: where each hand-written rule is shown. */
 class TableRulesTest {
     private static final Set<String> CHANNEL = Set.of("channel_m", "channel_m_metrics");
     private static final Map<String, Set<String>> TABLES =

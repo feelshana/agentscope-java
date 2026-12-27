@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>建仪表盘的交互改版 · 原型</title>
+<style>
+:root{--p:#1664ff;--p-soft:#e8f3ff;--t:#1d2129;--t2:#4e5969;--m:#6b7585;--line:#e5e6eb;--fill:#f2f3f5;--bg:#f7f8fa;--ok:#0a7d35;--ok-soft:#e8f7ee;--warn:#a34a06;--warn-soft:#fff6e6;--s0:#3370ff}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;font:14px/1.5 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;color:var(--t);background:var(--bg);overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}button{cursor:pointer}button:disabled{cursor:not-allowed;opacity:.5}
+:focus-visible{outline:2px solid var(--p);outline-offset:1px}[hidden]{display:none!important}
+.app{flex:1;min-height:0;display:flex;flex-direction:column}
+.top{height:52px;flex:none;display:flex;align-items:center;gap:12px;padding:0 16px;background:#fff;border-bottom:1px solid var(--line)}
+.top b{font-size:15px}.steps{display:flex;gap:18px;margin:0 auto;font-size:13px;color:var(--m)}.steps .on{color:var(--p);font-weight:600}.steps .done{color:var(--t)}
+.btn{min-height:32px;padding:0 13px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:13px;white-space:nowrap}
+.btn.pri{background:var(--p);border-color:var(--p);color:#fff}.btn.sm{min-height:26px;padding:0 9px;font-size:12.5px}
+.link{border:0;background:none;color:var(--p);padding:0;font-size:12.5px}
+.tag{font-size:11.5px;border-radius:5px;padding:1px 6px;background:var(--fill);color:var(--t2);white-space:nowrap}.tag.ok{background:var(--ok-soft);color:var(--ok)}.tag.warn{background:var(--warn-soft);color:var(--warn)}.tag.p{background:var(--p-soft);color:#0b4fd6}
+.g{border-bottom:1.5px dashed #c77a1a;cursor:help}
+/* 选数据 */
+.pick{flex:1;min-height:0;display:flex;flex-direction:column}
+.pscroll{flex:1;min-height:0;overflow:auto;padding:20px 24px 24px}.pin{max-width:1180px;margin:0 auto}
+.row{display:flex;gap:9px;align-items:center}
+.chip{border:1px solid var(--line);background:#fff;border-radius:14px;padding:3px 11px;font-size:12.5px;color:var(--t2)}.chip:hover{border-color:var(--p);color:var(--p)}
+.lhead{display:flex;align-items:center;gap:10px;margin:2px 0 12px}.lhead h1{font-size:19px;margin:0}.lhead>span{flex:1;font-size:12.5px;color:var(--m)}.lhead input{height:36px;border:1px solid #c9cdd4;border-radius:8px;padding:0 11px;min-width:0}#q{width:290px}
+.tray input{height:36px;border:1px solid #c9cdd4;border-radius:8px;padding:0 11px;width:290px;min-width:0}
+.split{display:grid;grid-template-columns:1fr 330px;gap:14px;align-items:start}
+.list{background:#fff;border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.ds{display:grid;grid-template-columns:22px 1fr auto;gap:10px;align-items:center;padding:8px 14px;border-bottom:1px solid var(--line);cursor:pointer}.ds:last-child{border:0}.ds:hover{background:var(--bg)}.ds.look{background:var(--p-soft)}
+.ds b{font-weight:500}.ds small{display:block;color:var(--m);font-size:12.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ds>div{min-width:0}.ds .r{display:flex;gap:6px}mark{background:#fff1b8;color:inherit;border-radius:3px;padding:0 1px}
+.ds input{width:16px;height:16px;accent-color:var(--p)}
+.det{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;position:sticky;top:0;font-size:13px}.det h3{margin:0 0 8px;font-size:14.5px}.det dl{display:grid;grid-template-columns:64px 1fr;gap:4px 8px;margin:0 0 10px}.det dt{color:var(--m)}.det dd{margin:0}
+.fl{display:grid;gap:5px;max-height:220px;overflow:auto}.fl div{display:flex;gap:7px;align-items:center}.fl small{color:var(--m);margin-left:auto}
+.tray{flex:none;background:#fff;border-top:1px solid var(--line);padding:10px 24px;display:flex;gap:10px;align-items:center}.tray .sp{flex:1}
+/* 定大纲 */
+.work{flex:1;min-height:0;display:flex}
+.side{width:372px;flex:none;background:#fff;border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;position:relative}
+.nm{border:1px solid transparent;border-radius:7px;font-size:15.5px;font-weight:600;padding:3px 7px;margin:8px 8px 0;width:calc(100% - 16px)}.nm:hover{border-color:var(--line)}
+.sum{margin:0 8px 4px;border:0;background:none;text-align:left;font-size:12.5px;color:var(--t2);padding:3px 8px;border-radius:7px;display:flex;gap:6px;align-items:center}.sum:hover{background:var(--bg)}.sum i{font-style:normal;margin-left:auto;color:var(--p)}
+.set{margin:0 14px 8px;border:1px solid var(--line);border-radius:9px;padding:10px 12px;display:grid;gap:8px;font-size:13px}.set label{display:grid;grid-template-columns:68px 1fr;align-items:center;gap:8px;color:var(--t2)}.set select,.set input,.f select,.f input[type=text]{height:30px;border:1px solid var(--line);border-radius:7px;padding:0 8px;background:#fff;width:100%;min-width:0;color:var(--t)}
+.scroll{flex:1;min-height:0;overflow:auto;padding:0 8px 8px}
+.gh{display:flex;align-items:center;gap:6px;font-size:12.5px;color:var(--m);padding:7px 8px 3px}.gh b{color:var(--t2);font-weight:600}.gh button{margin-left:auto}
+.it{display:flex;width:100%;text-align:left;border:0;border-radius:7px;background:none;height:33px;align-items:center;gap:8px;padding:0 8px;font-size:13.5px}.it:hover{background:var(--bg)}.it span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.it em{font-style:normal;margin-left:auto;font-size:12px;flex:none}.it svg{flex:none;color:var(--m)}
+.back{display:flex;align-items:center;gap:8px;padding:8px 8px 6px}.back b{font-size:14.5px}
+.grp{border:1px solid var(--line);border-radius:9px;margin:0 6px 7px}.grp>button{width:100%;border:0;background:none;display:flex;gap:8px;padding:8px 12px;font-size:13.5px;font-weight:600;text-align:left}.grp>button small{margin-left:auto;font-weight:400;color:var(--m);font-size:12.5px}
+.gb{padding:2px 12px 11px;display:grid;gap:9px}.f{display:grid;grid-template-columns:56px 1fr;gap:8px;align-items:start;font-size:13px}.f>span{color:var(--t2);padding-top:4px}
+.seg{display:flex;flex-wrap:wrap;gap:5px}.seg button{min-height:27px;padding:0 9px;border:1px solid var(--line);background:#fff;border-radius:7px;font-size:12.5px}.seg button.on{border-color:var(--p);color:#0b4fd6;background:var(--p-soft);font-weight:500}
+.dock{flex:none;border-top:1px solid var(--line);padding:8px 12px 12px;background:#fff}
+.res{font-size:12.5px;color:var(--t2);display:flex;gap:7px;align-items:start;margin-bottom:7px}.res p{margin:0;flex:1;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.res p::before{content:"✓ ";color:var(--ok);font-weight:700}.res.no p::before{content:"! ";color:var(--warn)}
+.asks{display:flex;gap:6px;margin-bottom:7px;overflow:hidden;flex-wrap:wrap;max-height:28px}
+.comp{border:1px solid #c9cdd4;border-radius:11px;padding:6px 10px}.comp:focus-within{border-color:var(--p);box-shadow:0 0 0 3px rgba(22,100,255,.12)}.comp div{display:flex;font-size:12px;color:var(--t2);gap:10px}.comp div button:first-of-type{margin-left:auto}.comp textarea{width:100%;border:0;outline:0;resize:none;height:38px;background:none;padding:2px 0}
+.hist{position:absolute;inset:auto 0 0 0;top:0;background:#fff;display:flex;flex-direction:column;z-index:3}.hist header{display:flex;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}.hist header button{margin-left:auto}.hist main{flex:1;overflow:auto;padding:12px 14px;display:grid;gap:9px;align-content:start}
+.msg{max-width:88%;border-radius:11px;padding:7px 11px;font-size:13px;background:var(--fill);justify-self:start}.msg.u{background:var(--p-soft);justify-self:end}
+.stage{flex:1;min-width:0;display:flex;flex-direction:column}
+.bar{flex:none;height:44px;display:flex;align-items:center;gap:9px;padding:0 16px;background:#fff;border-bottom:1px solid var(--line)}.bar .sp{flex:1}
+.cvs{flex:1;overflow:auto;padding:14px 16px 20px;background:#f0f2f5}
+.fin{background:#fff;border:1px solid #b7e3c6;border-left:4px solid #1a9f4b;border-radius:10px;padding:13px 16px;margin-bottom:12px;display:grid;gap:9px}.fin h3{margin:0;font-size:15px}.fin p{margin:0;color:var(--t2);font-size:13px}.fin .x{margin-left:auto}
+.pg{display:grid;grid-template-columns:1fr 1fr;gap:12px}.card{background:#fff;border-radius:8px;border:1.5px solid transparent;padding:11px 13px;min-width:0;cursor:pointer}.card:hover{border-color:#a9c8ff}.card.on{border-color:var(--p)}.card h3{margin:0 0 5px;font-size:13.5px;font-weight:600}.card.w{grid-column:1/-1}
+.card svg.ch{display:block;width:100%;height:auto}.card text{font-size:11px;fill:#63686c}
+.cells{display:grid;grid-template-columns:repeat(3,1fr)}.cells div{padding:0 12px;border-left:1px solid #dee0e3}.cells div:first-child{border:0;padding-left:0}.cells b{display:block;font-size:23px}.cells small{color:#63686c}
+.hb{display:grid;grid-template-columns:92px 1fr 46px;gap:4px 8px;align-items:center;font-size:12px}.hb i{height:11px;border-radius:0 4px 4px 0;background:var(--s0);display:block}.hb span:nth-child(3n+1){text-align:right;color:#63686c;white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-size:12.5px}th{text-align:left;font-weight:600;background:#f5f6f8}th,td{padding:5px 8px;border-bottom:1px solid #eceef1}td:not(:first-child),th:not(:first-child){text-align:right;width:64px;white-space:nowrap}td:first-child{max-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fail{height:150px;display:grid;place-content:center;justify-items:center;gap:8px;color:var(--warn);font-size:13px}
+/* 确认 */
+.mask{position:fixed;inset:0 0 32px;background:rgba(20,26,38,.42);display:grid;place-items:center;z-index:8;padding:16px}
+.dlg{background:#fff;border-radius:14px;width:680px;max-width:100%;max-height:calc(100vh - 64px);display:flex;flex-direction:column}.dlg>header{padding:15px 20px 9px;display:flex}.dlg h2{margin:0;font-size:17px}.dlg>header button{margin-left:auto}
+.dlg>main{overflow:auto;padding:4px 20px 14px;display:grid;gap:13px}.dlg>footer{padding:12px 20px;border-top:1px solid var(--line);display:flex;gap:9px;align-items:center}.dlg>footer small{color:var(--m);flex:1;font-size:12.5px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}.fi{display:grid;gap:4px;font-size:12.5px;color:var(--t2)}.fi input,.fi select{height:35px;border:1px solid #c9cdd4;border-radius:8px;padding:0 10px;font-size:14px;color:var(--t);background:#fff;min-width:0;width:100%}.fi small{color:var(--m)}
+.box{border:1px solid var(--line);border-radius:10px;padding:10px 13px;font-size:13px}.box.warn{border-color:#f3d3a4;background:#fffaf2}.box h3{margin:0 0 6px;font-size:13.5px;display:flex;align-items:center;gap:8px}.box h3 .link{margin-left:auto;font-weight:400}
+.nr{display:grid;grid-template-columns:150px 1fr 150px 64px;gap:9px;align-items:center;padding:4px 0}.nr input{height:30px;border:1px solid #c9cdd4;border-radius:7px;padding:0 9px;min-width:0;width:100%}.nr small{color:var(--m);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nr code{font-size:12.5px;color:var(--t2)}
+.prog{display:grid;gap:10px;padding:22px 24px;font-size:14px}.prog div{color:var(--m)}.prog .ok{color:var(--ok)}.prog .now{color:var(--t);font-weight:600}
+.demo{flex:none;background:#1d2129;color:#fff;padding:4px 14px;font-size:12px;display:flex;gap:5px;align-items:center;justify-content:center;position:relative;z-index:12}.demo button{border:0;background:#3a4150;color:#fff;border-radius:6px;padding:3px 9px;font-size:12px}.demo button.on{background:var(--p)}
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+<div id="over"></div>
+<div class="demo" id="demo"></div>
+<script>
+'use strict';
+(() => {
+/* 可点击原型：数据和名称都是示例，不连接任何服务。人名是虚构的；对话只认几种说法，拼音只认示例里的字。 */
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+/* 字段：[原名, 推测的叫法或空, 示例值, 是否日期] */
+const D = [
+  { id: 'a', name: '仪表盘访问日志', mine: 1, f: [['日志时间', '', '2026-12-25', 1], ['dept_name', '部门', '市场部'], ['dash_title', '仪表盘名称', '经营周报'], ['访问方式', '', '电脑端'], ['访问人', '', '（涉及个人，不显示）']] },
+  { id: 'b', name: 'AI 助手问答记录', mine: 1, f: [['created_at', '提问时间', '2026-12-25', 1], ['app_name', '应用名称', '问数助手'], ['query', '问题内容', '上周访问量是多少'], ['会话 ID', '', 'c-1029']] },
+  { id: 'c', name: '用户留存_按日', f: [['日期', '', '2026-12-25', 1], ['次日留存率', '', '0.42'], ['7 日留存率', '', '0.31'], ['30 日留存率', '', '0.18']] },
+  { id: 'd', name: '用户留存_按月', f: [['月份', '', '2026-11', 1], ['新用户数', '', '312'], ['回流用户数', '', '88']] },
+  { id: 'e', name: '平台用户清单', f: [['账号', '', '（涉及个人，不显示）'], ['部门', '', '市场部'], ['用户类型', '', '外协']] },
+  { id: 'f', name: '用户满意度问卷', f: [['提交时间', '', '2026-10-31', 1], ['所属部门', '', '研发部'], ['评分', '', '4']] },
+  { id: 'g', name: '报表访问日志', f: [['访问时间', '', '2026-12-25', 1], ['报表名称', '', '收支日报'], ['部门', '', '财务部']] },
+  { id: 'h', name: '任务运行记录', f: [['开始时间', '', '2026-12-25', 1], ['运行状态', '', '成功'], ['耗时', '', '38']] },
+  { id: 'i', name: '数据表存储明细', f: [['表名', '', 'ods_log'], ['文件大小', '', '12 GB']] },
+  { id: 'j', name: '仪表盘访问日志_副本', f: [['日志时间', '', '2026-03-02', 1], ['访问方式', '', '电脑端']] },
+  { id: 'k', name: '测试数据集', f: [['x1', '', '1'], ['x2', '', '2']] },
+];
+const of = id => D.find(d => d.id === id);
+const C = [
+  { id: 1, ds: 'a', t: 'trend', title: '访问核心指标（最新一天）' }, { id: 2, ds: 'a', t: 'area', title: '每日访问次数' }, { id: 3, ds: 'a', t: 'bar', by: 'dept_name', title: '访问最多的部门' },
+  { id: 4, ds: 'a', t: 'pie', by: '访问方式', title: '访问方式占比', bad: '取数超时' }, { id: 5, ds: 'a', t: 'table', by: 'dash_title', title: '访问最多的仪表盘' },
+  { id: 6, ds: 'b', t: 'trend', title: '提问核心指标（最新一天）' }, { id: 7, ds: 'b', t: 'area', title: '每日提问量' }, { id: 8, ds: 'b', t: 'bar', by: 'app_name', title: '提问最多的应用' }, { id: 9, ds: 'b', t: 'table', by: 'query', title: '被问最多的问题' },
+];
+const ICON = { trend: 'M2 11l3-4 3 2 5-6', area: 'M2 12V9l4-4 3 3 5-5v9z', bar: 'M2 3h10M2 7h7M2 11h4', pie: 'M7 1.5a5.5 5.5 0 1 0 5.5 5.5H7z', table: 'M2 3h11v9H2zM2 6h11M6 3v9' };
+const icon = t => `<svg width="15" height="15" viewBox="0 0 15 15" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="${ICON[t]}"/></svg>`;
+/* 拼音：正式实现用现成的库，这里只列示例用到的字。空格隔开的是多音字 */
+const PY = Object.fromEntries('仪yi 表biao 盘pan 访fang 问wen 日ri 志zhi 助zhu 手shou 答da 记ji 录lu 用yong 户hu 留liu 存cun 按an 月yue 平ping 台tai 清qing 单dan/shan/chan 满man 意yi 度du/duo 卷juan 报bao 任ren 务wu 运yun 行xing/hang 数shu 据ju 储chu 明ming 细xi 副fu 本ben 测ce 试shi 集ji 小xiao 雨yu'.split(' ').map(x => [x[0], x.slice(1).split('/')]));
+const step = (t, i, q) => {
+  if (!q) return i; if (i >= t.length) return -1;
+  const c = t[i]; let e = -1;
+  if (/[\s_]/.test(c) && (e = step(t, i + 1, q)) >= 0) return e;
+  if (c === q[0] && (e = step(t, i + 1, q.slice(1))) >= 0) return e;
+  for (const p of PY[c] ?? []) { if (p.startsWith(q)) return i + 1; if (q.startsWith(p) && (e = step(t, i + 1, q.slice(p.length))) >= 0) return e; if (p[0] === q[0] && (e = step(t, i + 1, q.slice(1))) >= 0) return e; }
+  return -1;
+};
+/* 命中的起止位置和是不是原文命中 */
+const found = (text, query) => {
+  const t = text.toLowerCase(), q = query.toLowerCase().replace(/\s+/g, ''); if (!q) return [0, 0, true];
+  const at = t.indexOf(query.toLowerCase().trim()); if (at >= 0) return [at, at + query.trim().length, true];
+  for (let i = 0; i < t.length; i++) { if (/[\s_]/.test(t[i])) continue; const e = step(t, i, q); if (e >= 0) return [i, e, false]; }
+  return null;
+};
+const init = () => ({ view: 'pick', goal: '', q: '', chosen: [], look: 'a', names: {}, orig: false, cur: null, set: false, grp: '数据', hist: false, dlg: null, name: '平台使用情况', dir: '默认目录', built: false, card: false, top: 10, avg: false, fixed: [], scroll: 0,
+  last: { t: '已拟好 9 张图：先看两组核心指标，再看趋势和排名。有 1 张图取数超时，可以重试。' }, chat: [['a', '已拟好 9 张图：先看两组核心指标，再看趋势和排名。有 1 张图取数超时，可以重试。']] });
+let S = init();
+/* 叫法：人确认过的 → 数据集自己的中文名 → 推测 → 原名 */
+const field = (ds, o) => of(ds).f.find(f => f[0] === o);
+const key = (ds, o) => ds + '.' + o;
+const said = (ds, o) => S.names[key(ds, o)] ?? (S.orig ? o : field(ds, o)?.[1] || o);
+const guessed = (ds, o) => !S.orig && !(key(ds, o) in S.names) && !!field(ds, o)?.[1];
+const nm = (ds, o) => guessed(ds, o) ? `<span class="g" title="推测的名字，原名 ${esc(o)}">${esc(said(ds, o))}</span>` : `<span title="${said(ds, o) !== o ? '原名 ' + esc(o) : ''}">${esc(said(ds, o))}</span>`;
+const broken = c => c.bad && !S.fixed.includes(c.id);
+const pending = () => { const seen = new Set(); return C.filter(c => c.by && guessed(c.ds, c.by)).filter(c => !seen.has(key(c.ds, c.by)) && seen.add(key(c.ds, c.by))).map(c => [c.ds, c.by]); };
+const hit = (s, q) => { const f = q ? found(s, q) : null; return f ? esc(s.slice(0, f[0])) + '<mark>' + esc(s.slice(f[0], f[1])) + '</mark>' + esc(s.slice(f[1])) : esc(s); };
+
+function pick() {
+  const q = S.q.trim(), rank = d => (found(d.name, q)[2] ? 0 : 1000) + (d.mine ? 0 : 50);
+  const shown = D.filter(d => found(d.name, q)).sort((a, b) => rank(a) - rank(b)), l = of(S.look);
+  return `<div class="pick"><div class="pscroll"><div class="pin">
+  <div class="lhead"><h1>选数据集</h1><span>${q ? `找到 ${shown.length} 个` : `共 ${D.length} 个，最近用过的在前`}</span>
+  <input id="q" value="${esc(S.q)}" placeholder="搜数据集名称，支持拼音，如 yhlc" aria-label="搜索数据集名称"></div>
+  <div class="split"><div class="list">${shown.map(d => `<div class="ds ${S.look === d.id ? 'look' : ''}" data-look="${d.id}"><input type="checkbox" data-pick="${d.id}" ${S.chosen.includes(d.id) ? 'checked' : ''} aria-label="选用 ${d.name}"><div><b>${hit(d.name, q)}</b></div><div class="r">${d.mine ? '<span class="tag p">最近用过</span>' : ''}</div></div>`).join('') || `<div style="padding:22px;color:var(--m)">没有名称匹配“${esc(q)}”的，可以换个说法，也可以只打首字母。</div>`}</div>
+  <aside class="det"><h3>${l.name}</h3><dl><dt>日期字段</dt><dd>${l.f.some(f => f[3]) ? nm(l.id, l.f.find(f => f[3])[0]) : '没有，图不能随日期变化'}</dd></dl><small style="display:flex;color:var(--m);margin-bottom:5px">字段<span style="margin-left:auto">样例值</span></small><div class="fl">${l.f.map(f => `<div>${nm(l.id, f[0])}${guessed(l.id, f[0]) ? '<span class="tag warn">推测</span>' : ''}<small>${esc(f[2])}</small></div>`).join('')}</div></aside></div>
+  </div></div><div class="tray">${S.chosen.length ? S.chosen.map(id => `<span class="tag p">${of(id).name} <button class="link" data-pick="${id}" aria-label="去掉 ${of(id).name}">×</button></span>`).join('') : '<span style="color:var(--m);font-size:13px">还没选数据集</span>'}<span class="sp"></span><input id="goal" value="${esc(S.goal)}" placeholder="想看什么（可以不填）" aria-label="想看什么"><button class="btn" data-go="plan" ${S.chosen.length ? '' : 'disabled'}>逐个数据集来做</button><button class="btn pri" data-go="plan" ${S.chosen.length ? '' : 'disabled'}>一键生成大纲</button></div></div>`;
+}
+
+const F = (n, body) => `<div class="f"><span>${n}</span><div>${body}</div></div>`;
+const seg = (all, on, act = '') => `<div class="seg">${all.map(x => `<button class="${x === on ? 'on' : ''}" ${act ? `data-${act}="${x}"` : ''}>${x}</button>`).join('')}</div>`;
+function editor(c) {
+  const dated = c.t === 'area', ranked = c.t === 'bar' || c.t === 'table';
+  const groups = [['数据', '', F('图表', seg(dated ? ['面积图', '折线图', '柱状图'] : c.t === 'trend' ? ['指标趋势图', '指标卡'] : ['条形图', '柱状图', '表格', '环形图'], { trend: '指标趋势图', area: '面积图', bar: '条形图', pie: '环形图', table: '表格' }[c.t])) + F('指标', seg(['次数', '人数'], '次数')) + (c.by ? F('分组', `<div style="padding-top:4px">${nm(c.ds, c.by)} ${guessed(c.ds, c.by) ? `<span class="tag warn">推测</span> <button class="link" data-okname="${key(c.ds, c.by)}">名字没问题</button>` : ''}</div>`) : '') + (ranked ? F('显示', seg(['前 5', '前 10', '前 20'], '前 ' + S.top, 'top')) : '')],
+    ['时间', '随页面变化', F('时间', seg(['随页面变化', '近 7 天', '近 30 天', '全部数据'], '随页面变化'))]];
+  if (dated || c.t === 'bar') groups.push(['读数', S.avg ? '平均线' : '没有设置', F('平均线', seg(['不加', '加上'], S.avg ? '加上' : '不加', 'avg')) + (dated ? F('最高最低', seg(['不标', '标出'], '不标')) : '') + F('目标线', '<input type="text" placeholder="填数值，如 1500" aria-label="目标线">')]);
+  groups.push(['标题和说明', c.title, F('标题', `<input type="text" value="${esc(c.title)}" aria-label="标题">`) + F('说明', '<input type="text" placeholder="这张图回答什么问题" aria-label="说明">')]);
+  return `<div class="back"><button class="link" id="back">‹ 返回清单</button><b>${c.title}</b></div>${groups.map(([n, now, body]) => `<div class="grp"><button data-grp="${n}" aria-expanded="${S.grp === n}">${n}<small>${S.grp === n ? '' : esc(now) + ' ›'}</small></button>${S.grp === n ? `<div class="gb">${body}</div>` : ''}</div>`).join('')}<div style="padding:2px 6px;display:flex;gap:7px"><button class="btn sm">前移</button><button class="btn sm">后移</button><button class="btn sm">删除</button></div>`;
+}
+function chart(c) {
+  const k = c.ds === 'a' ? 1 : .08, n = v => Math.round(v * k).toLocaleString('en-US'), off = i => i % 7 > 4;
+  if (broken(c)) return `<div class="fail"><span>${c.bad}，这个数据集查询较慢</span><button class="btn sm" data-retry="${c.id}">重试</button></div>`;
+  if (c.t === 'trend') return `<div class="cells">${[['次数', 1240, '日环比 +3.1%'], ['人数', 486, '日环比 -1.2%'], [c.ds === 'a' ? '被访问的仪表盘' : '会话数', 232, '日环比 +0.4%']].map(([t, v, d]) => `<div><small>${t}</small><b>${n(v)}</b><small>${d}</small></div>`).join('')}</div>`;
+  if (c.t === 'area') { const ys = Array.from({ length: 30 }, (_, i) => (off(i) ? 28 : 104) + 14 * Math.sin(i * 2.1 + c.id)), p = ys.map((y, i) => `${36 + i * 18},${(136 - y).toFixed(1)}`).join(' '), a = ys.reduce((s, y) => s + y, 0) / 30; return `<svg class="ch" viewBox="0 0 570 150" role="img" aria-label="${c.title}"><path d="M36 136H558" stroke="#dee0e3"/><polygon points="36,136 ${p} 558,136" fill="var(--s0)" opacity=".12"/><polyline points="${p}" fill="none" stroke="var(--s0)" stroke-width="2"/>${S.avg ? `<path d="M36 ${136 - a}H558" stroke="#8a4b08" stroke-dasharray="5 4"/><text x="480" y="${130 - a}">日均 ${n(a * 11)}</text>` : ''}<text x="2" y="20">${n(1400)}</text><text x="14" y="138">0</text></svg>`; }
+  if (c.t === 'bar' || c.t === 'pie') { const l = c.t === 'pie' ? ['电脑端', '手机端', '大屏'] : c.ds === 'a' ? ['市场部', '研发部', '财务部', '运营部', '客服部', '人事部', '法务部', '采购部', '行政部', '审计部'] : ['问数助手', '报表助手', '建模助手', '写作助手', '翻译助手']; const s = l.slice(0, Math.min(S.top, l.length, 6)); return `<div style="font-size:12px;color:#63686c;margin-bottom:5px">按 ${nm(c.ds, c.by)}</div><div class="hb">${s.map((x, i) => `<span>${x}</span><i style="width:${100 - i * 15}%"></i><span>${n(4200 * (1 - i * .15))}</span>`).join('')}</div>`; }
+  const l = c.ds === 'a' ? ['经营周报', '用户增长总览', '渠道投放效果', '客服工单分析'] : ['上周各部门的访问量是多少，和前一周比有没有变化', '最近 30 天新增用户', '哪张报表用的人最多', '成功率为什么下降'];
+  return `<table><thead><tr><th>${nm(c.ds, c.by)}</th><th>次数</th><th>人数</th></tr></thead><tbody>${l.map((x, i) => `<tr><td title="${x}">${x}</td><td>${n(980 - i * 190)}</td><td>${n(310 - i * 52)}</td></tr>`).join('')}</tbody></table>`;
+}
+function plan() {
+  const c = C.find(x => x.id === S.cur), list = ['a', 'b'].map((d, i) => `<div class="gh"><b>${i + 1}. ${of(d).name}</b>${C.filter(x => x.ds === d).length} 张<button class="link">＋ 加图</button></div>${C.filter(x => x.ds === d).map(x => `<button class="it" data-chart="${x.id}">${icon(x.t)}<span>${x.title}${x.t === 'bar' || x.t === 'table' ? `前 ${S.top}` : ''}</span>${broken(x) ? `<em class="tag warn">${x.bad}</em>` : ''}</button>`).join('')}`).join('');
+  const asks = c ? (c.t === 'area' ? ['加一条平均线', '标出最高和最低点', '只看近 7 天'] : ['只看前 5', '换成表格', '只看近 7 天']) : ['默认看近 7 天', '精简到 6 张图', '换成商务蓝'];
+  const bad = C.filter(broken).length, p = pending().length;
+  return `<div class="work"><aside class="side"><input class="nm" id="nm" value="${esc(S.name)}" aria-label="仪表盘名称"><button class="sum" id="sum" aria-expanded="${S.set}">近 30 天 · 简洁白 · 总览 · 随日期变化 9/9<i>${S.set ? '收起' : '页面设置'}</i></button>
+  ${S.set ? `<div class="set"><label>默认时间<select><option>近 30 天</option><option>近 7 天</option></select></label><label>外观<select><option>简洁白</option><option>商务蓝</option><option>深色</option></select></label><label>版式<select><option>总览</option><option>趋势</option><option>排名</option></select></label><label>给谁看<input value="平台运营"></label><label>日期筛选<span>仪表盘访问日志：日志时间<br>AI 助手问答记录：${nm('b', 'created_at')}</span></label></div>` : ''}
+  <div class="scroll" id="list">${c ? editor(c) : list}</div>
+  <div class="dock"><div class="res ${S.last.no ? 'no' : ''}" aria-live="polite"><p>${esc(S.last.t)}</p><button class="link" id="hist">全部对话</button></div><div class="asks">${asks.map(a => `<button class="chip" data-ask="${a}">${a}</button>`).join('')}</div>
+  <div class="comp"><div><span>对${c ? `「${c.title}」` : '整个页面'}说</span><button class="link">能怎么说</button></div><textarea id="tx" placeholder="说说怎么改，按 Enter 发送" aria-label="说说怎么改"></textarea></div></div>
+  ${S.hist ? `<div class="hist" role="dialog" aria-label="全部对话"><header><b>全部对话</b><button class="link" id="histx">收起</button></header><main>${S.chat.map(([w, t]) => `<div class="msg ${w === 'u' ? 'u' : ''}">${esc(t)}</div>`).join('')}</main></div>` : ''}</aside>
+  <section class="stage"><div class="bar">${S.built ? '<span class="tag ok">已发布，每次修改立即生效</span>' : '<span class="tag p">预览：真实数据，还没写入自助报表</span>'}${bad ? `<span class="tag warn">${bad} 张图没取到数</span>` : ''}${p && !S.built ? `<span class="tag warn">${p} 个字段名是推测的</span>` : ''}<span class="sp"></span><button class="btn">撤销</button>${S.built ? '<button class="btn">在自助报表中编辑</button>' : '<button class="btn pri" id="build">生成并发布</button>'}</div>
+  <div class="cvs" id="cvs">${S.card ? `<div class="fin" role="status"><div style="display:flex"><h3>「${esc(S.saved)}」已发布</h3><button class="link x" id="cardx">关闭</button></div><p>保存在：${esc(S.dir)}。之后在这里的每次修改都会立即发布，可以撤销。</p>${bad ? `<p><span class="tag warn">${bad} 张图可能是空的</span> ${C.filter(broken).map(x => `「${x.title}」<button class="link" data-see="${x.id}">去看看</button>`).join('')}</p>` : ''}<div class="row"><button class="btn pri">打开看看</button><button class="btn" id="copy">复制链接</button><button class="btn">在自助报表中编辑</button><button class="btn" id="stay">继续在这里改</button></div></div>` : ''}
+  <div class="pg">${C.map(x => `<article class="card ${x.t === 'trend' ? 'w' : ''} ${S.cur === x.id ? 'on' : ''}" data-card="${x.id}"><h3>${x.title}${x.t === 'bar' || x.t === 'table' ? `前 ${S.top}` : ''}</h3>${chart(x)}</article>`).join('')}</div></div></section></div>`;
+}
+const same = () => S.name.trim() === '平台使用情况' && S.dir === '默认目录';
+const dup = () => same() ? '目录里已有同名的，会存成「平台使用情况（2）」' : '名称可用';
+function dialog() {
+  if (!S.dlg) return '';
+  if (S.dlg.step != null) return `<div class="mask"><div class="dlg" role="dialog" aria-modal="true" aria-label="正在发布" style="width:380px"><div class="prog">${['保存仪表盘', '发布', '逐张核对'].map((t, i) => `<div class="${i < S.dlg.step ? 'ok' : i === S.dlg.step ? 'now' : ''}">${i < S.dlg.step ? '✓' : i === S.dlg.step ? '…' : '·'} ${t}</div>`).join('')}</div></div></div>`;
+  const p = pending(), bad = C.filter(broken);
+  return `<div class="mask" id="mask"><div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dt"><header><h2 id="dt">生成并发布到自助报表</h2><button class="link" id="dx">取消</button></header><main>
+  <div class="two"><label class="fi">名称<input id="dn" value="${esc(S.name)}"><small id="dup">${dup()}</small></label><label class="fi">保存到<select id="dd">${['默认目录', '平台运营/周报', '平台运营/专题'].map(d => `<option ${d === S.dir ? 'selected' : ''}>${d}</option>`).join('')}</select><small>默认是上次用的目录</small></label></div>
+  <div class="box">共 <b>${C.length}</b> 张图，来自仪表盘访问日志、AI 助手问答记录；默认看近 30 天。</div>
+  ${bad.length ? `<div class="box warn"><h3>${bad.length} 张图可能是空的</h3>${bad.map(b => `<div class="row">「${b.title}」${b.bad}<button class="link" data-see="${b.id}">去看看</button></div>`).join('')}</div>` : ''}
+  ${p.length ? `<div class="box"><h3>${p.length} 个字段名是推测的，请看一眼<button class="link" id="orig">都用原名</button></h3>${p.map(([d, o]) => `<div class="nr"><code>${o}</code><input data-name="${key(d, o)}" value="${esc(said(d, o))}" maxlength="30" aria-label="${o} 的叫法"><small title="${esc(field(d, o)[2])}">例：${esc(field(d, o)[2])}</small><button class="link" data-keep="${key(d, o)}">用原名</button></div>`).join('')}<small style="color:var(--m)">会显示在表头和图例上，也会记住给同项目的人用。不改数据集本身。</small></div>` : S.orig ? '<div class="box">字段按原名显示。<button class="link" id="guess">改用推测的名字</button></div>' : ''}
+  </main><footer><small>发布后，有权限的人马上能看到。</small><button class="btn" id="dx2">再改改</button><button class="btn pri" id="go">${p.length ? '名称没问题，生成并发布' : '生成并发布'}</button></footer></div></div>`;
+}
+const SCENES = [['1 选数据', () => { S.view = 'pick'; }], ['2 拼音搜索', () => { S.view = 'pick'; S.q = 'yhlc'; S.look = 'c'; }], ['3 看大纲', () => { S.view = 'plan'; S.chosen = ['a', 'b']; }], ['4 改一张图', () => { S.view = 'plan'; S.chosen = ['a', 'b']; S.cur = 2; S.grp = '读数'; }], ['5 确认', () => { S.view = 'plan'; S.chosen = ['a', 'b']; S.dlg = {}; }], ['6 已发布', () => { S.view = 'plan'; S.chosen = ['a', 'b']; accept(); done(); }]];
+let scene = 0;
+function accept() { for (const [d, o] of pending()) S.names[key(d, o)] = said(d, o); }
+function done() { S.dlg = null; S.built = true; S.card = true; S.saved = same() ? '平台使用情况（2）' : S.name; S.name = S.saved; S.last = { t: '仪表盘已生成并发布，9 张图逐张核对过。' }; S.chat.push(['a', S.last.t]); }
+function talk(t) {
+  const c = C.find(x => x.id === S.cur); let r = null;
+  if (/平均线/.test(t)) { if (c && c.t !== 'area') r = { no: 1, t: '这张图不按时间画，这个原型只在趋势图上演示平均线。' }; else { S.avg = true; r = { t: '已给两张趋势图加上日均线。' }; } }
+  else if (/前 ?(5|10|20)/.test(t)) { S.top = +t.match(/前 ?(5|10|20)/)[1]; r = { t: `排行改成前 ${S.top}。` }; }
+  S.last = r ?? { no: 1, t: '原型只认“加一条平均线”“只看前 5”这类说法，没有改动。' }; S.chat.push(['u', t], ['a', S.last.t]);
+}
+function draw(keep) {
+  const f = document.activeElement?.id, at = document.activeElement?.selectionStart, y = $('.pscroll')?.scrollTop, cy = $('#cvs')?.scrollTop;
+  const step = S.view === 'pick' ? 0 : S.built ? 2 : 1;
+  $('#app').innerHTML = `<div class="top"><b>建仪表盘</b><div class="steps">${['选数据', '定大纲', '生成与修改'].map((s, i) => `<span class="${i === step ? 'on' : i < step ? 'done' : ''}">${i < step ? '✓' : i + 1} ${s}</span>`).join('')}</div><button class="btn">历史</button></div>${S.view === 'pick' ? pick() : plan()}`;
+  $('#over').innerHTML = dialog();
+  $('#demo').innerHTML = '原型场景 ' + SCENES.map(([t], i) => `<button class="${i === scene ? 'on' : ''}" data-scene="${i}">${t}</button>`).join('');
+  if (keep !== false) { if ($('.pscroll')) $('.pscroll').scrollTop = y ?? 0; if ($('#cvs')) $('#cvs').scrollTop = cy ?? 0; }
+  if (S.view === 'plan' && !S.cur && $('#list')) $('#list').scrollTop = S.scroll;
+  const el = f && document.getElementById(f); if (el) { el.focus(); try { el.setSelectionRange(at, at); } catch { /* 不是文字框 */ } }
+}
+const show = id => { S.scroll = S.cur ? S.scroll : $('#list')?.scrollTop ?? 0; S.cur = id; S.grp = '数据'; };
+document.addEventListener('click', e => {
+  const b = e.target.closest('button,[data-look],[data-card],input[type=checkbox]'); if (!b) { if (e.target.id === 'mask') { S.dlg = null; draw(); } return; }
+  const d = b.dataset;
+  if (d.scene) { scene = +d.scene; S = init(); SCENES[scene][1](); return draw(false); }
+  if (d.pick) S.chosen = S.chosen.includes(d.pick) ? S.chosen.filter(x => x !== d.pick) : [...S.chosen, d.pick];
+  else if (d.look) S.look = d.look;
+  else if (d.go) { S.view = 'plan'; scene = 2; return draw(false); }
+  else if (d.chart) show(+d.chart);
+  else if (d.retry) { const c = C.find(c => c.id === +d.retry); S.fixed.push(c.id); S.last = { t: `「${c.title}」取到数了。` }; }
+  else if (d.card) show(+d.card);
+  else if (b.id === 'back') S.cur = null;
+  else if (d.grp) S.grp = S.grp === d.grp ? '' : d.grp;
+  else if (d.top) S.top = +d.top.slice(2);
+  else if (d.avg) S.avg = d.avg === '加上';
+  else if (d.okname) { const [ds, ...o] = d.okname.split('.'); S.names[d.okname] = said(ds, o.join('.')); }
+  else if (b.id === 'sum') S.set = !S.set;
+  else if (b.id === 'hist') S.hist = true;
+  else if (b.id === 'histx') S.hist = false;
+  else if (d.ask) talk(d.ask);
+  else if (b.id === 'build') S.dlg = {};
+  else if (b.id === 'dx' || b.id === 'dx2') S.dlg = null;
+  else if (d.see) { S.dlg = null; show(+d.see); draw(); $(`[data-card="${d.see}"]`)?.scrollIntoView({ block: 'center' }); return; }
+  else if (d.keep) { const [ds, ...o] = d.keep.split('.'); S.names[d.keep] = o.join('.'); }
+  else if (b.id === 'orig') S.orig = true;
+  else if (b.id === 'guess') S.orig = false;
+  else if (b.id === 'go') { accept(); S.dlg = { step: 0 }; const t = setInterval(() => { if (S.dlg?.step == null) return clearInterval(t); if (++S.dlg.step > 2) { clearInterval(t); done(); scene = 5; } draw(); }, 800); }
+  else if (b.id === 'cardx' || b.id === 'stay') S.card = false;
+  else if (b.id === 'copy') { b.textContent = '已复制（示例）'; return; }
+  else return;
+  draw();
+});
+document.addEventListener('input', e => { if (e.target.id === 'q') { S.q = e.target.value; if (!e.isComposing) draw(); } if (e.target.id === 'goal') S.goal = e.target.value; if (e.target.id === 'nm') S.name = e.target.value; if (e.target.id === 'dn') { S.name = e.target.value; $('#dup').textContent = dup(); } });
+document.addEventListener('compositionend', e => { if (e.target.id === 'q') { S.q = e.target.value; draw(); } });
+document.addEventListener('change', e => { if (e.target.id === 'dd') { S.dir = e.target.value; $('#dup').textContent = dup(); } if (e.target.dataset.name && e.target.value.trim()) S.names[e.target.dataset.name] = e.target.value.trim(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { if (S.hist) S.hist = false; else if (S.dlg && S.dlg.step == null) S.dlg = null; else if (S.cur) S.cur = null; else return; draw(); } if (e.target.id === 'tx' && e.key === 'Enter' && !e.isComposing) { e.preventDefault(); const v = e.target.value.trim(); if (v) { talk(v); draw(); $('#tx').focus(); } } });
+SCENES[0][1](); draw(false);
+})();
+</script>
+</body>
+</html>

@@ -28,7 +28,7 @@
 | `DATAAGENT_DATAEASE_TEMPLATES` | `dataease/defaults-selfreport-20261219.json` | 从自助报表编辑器导出的图表模板，已打包在应用内。 |
 | `DATAAGENT_DATAEASE_CHECK_VERSION` | `2.10.15` | 与自助报表所用 DataEase 版本一致。 |
 | `DATAAGENT_DATAEASE_BI_SESSION_COOKIE` | `easyBiSession`（默认） | 自助报表登录 cookie 名，名称未变时不用设置。 |
-| `DATAAGENT_DATAEASE_PROFILE_CONCURRENCY`、`DATAAGENT_DATAEASE_PROFILE_TIMEOUT_SECONDS`、`DATAAGENT_DATAEASE_OUTLINE_WAIT_SECONDS` | `8`、`15`、`20`（默认） | 数据集体检的并行查询数、单项上限和出大纲前的最长等待（秒）。自助报表查询压力大时调小第一个；大表多、常显示“行数未知”时调大后两个。 |
+| `DATAAGENT_DATAEASE_PROFILE_CONCURRENCY`、`DATAAGENT_DATAEASE_PROFILE_TIMEOUT_SECONDS`、`DATAAGENT_DATAEASE_OUTLINE_WAIT_SECONDS` | `8`、`15`、`20`（默认） | 同时读几个数据集、查一个字段近 30 天取值最多等几秒、出大纲最多等字段和样例几秒；平台不对数据集计数。自助报表查询压力大时调小第一个 |
 | `DATAAGENT_DATAEASE_DEV_BI_SESSION`、`DATAAGENT_DATAEASE_DEV_DE_TOKEN` | 留空 | 仅本地开发使用；生产设置会让所有人以同一身份访问自助报表。 |
 
 ### 应用服务器经 IP 访问自助报表
@@ -48,7 +48,7 @@ curl -s -o /dev/null -w "%{http_code}\n" https://10.194.6.23/sdar/
 
 `selfreport` 模式不使用 DataEase 服务账号与固定操作人，`DATAAGENT_DATAEASE_USERNAME`、`PASSWORD`、`FOLDER_ID`、`OPERATOR_IDS` 不用设置。
 
-`DATAAGENT_DATAEASE_DIRECTORY_ID` 也不用设置。自助报表的目录按项目划分，同一个“默认目录”在不同项目里 ID 不同，所在层级也不同，所以不能用一个固定目录：用户在“选择数据”一步从当前项目的目录中选择“保存到”哪里，同一项目下次默认选上次的目录。只有在这项改动之前开始、还没选过目录的对话，第一次保存才会用这个配置。
+`DATAAGENT_DATAEASE_DIRECTORY_ID` 也不用设置。自助报表的目录按项目划分，同一个“默认目录”在不同项目里 ID 不同，所在层级也不同，所以不能用一个固定目录：用户发布时在确认框里从当前项目的目录中选择“保存到”哪里，同一项目下次默认选上次的目录。只有在这项改动之前开始、还没选过目录的对话，第一次保存才会用这个配置。
 
 对话记下开始时所在的项目。用户在自助报表切换项目后，列表和“继续最近的仪表盘”只显示当前项目的仪表盘；打开其他项目的对话会提示先切回该项目。选择数据页写明当前项目，切换后点“刷新”即可；数据集和最近的仪表盘同时变空，通常是登录会话所在的项目变了（项目由自助报表会话决定，本平台不切换），而不是登录失效。
 
@@ -66,7 +66,7 @@ curl -s -o /dev/null -w "%{http_code}\n" https://10.194.6.23/sdar/
 ## 4. 上线后核对
 
 1. 从自助报表进入应用，打开侧栏“数据集建仪表盘”，列表只出现当前用户在自助报表有权使用的数据集。
-2. 选一个数据集和“保存到”的目录，生成一版仪表盘：右侧逐图出数，自助报表中所选目录下出现该仪表盘，管理人为当前用户。
+2. 选一个数据集，拟好大纲后点“生成并发布”，在确认框里选“保存到”的目录：右侧逐图出数，自助报表中所选目录下出现该仪表盘，管理人为当前用户。
 3. 管理员在“更多 → 用户对话历史”切到“数据集仪表盘”，能看到这条对话，标题为仪表盘名。
 4. 在自助报表切换到另一个项目后，在选择数据页点“刷新”：“当前项目”数据集和目录换成该项目的，之前项目的仪表盘不再列出。
 5. 核对完成后，在自助报表中删除用于验证的仪表盘。

@@ -13,7 +13,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** spec177: the data decides which draft file a table gets, whatever the document calls it. */
+/** spec180: the data decides which draft file a table gets, whatever the document calls it. */
 class MixedTableGuardTest {
     private static final String DETAIL =
             """

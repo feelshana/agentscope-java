@@ -7,7 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-/** spec178: every kind of table reads the same default date. */
+/** spec181: every kind of table reads the same default date. */
 class DefaultPeriodsTest {
     private static final CaliberList.Time DAY = new CaliberList.Time("d", "day", "yyyymmdd");
     private static final CaliberList.Time MONTH = new CaliberList.Time("m", "month", "yyyymm");

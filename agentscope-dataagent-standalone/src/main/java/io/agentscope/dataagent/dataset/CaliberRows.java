@@ -320,7 +320,7 @@ public final class CaliberRows {
             out.append("- 统计对象：")
                     .append(String.join("、", new LinkedHashSet<>(s.audience().all())))
                     .append('\n');
-        // spec178: what the numbers are called; their names to query are in the description.
+        // spec181: what the numbers are called; their names to query are in the description.
         out.append("- 指标：")
                 .append(
                         String.join(

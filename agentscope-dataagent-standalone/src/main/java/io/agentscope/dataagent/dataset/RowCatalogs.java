@@ -106,7 +106,7 @@ public class RowCatalogs {
     }
 
     /**
-     * spec178: ships the sampled values of every table read by SQL. Tables with a caliber list or
+     * spec181: ships the sampled values of every table read by SQL. Tables with a caliber list or
      * a declaration have their own catalog; columns the model leaves out are not shipped.
      */
     private void writeValues(String groupId, Path project, Path target) {
@@ -148,7 +148,7 @@ public class RowCatalogs {
                             .findFirst()
                             .orElse(null);
             CaliberCompiler.ModelColumns model = CaliberCompiler.modelColumns(project, d.model());
-            // spec177: the type is decided by the data the release will query.
+            // spec180: the type is decided by the data the release will query.
             if (table != null && !TableMix.kept(project.resolveSibling("workspace"), d.model())) {
                 TableMix mix =
                         datasets.tableMix(

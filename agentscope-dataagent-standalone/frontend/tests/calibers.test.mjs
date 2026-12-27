@@ -388,7 +388,7 @@ test('defaults of filter columns are chosen on the dimensions page and saved wit
   assert.equal(namedRows(table({ rows: [{ name: '整表' }] })).length, 0);
 });
 
-test('a table mixing summary and detail rows asks for a decision before release (spec177)', async () => {
+test('a table mixing summary and detail rows asks for a decision before release (spec180)', async () => {
   const { mixText, publishCheck, unreadMix } = await import('../src/components/modeling/caliberPresentation.ts');
   const mix = { status: 'MIXED', period: '202611', columns: [{ column: 'lvl2', totals: ['全部'] }], kept: false, suggest: true };
   const detail = table({ model: 'freq', kind: 'DETAIL', listPath: 'details/freq.yml', status: 'CURRENT', scenarioReviewed: true, scopeIssues: [], ruleWarnings: [],

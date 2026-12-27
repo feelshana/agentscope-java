@@ -70,12 +70,15 @@ export async function dataEaseDatasets(signal?: AbortSignal): Promise<DataEaseDa
   return read(await apiFetch('/api/dataease/datasets', { headers: headers(), signal }), '无法读取 DataEase 数据集');
 }
 
-export type DateState = 'LINKABLE' | 'CREATED_ONLY' | 'STALE' | 'MONTHLY' | 'NO_DATE_FIELD';
-export interface ProfileDate { field: string; earliest: string | null; latest: string | null; monthly: boolean }
-/** What the platform found out about a dataset; unanswered questions are null until complete. */
+export type DateState = 'LINKABLE' | 'CREATED_ONLY' | 'MONTHLY' | 'NO_DATE_FIELD';
+export interface ProfileDate { field: string; monthly: boolean }
+export interface ProfileField { name: string; type: string; example?: string }
+/** What the fields and a sample of 100 rows tell about a dataset; nobody counts its rows. */
 export interface DatasetProfile {
-  id: string; name: string; complete: boolean; rows: number | null; dates: ProfileDate[];
-  dateState: DateState; dateField: string | null; latest: string | null; reason: string | null;
+  id: string; name: string; complete: boolean;
+  dates: ProfileDate[]; dateState: DateState; dateField: string | null; reason: string | null;
+  /** Only when one dataset is looked at. */
+  fields?: ProfileField[];
 }
 
 /** The first call starts the check; ask again until it is complete. */
@@ -83,8 +86,8 @@ export async function dataEaseProfile(datasetId: string, signal?: AbortSignal): 
   return read(await apiFetch(`/api/dataease/datasets/${encodeURIComponent(datasetId)}/profile`, { headers: headers(), signal }), '无法读取数据集');
 }
 
-export interface FieldValues { values: string[]; complete: boolean }
-/** What a text field holds, most frequent first. */
+export interface FieldValues { values: string[] }
+/** What a text field held in the last 30 days and in the sample; there may be others. */
 export async function dataEaseFieldValues(datasetId: string, field: string, signal?: AbortSignal): Promise<FieldValues> {
   return read(await apiFetch(`/api/dataease/datasets/${encodeURIComponent(datasetId)}/values?field=${encodeURIComponent(field)}`, { headers: headers(), signal }), '无法读取取值');
 }
@@ -122,6 +125,8 @@ export interface DataEaseConversation {
   dashboardName: string | null;
   /** Title of the outline while there is no dashboard yet. */
   draftName?: string | null;
+  /** The kinds of its first charts and its look, for a small picture of it. */
+  types?: string[] | null; theme?: PageTheme | null;
   directoryName?: string | null;
   updatedAt: number;
 }
@@ -148,7 +153,14 @@ export interface OutlineMeasure {
 }
 /** One condition of a chart; op is "in" when left out. */
 export interface OutlineFilter { field: string; op?: string | null; values: string[] }
-export interface OutlineSort { field: string; order: string }
+/** order: desc, asc or sequence, the groups one after the other; values only for an order somebody wrote. */
+export interface OutlineSort { field: string; order: string; values?: string[] }
+/** The big numbers of an indicator trend: the last day's, or the total of the days shown. */
+export type TrendValue = 'latest' | 'total';
+/** What helps people to read a chart; axisRight and a target's axis only matter with two value axes. */
+export interface OutlineAxis { min?: number | null; max?: number | null }
+export interface OutlineTarget { value: number; name?: string | null; axis?: 'left' | 'right' | null }
+export interface OutlineReading { axis?: OutlineAxis | null; axisRight?: OutlineAxis | null; extremes: boolean; average: string[]; targets: OutlineTarget[] }
 export interface OutlineItem {
   id: string; dataset: string; type: string; title: string; question?: string | null;
   dimensions: string[]; measures: OutlineMeasure[]; sort?: OutlineSort | null; limit?: number | null;
@@ -156,6 +168,9 @@ export interface OutlineItem {
   /** Category that splits every bar or line. */
   series?: string | null;
   filter?: OutlineFilter[];
+  reading?: OutlineReading;
+  /** Only an indicator trend has them. */
+  trend?: { value: TrendValue; compares: string[] } | null;
   /** Why its conditions cannot be changed here: someone set others in the editor. */
   note?: string;
 }
@@ -171,8 +186,17 @@ export interface Outline {
   version: number; undoTo: number | null; status: 'DRAFT' | 'CONFIRMED' | 'BUILT'; origin: 'MANUAL' | 'MODEL' | 'RULES';
   title: string; audience: string | null; dateFilter: OutlinePeriod; theme: PageTheme; layout: PageLayout; datasets: OutlinePart[]; charts: OutlineItem[]; notes: string[];
 }
-export type NewChart = Partial<Omit<OutlineItem, 'id'>>;
-export interface OutlineDimension { name: string; date: boolean; values: number | null; /** Empty in more than half of the rows. */ sparse?: boolean }
+/** An empty axis goes back to its own scale; an empty list takes the lines away. */
+export type ReadingChange = Partial<OutlineReading>;
+/** What an indicator trend shows besides its measures; the server drops comparisons where they would mislead. */
+export interface TrendChange { value?: TrendValue; compares?: string[] }
+export type NewChart = Partial<Omit<OutlineItem, 'id' | 'reading' | 'trend'>> & ReadingChange & TrendChange;
+/** values: how many different ones the sample shows; sparse: empty in more than half of it. */
+export interface OutlineDimension {
+  name: string; date: boolean; values: number | null; sparse?: boolean;
+  /** Its groups follow one another: those seen so far, in their order; empty when the text itself sorts. */
+  steps?: string[];
+}
 export interface OutlineField { name: string; agg: string; number: boolean; id: boolean; ratio: boolean; fixed: boolean }
 /** A dataset with what can be chosen from it. */
 export interface OutlineBlock extends DatasetProfile {
@@ -186,7 +210,7 @@ export interface OutlineView {
 }
 
 /** A change to named charts: the same words before and after the dashboard is made. */
-export type ChartUpdate = { id: string } & Partial<Omit<OutlineItem, 'id' | 'dataset'>>;
+export type ChartUpdate = { id: string } & Partial<Omit<OutlineItem, 'id' | 'dataset' | 'reading' | 'trend'>> & ReadingChange & TrendChange;
 export interface OutlineEdit {
   title?: string; audience?: string;
   dateFilter?: { recent?: number; unit?: string; preset?: string }; dateFilterOn?: boolean;
@@ -220,20 +244,63 @@ export function undoDataEaseOutline(conversationId: string, version: number): Pr
 }
 
 /** Makes the dashboard from exactly the version on screen; asking twice makes one. */
-export function buildDataEaseDashboard(conversationId: string, version: number): Promise<{ dashboardId: string; dashboardName: string; problems: string[] }> {
-  return post(at(conversationId, 'build'), { version }, '生成失败');
+export function buildDataEaseDashboard(conversationId: string, version: number, name?: string, directoryId?: string): Promise<{ dashboardId: string; dashboardName: string; problems: string[]; checking: boolean }> {
+  return post(at(conversationId, 'build'), { version, name, directoryId }, '生成失败');
 }
 
-export interface DashboardEdited { dashboardName: string; changed: string[]; added: string[]; removed: string[]; notes: string[] }
+export type BuildStage = 'save' | 'publish' | 'check';
+/** Which step the dashboard being made is at, null when none is being made; afterwards what its check in the background found. */
+export async function dataEaseBuildStage(conversationId: string): Promise<{ stage: BuildStage | null; checking: boolean; problems: string[] }> {
+  return read(await apiFetch(at(conversationId, 'build'), { headers: headers() }), '无法读取进度');
+}
+
+/** What a dashboard of this name would be saved as: names must differ. */
+export async function dataEaseNaming(conversationId: string, name: string, signal?: AbortSignal): Promise<{ name: string; savedAs: string }> {
+  return read(await apiFetch(at(conversationId, `naming?name=${encodeURIComponent(name)}`), { headers: headers(), signal }), '无法核对名称');
+}
+
+export interface DashboardEdited {
+  dashboardName: string; changed: string[]; added: string[]; removed: string[]; notes: string[];
+  /** Asked for and left out, with the reason. */
+  refused?: string[];
+}
 
 /** Changes the finished dashboard, saved and published at once. */
 export function editDataEaseDashboard(conversationId: string, edit: DashboardEdit): Promise<DashboardEdited> {
   return post(at(conversationId, 'edits'), edit, '修改失败');
 }
 
+/** One sentence people can say. */
+export interface DataEaseAsk {
+  ability: string; kind: string;
+  /** "___" is what people have to fill in. */
+  say: string;
+  /** The change it stands for, tried by the server before it was offered; none when something is to be filled in. */
+  edit?: OutlineEdit;
+  /** Why it does not fit now. */
+  why?: string;
+}
+export type AidName = 'axis' | 'extremes' | 'average' | 'target' | 'dual';
+/** Comparisons an indicator trend can have by its dates, with the reason against each it cannot have. */
+export interface TrendCells { compares: { kind: string; label: string; why?: string }[]; most: number }
+export interface DataEaseAsks {
+  recommended: DataEaseAsk[]; all: DataEaseAsk[];
+  /** For a chart: why it cannot have each of the reading aids, null for those it can have. */
+  aids?: Record<AidName, string | null>;
+  /** For an indicator trend. */
+  cells?: TrendCells;
+}
+
+/** What can be said about the page, one dataset or one chart as it is now. */
+export async function dataEaseAsks(conversationId: string, scope?: { chartId?: string; datasetId?: string }, signal?: AbortSignal): Promise<DataEaseAsks> {
+  const q = new URLSearchParams(scope as Record<string, string> | undefined).toString();
+  return read(await apiFetch(at(conversationId, `asks${q ? `?${q}` : ''}`), { headers: headers(), signal }), '无法读取可以怎么说');
+}
+
 export interface DataEaseChart {
   id: string; type: string; title: string; dataset: string; datasetId: string; dimensions: string[]; measures: OutlineMeasure[];
-  sort?: OutlineSort; limit?: number; granularity?: string; dateFilter?: boolean; series?: string; filter?: OutlineFilter[]; note?: string;
+  sort?: OutlineSort; /** The same with the groups of an order written out. */ sorted?: OutlineSort;
+  limit?: number; granularity?: string; dateFilter?: boolean; series?: string; filter?: OutlineFilter[]; reading?: OutlineReading; trend?: OutlineItem['trend']; note?: string;
   position: { x: number; y: number; width: number; height: number };
 }
 
@@ -248,9 +315,28 @@ export async function undoDataEaseDashboard(conversationId: string): Promise<Dat
 export interface DeColumn { label: string; role: 'dimension' | 'series' | 'measure'; percent?: number }
 export interface DeChartData {
   viewId: string; type: string; title: string; colors?: string[];
-  columns?: DeColumn[]; rows?: (string | number | null)[][]; total?: number; error?: string; pending?: boolean;
+  columns?: DeColumn[]; rows?: (string | number | null)[][]; /** There may be more rows than these. */ cut?: boolean; error?: string; pending?: boolean;
   /** Same key, same data: only its looks or its place can differ. */
   key?: string;
+  /** A table with set column widths: the share of each column in percent. */
+  widths?: number[];
+  /** Every bar carries its number. */
+  labels?: boolean;
+  /** Share of its place a bar fills, in percent. */
+  barWidth?: number;
+  /** Outer radius of a pie in percent of the room it has, and the hole in percent of that. */
+  ring?: number[];
+  /** Whether bars lying down have numbers along their axis. */
+  scale?: boolean;
+  /** With an error: the dataset did not answer in time. */
+  late?: boolean;
+  /** Second colour, bounds, marks and lines as the dashboard has them. */
+  rightColor?: string; axis?: OutlineAxis; axisRight?: OutlineAxis; extremes?: boolean;
+  lines?: { name: string; value?: number; key?: string; right?: boolean; color?: string; type?: string }[];
+  lineValues?: Record<string, number | null>; decimals?: number; decimalsRight?: number;
+  /** An indicator trend: how its cells look, and per cell what the rows do not say. */
+  trend?: { value: TrendValue; perRow: number; stacked: boolean; separator: string; notes: string[]; percent: (number | null)[] };
+  cells?: { compares: { kind: string; label: string; points: (number | null)[] }[]; total?: number | null; late?: boolean }[];
 }
 /** Colours of the page's look, for what is drawn here instead of by DataEase. */
 export interface DeLook {
@@ -267,6 +353,8 @@ export interface DeRange { from: string; to: string; unit: 'date' | 'month'; lab
 export interface DeRender {
   id: string; name: string; columns: number; background: string; range: DeRange | null;
   blocks: DeBlock[]; undoable?: number;
+  /** Which version of the outline this is the page of. */
+  version?: number;
   /** Null: coloured or arranged by hand in the editor. */
   theme?: PageTheme | null; layout?: PageLayout | null; dark?: boolean; look?: DeLook;
   /** What undoing would take back. */
