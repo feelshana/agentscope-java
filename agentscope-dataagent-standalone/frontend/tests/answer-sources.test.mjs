@@ -97,6 +97,17 @@ test('a row unit and a compute result count as sources', () => {
   assert.equal(by['123.45 万'].kind, 'unverified');
 });
 
+// 2026-12-27: value_unit is the unit of unit_value, not of the stored measure in the same row.
+test('value_unit scales the converted value only', () => {
+  const kpi = receipt({ args: { cube: 'kpi_index_2026_metrics' }, grounding: { table: 'kpi_index_2026_metrics' } }) + '\n'
+    + JSON.stringify({ columns: ['caliber', 'kpi_index_value', 'unit_value', 'value_unit'], rows: [['付费活跃用户规模', 22955349, 2295.5349, '万户']] });
+  const sources = answerSources([{ name: 'query_cube', result: kpi }]);
+  const by = Object.fromEntries(citeNumbers('规模 2295.53 万户，共 22,955,349 人，误写为 22,955,349 万户。', sources).map(c => [c.text, c]));
+  assert.equal(by['2295.53 万'].cell.column, 2);
+  assert.equal(by['22,955,349'].cell.column, 1);
+  assert.equal(by['22,955,349 万'].kind, 'unverified');
+});
+
 // 2026-12-19: a day-over-day change of one province among dozens of result cells, and of two
 // queries, showed "?" because derivations only looked at the first cells of one source.
 test('a change between two written cells is derived however large the results are', () => {

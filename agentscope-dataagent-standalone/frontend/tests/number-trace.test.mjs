@@ -40,6 +40,26 @@ ${JSON.stringify({
   assert.equal(numberSlips('完成值 0.2198 万户', [assessment]).length, 1);
 });
 
+test('value_unit applies to the converted value only, not to the stored measure', () => {
+  // 2026-12-27 acceptance: 22955349 人 was flagged because the row also carried value_unit = 万户.
+  const rowsOf = (columns, row) => `[WREN_QUERY_RECEIPT]${JSON.stringify({ tool: 'query_cube' })}\n${JSON.stringify({ columns, rows: [row] })}`;
+  const answer = '付费活跃用户规模为 2295.5 万，共 22,955,349 人。';
+  const stored = rowsOf(['caliber', 'period', 'kpi_index_value', 'value_unit'], ['付费活跃用户规模', '202611', 22955349, '万户']);
+  assert.deepEqual(numberSlips(answer, [stored]), []);
+  const both = rowsOf(['caliber', 'kpi_index_value', 'unit_value', 'value_unit'], ['付费活跃用户规模', 22955349, '2295.534900', '万户']);
+  assert.deepEqual(numberSlips(answer, [both]), []);
+  // Real slips of either column are still reported.
+  assert.equal(numberSlips('共 2295.53 人', [stored]).length, 1);
+  const converted = rowsOf(['caliber', 'unit_value', 'value_unit'], ['付费活跃用户规模', '2295.534900', '万户']);
+  assert.deepEqual(numberSlips(answer, [converted]), []);
+  assert.equal(numberSlips('共 2295.53 户', [converted]).length, 1);
+  assert.equal(numberSlips('共 22,955,349 万户', [stored]).length, 1);
+  // compute names its own columns: a gap in 万户 and a count in 人 are both fine beside value_unit.
+  const compute = (row) => `[COMPUTE_RECEIPT]${JSON.stringify({ tool: 'compute' })}\n${JSON.stringify({ columns: ['caliber', 'gap', 'value_unit'], rows: [row] })}`;
+  assert.deepEqual(numberSlips('减少 197.60 万户', [compute(['付费活跃用户规模', 197.6014, '万户'])]), []);
+  assert.deepEqual(numberSlips('减少 1,976,014 人', [compute(['付费活跃用户规模', 1976014, '万户'])]), []);
+});
+
 test('bare table cells may use the unit named in the header', () => {
   // 2026-12-06 acceptance: "账期 | 付费活跃规模（万户）" rows printed 1072.44 for 1072.437 万户.
   const monthly = query([['咪咕游戏付费活跃规模', '202601', '1072.437000']], { ...caliber('万户'), calibers: [{ name: '咪咕游戏付费活跃规模', unit: '万户' }] });

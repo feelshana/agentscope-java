@@ -1,4 +1,4 @@
-import { mentions, rounds, unitScale, type Mention } from './numberTrace';
+import { mentions, rounds, unitCovers, unitScale, type Mention } from './numberTrace';
 import { parseWrenResult, record } from './wrenToolPresentation';
 
 /**
@@ -236,7 +236,10 @@ export function citeNumbers(answer: string, sources: AnswerSource[], question = 
         const unit = unitAt >= 0 && typeof r[unitAt] === 'string' ? r[unitAt] as string : undefined;
         r.forEach((cell, column) => {
           const value = numeric(cell);
-          const scale = unit && !RATIO_COLUMN.test(s.columns[column] ?? '') ? unitScale(unit) : 1;
+          const name = s.columns[column] ?? '';
+          // compute renames columns, so its values keep the row unit whatever the column is called.
+          const covered = s.kind === 'compute' || unitCovers(s.columns[unitAt] ?? '', name);
+          const scale = unit && covered && !RATIO_COLUMN.test(name) ? unitScale(unit) : 1;
           if (value !== undefined && amount(s.columns, column, value)) cells.push({ source: s, row, column, value, scale });
           for (const v of textNumbers(cell)) texts.push({ source: s, row, column, value: v, scale: 1 });
         });
