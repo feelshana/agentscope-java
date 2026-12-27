@@ -155,6 +155,25 @@ export function getCalibers(groupId: string): Promise<CaliberTable[]> {
   return request;
 }
 
+async function read<T>(groupId: string, suffix: string, what: string): Promise<T> {
+  const token = getToken();
+  const response = await apiFetch(`/api/dataset-groups/${encodeURIComponent(groupId)}/calibers${suffix}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    const detail = await response.json().catch(() => ({})) as { message?: string; detail?: string };
+    throw new Error(detail.message || detail.detail || `读取${what}失败（${response.status}）`);
+  }
+  return response.json() as Promise<T>;
+}
+
+/** The published table catalog exactly as the model reads it; {@code text} is empty before the first release. */
+export const getQueryCatalog = (groupId: string) =>
+  read<{ version: number; text: string }>(groupId, '/catalog', '选表目录');
+/** What {@code open_table} tells the model about one table of the catalog. */
+export const getCatalogTable = (groupId: string, name: string) =>
+  read<{ text: string }>(groupId, `/catalog/table?name=${encodeURIComponent(name)}`, '表说明');
+
 /** spec149 P2: a row's review state. */
 export type CaliberReviewState = 'REVIEW_PENDING' | 'VERIFY_PENDING' | 'PROBLEM' | 'PASSED';
 

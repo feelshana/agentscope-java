@@ -65,6 +65,37 @@ class CaliberServiceTest {
         assertThat(service.overview("alice", "g").get(0).published()).isEqualTo("NONE");
     }
 
+    @Test
+    void theRulesPageShowsTheCatalogAndTableTextTheModelReads() throws Exception {
+        DatasetGroupEntity caliber = new DatasetGroupEntity("g", "alice", "会员", "");
+        caliber.setKnowledgeMode(DatasetGroupEntity.MODE_CALIBER);
+        caliber.setMdlVersion(3);
+        when(groups.getGroup("alice", "g")).thenReturn(caliber);
+        assertThat(service.queryCatalog("alice", "g").text()).isEmpty();
+        Path published = root.getParent().resolve("published");
+        write("calibers/vip_m.yml", LIST);
+        for (String file : List.of("models/vip_m/metadata.yml", "calibers/vip_m.yml")) {
+            Files.createDirectories(published.resolve(file).getParent());
+            Files.copy(root.resolve(file), published.resolve(file));
+        }
+        assertThat(CaliberCompiler.sync(published)).isEmpty();
+
+        var catalog = service.queryCatalog("alice", "g");
+        assertThat(catalog.version()).isEqualTo(3);
+        assertThat(catalog.text())
+                .isEqualTo(CaliberContext.catalog(published))
+                .contains("## vip_metrics（会员规模");
+        assertThat(service.queryTable("alice", "g", "vip_metrics"))
+                .isEqualTo(CaliberContext.table(published, "vip_metrics"));
+        assertThatThrownBy(() -> service.queryTable("alice", "g", "other"))
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining("没有「other」");
+        // Another user's knowledge base stays hidden.
+        assertThatThrownBy(() -> service.queryCatalog("bob", "g")).hasMessageContaining("知识库不存在");
+        assertThatThrownBy(() -> service.queryTable("bob", "g", "vip_metrics"))
+                .hasMessageContaining("知识库不存在");
+    }
+
     @BeforeEach
     void setUp() throws Exception {
         workspace =

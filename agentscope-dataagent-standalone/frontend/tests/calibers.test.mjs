@@ -276,12 +276,23 @@ test('the rules page lists hand-written rule files only, never the generated cal
 });
 
 test('a caliber knowledge base offers question routes and terms, keeping sections that hold rules (spec157)', async () => {
-  const { sectionsFor, SECTIONS, generatedRulesText } = await import('../src/components/modeling/ruleText.ts');
+  const { sectionsFor, SECTIONS } = await import('../src/components/modeling/ruleText.ts');
   assert.deepEqual(sectionsFor(false), SECTIONS);
   assert.deepEqual(sectionsFor(true).map(s => [s.heading, s.label]), [['Canonical tables', '问题路由'], ['Naming conventions', '术语']]);
   assert.deepEqual(sectionsFor(true, new Set(['Default filters'])).map(s => s.label), ['问题路由', '默认过滤', '术语']);
-  assert.equal(generatedRulesText('# 口径指标\n\n<!-- 由平台生成 -->\n\n## 通用规则\n\n- 先看问题路由'), '## 通用规则\n\n- 先看问题路由');
-  assert.match(generatedRulesText('# 口径指标\n\n## Canonical tables\n\n| 业务 |'), /^## 选表总表/);
+});
+
+test('the model\'s table catalog is split into its tables and the text every question also gets', async () => {
+  const { splitCatalog } = await import('../src/components/modeling/ruleText.ts');
+  const { tables, rest } = splitCatalog('\n# 口径问数：怎么查\n\n1. 先选表\n\n# 表目录\n\n每张表一段。\n'
+    + '\n## vip_metrics（会员（在订），按日）\n- 指标：会员数\n\n## play_detail（对象统计表：剧集）\n- 查法：run_sql\n'
+    + '\n# 通用规则\n\n- 不相加\n\n# 人写的业务规则\n\n## 问题路由\n- 问活跃');
+  assert.deepEqual(tables, [
+    { name: 'vip_metrics', title: '会员（在订），按日', body: '- 指标：会员数' },
+    { name: 'play_detail', title: '对象统计表：剧集', body: '- 查法：run_sql' },
+  ]);
+  assert.match(rest, /^# 口径问数：怎么查[\s\S]*# 通用规则[\s\S]*## 问题路由\n- 问活跃$/);
+  assert.deepEqual(splitCatalog(''), { tables: [], rest: '' });
 });
 
 test('the overview says which tables answer only their calibers and which are detail tables (spec160 §17)', async () => {

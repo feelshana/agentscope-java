@@ -1626,3 +1626,7 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 - 编号调整：`develop-2.0` 已占用 ADR0177、0178 与 spec173～175，本分支改为 ADR0185（原 0177）、ADR0186（原 0178）、spec180（原 173）、spec181（原 174）、spec182（原 175）；中间用过的 177～179 也已被仪表盘占用。
 - 合并 `feature/metric-ontology` 到 `develop-2.0`：5 个文档冲突均保留两边内容，代码无冲突；合并后 `check.py full` 通过，后端 1773 项 0 失败、23 项按条件跳过，前端三个前缀各 311 项。
 - 推送前再次合并远端 15 个仪表盘提交：3 个文档冲突均保留两边内容，代码无冲突。
+
+## 2026-12-27 · Claude · 业务规则页显示实际选表目录
+
+原“选表规则”显示的 `calibers.md` 问数并不读取，改为“选表目录”：显示已发布版本中 `CaliberContext#catalog` 的同一份内容，每张表点开再读 `open_table` 的说明，需 MANAGE。相关后端 71 项、前端根路径 340 项通过，本机测试库 v41 的 37 张表已在页面核对。提交前 `check.py full` 通过：后端 1874 项 0 失败、23 项按条件跳过。本机 C 盘临时目录建不了 Java 回环连接（与代码无关），需加 `JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=<E 盘目录>` 再跑。

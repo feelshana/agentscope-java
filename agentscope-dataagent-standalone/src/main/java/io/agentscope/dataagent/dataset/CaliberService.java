@@ -3,6 +3,7 @@ package io.agentscope.dataagent.dataset;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetEntity;
+import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupEntity;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetRepository;
 import jakarta.annotation.PreDestroy;
 import java.io.IOException;
@@ -308,6 +309,28 @@ public class CaliberService {
                     TimeUnit.NANOSECONDS.toMillis(done - valuesDone));
         }
         return out;
+    }
+
+    /** {@code version}: the published version; {@code text}: empty when nothing is published. */
+    public record QueryCatalog(int version, String text) {}
+
+    /** The table catalog a question is answered with, exactly as the model reads it. */
+    public QueryCatalog queryCatalog(String userId, String groupId) {
+        DatasetGroupEntity group = groups.getGroup(userId, groupId);
+        String text = group.isCaliberMode() ? CaliberContext.catalog(published(groupId)) : "";
+        return new QueryCatalog(group.getMdlVersion(), text);
+    }
+
+    /** What {@code open_table} tells the model about one table of the catalog. */
+    public String queryTable(String userId, String groupId, String name) {
+        DatasetGroupEntity group = groups.getGroup(userId, groupId);
+        String text = group.isCaliberMode() ? CaliberContext.table(published(groupId), name) : null;
+        if (text == null) throw new DatasetException("已发布的选表目录里没有「" + name + "」", 404);
+        return text;
+    }
+
+    private Path published(String groupId) {
+        return workspace.workspaceRoot(groupId).getParent().resolve("published");
     }
 
     // ------------------------------------------------------------------ snapshot

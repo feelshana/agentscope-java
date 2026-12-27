@@ -59,7 +59,7 @@ test('engineering files show business names read from their own content', () => 
   assert.equal(named.get('cubes/vip_metrics/metadata.yml'), '会员规模 · 口径指标');
   // A column's displayName is not the model's; the model takes its description's first clause.
   assert.equal(named.get('models/ds_1_2_vip_m/metadata.yml'), '会员业务按月预统计汇总表');
-  assert.equal(named.get('knowledge/rules/calibers.md'), '选表规则（平台按口径清单生成）');
+  assert.equal(named.get('knowledge/rules/calibers.md'), '口径索引（平台生成，问数不读取）');
   assert.equal(named.get('knowledge/rules/general.md'), '业务规则');
   assert.equal(named.get('relationships.yml'), '表间关系');
   assert.equal(named.has('knowledge/rules/other.md'), false);

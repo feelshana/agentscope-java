@@ -62,13 +62,28 @@ export function sectionsFor(caliberKb: boolean, present: ReadonlySet<string> = n
   return [...kept.filter(s => s.heading === 'Canonical tables'), ...kept.filter(s => s.heading !== 'Canonical tables')];
 }
 
-/** The generated caliber index as a reader sees it: without the authoring note and top title. */
-export const generatedRulesText = (text: string) => text.replace(/<!--[\s\S]*?-->/g, '').replace(/^#\s+[^\n]*\n/, '')
-  .replace(/^## Canonical tables$/m, '## 选表总表').trim();
+export interface CatalogTable { name: string; title: string; body: string }
+/** The model's table catalog split for reading: its tables, and the text every question also gets. */
+export function splitCatalog(text: string): { tables: CatalogTable[]; rest: string } {
+  const lines = text.replace(/\r\n/g, '\n').split('\n');
+  const start = lines.indexOf('# 表目录');
+  if (start < 0) return { tables: [], rest: text.trim() };
+  const next = lines.findIndex((line, i) => i > start && line.startsWith('# '));
+  const end = next < 0 ? lines.length : next;
+  const [, ...sections] = lines.slice(start + 1, end).join('\n').split(/^## /m);
+  return {
+    tables: sections.map(section => {
+      const [heading, ...body] = section.split('\n');
+      const named = /^([^（]+)（(.*)）$/.exec(heading.trim());
+      return { name: named?.[1] ?? heading.trim(), title: named?.[2] ?? '', body: body.join('\n').trim() };
+    }),
+    rest: [...lines.slice(0, start), ...lines.slice(end)].join('\n').trim(),
+  };
+}
 export const sectionOf = (heading: string | null): RuleSection | null => heading ? BY_HEADING.get(heading.trim()) ?? null : null;
 export const ruleKey = (rule: RuleItem) => JSON.stringify([rule.path, rule.heading, rule.text]);
 export const ruleTitle = (rule: RuleItem) => rule.filter?.scope ?? rule.term?.term ?? rule.canonical?.scope;
-/** Platform-generated caliber selection index (spec156): read through get_instructions, never edited as a rule. */
+/** Platform-generated caliber index (spec156), never edited as a rule; questions read the table catalog instead. */
 export const CALIBER_RULES_FILE = 'knowledge/rules/calibers.md';
 /** Hand-written rule files shown on the rules page; the generated caliber index is not one. */
 export const isRuleFile = (path: string) => /^knowledge\/rules\/[^/]+\.md$/.test(path) && path !== CALIBER_RULES_FILE;

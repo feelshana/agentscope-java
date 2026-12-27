@@ -19,7 +19,7 @@ import type { SemanticColumn, SemanticModel, SemanticRelation, SemanticSnapshot 
 import { NODE_GAP_Y, NODE_H, NODE_W, OVERVIEW_PAD, ROLE_HINT, ROLE_LABEL, focusOf, joinEnds, layoutOverview, roleOf } from './workbenchLayout';
 import type { FocusLink, Positions, Role } from './workbenchLayout';
 import {
-  CALIBER_RULES_FILE, SECTIONS, brokenRefs, isRuleFile, sectionsFor, mentionsRuleIdentifier, parseRuleFile, publishedRuleVersion,
+  SECTIONS, brokenRefs, isRuleFile, sectionsFor, mentionsRuleIdentifier, parseRuleFile, publishedRuleVersion,
   ruleKey, ruleRefs, ruleSummary, sectionOf, splitList,
 } from './ruleText';
 import type { RuleItem, RuleSection } from './ruleText';
@@ -704,7 +704,7 @@ export default function SemanticWorkbench({
             <span>Ctrl + 滚轮缩放，N — 1 表示多对一</span>
           </div>
         </details>
-      </div> : <RulesWorkspace groupId={groupId} caliberKb={caliberKb} generatedRules={caliberKb ? files.get(CALIBER_RULES_FILE) : undefined} rules={rules} models={snapshot.models} selected={activeRule} ready={rulesReady} hasInspector={!!detailOpen}
+      </div> : <RulesWorkspace groupId={groupId} caliberKb={caliberKb} rules={rules} models={snapshot.models} selected={activeRule} ready={rulesReady} hasInspector={!!detailOpen}
         isDraft={isDraftRule} isMarked={newRule} editable={editable} canEdit={canEdit} viewActions={<>{markControls}{fullscreenToggle}</>}
         onSelectRule={rule => {
           if (setSelection({ kind: 'rule', path: rule.path, text: rule.text, line: rule.line }) && !showDetail) onExpandBoard?.();

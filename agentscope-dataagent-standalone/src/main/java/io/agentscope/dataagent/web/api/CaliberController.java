@@ -150,6 +150,24 @@ public class CaliberController {
         return blocking(() -> calibers.overview(userId, groupId));
     }
 
+    /** The published table catalog as the model reads it, for the rules page. */
+    @GetMapping("/catalog")
+    public Mono<CaliberService.QueryCatalog> catalog(
+            @PathVariable String groupId, Authentication auth) {
+        String userId = (String) auth.getPrincipal();
+        return blocking(() -> calibers.queryCatalog(userId, groupId));
+    }
+
+    public record TableText(String text) {}
+
+    /** The published description of one catalog table, as {@code open_table} returns it. */
+    @GetMapping("/catalog/table")
+    public Mono<TableText> catalogTable(
+            @PathVariable String groupId, @RequestParam String name, Authentication auth) {
+        String userId = (String) auth.getPrincipal();
+        return blocking(() -> new TableText(calibers.queryTable(userId, groupId, name)));
+    }
+
     @PostMapping("/review")
     public Mono<CaliberService.Table> review(
             @PathVariable String groupId, @RequestBody ReviewRequest req, Authentication auth) {
