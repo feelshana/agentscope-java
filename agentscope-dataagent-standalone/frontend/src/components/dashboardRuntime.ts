@@ -98,12 +98,42 @@ export function dashboardPrompt(text: string, report?: PreviewReport | null, sel
   while (!fits() && payload.failedIds.length) payload.failedIds.pop();
   return text + CONTEXT + JSON.stringify(payload);
 }
-export function dashboardUserText(text: string): string {
+function diagnosticSuffix(text: string): { target?: PanelReference | null } | null {
   const index = text.lastIndexOf(CONTEXT);
-  if (index < 0) return text;
-  try { const data = JSON.parse(text.slice(index + CONTEXT.length)); return data && typeof data === 'object' && ('revision' in data || 'target' in data || data.resetContext === true) ? text.slice(0, index) : text; }
-  catch { return text; }
+  if (index < 0) return null;
+  try {
+    const data = JSON.parse(text.slice(index + CONTEXT.length));
+    return data && typeof data === 'object' && ('revision' in data || 'target' in data || data.resetContext === true) ? data : null;
+  } catch { return null; }
 }
-export function canAutomaticallyRepair(report: PreviewReport): boolean {
+export function dashboardUserText(text: string): string {
+  return diagnosticSuffix(text) ? text.slice(0, text.lastIndexOf(CONTEXT)) : text;
+}
+/** Rebuild diagnostics on the current revision, never replay a stale diagnostic payload. */
+export function retryDashboardRequest(task: Pick<import('../api/dashboards').DashboardGeneration, 'panelId' | 'message' | 'retryMessage'>, report?: PreviewReport | null) {
+  const message = task.retryMessage || task.message;
+  const diagnostics = diagnosticSuffix(message);
+  const legacy = diagnostics?.target;
+  const id = task.panelId ?? legacy?.id;
+  if ((message.includes(CONTEXT) && !diagnostics) || (legacy != null && (!legacy.id || legacy.id !== id))
+    || (id != null && (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(id)))) return null;
+  const title = report?.panels.find(panel => panel.id === id)?.title;
+  const text = diagnostics ? message.slice(0, message.lastIndexOf(CONTEXT)) : message;
+  return { text: text.replace(/^【自动修复一次】/, ''), target: id ? { id, title: title || id } : null };
+}
+
+export function dashboardScopeError(revision: string, selected: (PanelReference & { revision: string }) | null, repair?: PreviewReport): string | null {
+  if ((selected && selected.revision !== revision) || (repair && repair.revision !== revision)) {
+    return '草稿已变化，请在最新预览中重新选择面板或清除修改范围后再提交。';
+  }
+  if (selected && repair && !repair.issues.some(issue => issue.panelId === selected.id)
+      && !repair.panels.some(panel => panel.id === selected.id && panel.state === 'error')) {
+    return '当前选中的面板未报告错误，请选择出错的面板或清除修改范围后再修复。';
+  }
+  return null;
+}
+
+export function canAutomaticallyRepair(report: PreviewReport, panelId?: string | null): boolean {
+  if (panelId && !report.issues.some(issue => issue.panelId === panelId)) return false;
   return report.settled && report.issues.length > 0 && !report.issues.some(issue => /权限|未授权|登录|401|403|版本已变化|新模型|超时|没有新进度|5\d\d|不可用|连接|网络|次数超过|network|fetch|timeout|unauthor|forbidden/i.test(issue.message));
 }

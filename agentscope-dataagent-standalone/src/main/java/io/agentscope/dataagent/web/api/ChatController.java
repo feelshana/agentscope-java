@@ -32,6 +32,7 @@ import io.agentscope.core.message.ToolCallState;
 import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.model.Model;
 import io.agentscope.core.state.AgentState;
+import io.agentscope.dataagent.dataset.DashboardTurn;
 import io.agentscope.dataagent.dataset.DatasetGroupService;
 import io.agentscope.dataagent.dataset.DatasetScope;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService;
@@ -1489,6 +1490,17 @@ public class ChatController {
         return Flux.deferContextual(
                         reactorContext -> {
                             InboundMessage inbound = input.apply(reactorContext);
+                            // Bind the admitted generation before the first tool, including delayed
+                            // calls.
+                            DashboardTurn bound =
+                                    reactorContext.getOrDefault(DashboardTurn.class, null);
+                            if (bound != null) {
+                                DashboardTurn turn =
+                                        inbound.runtimeContext().get(DashboardTurn.class);
+                                if (turn == null || !bound.dashboardId().equals(turn.dashboardId()))
+                                    throw new IllegalStateException("生成任务与看板不匹配，请刷新后重试");
+                                inbound.runtimeContext().put(DashboardTurn.class, bound);
+                            }
                             if (Boolean.TRUE.equals(
                                     reactorContext.getOrDefault(
                                             WebSearchTool.ALLOWED_CONTEXT_KEY, false))) {

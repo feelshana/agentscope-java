@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DashboardQueryQueue, previewSummary, dashboardPrompt, dashboardUserText, canAutomaticallyRepair } from '../src/components/dashboardRuntime.ts';
+import { DashboardQueryQueue, previewSummary, dashboardPrompt, dashboardUserText, retryDashboardRequest, dashboardScopeError, canAutomaticallyRepair } from '../src/components/dashboardRuntime.ts';
 import { dashboardBridgeMessage } from '../src/components/dashboardState.ts';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -95,4 +95,42 @@ test('a restore marker is hidden even before the preview sends its first report'
   const prompt = dashboardPrompt('只改标题', null, null, true);
   assert.match(prompt, /"resetContext":true/);
   assert.equal(dashboardUserText(prompt), '只改标题');
+});
+
+test('selected panel retry retains scope, discards stale diagnostics and ignores unrelated automatic repairs', () => {
+  const panel = { id: 'province', title: '省份活跃' };
+  const next = report({ panels: [{ ...panel, state: 'ready' }], issues: [{ panelId: 'other', kind: 'panel', message: '其他图表错误' }] });
+  const task = { panelId: panel.id, message: dashboardPrompt('改成折线', report({ revision: 'old' }), panel) };
+  assert.deepEqual(retryDashboardRequest(task, next), { text: '改成折线', target: panel });
+  assert.equal(retryDashboardRequest(task).target.id, panel.id);
+  assert.equal(canAutomaticallyRepair(next, panel.id), false);
+  next.issues.push({ kind: 'panel', panelId: panel.id, message: '筛选器出错' });
+  assert.equal(canAutomaticallyRepair(next, panel.id), true);
+  assert.doesNotMatch(dashboardPrompt('修复', next, panel), /其他图表错误/);
+});
+
+test('retry uses the original intent after failed automatic repair and restores legacy targets', () => {
+  const target = { id: 'a', title: '活跃用户' };
+  const original = dashboardPrompt('增加省份筛选', report(), target);
+  const next = report({ panels: [{ ...target, state: 'ready' }] });
+  const task = { message: '【自动修复一次】修复错误', panelId: 'a', retryMessage: original };
+  assert.deepEqual(retryDashboardRequest(task, next), { text: '增加省份筛选', target });
+  assert.deepEqual(retryDashboardRequest({ message: original }, next), { text: '增加省份筛选', target });
+  assert.deepEqual(retryDashboardRequest({ message: dashboardPrompt('整页', next, null) }), { text: '整页', target: null });
+  assert.equal(retryDashboardRequest({ ...task, panelId: 'b' }), null);
+  assert.equal(retryDashboardRequest({ message: original.slice(0, -1) }), null);
+  assert.equal(retryDashboardRequest({ message: dashboardPrompt('修改', next, { id: '../other' }) }), null);
+  assert.equal(retryDashboardRequest({ message: dashboardPrompt('修改', next, {}) }), null);
+});
+
+test('old selections cannot silently become whole-page edits and manual repair must target a failure', () => {
+  const selected = { id: 'a', title: '活跃用户', revision: 'r1' };
+  const next = report({ issues: [{ kind: 'panel', panelId: 'b', message: '失败' }] });
+  assert.match(dashboardScopeError('r2', selected), /草稿已变化/);
+  assert.match(dashboardScopeError('r2', null, next), /草稿已变化/);
+  assert.match(dashboardScopeError('r1', selected, next), /未报告错误/);
+  assert.equal(dashboardScopeError('r1', selected), null);
+  assert.equal(dashboardScopeError('r1', null, next), null);
+  next.panels.push({ id: 'a', state: 'error' });
+  assert.equal(dashboardScopeError('r1', selected, next), null);
 });

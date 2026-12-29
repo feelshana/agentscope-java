@@ -226,14 +226,14 @@ class DashboardGenerationServiceTest {
                 home.resolve("mdl/dashboards")
                         .resolve(board)
                         .resolve("project/apps/dashboard/index.html");
-        var context = DashboardService.context("alice", "g");
-        context.put(
-                io.agentscope.dataagent.dataset.DashboardTurn.class,
-                new io.agentscope.dataagent.dataset.DashboardTurn(board));
         var verifyArgs = java.util.List.of("genbi", "verify", "dashboard");
         for (int round = 1; round <= 2; round++) {
             var source = Sinks.many().unicast().<String>onBackpressureBuffer();
-            service.start("alice", board, request(null), (g, m) -> source.asFlux());
+            var task = service.start("alice", board, request(null), (g, m) -> source.asFlux());
+            var context = DashboardService.context("alice", "g");
+            context.put(
+                    io.agentscope.dataagent.dataset.DashboardTurn.class,
+                    new io.agentscope.dataagent.dataset.DashboardTurn(board, task.id()));
             Files.writeString(path, "<html>dataagent.query() " + round + "</html>");
             dashboards.genbi(context, "verify", null);
             if (round == 2) Files.writeString(path, "<html>dataagent.query() final</html>");
@@ -368,6 +368,8 @@ class DashboardGenerationServiceTest {
                                                         0,
                                                         "生成",
                                                         "部分回复",
+                                                        null,
+                                                        null,
                                                         null)));
                     } catch (Exception e) {
                         throw new RuntimeException(e);
@@ -379,6 +381,153 @@ class DashboardGenerationServiceTest {
         assertThat(recovered.resultRevision())
                 .isEqualTo(dashboards.get("alice", board, true).revision());
         assertThat(service.current("alice", board).answer()).isEqualTo("部分回复");
+    }
+
+    private static final String BOARD_HTML =
+            "<html><script>dataagent.panel({id:'pv',title:'省份',render(){draw(1)}});"
+                    + "dataagent.panel({id:'other',render(){draw(2)}});</script></html>";
+
+    private Path seedPage() throws Exception {
+        Path page =
+                home.resolve("mdl/dashboards")
+                        .resolve(board)
+                        .resolve("project/apps/dashboard/index.html");
+        Files.writeString(page, BOARD_HTML);
+        var base = dashboards.get("alice", board, true);
+        dashboards.checkIdleDraft("alice", board, base.revision(), () -> {});
+        return page;
+    }
+
+    private DashboardGenerationService.Request target(String panel) {
+        var req = request(null);
+        return new DashboardGenerationService.Request(
+                req.requestId(), req.revision(), "只改省份", null, panel);
+    }
+
+    @Test
+    void timeoutLengthAndInvalidToolCallsRollBackEarlierWritesAndKeepVerifiedReceipt()
+            throws Exception {
+        Path page = seedPage();
+        for (String message :
+                java.util.List.of(
+                        "Model request timeout after PT1M",
+                        "模型输出达到长度上限，工具参数被截断",
+                        "工具参数不是有效 JSON")) {
+            var source = Sinks.many().unicast().<String>onBackpressureBuffer();
+            var task = service.start("alice", board, target("pv"), (g, m) -> source.asFlux());
+            assertThat(task.panelId()).isEqualTo("pv");
+            Files.writeString(page, BOARD_HTML.replace("draw(1)", "draw(3)"));
+            source.tryEmitNext("{\"type\":\"error\",\"error\":\"" + message + "\"}");
+            source.tryEmitComplete();
+            var result = awaitTerminal();
+            assertThat(result.status()).isEqualTo("FAILED");
+            assertThat(result.error())
+                    .contains(
+                            "已恢复",
+                            message.startsWith("Model")
+                                    ? "超时"
+                                    : message.contains("截断") ? "截断" : "工具参数");
+            assertThat(result.resultRevision()).isEqualTo(task.checkpointRevision());
+            assertThat(Files.readString(page)).isEqualTo(BOARD_HTML);
+            assertThat(dashboards.get("alice", board, true).verified()).isTrue();
+        }
+    }
+
+    @Test
+    void failedFileCheckRestoresExistingPageAndNewerRevisionsAreNeverOverwritten()
+            throws Exception {
+        Path page = seedPage();
+        var source = Sinks.many().unicast().<String>onBackpressureBuffer();
+        var task = service.start("alice", board, request(null), (g, m) -> source.asFlux());
+        Files.writeString(page, "<html>broken");
+        assertThatThrownBy(
+                        () ->
+                                dashboards.recoverGeneration(
+                                        "alice", board, task.id(), task.baseRevision()))
+                .hasMessageContaining("已变化");
+        assertThat(Files.readString(page)).contains("broken");
+        source.tryEmitNext("{\"type\":\"done\"}");
+        source.tryEmitComplete();
+        var result = awaitTerminal();
+        assertThat(result.status()).isEqualTo("CHECK_FAILED");
+        assertThat(result.error()).contains("文件检查失败", "已恢复");
+        assertThat(Files.readString(page)).isEqualTo(BOARD_HTML);
+        assertThat(dashboards.get("alice", board, true).verified()).isTrue();
+        assertThatThrownBy(
+                        () ->
+                                dashboards.recoverGeneration(
+                                        "alice", board, task.id(), task.baseRevision()))
+                .hasMessageContaining("任务已变化");
+    }
+
+    @Test
+    void oldClientDiagnosticStillRestrictsThePanel() throws Exception {
+        seedPage();
+        var original = request(null);
+        String text = "改为折线图\n\n[DataAgent看板诊断v1]\n{\"target\":{\"id\":\"pv\"}}";
+        assertThatThrownBy(
+                        () ->
+                                service.start(
+                                        "alice",
+                                        board,
+                                        new DashboardGenerationService.Request(
+                                                original.requestId(),
+                                                original.revision(),
+                                                text,
+                                                null,
+                                                "other"),
+                                        (g, m) -> Flux.empty()))
+                .hasMessageContaining("不一致");
+        var task =
+                service.start(
+                        "alice",
+                        board,
+                        new DashboardGenerationService.Request(
+                                original.requestId(), original.revision(), text, null),
+                        (g, m) -> Flux.empty());
+        assertThat(task.panelId()).isEqualTo("pv");
+        awaitTerminal();
+    }
+
+    @Test
+    void panelTargetCannotEscapeOnCompletionOrAutomaticRepair() throws Exception {
+        Path page = seedPage();
+        assertThatThrownBy(
+                        () ->
+                                service.start(
+                                        "alice", board, target("missing"), (g, m) -> Flux.empty()))
+                .isInstanceOf(io.agentscope.dataagent.dataset.DatasetException.class);
+        var source = Sinks.many().unicast().<String>onBackpressureBuffer();
+        var task = service.start("alice", board, target("pv"), (g, m) -> source.asFlux());
+        var context = DashboardService.context("alice", "g");
+        context.put(
+                io.agentscope.dataagent.dataset.DashboardTurn.class,
+                new io.agentscope.dataagent.dataset.DashboardTurn(board, task.id()));
+        assertThat(dashboards.withWorkspace(context, DashboardService.Workspace::panelId))
+                .isEqualTo("pv");
+        Files.writeString(page, BOARD_HTML.replace("draw(1)", "draw(3)"));
+        source.tryEmitNext("{\"type\":\"done\"}");
+        source.tryEmitComplete();
+        assertThat(awaitTerminal().status()).isEqualTo("SUCCEEDED");
+        assertThatThrownBy(() -> dashboards.withWorkspace(context, w -> w.root()))
+                .hasMessageContaining("生成任务");
+        var repair = Sinks.many().unicast().<String>onBackpressureBuffer();
+        var second = service.start("alice", board, request(task.id()), (g, m) -> repair.asFlux());
+        assertThat(second.panelId()).isEqualTo("pv");
+        assertThat(second.retryMessage()).isEqualTo(task.message());
+        var late = DashboardService.context("alice", "g");
+        late.put(
+                io.agentscope.dataagent.dataset.DashboardTurn.class,
+                new io.agentscope.dataagent.dataset.DashboardTurn(board, task.id()));
+        assertThatThrownBy(() -> dashboards.withWorkspace(late, w -> w.root()))
+                .hasMessageContaining("生成任务");
+        Files.writeString(page, BOARD_HTML.replace("draw(2)", "draw(9)"));
+        repair.tryEmitNext("{\"type\":\"done\"}");
+        repair.tryEmitComplete();
+        var result = awaitTerminal();
+        assertThat(result.status()).isEqualTo("FAILED");
+        assertThat(result.error()).contains("已恢复");
+        assertThat(Files.readString(page)).isEqualTo(BOARD_HTML);
     }
 
     @Test

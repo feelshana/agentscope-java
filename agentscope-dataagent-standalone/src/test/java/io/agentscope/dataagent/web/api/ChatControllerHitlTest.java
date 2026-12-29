@@ -199,6 +199,36 @@ class ChatControllerHitlTest {
     }
 
     @Test
+    void dashboardStreamCarriesTheAdmittedGenerationToNativeToolContext() {
+        var boards = mock(io.agentscope.dataagent.dataset.DashboardService.class);
+        var asset = mock(io.agentscope.dataagent.dataset.DashboardService.Asset.class);
+        when(asset.groupId()).thenReturn("g1");
+        when(boards.requireDraft("alice", "board")).thenReturn(asset);
+        controller.configureDashboards(boards);
+        when(toolBus.subscribeRequest(anyString())).thenReturn(Flux.empty());
+        when(channel.dispatchStream(any()))
+                .thenReturn(Flux.just(new TextBlockDeltaEvent("reply", "block", "answer")));
+        var bound = new io.agentscope.dataagent.dataset.DashboardTurn("board", "generation");
+        controller.stream(
+                        "dashboard-agent",
+                        new ChatController.ChatRequest("改为折线", "board", List.of("g1"), false),
+                        authentication)
+                .contextWrite(
+                        ctx -> ctx.put(io.agentscope.dataagent.dataset.DashboardTurn.class, bound))
+                .collectList()
+                .block(java.time.Duration.ofSeconds(5));
+        var request =
+                org.mockito.ArgumentCaptor.forClass(
+                        io.agentscope.harness.agent.gateway.channel.InboundMessage.class);
+        verify(channel).dispatchStream(request.capture());
+        assertThat(
+                        request.getValue()
+                                .runtimeContext()
+                                .get(io.agentscope.dataagent.dataset.DashboardTurn.class))
+                .isSameAs(bound);
+    }
+
+    @Test
     void streamingDoneEchoesTheInboundRequestId() throws Exception {
         when(toolBus.subscribeRequest(anyString())).thenReturn(Flux.empty());
         when(channel.dispatchStream(any()))

@@ -1133,6 +1133,8 @@ ${cwd}/shared/               ← 运行态共享层（SharedWorkspaceSeeder 物�
 - `DashboardService#create` 复制已发布语义上下文到平台MDL持久目录下 `dashboards/<id>/project`，不改知识库模型。`wren_genbi build` 调用官方 live 构建说明，Agent仅编辑 `apps/dashboard/index.html`，`verify` 经官方 register/verify 后标记内容摘要。禁止shell、profile、外部部署和编辑索引。缺少GenBI或校验失败时显式报错，不生成假成功结果。
 - `DashboardQueryService#query` 以当前查看用户身份，经 `WrenQueryAccess`、只读校验、`FactQueryWindowPolicy` 和官方 `run_sql` 查询；Wren队列开始执行前重新检查看板修订与权限。单次最多1000行，截断拒绝展示为完整统计。内部live协议 `dataagent.query(sql)` 返回表格JSON，无用户/数据库凭证传入生成代码；这是官方GenBI通用网页流程的内部托管适配，不要求浏览器WASM。
 - `/dashboards` 列表与 `/dashboards/:dashboardId` 工作台按路由延迟加载；左侧通过任务状态恢复原生持久会话，右侧 `DashboardPreview` 的可信外层限制子框架导航，内层HTML为只有脚本能力的opaque-origin srcdoc，CSP关闭外联、嵌套框架和表单；宿主核对消息来源/通道并限制并行查询，所有业务查询仍由服务端授权。ECharts运行库仅在实际预览时载入。生成代码和官方verify均不等于浏览器验收。
+- [spec183](docs/specs/183-dashboard-edit-and-model-controls.md) 的局部修改以草稿修订和面板 ID 为准。服务端将生成任务绑定到原生 DashboardTurn，工具访问核对当前任务。DashboardPanelScope 只允许定位唯一的静态声明，读取目标和必要信息，以 edit_file 做单处替换，终态再次比较目标外内容。无法证明范围时拒绝局部操作。自动修复继承目标和检查点。失败或停止时在资产锁内核对任务和修订，尝试恢复非空旧草稿，首轮无旧稿则保留待检查内容。工作台按修订显示恢复结果，重试带回原需求。
+- DashboardHistoryMiddleware 只处理分析主题看板的模型输入，折叠往轮工具内容，保留近期需求及本轮工具链。完整会话和磁盘草稿仍是回看与编辑依据。
 - spec147：`DashboardGenerationService#finish` 在对话正常结束且 HTML 修订变化时核对最终文件，复用相同修订的通过记录；缺少结果则进入 CHECKING，调用 `DashboardService#checkGeneratedDraft`，失败以 CHECK_FAILED 收尾。编辑者可通过 POST /api/dashboards/{id}/check 补检既有草稿，读取进度不会启动检查。工具显式校验与服务端补检在 CLI 运行期间保留项目写互斥，草稿、进度和预览可读；记录通过前再次核对内容、访问权和模型。verified.txt 兼容旧哈希，并按修订记录最近一次失败。发布仍独立复验且仅由 MANAGE 确认。
 - 工作台分别展示生成任务、草稿文件检查、当前版本的浏览器预览及发布条件。预览停滞可刷新，发布确认绑定弹窗打开时的修订。任务快照可提示其他编辑者正在工作，仅返回请求者自己的对话内容。
 - spec146/ADR0151：`DashboardGenerationController#start` 经RUN和资产草稿授权，由 `DashboardGenerationService#start` 在资产锁内校验请求ID/修订与单个活跃任务，服务端持有既有 `ChatController#stream` 的订阅，复用选库、原生执行、容量与绝对超时；异步进度及文件持久化经publishOn切换到boundedElastic，不阻塞网络事件线程。浏览器离开只停轮询，GET不启动模型；显式stop才取消。手动任务建检查点，自动子任务仅一次且继承检查点；恢复旧任务不自动修复。
@@ -1158,6 +1160,7 @@ ${cwd}/shared/               ← 运行态共享层（SharedWorkspaceSeeder 物�
 - 列表复用知识库公共容器；新建必填选库/名称并可补描述，需求留在编辑页手动对话。`DashboardPermissions` 展示继承的QUERY/MANAGE及全局管理员规则，管理入口复用知识库成员管理，权限变更同时影响知识库问数与该库所有看板，不另建看板ACL。
 - `DashboardDeletionService#delete` 经RUN与创建者/管理者校验，调用 `DashboardService#delete` 的资产锁、路径检查及持久删除标记；新入场/工具/查询/发布在标记期间拒绝。复用原生空闲会话门禁和 `SessionDeletionService#delete` 清理专属上下文/双转录/展示历史/附件/已读与选库记录，再清除独立工程和所有发布修订。`deletion-plan.json` 保存会话身份/消息快照键，部分失败/重启后仍可重试；元数据最后删除，待清理卡片只对可编辑者保留重试入口。知识库数据/模型、共享记忆及审计不随看板删除。
 - 会话清理先处理附件/已读/转录/关联记录，再注销原生状态与路由；`SessionAgentManager#removeSession` 在持久登记删除成功前保留内存项，防止存储失败后失去重试身份。与其他Agent恰好共享同一conversationId时，不清除其共享会话选库键；只按精确Agent/会话过滤清理看板参与者。
+- 管理员连接的 OpenAI 兼容配置沿用加密载荷，只有明确关闭并选定格式时才加思考参数。AUTO 仅识别单一匹配的 DeepSeek 或 Qwen，兼容旧配置不发参数。ModelServiceProbe 在同一模型工厂上测试文本与工具，单独的 32K / 48K / 64K 短请求仅检查参数，不写激活资格。新增连接默认超时 120 秒，现有配置保留。[66 操作与验收](docs/guides/66-dashboard-model-controls.md)
 - 看板Agent默认申请32768输出tokens，可通过上述配置调整，不依赖上游可能为8192的默认值；`SwitchingModel`仍固定本轮服务与连接配置。框架`ReasoningContext#processChunk`识别工具输出的length截断，正常结束时`validateCompleteArguments`拒绝残缺JSON，停止该轮而不执行空参数或重复调用；中断保存仍允许记录非执行的部分上下文。`model.output`/`model.tool_arguments`记录结束原因、参数字符/分片/调用计数，`model.start`记录输出预算，不记录参数内容或凭证。
 - 看板进度消费工具调用和结果，失败不再显示为页面已更新；真实写入、校验与发布仍分别确认。`ChatCapacity#execute`的绝对执行期限先正常触发截止信号以取消原生模型订阅，再向HTTP报告超时；工具事件收尾计时也用正常截止信号关闭订阅，避免只报错但后台继续运行。
 

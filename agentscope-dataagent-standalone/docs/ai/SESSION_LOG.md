@@ -1630,3 +1630,7 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 ## 2026-12-27 · Claude · 业务规则页显示实际选表目录
 
 原“选表规则”显示的 `calibers.md` 问数并不读取，改为“选表目录”：显示已发布版本中 `CaliberContext#catalog` 的同一份内容，每张表点开再读 `open_table` 的说明，需 MANAGE。相关后端 71 项、前端根路径 340 项通过，本机测试库 v41 的 37 张表已在页面核对。提交前 `check.py full` 通过：后端 1874 项 0 失败、23 项按条件跳过。本机 C 盘临时目录建不了 Java 回环连接（与代码无关），需加 `JAVA_TOOL_OPTIONS=-Djdk.net.unixdomain.tmpdir=<E 盘目录>` 再跑。
+
+## 2026-12-29 · Codex · 看板与大模型服务，合并前检查
+
+[spec183](../specs/183-dashboard-edit-and-model-controls.md) 已实现。首次本地检查遇到缺依赖和既有交接文件过长，补齐依赖、归档原交接，使用独立工作树核验。修正工具角色测试数据后首轮 full 通过。补充测试覆盖迟到调用、旧版目标与自动修复重试。Playwright 本地模拟验证保存、短测和原面板重试。用户负责 66 部署和网关实测，见[操作说明](../guides/66-dashboard-model-controls.md)。

@@ -6,10 +6,20 @@ import java.util.function.Supplier;
 /** Server-bound identity and bounded SQL samples, scoped to a single native dashboard turn. */
 public final class DashboardTurn {
     private final String dashboardId;
+    private final String generationId;
     private final ConcurrentHashMap<String, String> samples = new ConcurrentHashMap<>();
 
     public DashboardTurn(String dashboardId) {
+        this(dashboardId, null);
+    }
+
+    public DashboardTurn(String dashboardId, String generationId) {
         this.dashboardId = dashboardId;
+        this.generationId = generationId;
+    }
+
+    String generationId() {
+        return generationId;
     }
 
     public String dashboardId() {

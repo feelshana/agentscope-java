@@ -9,7 +9,7 @@ import { ShellNavigationToggle } from '../components/ShellNavigation';
 import { compareDashboards, dashboardOutline } from '../components/dashboardComparison';
 import DashboardLibrary from '../components/DashboardLibrary';
 import DashboardMetadataDialog from '../components/DashboardMetadataDialog';
-import { canAutomaticallyRepair, dashboardPrompt, dashboardUserText, generationActive, generationMessages, previewSummary, PreviewReport, PanelReference } from '../components/dashboardRuntime';
+import { canAutomaticallyRepair, retryDashboardRequest, dashboardScopeError, dashboardPrompt, dashboardUserText, generationActive, generationMessages, previewSummary, PreviewReport, PanelReference } from '../components/dashboardRuntime';
 import DataSourceDialog from '../components/DataSourceDialog';
 import DashboardPermissions from '../components/DashboardPermissions';
 import { DashboardAssistantMark, DashboardMoreMenu, DashboardConversationStarters, DashboardPromptPicker } from '../components/DashboardWorkbenchUi';
@@ -80,7 +80,7 @@ function DashboardWorkbench({ id }: { id: string }) {
   const conversation = useRef<HTMLElement>(null);
   const composerInput = useRef<HTMLTextAreaElement>(null);
   const dashboardRef = useRef(dashboard); dashboardRef.current = dashboard;
-  const automatic = useRef<{ revision: string; used: boolean; runId: string } | null>(null);
+  const automatic = useRef<{ revision: string; used: boolean; runId: string; panelId?: string | null } | null>(null);
   const [mobilePanel, setMobilePanel] = useState<'chat' | 'preview'>('preview');
   const active = useRef<AbortController>();
   const mounted = useRef(true);
@@ -131,6 +131,7 @@ function DashboardWorkbench({ id }: { id: string }) {
   const acceptGeneration = useCallback((next: DashboardGeneration | null) => {
     const previous = generationRef.current;
     if (!next) { if (!previous && !active.current) { setBusy(false); setGeneration(null); } return; }
+    if (pendingSubmission.current?.id === next.id) pendingSubmission.current = null;
     if (previous && Date.parse(previous.startedAt) > Date.parse(next.startedAt)) return;
     if (previous?.id === next.id && ((!generationActive(previous) && generationActive(next)) || (previous.status === 'CHECKING' && ['QUEUED', 'RUNNING'].includes(next.status)))) return;
     generationRef.current = next; setGeneration(next); setCheckpoint(next.checkpointRevision);
@@ -142,9 +143,12 @@ function DashboardWorkbench({ id }: { id: string }) {
     if (!active.current) { setBusy(false); setPhase(next.phase); setActivity(''); }
     if (completed.current.has(next.id)) return;
     completed.current.add(next.id);
+    if (initiated.current.has(next.id) && next.status === 'SUCCEEDED' && next.resultRevision !== next.baseRevision) {
+      setSelected(panel => panel && panel.id === next.panelId && panel.revision === next.baseRevision ? null : panel);
+    }
     setNotice('');
     setSyncingDraft(true);
-    if (initiated.current.has(next.id) && next.status === 'SUCCEEDED' && next.autoAttempt === 0 && next.resultRevision && next.resultRevision !== next.baseRevision) automatic.current = { revision: next.resultRevision, used: false, runId: next.id };
+    if (initiated.current.has(next.id) && next.status === 'SUCCEEDED' && next.autoAttempt === 0 && next.resultRevision && next.resultRevision !== next.baseRevision) automatic.current = { revision: next.resultRevision, used: false, runId: next.id, panelId: next.panelId };
     void reload().then(() => {
       if (mounted.current && generationRef.current?.id === next.id) { setSyncingDraft(false); setSyncError(''); }
     }).catch(e => {
@@ -201,11 +205,15 @@ function DashboardWorkbench({ id }: { id: string }) {
     void poll();
     return () => { disposed = true; controller.abort(); clearTimeout(timer); };
   }, [id, published, dashboard?.canEdit, acceptGeneration, taskActive, busyElsewhere, checkingFile, dashboard?.fileCheck?.status === 'CHECKING', reload]);
-  const send = async (textOverride?: string, auto = false, diagnostics?: PreviewReport) => {
+  const send = async (textOverride?: string, auto = false, diagnostics?: PreviewReport, explicitTarget?: PanelReference | null) => {
     const text = (textOverride ?? input).trim();
     if (modelChanged || !text || active.current || busy || restoring || operationPending || !dashboard?.canEdit || published) return;
+    if (explicitTarget === undefined) {
+      const scopeError = dashboardScopeError(dashboard.revision, selected, diagnostics);
+      if (scopeError) { setError(scopeError); return; }
+    }
     const relevant = diagnostics || (report?.revision === dashboard.revision ? report : null);
-    const target = !diagnostics && selected?.revision === dashboard.revision ? selected : null;
+    const target = explicitTarget !== undefined ? explicitTarget : selected;
     const request = dashboardPrompt(text, relevant, target, dashboard.resetContext);
     const parent = auto ? automatic.current?.runId : undefined;
     const key = `${dashboard.revision}:${parent || ''}:${request}`;
@@ -215,7 +223,7 @@ function DashboardWorkbench({ id }: { id: string }) {
     if (!auto) { automatic.current = null; pristineTemplate.current = null; setInput(''); followMessages.current = true; setShowLatest(false); }
     setBusy(true); setPhase('正在提交生成任务'); setActivity('正在提交生成任务…'); setError(''); setNotice('');
     try {
-      const next = await startDashboardGeneration(id, requestId, dashboard.revision, request, parent);
+      const next = await startDashboardGeneration(id, requestId, dashboard.revision, request, parent, target?.id);
       if (!mounted.current) return;
       initiated.current.add(next.id); pendingSubmission.current = null;
       setMessages(previous => [...previous, { id: `generation-user-${next.id}`, role: 'user', text: request }]);
@@ -236,8 +244,9 @@ function DashboardWorkbench({ id }: { id: string }) {
     const pending = automatic.current;
     if (!pending || pending.used || busy || restoring || operationPending || published || !dashboard?.canEdit || !dashboard.verified || pending.revision !== dashboard.revision || report?.revision !== pending.revision || !report.settled) return;
     pending.used = true;
-    if (!canAutomaticallyRepair(report)) return;
-    void sendRef.current('【自动修复一次】请根据运行检查仅修复失败的面板和相关查询，优先局部修改，保留其他内容及统计口径，完成文件检查。', true, report);
+    if (!canAutomaticallyRepair(report, pending.panelId)) return;
+    const panel = pending.panelId ? { id: pending.panelId, title: report.panels.find(p => p.id === pending.panelId)?.title || pending.panelId } : null;
+    void sendRef.current('【自动修复一次】请根据运行检查仅修复失败的面板和相关查询，优先局部修改，保留其他内容及统计口径，完成文件检查。', true, report, panel);
   }, [report, busy, restoring, operationPending, published, dashboard?.revision, dashboard?.canEdit, dashboard?.verified]);
   const repair = (next: PreviewReport) => { void send('请根据运行检查修复失败项，优先局部修改，保留其他图表和统计口径，完成文件检查。', false, next); };
   const stop = async () => {
@@ -341,8 +350,16 @@ function DashboardWorkbench({ id }: { id: string }) {
   if (!dashboard) return <div className="dashboard-loading"><p role="alert">{error || '看板不存在'}</p><Link to="/dashboards">返回仪表盘</Link></div>;
   const status = published ? { kind: 'published', label: '已发布' } : dashboardStatus(dashboard);
   const checkLabel = fileCheckLabel(dashboard, checking);
-  const latestOutcome = !dashboard.resetContext && generation && (['FAILED', 'CANCELLED', 'INTERRUPTED'].includes(generation.status)
-    || (generation.status === 'CHECK_FAILED' && generation.resultRevision === dashboard.revision && !dashboard.verified && !dashboard.fileCheck?.error && !checking)) ? generation : null;
+  const latestOutcome = generation && !busy && !syncingDraft && (generation.resultRevision ?? generation.baseRevision) === dashboard.revision
+    && (['FAILED', 'CANCELLED', 'INTERRUPTED'].includes(generation.status) || (generation.status === 'CHECK_FAILED' && (!dashboard.verified || dashboard.resetContext) && !checking))
+    ? generation : null;
+  const retry = latestOutcome && retryDashboardRequest(latestOutcome, currentReport);
+  const retryGeneration = () => {
+    if (!retry || input.trim()) return;
+    const { text, target } = retry;
+    setSelected(target ? { ...target, revision: dashboard.revision } : null);
+    void send(text, false, undefined, target);
+  };
   const progress = busyElsewhere ? '其他人编辑中' : checking ? checkLabel : busy ? phase : syncingDraft || restoring || generationLoading ? '恢复工作台' : pollError ? '正在重新连接'
     : undoing ? '正在撤销' : publishing ? '正在发布' : latestOutcome ? latestOutcome.phase : dashboard.html ? (dashboard.verified ? '可继续编辑' : checkLabel) : '等待需求';
   const needsAttention = dashboard.fileCheck?.status === 'FAILED' || dashboard.fileCheck?.status === 'MODEL_CHANGED' || !!currentReport?.issues.length;
@@ -389,12 +406,19 @@ function DashboardWorkbench({ id }: { id: string }) {
     <div className="dashboard-workbench-body">
       {!published && <section ref={conversation} className="dashboard-conversation" aria-label="看板对话"><header className="dashboard-conversation-heading"><DashboardAssistantMark /><h2>看板助手</h2><span className={`dashboard-assistant-progress${busy || checking || syncingDraft ? ' is-busy' : ''}`} role="status"><i aria-hidden="true" />{progress}</span></header><div className="dashboard-messages" ref={messageList} onScroll={event => { const node = event.currentTarget; followMessages.current = node.scrollHeight - node.clientHeight - node.scrollTop < 64; setShowLatest(!followMessages.current); }}>
         {!dashboard.html && !visibleMessages.length && !restoring && !generationLoading && <DashboardConversationStarters disabled={composerDisabled} onPick={pickPrompt} />}
-        {latestOutcome && <div className="dashboard-generation-outcome" role="status"><strong>{latestOutcome.phase}</strong><p>{latestOutcome.error || '任务已停止，可查看当前草稿后继续修改。'}</p></div>}
         {restoring && <p className="dashboard-muted" role="status">正在恢复对话…</p>}
         {visibleMessages.filter(message => message.text.trim()).map(message => <article className={`dashboard-message ${message.role}`} key={message.id} aria-label={message.role === 'user' ? '用户消息' : '看板助手回复'}>{(message.role === 'assistant' || message.text.startsWith('【自动修复一次】')) && <div className="dashboard-message-label">{message.role === 'assistant' && <DashboardAssistantMark small />}<span>{message.role === 'assistant' ? '看板助手' : '自动修复 · 1次上限'}</span></div>}{message.role === 'assistant' ? <AssistantMessage text={message.text} /> : <><p>{dashboardUserText(message.text).replace('【自动修复一次】', '')}</p>{dashboardUserText(message.text) !== message.text && <small className="dashboard-diagnostic-attached">已附带修改目标与运行检查</small>}</>}</article>)}
+        {latestOutcome && <div className="dashboard-generation-outcome" role="alert">
+          <strong>{latestOutcome.phase}</strong>
+          <p>{latestOutcome.error || '任务已停止，可查看当前草稿后继续修改。'}</p>
+          {retry ? <button type="button" className="da-btn da-btn-outline da-btn-sm" disabled={composerDisabled || !!input.trim()}
+            title={input.trim() ? '请先发送或清空正在编辑的需求' : '用当前草稿和原修改范围重新提交本轮需求'}
+            onClick={retryGeneration}>{retry.target ? '重试此面板' : '重试本轮'}</button>
+            : <p>无法确认原修改范围，请重新选择面板并提交需求。</p>}
+        </div>}
         {!busy && !syncingDraft && !dashboard.undoRevision && checkpoint && generation?.resultRevision === dashboard.revision && checkpoint !== dashboard.revision && <section className={`dashboard-turn-result${needsAttention ? ' needs-attention' : ''}`} aria-label="本轮页面结果"><div><Icon name={needsAttention ? 'warn' : 'check'} size="sm" /><strong>草稿已保存</strong><span>{checkLabel}</span></div><p>{report?.revision === dashboard.revision ? previewSummary(report) : '正在准备预览自检'}</p><footer><span>{dashboard.revision === dashboard.publishedRevision ? '当前版本已发布' : '发布前仅影响草稿'}</span><button type="button" disabled={operationPending || restoring} title="只恢复页面文件，聊天记录保留" onClick={() => void undo()}>{undoing ? '正在恢复…' : '撤销本轮修改'}</button></footer></section>}
         {busy && <div className="dashboard-generation-state" role="status"><span className="dashboard-spinner" />{activity || '正在处理…'}</div>}
-      </div>{showLatest && <button type="button" className="dashboard-jump-latest" onClick={() => { followMessages.current = true; setShowLatest(false); const node = messageList.current; if (node) node.scrollTop = node.scrollHeight; }}><Icon name="arrowDown" size="sm" />回到最新</button>}{selected?.revision === dashboard.revision && <div className="dashboard-target"><span>修改范围：{selected.title}</span><button type="button" aria-label="清除面板选择" onClick={() => setSelected(null)}><Icon name="close" size="sm" /></button></div>}
+      </div>{showLatest && <button type="button" className="dashboard-jump-latest" onClick={() => { followMessages.current = true; setShowLatest(false); const node = messageList.current; if (node) node.scrollTop = node.scrollHeight; }}><Icon name="arrowDown" size="sm" />回到最新</button>}{selected && <div className="dashboard-target"><span>修改范围：{selected.title}{selected.revision !== dashboard.revision && '（草稿已变化，请重新选择）'}</span><button type="button" aria-label="清除面板选择" onClick={() => setSelected(null)}><Icon name="close" size="sm" /></button></div>}
         <form className="dashboard-composer" onSubmit={event => { event.preventDefault(); void send(); }}>
           <textarea ref={composerInput} name="dashboardMessage" autoComplete="off" value={input}
             maxLength={MAX_COMPOSER_LENGTH} disabled={composerDisabled}

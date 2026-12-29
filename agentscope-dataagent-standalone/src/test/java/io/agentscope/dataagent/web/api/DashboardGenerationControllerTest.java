@@ -10,6 +10,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import io.agentscope.dataagent.dataset.DashboardService;
+import io.agentscope.dataagent.dataset.DashboardTurn;
 import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.web.session.DashboardGenerationService;
 import io.agentscope.dataagent.web.share.AgentAccessGuard;
@@ -50,8 +51,20 @@ class DashboardGenerationControllerTest {
                 .expectBody()
                 .jsonPath("$.task")
                 .isEmpty();
+        var requestId = java.util.UUID.randomUUID().toString();
         when(chat.stream(eq(DashboardService.AGENT_ID), any(), eq(auth)))
-                .thenReturn(Flux.just(ServerSentEvent.builder("{\"type\":\"done\"}").build()));
+                .thenReturn(
+                        Flux.deferContextual(
+                                ctx -> {
+                                    DashboardTurn turn = ctx.get(DashboardTurn.class);
+                                    org.assertj.core.api.Assertions.assertThat(turn.dashboardId())
+                                            .isEqualTo("d");
+                                    org.assertj.core.api.Assertions.assertThat(turn)
+                                            .extracting("generationId")
+                                            .isEqualTo(requestId);
+                                    return Flux.just(
+                                            ServerSentEvent.builder("{\"type\":\"done\"}").build());
+                                }));
         when(generations.start(eq("alice"), eq("d"), any(), any()))
                 .thenAnswer(
                         call -> {
@@ -62,13 +75,7 @@ class DashboardGenerationControllerTest {
         client.post()
                 .uri("/api/dashboards/d/generation")
                 .bodyValue(
-                        java.util.Map.of(
-                                "requestId",
-                                java.util.UUID.randomUUID().toString(),
-                                "revision",
-                                "r",
-                                "message",
-                                "原需求"))
+                        java.util.Map.of("requestId", requestId, "revision", "r", "message", "原需求"))
                 .exchange()
                 .expectStatus()
                 .isOk();

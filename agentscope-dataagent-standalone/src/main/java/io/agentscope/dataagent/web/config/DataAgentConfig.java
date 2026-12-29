@@ -766,6 +766,9 @@ public class DataAgentConfig {
                     b.name("仪表盘助手")
                             .description("通过官方GenBI技能生成和修改整张看板草稿")
                             .sysPrompt(io.agentscope.dataagent.tools.data.DashboardToolkit.PROMPT)
+                            .middleware(
+                                    new io.agentscope.dataagent.runtime.session
+                                            .DashboardHistoryMiddleware())
                             .generateOptions(dashboardGenerateOptions(dashboardMaxOutputTokens))
                             .disableWorkspaceContext()
                             .maxIters(35)

@@ -1,6 +1,7 @@
 package io.agentscope.dataagent.web.api;
 
 import io.agentscope.dataagent.dataset.DashboardService;
+import io.agentscope.dataagent.dataset.DashboardTurn;
 import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.web.session.DashboardGenerationService;
 import io.agentscope.dataagent.web.share.AgentAccessGuard;
@@ -84,6 +85,13 @@ public class DashboardGenerationController {
                                                                 null,
                                                                 false),
                                                         auth)
+                                                .contextWrite(
+                                                        ctx ->
+                                                                ctx.put(
+                                                                        DashboardTurn.class,
+                                                                        new DashboardTurn(
+                                                                                id,
+                                                                                body.requestId())))
                                                 .mapNotNull(
                                                         org.springframework.http.codec
                                                                         .ServerSentEvent
