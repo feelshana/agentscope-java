@@ -23,7 +23,9 @@ export interface DashboardGeneration {
   resultRevision: string | null; panelId?: string | null; autoAttempt: number; message: string; retryMessage?: string | null; answer: string; error: string | null;
 }
 export const getDashboardGeneration = (id: string, signal?: AbortSignal) => request<{ task: DashboardGeneration | null; busyElsewhere: boolean; checkingFile: boolean }>(`/${encodeURIComponent(id)}/generation`, { signal });
-export const startDashboardGeneration = (id: string, requestId: string, revision: string, message: string, parentRunId?: string, panelId?: string) => request<DashboardGeneration>(`/${encodeURIComponent(id)}/generation`, { method: 'POST', body: JSON.stringify({ requestId, revision, message, parentRunId, panelId }) });
+export const startDashboardGeneration = (id: string, requestId: string, revision: string, message: string, parentRunId?: string, panelId?: string, readOnly?: boolean) => request<DashboardGeneration>(`/${encodeURIComponent(id)}/generation`, {
+  method: 'POST', body: JSON.stringify({ requestId, revision, message, parentRunId, panelId, readOnly: readOnly || undefined }),
+});
 export const stopDashboardGeneration = (id: string, requestId: string) => request<DashboardGeneration>(`/${encodeURIComponent(id)}/generation/stop`, { method: 'POST', body: JSON.stringify({ requestId }) });
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {

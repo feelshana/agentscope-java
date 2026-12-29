@@ -109,6 +109,21 @@ test('selected panel retry retains scope, discards stale diagnostics and ignores
   assert.doesNotMatch(dashboardPrompt('修复', next, panel), /其他图表错误/);
 });
 
+test('inspection retry retains the explicit flag and refuses an absent or ambiguous target', () => {
+  const target = { id: 'a', title: '省份活跃' };
+  const next = report({ panels: [{ ...target, state: 'ready' }] });
+  const text = '只读检查，请说明筛选条件';
+  const message = dashboardPrompt(text, next, target);
+  const inspected = { message, panelId: 'a', readOnly: true };
+  assert.deepEqual(retryDashboardRequest(inspected, next), { text, target, readOnly: true });
+  assert.deepEqual(retryDashboardRequest({ message, readOnly: true }, next), { text, target, readOnly: true });
+  assert.equal(retryDashboardRequest({ message: text, readOnly: true }, next), null);
+  assert.equal(retryDashboardRequest({ ...inspected, panelId: 'b' }, next), null);
+  assert.equal(retryDashboardRequest({ ...inspected, message: message.slice(0, -1) }, next), null);
+  assert.deepEqual(retryDashboardRequest({ message, panelId: 'a' }, next), { text, target });
+  assert.deepEqual(retryDashboardRequest({ message: text, readOnly: false }, next), { text, target: null });
+});
+
 test('retry uses the original intent after failed automatic repair and restores legacy targets', () => {
   const target = { id: 'a', title: '活跃用户' };
   const original = dashboardPrompt('增加省份筛选', report(), target);

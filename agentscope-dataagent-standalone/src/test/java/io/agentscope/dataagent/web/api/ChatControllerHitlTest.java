@@ -28,14 +28,20 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.ReActAgent;
+import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.RequireUserConfirmEvent;
 import io.agentscope.core.event.TextBlockDeltaEvent;
+import io.agentscope.core.event.ToolResultEndEvent;
+import io.agentscope.core.event.ToolResultTextDeltaEvent;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.ToolCallState;
+import io.agentscope.core.message.ToolResultState;
 import io.agentscope.core.message.ToolUseBlock;
+import io.agentscope.core.middleware.ActingInput;
 import io.agentscope.core.model.Model;
 import io.agentscope.core.state.AgentState;
+import io.agentscope.dataagent.dataset.DashboardTurn;
 import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.DatasetGroupService;
 import io.agentscope.dataagent.dataset.ModelingTurnPurpose;
@@ -53,11 +59,13 @@ import io.agentscope.dataagent.web.identity.IdentityLinkStore;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupEntity;
 import io.agentscope.dataagent.web.share.AgentAccessGuard;
 import io.agentscope.dataagent.web.toolbus.ToolEventBus;
+import io.agentscope.dataagent.web.toolbus.ToolNotificationMiddleware;
 import io.agentscope.dataagent.web.usage.UsageStore;
 import io.agentscope.harness.agent.HarnessAgent;
 import io.agentscope.harness.agent.gateway.MsgContext;
 import io.agentscope.harness.agent.gateway.channel.RouteResult;
 import io.agentscope.harness.agent.gateway.channel.chatui.ChatUiChannel;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -112,6 +120,54 @@ class ChatControllerHitlTest {
                         modelProvider,
                         conversationScopes,
                         groupService);
+    }
+
+    @Test
+    void dashboardToolFramesExposeNativeStateWithoutWrappingTheResult() throws Exception {
+        var json = new ObjectMapper();
+        var bus = new ToolEventBus();
+        var middleware = new ToolNotificationMiddleware(bus);
+        var frames = new ArrayList<ServerSentEvent<String>>();
+        var subscription = bus.events().map(controller::toToolFrame).subscribe(frames::add);
+        try {
+            var ctx = RuntimeContext.builder().sessionId("s").build();
+            var tool = new ToolUseBlock("id", "read_file", Map.of("path", "draft"));
+            var input = new ActingInput(List.of(tool));
+            for (var state : ToolResultState.values()) {
+                ctx.put(DashboardTurn.class, new DashboardTurn("board"));
+                middleware
+                        .onActing(
+                                null,
+                                ctx,
+                                input,
+                                ignored ->
+                                        Flux.just(
+                                                new ToolResultTextDeltaEvent(
+                                                        "r", "id", "read_file", "内容"),
+                                                new ToolResultEndEvent(
+                                                        "r", "id", "read_file", state)))
+                        .blockLast();
+                assertThat(frames).hasSize(2);
+                var call = json.readTree(frames.get(0).data());
+                assertThat(call.has("toolState")).isFalse();
+                assertThat(call.get("toolInput").asText()).isEqualTo("{\"path\":\"draft\"}");
+                var result = json.readTree(frames.get(1).data());
+                assertThat(result.get("type").asText()).isEqualTo("tool_result");
+                assertThat(result.get("toolResult").asText()).isEqualTo("内容");
+                assertThat(result.get("toolState").asText()).isEqualTo(state.name());
+                frames.clear();
+            }
+            ctx.put(DashboardTurn.class, null);
+            var error = new ToolResultEndEvent("r", "id", "read_file", ToolResultState.ERROR);
+            middleware.onActing(null, ctx, input, ignored -> Flux.just(error)).blockLast();
+            assertThat(json.readTree(frames.get(1).data()).has("toolState")).isFalse();
+            var old = ToolEventBus.ToolEvent.toolResult("s", "read", "id", "old", "req", "run");
+            var legacy = json.readTree(controller.toToolFrame(old).data());
+            assertThat(legacy.get("toolResult").asText()).isEqualTo("old");
+            assertThat(legacy.has("toolState")).isFalse();
+        } finally {
+            subscription.dispose();
+        }
     }
 
     @Test

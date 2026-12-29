@@ -23,6 +23,7 @@ import io.agentscope.core.event.ToolResultTextDeltaEvent;
 import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.middleware.ActingInput;
 import io.agentscope.core.middleware.MiddlewareBase;
+import io.agentscope.dataagent.dataset.DashboardTurn;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -104,6 +105,7 @@ public class ToolNotificationMiddleware implements MiddlewareBase {
         if (sessionKey == null) {
             return next.apply(input);
         }
+        boolean dashboard = ctx.get(DashboardTurn.class) != null;
         Map<String, StringBuilder> resultText = new HashMap<>();
         return next.apply(input)
                 .doOnNext(
@@ -128,7 +130,8 @@ public class ToolNotificationMiddleware implements MiddlewareBase {
                                                     text,
                                                     requestId,
                                                     runId,
-                                                    parentMap.get(end.getToolCallId())));
+                                                    parentMap.get(end.getToolCallId()),
+                                                    dashboard ? end.getState() : null));
                                     log.info(
                                             "Published TOOL_RESULT: session={}, tool={}, runId={},"
                                                     + " len={}, preview=[{}]",

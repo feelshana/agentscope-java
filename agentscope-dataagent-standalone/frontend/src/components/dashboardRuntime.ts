@@ -1,12 +1,25 @@
+import type { DashboardGeneration } from '../api/dashboards';
+
 export interface QueryProgress { active: number; queued: number; succeeded: number; failed: number; total: number }
 export interface PanelReference { id: string; title: string }
 export interface PanelProgress extends PanelReference { state: 'pending' | 'loading' | 'ready' | 'empty' | 'error'; error?: string; warning?: string }
 export interface PreviewIssue { kind: 'query' | 'runtime' | 'panel'; message: string; panelId?: string; sql?: string }
 export interface PreviewReport { revision: string; initialized: boolean; settled: boolean; queries: QueryProgress; panels: PanelProgress[]; issues: PreviewIssue[] }
 
-export function generationActive(task: import('../api/dashboards').DashboardGeneration | null): boolean { return task?.status === 'QUEUED' || task?.status === 'RUNNING' || task?.status === 'CHECKING'; }
+export function generationActive(task: DashboardGeneration | null): boolean { return task?.status === 'QUEUED' || task?.status === 'RUNNING' || task?.status === 'CHECKING'; }
+
+function generationUnchanged(task: DashboardGeneration) {
+  return task.status === 'SUCCEEDED' && !!task.baseRevision && task.resultRevision === task.baseRevision;
+}
+
+/** Only the actual revisions establish a save. A preceding edit may still be undoable. */
+export function dashboardUnchangedLabel(task: DashboardGeneration | null, revision: string) {
+  if (!task || task.resultRevision !== revision || !generationUnchanged(task)) return null;
+  return task.readOnly ? '检查完成，草稿未变化' : '本轮对话已结束，草稿未修改';
+}
+
 /** Restored native turns take precedence over the bounded live reply snapshot. */
-export function generationMessages(history: import('./dashboardState').DashboardMessage[], task: import('../api/dashboards').DashboardGeneration | null): import('./dashboardState').DashboardMessage[] {
+export function generationMessages(history: import('./dashboardState').DashboardMessage[], task: DashboardGeneration | null): import('./dashboardState').DashboardMessage[] {
   if (!task) return history;
   const userId = `generation-user-${task.id}`;
   let index = -1;
@@ -16,14 +29,16 @@ export function generationMessages(history: import('./dashboardState').Dashboard
   }
   const active = generationActive(task);
   const unconfirmed = !active && task.status !== 'SUCCEEDED';
+  const unchanged = generationUnchanged(task);
+  const outcome = unconfirmed ? { unconfirmed } : unchanged ? { unchanged } : {};
   // A model may claim it saved a file even after an edit was rejected or rolled back.
   // Keep the full native reply available, scoped to this turn only.
   if (!active && index >= 0 && history[index].id !== userId && history[index + 1]) {
-    if (!unconfirmed || history[index + 1].role !== 'assistant') return history;
-    return history.map((message, i) => i === index + 1 ? { ...message, unconfirmed } : message);
+    if ((!unconfirmed && !unchanged) || history[index + 1].role !== 'assistant') return history;
+    return history.map((message, i) => i === index + 1 ? { ...message, ...outcome } : message);
   }
   const prefix = index < 0 ? history : history.slice(0, index);
-  return [...prefix, { id: userId, role: 'user', text: task.message }, ...(task.answer ? [{ id: `generation-answer-${task.id}`, role: 'assistant' as const, text: task.answer, ...(unconfirmed ? { unconfirmed } : {}) }] : [])];
+  return [...prefix, { id: userId, role: 'user', text: task.message }, ...(task.answer ? [{ id: `generation-answer-${task.id}`, role: 'assistant' as const, text: task.answer, ...outcome }] : [])];
 }
 
 /** FIFO backpressure; limits govern work, not the number of charts a page may show. */
@@ -74,12 +89,6 @@ export function previewSummary(report: PreviewReport): string {
 
 const CONTEXT = '\n\n[DataAgent看板诊断v1]\n';
 
-/** Inspection never saves the page. A preceding edit may still be undoable. */
-export function dashboardInspectionComplete(task: import('../api/dashboards').DashboardGeneration | null, revision: string) {
-  return !!task?.readOnly && task.status === 'SUCCEEDED'
-    && task.resultRevision === revision && task.baseRevision === revision;
-}
-
 export function dashboardPrompt(text: string, report?: PreviewReport | null, selected?: PanelReference | null, resetContext = false): string {
   if (!report && !selected && !resetContext) return text;
   const failures = new Map<string, PreviewIssue>();
@@ -124,16 +133,17 @@ export function dashboardUserText(text: string): string {
   return diagnosticSuffix(text) ? text.slice(0, text.lastIndexOf(CONTEXT)) : text;
 }
 /** Rebuild diagnostics on the current revision, never replay a stale diagnostic payload. */
-export function retryDashboardRequest(task: Pick<import('../api/dashboards').DashboardGeneration, 'panelId' | 'message' | 'retryMessage'>, report?: PreviewReport | null) {
+export function retryDashboardRequest(task: Pick<DashboardGeneration, 'panelId' | 'message' | 'retryMessage' | 'readOnly'>, report?: PreviewReport | null) {
   const message = task.retryMessage || task.message;
   const diagnostics = diagnosticSuffix(message);
   const legacy = diagnostics?.target;
   const id = task.panelId ?? legacy?.id;
+  if (task.readOnly && !id) return null;
   if ((message.includes(CONTEXT) && !diagnostics) || (legacy != null && (!legacy.id || legacy.id !== id))
     || (id != null && (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(id)))) return null;
   const title = report?.panels.find(panel => panel.id === id)?.title;
   const text = diagnostics ? message.slice(0, message.lastIndexOf(CONTEXT)) : message;
-  return { text: text.replace(/^【自动修复一次】/, ''), target: id ? { id, title: title || id } : null };
+  return { text: text.replace(/^【自动修复一次】/, ''), target: id ? { id, title: title || id } : null, ...(task.readOnly ? { readOnly: true } : {}) };
 }
 
 export function dashboardScopeError(revision: string, selected: (PanelReference & { revision: string }) | null, repair?: PreviewReport): string | null {

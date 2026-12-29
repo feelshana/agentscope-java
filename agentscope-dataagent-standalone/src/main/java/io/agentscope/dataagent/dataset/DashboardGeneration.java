@@ -34,6 +34,25 @@ public record DashboardGeneration(
             String nextError,
             String finished,
             String revision) {
+        return progress(
+                nextStatus,
+                nextPhase,
+                nextAnswer,
+                nextError,
+                finished,
+                revision,
+                checkpointRevision);
+    }
+
+    /** A completed unchanged turn can retain the previous undo target after rollback is settled. */
+    public DashboardGeneration progress(
+            String nextStatus,
+            String nextPhase,
+            String nextAnswer,
+            String nextError,
+            String finished,
+            String revision,
+            String undoRevision) {
         return new DashboardGeneration(
                 id,
                 userId,
@@ -43,7 +62,7 @@ public record DashboardGeneration(
                 startedAt,
                 finished,
                 baseRevision,
-                checkpointRevision,
+                undoRevision,
                 revision,
                 autoAttempt,
                 message,

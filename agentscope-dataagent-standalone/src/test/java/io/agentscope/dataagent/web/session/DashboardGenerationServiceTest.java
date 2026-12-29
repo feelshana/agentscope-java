@@ -63,10 +63,10 @@ class DashboardGenerationServiceTest {
     @Test
     void anotherManagerStartingLaterDoesNotEraseTheOriginalUsersTerminalStatus() throws Exception {
         var first = request(null);
-        service.start("alice", board, first, (g, m) -> Flux.just("{\"type\":\"done\"}"));
+        service.start("alice", board, first, (g, m) -> Flux.just(ANSWER, DONE));
         awaitTerminal();
         var next = request(null);
-        service.start("bob", board, next, (g, m) -> Flux.just("{\"type\":\"done\"}"));
+        service.start("bob", board, next, (g, m) -> Flux.just(ANSWER, DONE));
         for (int i = 0; i < 100 && !"SUCCEEDED".equals(service.current("bob", board).status()); i++)
             Thread.sleep(10);
         assertThat(service.current("alice", board).id()).isEqualTo(first.requestId());
@@ -405,6 +405,16 @@ class DashboardGenerationServiceTest {
         return page;
     }
 
+    private static final String ANSWER = "{\"type\":\"token\",\"data\":\"已完成\"}";
+    private static final String DONE = "{\"type\":\"done\"}";
+    private static final String EDIT = "{\"type\":\"tool_call\",\"toolName\":\"edit_file\"}";
+
+    private DashboardGenerationService.Request inspect(String panel, String message) {
+        var req = request(null);
+        return new DashboardGenerationService.Request(
+                req.requestId(), req.revision(), message, null, panel, true);
+    }
+
     private DashboardGenerationService.Request target(String panel) {
         return target(panel, "只改省份");
     }
@@ -429,7 +439,7 @@ class DashboardGenerationServiceTest {
                 service.start(
                         "alice",
                         board,
-                        target(null, message),
+                        inspect(null, message),
                         (g, m) ->
                                 Flux.deferContextual(
                                         ctx -> {
@@ -487,7 +497,7 @@ class DashboardGenerationServiceTest {
         service.start(
                 "alice",
                 board,
-                target("pv", inspect),
+                inspect("pv", inspect),
                 (g, m) -> Flux.just(answer, "{\"type\":\"done\"}"));
         assertThat(awaitTerminal().status()).isEqualTo("SUCCEEDED");
         var source = Sinks.many().unicast().<String>onBackpressureBuffer();
@@ -509,7 +519,7 @@ class DashboardGenerationServiceTest {
         service.start(
                 "alice",
                 board,
-                target("pv", "只读检查，不修改、不写入任何文件"),
+                inspect("pv", "只读检查，不修改、不写入任何文件"),
                 (g, m) -> Flux.just(answer, "{\"type\":\"done\"}"));
         var inspected = awaitTerminal();
         assertThat(inspected.status()).isEqualTo("SUCCEEDED");
@@ -519,7 +529,7 @@ class DashboardGenerationServiceTest {
         service.start(
                 "alice",
                 board,
-                target("pv", "请检查标题，不修改代码"),
+                inspect("pv", "请检查标题，不修改代码"),
                 (g, m) -> Flux.just("{\"type\":\"error\",\"error\":\"请求超时\"}"));
         var failed = awaitTerminal();
         assertThat(failed.status()).isEqualTo("FAILED");
@@ -534,10 +544,13 @@ class DashboardGenerationServiceTest {
     }
 
     @Test
-    void panelQuestionsAndAdviceAreReadOnlyWithoutRequiringASpecialPrefix() throws Exception {
+    void ordinaryTextNeverGrantsOrRemovesToolsAndNoWriteIsConversation() throws Exception {
         seedPage();
         for (String text :
                 java.util.List.of(
+                        "这个图的数据准吗？",
+                        "这里包含未知省份吗？",
+                        "看一下这个图，柱子太密了处理下",
                         "帮我看看这个面板按什么维度展示的？",
                         "这个指标的口径是什么？",
                         "只读检查新增用户趋势，给出修改建议，不修改草稿。",
@@ -554,13 +567,16 @@ class DashboardGenerationServiceTest {
                                     Flux.just(
                                             "{\"type\":\"token\",\"data\":\"省份分布\"}",
                                             "{\"type\":\"done\"}"));
-            assertThat(task.readOnly()).as(text).isTrue();
-            assertThat(awaitTerminal().status()).isEqualTo("SUCCEEDED");
+            assertThat(task.readOnly()).as(text).isFalse();
+            var reply = awaitTerminal();
+            assertThat(reply.status()).isEqualTo("SUCCEEDED");
+            assertThat(reply.phase()).isEqualTo("本轮对话已结束，草稿未修改");
+            assertThat(reply.resultRevision()).isEqualTo(reply.baseRevision());
         }
     }
 
     @Test
-    void ambiguousInstructionsAndUntrustedDiagnosticsNeverHideUnappliedEdits() throws Exception {
+    void attemptedWritesThatDoNotLandFailRegardlessOfWordingOrDiagnostics() throws Exception {
         seedPage();
         for (String text :
                 java.util.List.of(
@@ -582,14 +598,172 @@ class DashboardGenerationServiceTest {
                             "alice",
                             board,
                             target("pv", text),
-                            (g, m) ->
-                                    Flux.just(
-                                            "{\"type\":\"token\",\"data\":\"已完成\"}",
-                                            "{\"type\":\"done\"}"));
+                            (g, m) -> Flux.just(EDIT, ANSWER, DONE));
             assertThat(task.readOnly()).as(text).isFalse();
             var result = awaitTerminal();
             assertThat(result.status()).isEqualTo("FAILED");
             assertThat(result.error()).contains("目标面板未发生变化");
+        }
+    }
+
+    @Test
+    void clarificationOrClaimOfSuccessCannotOverwriteUndoOrTriggerRepair() throws Exception {
+        Path page = seedPage();
+        var source = Sinks.many().unicast().<String>onBackpressureBuffer();
+        var edit =
+                service.start(
+                        "alice", board, target("pv", "看一下这个图，柱子太密了处理下"), (g, m) -> source.asFlux());
+        assertThat(edit.readOnly()).isFalse();
+        Files.writeString(page, BOARD_HTML.replace("draw(1)", "draw(3)"));
+        source.tryEmitNext(EDIT);
+        source.tryEmitNext(ANSWER);
+        source.tryEmitNext(DONE);
+        source.tryEmitComplete();
+        var edited = awaitTerminal();
+        assertThat(edited.status()).isEqualTo("SUCCEEDED");
+        for (String reply : java.util.List.of("请问要看哪几个月？", "已经保存好了", "涉及共享筛选，请取消面板选择。")) {
+            var run =
+                    service.start(
+                            "alice",
+                            board,
+                            target("pv", "请改成按月汇总"),
+                            (g, m) ->
+                                    Flux.just(
+                                            "{\"type\":\"token\",\"data\":\"" + reply + "\"}",
+                                            DONE));
+            var result = awaitTerminal();
+            assertThat(result.status()).isEqualTo("SUCCEEDED");
+            assertThat(result.phase()).isEqualTo("本轮对话已结束，草稿未修改");
+            assertThat(result.answer()).isEqualTo(reply);
+            assertThat(result.checkpointRevision()).isEqualTo(edit.baseRevision());
+            assertThat(result.resultRevision()).isEqualTo(edited.resultRevision());
+            assertThatThrownBy(
+                            () ->
+                                    service.start(
+                                            "alice",
+                                            board,
+                                            request(run.id()),
+                                            (g, m) -> Flux.empty()))
+                    .hasMessageContaining("自动修复已结束");
+        }
+        service.start("alice", board, target("pv"), (g, m) -> Flux.just(EDIT, ANSWER, DONE));
+        var failed = awaitTerminal();
+        assertThat(failed.status()).isEqualTo("FAILED");
+        assertThat(failed.checkpointRevision()).isEqualTo(edit.baseRevision());
+        assertThat(failed.resultRevision()).isEqualTo(edited.resultRevision());
+        dashboards.restore(
+                "alice", board, failed.resultRevision(), failed.checkpointRevision(), () -> {});
+        assertThat(Files.readString(page)).isEqualTo(BOARD_HTML);
+    }
+
+    @Test
+    void ordinaryNoWriteTurnsRequireFinalAnswerAndSuccessfulTools() throws Exception {
+        seedPage();
+        assertThatThrownBy(
+                        () ->
+                                service.start(
+                                        "alice",
+                                        board,
+                                        inspect(null, "说明一下"),
+                                        (g, m) -> Flux.empty()))
+                .hasMessageContaining("选择目标面板");
+        for (var events :
+                java.util.List.of(
+                        Flux.just(DONE),
+                        Flux.just(
+                                ANSWER,
+                                "{\"type\":\"tool_call\",\"toolName\":\"read_file\"}",
+                                DONE),
+                        Flux.just(
+                                "{\"type\":\"tool_result\",\"toolName\":\"read_file\",\"toolState\":\"DENIED\"}",
+                                ANSWER,
+                                DONE),
+                        Flux.just(
+                                "{\"type\":\"tool_call\",\"toolName\":\"write_file\"}",
+                                ANSWER,
+                                DONE),
+                        Flux.just(
+                                "{\"type\":\"tool_call\",\"toolName\":\"wren_genbi\",\"toolInput\":\"{\\\"action\\\":\\\"build\\\"}\"}",
+                                ANSWER,
+                                DONE),
+                        Flux.just(
+                                "{\"type\":\"tool_result\",\"toolName\":\"wren_genbi\",\"toolState\":\"ERROR\"}",
+                                ANSWER,
+                                DONE))) {
+            service.start("alice", board, request(null), (g, m) -> events);
+            assertThat(awaitTerminal().status()).isEqualTo("FAILED");
+        }
+        service.start(
+                "alice",
+                board,
+                request(null),
+                (g, m) ->
+                        Flux.just(
+                                "{\"type\":\"tool_call\",\"toolName\":\"wren_genbi\",\"toolInput\":{\"action\":\"verify\"}}",
+                                "{\"type\":\"tool_result\",\"toolName\":\"wren_genbi\",\"toolState\":\"SUCCESS\"}",
+                                ANSWER,
+                                DONE));
+        assertThat(awaitTerminal().phase()).isEqualTo("本轮对话已结束，草稿未修改");
+    }
+
+    @Test
+    void failedModelAndSqlChecksMustRecoverIndependentlyBeforeReportingCompletion()
+            throws Exception {
+        seedPage();
+        String model =
+                "{\"type\":\"tool_result\",\"toolName\":\"open_dashboard_model\",\"toolState\":\"DENIED\"}";
+        String sql =
+                "{\"type\":\"tool_result\",\"toolName\":\"test_dashboard_sql\",\"toolState\":\"ERROR\"}";
+        String okModel = model.replace("DENIED", "SUCCESS");
+        String okSql = sql.replace("ERROR", "SUCCESS");
+        service.start(
+                "alice",
+                board,
+                inspect("pv", "检查取数"),
+                (g, m) -> Flux.just(model, okSql, ANSWER, DONE));
+        var failed = awaitTerminal();
+        assertThat(failed.status()).isEqualTo("FAILED");
+        assertThat(failed.error()).contains("业务模型");
+        service.start(
+                "alice",
+                board,
+                target("pv", "这个图的数据准吗？"),
+                (g, m) -> Flux.just(sql, okModel, ANSWER, DONE));
+        var query = awaitTerminal();
+        assertThat(query.status()).isEqualTo("FAILED");
+        assertThat(query.error()).contains("试查失败");
+        service.start(
+                "alice",
+                board,
+                inspect("pv", "检查取数"),
+                (g, m) -> Flux.just(model, okModel, sql, okSql, ANSWER, DONE));
+        assertThat(awaitTerminal().phase()).isEqualTo("检查完成，草稿未变化");
+    }
+
+    @Test
+    void unfinishedEditAfterPartialWriteRollsBackButSuccessfulRetryCanFinish() throws Exception {
+        Path page = seedPage();
+        for (boolean retry : java.util.List.of(false, true)) {
+            var source = Sinks.many().unicast().<String>onBackpressureBuffer();
+            service.start("alice", board, target("pv"), (g, m) -> source.asFlux());
+            Files.writeString(page, BOARD_HTML.replace("draw(1)", "draw(3)"));
+            source.tryEmitNext(EDIT);
+            source.tryEmitNext(
+                    "{\"type\":\"tool_result\",\"toolName\":\"edit_file\",\"toolState\":\"DENIED\"}");
+            source.tryEmitNext(
+                    "{\"type\":\"tool_result\",\"toolName\":\"read_file\",\"toolState\":\"SUCCESS\"}");
+            if (retry) {
+                source.tryEmitNext(EDIT);
+                source.tryEmitNext(
+                        "{\"type\":\"tool_result\",\"toolName\":\"edit_file\",\"toolState\":\"SUCCESS\"}");
+            }
+            source.tryEmitNext(ANSWER);
+            source.tryEmitNext(DONE);
+            source.tryEmitComplete();
+            var task = awaitTerminal();
+            assertThat(task.status()).isEqualTo(retry ? "SUCCEEDED" : "FAILED");
+            assertThat(Files.readString(page))
+                    .isEqualTo(retry ? BOARD_HTML.replace("draw(1)", "draw(3)") : BOARD_HTML);
         }
     }
 
@@ -610,7 +784,8 @@ class DashboardGenerationServiceTest {
                                     + " 未找到\"}",
                                 "{\"type\":\"token\",\"data\":\"读取失败\"}",
                                 "{\"type\":\"done\"}"))) {
-            var task = service.start("alice", board, target("pv", "本轮只读核对，禁止写入"), (g, m) -> events);
+            var task =
+                    service.start("alice", board, inspect("pv", "本轮只读核对，禁止写入"), (g, m) -> events);
             assertThat(task.readOnly()).isTrue();
             var result = awaitTerminal();
             assertThat(result.status()).isEqualTo("FAILED");
@@ -823,12 +998,21 @@ class DashboardGenerationServiceTest {
 
     @Test
     void automaticRepairIsBoundedAndInheritsTheOriginalCheckpoint() throws Exception {
-        var body = request(null);
-        service.start("alice", board, body, (g, m) -> Flux.just("{\"type\":\"done\"}"));
+        Path page = seedPage();
+        var source = Sinks.many().unicast().<String>onBackpressureBuffer();
+        service.start("alice", board, request(null), (g, m) -> source.asFlux());
+        Files.writeString(page, BOARD_HTML.replace("draw(1)", "draw(3)"));
+        source.tryEmitNext(DONE);
+        source.tryEmitComplete();
         var first = awaitTerminal();
         var repair = request(first.id());
-        service.start("alice", board, repair, (g, m) -> Flux.just("{\"type\":\"done\"}"));
+        var fix = Sinks.many().unicast().<String>onBackpressureBuffer();
+        service.start("alice", board, repair, (g, m) -> fix.asFlux());
+        Files.writeString(page, BOARD_HTML.replace("draw(1)", "draw(4)"));
+        fix.tryEmitNext(DONE);
+        fix.tryEmitComplete();
         var second = awaitTerminal();
+        assertThat(second.status()).isEqualTo("SUCCEEDED");
         assertThat(second.autoAttempt()).isEqualTo(1);
         assertThat(second.checkpointRevision()).isEqualTo(first.checkpointRevision());
         assertThatThrownBy(

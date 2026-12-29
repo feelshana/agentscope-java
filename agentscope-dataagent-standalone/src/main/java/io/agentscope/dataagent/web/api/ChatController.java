@@ -436,7 +436,7 @@ public class ChatController {
      * </ul>
      *
      * <p>The frontend consumes these via {@code chat.ts}, parsing the {@code data:} payload as JSON
-     * with shape {@code { type, data?, toolName?, toolInput?, toolResult?, error?, sessionKey? }}.
+     * with shape {@code { type, data?, toolName?, toolInput?, toolResult?, toolState?, error?, sessionKey? }}.
      */
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<String>> stream(
@@ -1115,11 +1115,12 @@ public class ChatController {
 
     private record PendingConfirmation(String replyId, List<Map<String, Object>> toolCalls) {}
 
-    private ServerSentEvent<String> toToolFrame(ToolEventBus.ToolEvent e) {
+    ServerSentEvent<String> toToolFrame(ToolEventBus.ToolEvent e) {
         Map<String, Object> data = new LinkedHashMap<>();
         boolean isResult = "TOOL_RESULT".equalsIgnoreCase(e.eventType());
         data.put("type", isResult ? "tool_result" : "tool_call");
         data.put("toolName", e.toolName());
+        if (isResult && e.toolState() != null) data.put("toolState", e.toolState().name());
         if (e.toolCallId() != null) data.put("toolCallId", e.toolCallId());
         if (e.requestId() != null) data.put("requestId", e.requestId());
         if (e.runId() != null) data.put("runId", e.runId());
