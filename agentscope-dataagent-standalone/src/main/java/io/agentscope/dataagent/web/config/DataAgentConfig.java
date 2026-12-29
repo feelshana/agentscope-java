@@ -390,6 +390,7 @@ public class DataAgentConfig {
         io.agentscope.core.model.transport.HttpTransportFactory.register(transport);
         log.info("Model HTTP protocol: {}", openaiHttpVersion);
         return OpenAIChatModel.builder()
+                .formatter(new io.agentscope.dataagent.runtime.observability.ModelUsageFormatter())
                 .httpTransport(transport)
                 .apiKey(openaiApiKey)
                 .baseUrl(baseUrl)

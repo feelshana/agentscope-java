@@ -6,6 +6,7 @@ import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.ToolResultBlock;
+import io.agentscope.core.message.ToolResultState;
 import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.middleware.AgentInput;
 import io.agentscope.core.middleware.ModelCallInput;
@@ -62,11 +63,87 @@ class DashboardHistoryMiddlewareTest {
                 .blockLast();
         assertThat(out).hasSize(6);
         assertThat(out.get(0)).isSameAs(system);
-        assertThat(out.get(1).getId()).isEqualTo(old.getId());
-        assertThat(out.get(1).getTextContent()).isEqualTo("分省看活跃");
+        assertThat(out.get(1).getRole()).isEqualTo(MsgRole.ASSISTANT);
+        assertThat(out.get(1).getMetadata()).containsEntry(Msg.METADATA_SYNTHETIC, true);
+        assertThat(out.get(1).getTextContent()).endsWith("{\"历史需求\":[\"分省看活跃\"]}");
         assertThat(out.subList(2, 6)).containsExactly(current, call, result, reminder);
         assertThat(old.getTextContent()).contains("old", "失败");
         assertThat(transcript.get(6).getContentBlocks(ToolResultBlock.class)).hasSize(1);
+    }
+
+    @Test
+    void completedInspectionAndItsReplyDoNotOverrideAnEditOnTheSamePanel() {
+        String diagnostic = MARKER + "{\"revision\":\"abc\",\"target\":{\"id\":\"ua_province\"}}";
+        Msg inspection = user("只读检查，不修改、不写入任何文件" + diagnostic);
+        Msg reply = text(MsgRole.ASSISTANT, "只核对面板，未写入。");
+        Msg current = user("把标题改为各省活跃用户分布" + diagnostic);
+        Msg live = tool("edit_file", "current", "各省活跃用户分布");
+        Msg done = result("edit_file", "current", "成功");
+        var transcript =
+                List.of(
+                        inspection,
+                        tool("read_file", "old", "index.html"),
+                        result("read_file", "old", "源码"),
+                        reply,
+                        current,
+                        live,
+                        done);
+        assertThat(sent(context, transcript)).containsExactly(current, live, done);
+        assertThat(inspection.getTextContent()).contains("只读检查", MARKER);
+        assertThat(reply.getTextContent()).contains("未写入");
+    }
+
+    @Test
+    void oldFailuresAndInspectionWithoutDiagnosticsNeverAuthorizeOrBlockCurrentReadOnlyTurn() {
+        Msg failure =
+                Msg.builder()
+                        .role(MsgRole.TOOL)
+                        .content(
+                                ToolResultBlock.builder()
+                                        .id("failed")
+                                        .name("edit_file")
+                                        .state(ToolResultState.ERROR)
+                                        .build())
+                        .build();
+        Msg current = user("本轮只读核对，禁止写入" + MARKER + "{\"revision\":\"r\"}");
+        Msg read = tool("read_file", "new", "index.html");
+        var transcript =
+                List.of(
+                        user("Inspect only, don't write"),
+                        tool("read_file", "a", "file"),
+                        result("read_file", "a", "旧源码"),
+                        user("请马上保存草稿"),
+                        tool("edit_file", "failed", "旧代码"),
+                        failure,
+                        text(MsgRole.ASSISTANT, "未能写入，是否重做整页？"),
+                        current,
+                        read);
+        assertThat(sent(context, transcript)).containsExactly(current, read);
+    }
+
+    @Test
+    void comparesAdjacentRevisionsAndRetainsOnlyBusinessContextAcrossMultipleTurns() {
+        String first = MARKER + "{\"revision\":\"first\"}";
+        String second = MARKER + "{\"revision\":\"second\"}";
+        Msg edit = user("省份筛选保留，日活按天展示" + first);
+        Msg current = user("只改日活线颜色" + second);
+        var out =
+                sent(
+                        context,
+                        List.of(
+                                user("请仅分析" + first),
+                                text(MsgRole.ASSISTANT, "已核对"),
+                                edit,
+                                tool("edit_file", "ok", "old source"),
+                                result("edit_file", "ok", "ok"),
+                                user("作废操作" + second),
+                                text(MsgRole.ASSISTANT, "无法安全写入。"),
+                                current));
+        assertThat(out).hasSize(2);
+        assertThat(out.get(0).getTextContent())
+                .contains("省份筛选保留，日活按天展示")
+                .doesNotContain("请仅分析", "作废操作", "无法安全写入", "old source", MARKER);
+        assertThat(out.get(1)).isSameAs(current);
     }
 
     @Test
@@ -78,9 +155,13 @@ class DashboardHistoryMiddlewareTest {
         List<Msg> later = new ArrayList<>(earlier);
         later.add(text(MsgRole.ASSISTANT, "用蓝色还是红色？"));
         later.add(user("第二个"));
-        assertThat(sent(context, later))
-                .extracting(Msg::getTextContent)
-                .containsExactly("提示", "保留原布局", "用蓝色还是红色？", "第二个");
+        var out = sent(context, later);
+        assertThat(out).hasSize(3);
+        assertThat(out.get(0)).isSameAs(rules);
+        assertThat(out.get(1).getTextContent())
+                .contains("保留原布局", "用蓝色还是红色？")
+                .doesNotContain("改布局", "好的", MARKER);
+        assertThat(out.get(2).getTextContent()).isEqualTo("第二个");
     }
 
     @Test
@@ -90,21 +171,17 @@ class DashboardHistoryMiddlewareTest {
         messages.add(user("重试"));
         messages.add(text(MsgRole.ASSISTANT, "<html><script>broken"));
         messages.add(user("重试" + MARKER + "{\"revision\":\"new\"}"));
-        assertThat(sent(context, messages))
-                .extracting(Msg::getTextContent)
-                .containsExactly(
-                        "需求14",
-                        "需求15",
-                        "需求16",
-                        "需求17",
-                        "需求18",
-                        "需求19",
-                        messages.get(messages.size() - 1).getTextContent());
+        var out = sent(context, messages);
+        assertThat(out).hasSize(2);
+        assertThat(out.get(0).getTextContent())
+                .endsWith("{\"历史需求\":[\"需求14\",\"需求15\",\"需求16\",\"需求17\",\"需求18\",\"需求19\"]}");
+        assertThat(out.get(1)).isSameAs(messages.get(messages.size() - 1));
         Msg latest = user("保持指标" + MARKER + "原文");
         Msg current = user("大".repeat(14_000));
-        assertThat(sent(context, List.of(user("大".repeat(13_000)), latest, current)))
-                .extracting(Msg::getTextContent)
-                .containsExactly(latest.getTextContent(), current.getTextContent());
+        var limited = sent(context, List.of(user("大".repeat(13_000)), latest, current));
+        assertThat(limited).hasSize(2);
+        assertThat(limited.get(0).getTextContent()).contains("保持指标", "原文").doesNotContain("大");
+        assertThat(limited.get(1)).isSameAs(current);
     }
 
     @Test

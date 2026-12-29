@@ -6,6 +6,7 @@ import io.agentscope.core.model.Model;
 import io.agentscope.core.model.transport.HttpTransportConfig;
 import io.agentscope.core.model.transport.HttpVersion;
 import io.agentscope.core.model.transport.JdkHttpTransport;
+import io.agentscope.dataagent.runtime.observability.ModelUsageFormatter;
 import io.agentscope.extensions.model.openai.OpenAIChatModel;
 import io.agentscope.extensions.model.openai.formatter.OpenAIChatFormatter;
 import java.time.Duration;
@@ -19,7 +20,7 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 public class ManagedModelFactory {
     public Model create(ModelServiceRegistry.Profile profile) {
-        return create(profile, new OpenAIChatFormatter());
+        return create(profile, new ModelUsageFormatter());
     }
 
     Model create(ModelServiceRegistry.Profile profile, OpenAIChatFormatter formatter) {

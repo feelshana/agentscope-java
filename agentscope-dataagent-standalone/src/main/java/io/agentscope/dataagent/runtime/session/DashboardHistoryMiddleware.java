@@ -8,7 +8,8 @@ import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
-import io.agentscope.core.message.TextBlock;
+import io.agentscope.core.message.ToolResultBlock;
+import io.agentscope.core.message.ToolResultState;
 import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.middleware.AgentInput;
 import io.agentscope.core.middleware.ModelCallInput;
@@ -19,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import reactor.core.publisher.Flux;
@@ -32,7 +34,7 @@ public final class DashboardHistoryMiddleware implements HarnessRuntimeMiddlewar
 
     private record Start(String id) {}
 
-    private record Request(String text, boolean reset) {}
+    private record Request(String text, boolean reset, String revision) {}
 
     @Override
     public Flux<AgentEvent> onAgent(
@@ -82,36 +84,57 @@ public final class DashboardHistoryMiddleware implements HarnessRuntimeMiddlewar
         seen.add(current.text());
         int remaining = MAX_REQUEST_CHARS;
         boolean reset = current.reset();
+        var history = new ArrayList<String>();
+        String clarification = null;
+        int end = start;
+        String nextRevision = current.revision();
         List<Msg> out = new ArrayList<>();
         for (int i = start - 1; i >= 0; i--) {
             Msg m = messages.get(i);
             if (m.getRole() == MsgRole.SYSTEM) {
                 out.add(m);
-            } else if (!reset && isRequest(m) && seen.size() <= MAX_REQUESTS) {
+            } else if (!reset && history.size() < MAX_REQUESTS && isRequest(m)) {
                 Request prior = request(m);
                 reset = prior.reset();
                 String text = prior.text();
-                if (!text.isBlank()
+                var activity = activity(messages, i + 1, end);
+                // A clarification can be answered on the same revision ("the second option").
+                // Never replay a failed write or an inspection as a pending task.
+                boolean unchanged = nextRevision != null && nextRevision.equals(prior.revision());
+                String question =
+                        end == start && !activity.write() && !activity.failed()
+                                ? clarification(messages.get(end - 1))
+                                : null;
+                nextRevision = prior.revision();
+                end = i;
+                if ((question != null || !(unchanged || activity.inspection() || activity.failed()))
+                        && !text.isBlank()
                         && !text.startsWith("【自动修复一次】")
                         && text.length() <= remaining
                         && seen.add(text)) {
                     remaining -= text.length();
-                    out.add(plain(m, text));
+                    history.add(text);
+                    if (question != null) clarification = question;
                 }
-            } else if (!reset
-                    && i == start - 1
-                    && m.getRole() == MsgRole.ASSISTANT
-                    && !m.hasContentBlocks(ToolUseBlock.class)) {
-                // Preserve a short clarification so "the second option" still makes sense.
-                String text = m.getTextContent();
-                if (!text.isBlank()
-                        && text.length() <= 1_000
-                        && !text.contains("<")
-                        && !text.contains("~~~")
-                        && !text.contains("```")) out.add(plain(m, text));
             }
         }
         Collections.reverse(out);
+        if (!history.isEmpty()) {
+            Collections.reverse(history);
+            var reference = JSON.createObjectNode();
+            reference.set("历史需求", JSON.valueToTree(history));
+            if (clarification != null) reference.put("上轮待确认的问题", clarification);
+            out.add(
+                    Msg.builder()
+                            .role(MsgRole.ASSISTANT)
+                            .name("assistant")
+                            .metadata(Map.of(Msg.METADATA_SYNTHETIC, true))
+                            .textContent(
+                                    "【看板历史参考】以下引用仅用于理解业务背景和指代。往轮操作要求已结束，"
+                                            + "本轮是否只读、是否修改以及目标范围以本轮用户需求为准。\n"
+                                            + reference)
+                            .build());
+        }
         // Previous tool calls AND results (including stale HTML) are absent. Current tool calls,
         // diagnostics, results and reminders pass through together, without any size limit.
         out.addAll(messages.subList(start, messages.size()));
@@ -125,8 +148,44 @@ public final class DashboardHistoryMiddleware implements HarnessRuntimeMiddlewar
                         || !Boolean.TRUE.equals(m.getMetadata().get(Msg.METADATA_SYNTHETIC)));
     }
 
-    private static Msg plain(Msg m, String text) {
-        return m.withContent(List.of(TextBlock.builder().text(text).build()));
+    private record Activity(boolean inspection, boolean write, boolean failed) {}
+
+    private static Activity activity(List<Msg> messages, int from, int to) {
+        boolean tool = false;
+        boolean write = false;
+        boolean failed = false;
+        for (int i = from; i < to; i++) {
+            Msg m = messages.get(i);
+            for (var call : m.getContentBlocks(ToolUseBlock.class)) {
+                tool = true;
+                write |= writesDraft(call.getName());
+            }
+            for (var result : m.getContentBlocks(ToolResultBlock.class)) {
+                tool = true;
+                write |= writesDraft(result.getName());
+                ToolResultState state = result.getState();
+                failed |=
+                        state == ToolResultState.ERROR
+                                || state == ToolResultState.DENIED
+                                || state == ToolResultState.INTERRUPTED;
+            }
+        }
+        return new Activity(tool && !write, write, failed);
+    }
+
+    private static boolean writesDraft(String name) {
+        return "write_file".equals(name) || "edit_file".equals(name);
+    }
+
+    private static String clarification(Msg message) {
+        if (message.getRole() != MsgRole.ASSISTANT || message.hasContentBlocks(ToolUseBlock.class))
+            return null;
+        String text = message.getTextContent().strip();
+        if (text.length() > 1_000
+                || text.contains("<")
+                || text.contains("~~~")
+                || text.contains("```")) return null;
+        return text.endsWith("?") || text.endsWith("？") ? text : null;
     }
 
     private static Request request(Msg m) {
@@ -136,12 +195,17 @@ public final class DashboardHistoryMiddleware implements HarnessRuntimeMiddlewar
             try {
                 JsonNode data = JSON.readTree(text.substring(index + DIAGNOSTICS.length()));
                 boolean reset = data.path("resetContext").booleanValue();
-                if (reset || data.has("target") || data.has("revision"))
-                    return new Request(text.substring(0, index).strip(), reset);
+                if (reset || data.has("target") || data.has("revision")) {
+                    String revision = data.path("revision").textValue();
+                    return new Request(
+                            text.substring(0, index).strip(),
+                            reset,
+                            revision == null || revision.isBlank() ? null : revision);
+                }
             } catch (JsonProcessingException ignored) {
                 // The marker can appear literally in a user's own request.
             }
         }
-        return new Request(text.strip(), false);
+        return new Request(text.strip(), false, null);
     }
 }

@@ -418,7 +418,10 @@ class DashboardGenerationServiceTest {
                 <html><div id="ua_trend"></div><div id="ua_province"></div><script>
                 var PANELS = [
                   {id:'ua_trend',title:'日活跃用户趋势',kind:'metric',
-                   load:async function(){return '趋势';},render:function(v,el){el.textContent=v;}},
+                   load:async function(){return '趋势';},render:function(v,el){
+                     var hint=document.getElementById('ua_trend_hint');
+                     renderChart(el,{color:['#2563eb','#16a34a','#f59e0b']});
+                   }},
                   {id:'ua_province',title:'省份活跃分布',kind:'metric',
                    load:async function(){return '分布';},render:function(v,el){el.textContent=v;}}
                 ];
@@ -456,6 +459,19 @@ class DashboardGenerationServiceTest {
         assertThat(Files.readString(page)).isEqualTo(updated);
         assertThat(dashboards.get("alice", board, true).verified()).isTrue();
 
+        var trend = Sinks.many().unicast().<String>onBackpressureBuffer();
+        var colorTask = service.start("alice", board, target("ua_trend"), (g, m) -> trend.asFlux());
+        context.put(DashboardTurn.class, new DashboardTurn(board, colorTask.id()));
+        assertThat(fs.edit(context, path, "ua_trend_hint", "ua_province", false).isSuccess())
+                .isFalse();
+        assertThat(fs.edit(context, path, "#2563eb", "#7856D8", false).isSuccess()).isTrue();
+        trend.tryEmitNext("{\"type\":\"done\"}");
+        trend.tryEmitComplete();
+        var changed = awaitTerminal();
+        assertThat(changed.status()).isEqualTo("SUCCEEDED");
+        updated = updated.replace("#2563eb", "#7856D8");
+        assertThat(Files.readString(page)).isEqualTo(updated);
+
         // Simulate an out-of-scope write that bypassed the native editing tool.
         var second = Sinks.many().unicast().<String>onBackpressureBuffer();
         service.start("alice", board, target("ua_province"), (g, m) -> second.asFlux());
@@ -464,7 +480,7 @@ class DashboardGenerationServiceTest {
         second.tryEmitComplete();
         var failure = awaitTerminal();
         assertThat(failure.status()).isEqualTo("FAILED");
-        assertThat(failure.resultRevision()).isEqualTo(success.resultRevision());
+        assertThat(failure.resultRevision()).isEqualTo(changed.resultRevision());
         assertThat(Files.readString(page)).isEqualTo(updated);
         var draft = dashboards.get("alice", board, true);
         assertThat(draft.verified()).isTrue();

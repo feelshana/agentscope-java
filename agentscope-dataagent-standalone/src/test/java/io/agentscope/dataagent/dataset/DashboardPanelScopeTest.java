@@ -91,6 +91,83 @@ class DashboardPanelScopeTest {
     }
 
     @Test
+    void protectsExistingDomAccessButAllowsLiteralChartStylesOnOneLegacyPanel() {
+        String hint = "var hint=document.getElementById('ua_trend_hint');";
+        String chart =
+                "renderChart(el,{color:['#2563eb','#16a34a','#f59e0b'],series:[{type:'line',smooth:true}]});";
+        String page =
+                legacyPage()
+                        .replace(
+                                "renderChart(el,{color:'#3166CD',data:rowsOf(res)});",
+                                hint + chart);
+        String color = DashboardPanelScope.replace(page, "ua_trend", "#2563eb", "#7856D8");
+        assertThat(color).isEqualTo(page.replaceFirst("#2563eb", "#7856D8"));
+        String after =
+                DashboardPanelScope.replace(
+                        color, "ua_trend", "type:'line',smooth:true", "type:'bar',smooth:false");
+        DashboardPanelScope.validate(page, after, "ua_trend");
+        assertThat(after).containsOnlyOnce("#7856D8").containsOnlyOnce("type:'bar'");
+        for (String change :
+                new String[] {
+                    "var hint=document.getElementById('ua_province');",
+                    hint + "hint.remove();",
+                    hint + "window.other=1;",
+                    hint + "document.getElementById('other');",
+                    hint + "PANELS[1].title='bad';",
+                    "",
+                    "var hint=globalThis.document;"
+                }) {
+            assertThatThrownBy(() -> DashboardPanelScope.replace(page, "ua_trend", hint, change))
+                    .isInstanceOf(DatasetException.class);
+            assertThatThrownBy(
+                            () ->
+                                    DashboardPanelScope.validate(
+                                            page, after.replace(hint, change), "ua_trend"))
+                    .isInstanceOf(DatasetException.class);
+        }
+        for (String replacement :
+                new String[] {
+                    "newValue",
+                    "'blue'+run()",
+                    "'red',fn()",
+                    "window.color",
+                    "'red';hint.remove();'"
+                }) {
+            assertThatThrownBy(
+                            () ->
+                                    DashboardPanelScope.replace(
+                                            page, "ua_trend", "'#2563eb'", replacement))
+                    .isInstanceOf(DatasetException.class);
+        }
+        String decoy = page.replace(hint, hint + "const s=\"{color:'red'}\";");
+        assertThatThrownBy(() -> DashboardPanelScope.replace(decoy, "ua_trend", "red", "blue"))
+                .isInstanceOf(DatasetException.class);
+    }
+
+    @Test
+    void titleChangeKeepsOnlyThisPanelsRegistrationAndConfigurationInSync() {
+        String page = PAGE.replace("title:'其他'", "title:'省份活跃'");
+        String renamed =
+                DashboardPanelScope.replace(page, "pv", "title:\"省份活跃\"", "title:\"各省活跃用户分布\"");
+        DashboardPanelScope.validate(page, renamed, "pv");
+        assertThat(renamed)
+                .isEqualTo(
+                        page.replace("id:'pv',title:'省份活跃'", "id:'pv',title:'各省活跃用户分布'")
+                                .replace("title:\"省份活跃\"", "title:\"各省活跃用户分布\""));
+        assertThat(DashboardPanelScope.replace(page, "pv", "title:'省份活跃'", "title:'各省活跃用户分布'"))
+                .isEqualTo(renamed);
+        String sameQuotes = PAGE.replace("title:\"省份活跃\"", "title:'省份活跃'");
+        String paired = DashboardPanelScope.replace(sameQuotes, "pv", "title:'省份活跃'", "title:'分省'");
+        assertThat(paired).isEqualTo(sameQuotes.replace("title:'省份活跃'", "title:'分省'"));
+        DashboardPanelScope.validate(sameQuotes, paired, "pv");
+        assertThatThrownBy(
+                        () ->
+                                DashboardPanelScope.validate(
+                                        page, page.replace("title:\"省份活跃\"", "title:\"不同\""), "pv"))
+                .isInstanceOf(DatasetException.class);
+    }
+
+    @Test
     void legacyLoopProtectsTheRegistrationAndOtherPanelsOnEditAndFinalValidation() {
         String page = legacyPage();
         for (String original :

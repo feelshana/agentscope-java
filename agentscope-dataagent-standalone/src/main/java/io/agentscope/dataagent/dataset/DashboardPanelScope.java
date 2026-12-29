@@ -35,10 +35,22 @@ public final class DashboardPanelScope {
             Pattern.compile(
                     "\\b(?:dataagent\\s*\\.\\s*(?:panel|registerPanels)|document\\s*\\.\\s*(?!createElement\\b|createTextNode\\b)\\w+|window\\s*\\.\\s*\\w+|globalThis\\b)|(?i:</?(?:script|html|style)\\b)");
     private static final Set<String> EDITABLE = Set.of("title", "load", "render", "kind");
+    private static final Pattern VISUAL_PROPERTY =
+            Pattern.compile(
+                    "\\s*(['\"]?)(color|backgroundColor|borderColor|shadowColor|type|symbol|position|"
+                        + "lineWidth|borderWidth|fontSize|fontWeight|opacity|smooth|show)\\1\\s*:\\s*");
+    private static final Pattern STYLE_LITERAL =
+            Pattern.compile(
+                    "(['\"])(?:#[a-fA-F0-9]{3,8}|[a-zA-Z][\\w-]{0,40}|rgba?\\([\\d.,"
+                            + " %]+\\))\\1|true|false|\\d+(?:\\.\\d+)?");
+    private static final Pattern SIMPLE_TITLE =
+            Pattern.compile(":\\s*(['\"`])([^'\"`\\\\\\r\\n]{1,120})\\1");
     private final String html;
     private final String id;
     private final List<Span> blocks = new ArrayList<>();
     private final List<Span> fields = new ArrayList<>();
+    private final List<Integer> titles = new ArrayList<>();
+    private int render = -1;
     private boolean found;
     private boolean registered;
     private String arrayName;
@@ -69,13 +81,16 @@ public final class DashboardPanelScope {
     /** The same check applies to every edit and to the complete turn before accepting its draft. */
     public static void validate(String before, String after, String panelId) {
         var base = new DashboardPanelScope(before, panelId);
-        if (!before.equals(after)) base.check(after);
+        if (!before.equals(after) && !base.syncTitle(base.check(after)).equals(after))
+            throw unsafe();
     }
 
-    private void check(String after) {
+    private DashboardPanelScope check(String after) {
         var next = new DashboardPanelScope(after, id);
         if (fields.size() != next.fields.size()
                 || blocks.size() != next.blocks.size()
+                || render != next.render
+                || !titles.equals(next.titles)
                 || !Objects.equals(arrayName, next.arrayName)) throw unsafe();
         int a = 0, b = 0;
         for (int i = 0; i < fields.size(); i++) {
@@ -85,15 +100,56 @@ public final class DashboardPanelScope {
                 throw unsafe();
             String left = html.substring(old.start, old.end);
             String right = after.substring(change.start, change.end);
-            if (!left.equals(right)
-                    && (OUTSIDE.matcher(left).find()
-                            || OUTSIDE.matcher(right).find()
-                            || (arrayName != null && reference(arrayName).matcher(right).find())))
-                throw unsafe();
+            if (!left.equals(right)) {
+                if (arrayName != null && reference(arrayName).matcher(right).find()) throw unsafe();
+                if (OUTSIDE.matcher(left).find() || OUTSIDE.matcher(right).find()) {
+                    if (i != render || !renderStructure(old).equals(next.renderStructure(change)))
+                        throw unsafe();
+                }
+            }
             a = old.end;
             b = change.end;
         }
         if (!html.substring(a).equals(after.substring(b))) throw unsafe();
+        return next;
+    }
+
+    /**
+     * A legacy renderer may already read e.g. a hint element. Compare its entire source
+     * except literal presentation values in object properties. Never mask code, selectors,
+     * comments, embedded JS strings or expressions inside the palette.
+     */
+    private String renderStructure(Span field) {
+        var out = new StringBuilder();
+        var property = VISUAL_PROPERTY.matcher(html);
+        var literal = STYLE_LITERAL.matcher(html);
+        int unchanged = field.start;
+        for (int p = field.start; p < field.end; ) {
+            int prev = p;
+            char ch = html.charAt(p);
+            if ((ch == '{' || ch == ',') && property.region(p + 1, field.end).lookingAt()) {
+                int value = property.end();
+                boolean palette = "color".equals(property.group(2)) && html.startsWith("[", value);
+                if (palette) value++;
+                while (value < field.end) {
+                    while (value < field.end && Character.isWhitespace(html.charAt(value))) value++;
+                    if (!literal.region(value, field.end).lookingAt()) break;
+                    int end = literal.end();
+                    while (end < field.end && Character.isWhitespace(html.charAt(end))) end++;
+                    if (end == field.end
+                            || (html.charAt(end) != ','
+                                    && html.charAt(end) != (palette ? ']' : '}'))) break;
+                    out.append(html, unchanged, value).append('\0');
+                    unchanged = literal.end();
+                    p = unchanged;
+                    if (!palette || html.charAt(end) != ',') break;
+                    value = end + 1;
+                }
+            }
+            if (p == prev) p = token(p, field.end, 0);
+        }
+        out.append(html, unchanged, field.end);
+        return out.toString();
     }
 
     public static String replace(String html, String id, String old, String replacement) {
@@ -104,14 +160,58 @@ public final class DashboardPanelScope {
             int index = html.indexOf(old, block.start);
             if (index < 0 || index + old.length() > block.end) continue;
             int again = html.indexOf(old, index + 1);
-            if (at >= 0 || (again >= 0 && again + old.length() <= block.end))
-                throw new DatasetException("目标面板内有多个匹配，请补充上下文后只替换一处", 409);
+            boolean duplicate = again >= 0 && again + old.length() <= block.end;
+            // The registry and panel often contain exactly the same title property.
+            // Only a full property match in both known title slots is unambiguous.
+            if (!duplicate && at >= 0 && scope.pairedTitleMatch(old, at, index)) continue;
+            if (at >= 0 || duplicate) throw new DatasetException("目标面板内有多个匹配，请补充上下文后只替换一处", 409);
             at = index;
         }
         if (at < 0) throw new DatasetException("目标面板未匹配到原文，请重读目标片段，不可修改其他面板或共享代码", 409);
         String candidate = html.substring(0, at) + replacement + html.substring(at + old.length());
-        scope.check(candidate);
-        return candidate;
+        var next = scope.check(candidate);
+        return scope.syncTitle(next);
+    }
+
+    private String titleValue(int index) {
+        Span field = fields.get(index);
+        return html.substring(field.start, field.end);
+    }
+
+    private boolean pairedTitleMatch(String original, int first, int second) {
+        if (titles.size() != 2) return false;
+        var key = KEY.matcher(original);
+        if (!key.lookingAt() || !"title".equals(key.group(2))) return false;
+        Span a = fields.get(titles.get(0)), b = fields.get(titles.get(1));
+        return first + key.end() == a.start
+                && first + original.length() == a.end
+                && second + key.end() == b.start
+                && second + original.length() == b.end;
+    }
+
+    /** Keep the two literal declarations of the same panel aligned, without editing markup. */
+    private String syncTitle(DashboardPanelScope next) {
+        if (titles.size() != 2) return next.html;
+        int first = titles.get(0), second = titles.get(1);
+        boolean a = !titleValue(first).equals(next.titleValue(first));
+        boolean b = !titleValue(second).equals(next.titleValue(second));
+        if (!a && !b) return next.html;
+        var source = SIMPLE_TITLE.matcher(next.titleValue(a ? first : second));
+        int other = a ? second : first;
+        var target = SIMPLE_TITLE.matcher(next.titleValue(other));
+        if (!source.matches()
+                || !target.matches()
+                || source.group(2).contains("${")
+                || target.group(2).contains("${")) throw unsafe();
+        if (source.group(2).equals(target.group(2))) return next.html;
+        if (a && b) throw unsafe();
+        int start = next.fields.get(other).start;
+        String result =
+                next.html.substring(0, start + target.start(2))
+                        + source.group(2)
+                        + next.html.substring(start + target.end(2));
+        check(result);
+        return result;
     }
 
     /** Offset and limit refer to the virtual file made up of target snippets only. */
@@ -249,6 +349,7 @@ public final class DashboardPanelScope {
         var values = new ArrayList<Span>();
         String literalId = null;
         boolean ambiguous = false;
+        int titleIndex = -1, renderIndex = -1;
         for (Span prop : props) {
             var key = KEY.matcher(html).region(prop.start, prop.end);
             if (!key.lookingAt() || !names.add(key.group(2))) ambiguous = true;
@@ -256,6 +357,8 @@ public final class DashboardPanelScope {
                 var literal = ID.matcher(html).region(key.end(), prop.end);
                 if (literal.matches()) literalId = literal.group(2);
             } else if (registry ? "title".equals(key.group(2)) : EDITABLE.contains(key.group(2))) {
+                if ("title".equals(key.group(2))) titleIndex = values.size();
+                if ("render".equals(key.group(2))) renderIndex = values.size();
                 values.add(new Span(key.end(), prop.end));
             }
         }
@@ -265,6 +368,8 @@ public final class DashboardPanelScope {
         if (registry) registered = true;
         else found = true;
         blocks.add(block);
+        if (titleIndex >= 0) titles.add(fields.size() + titleIndex);
+        if (renderIndex >= 0) render = fields.size() + renderIndex;
         fields.addAll(values);
         return literalId;
     }

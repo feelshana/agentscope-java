@@ -88,6 +88,50 @@ export function dashboardBridgeRuntime(channel: string, editable: boolean) {
   });
   legacy.observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ['_echarts_instance_'] });
 
+  // Static card headings in older dashboards can live outside the editable panel object.
+  // Bind to a text node, never to a title string elsewhere in the document.
+  function bindHeading(id: string, title: string, element: HTMLElement) {
+    const uncertain = () => '未能确认对应的静态标题，已保留原文，请核对面板标题。';
+    const cardSelector = '.card,.panel,.chart-card,.panel-card,.chart-panel,article,figure,section[aria-labelledby]';
+    const excluded = 'button,a,label,select,[role="button"],[aria-live],[contenteditable],.subtitle,.sub-title,.hint,.filters,.toolbar,[hidden],[aria-hidden="true"],h1,script,style';
+    const card = element.closest(cardSelector);
+    const marked = document.querySelectorAll<HTMLElement>(`[data-panel-title-for="${id}"]`);
+    const explicit = marked.length > 0;
+    if (marked.length > 1) return uncertain;
+    let heading = marked.item(0);
+    if (!explicit) {
+      if (!card) return () => '';
+      const find = (selector: string) => Array.from(card.querySelectorAll<HTMLElement>(selector))
+        .filter(node => node.closest(cardSelector) === card && !node.closest(excluded)
+          && (element === card || !element.contains(node)));
+      let candidates = find('h2,h3,h4,h5,h6,figcaption,.panel-title,.card-title,.chart-title,.title');
+      if (!candidates.length) candidates = find('header,.panel-head,.card-head,.panel-header,.card-header,.chart-header');
+      if (!candidates.length) return () => '';
+      if (candidates.length !== 1) return uncertain;
+      heading = candidates[0];
+      if (heading.hasAttribute('data-panel-title-for') ||
+          (element !== card && !(heading.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING))) return uncertain;
+    }
+    if (heading.closest(cardSelector) !== card || heading.contains(element) || heading.closest(excluded)) return uncertain;
+    const nodes = Array.from(heading.childNodes).filter((node): node is Text => node.nodeType === Node.TEXT_NODE && !!node.textContent?.trim());
+    if (nodes.length !== 1 || !title.trim()) return uncertain;
+    const text = nodes[0], original = text.data;
+    // A shared card, an ambiguous old label or an app-managed dynamic title must stay untouched.
+    return () => {
+      if (text.data.trim() === title.trim() && heading.contains(text)) return '';
+      if (text.data !== original || !heading.contains(text) || !heading.isConnected
+          || heading.closest(cardSelector) !== card || element.closest(cardSelector) !== card) return uncertain();
+      if (!explicit && card) {
+        if (Array.from(card.querySelectorAll('[data-panel-id]')).some(panel => panel !== element)) return uncertain();
+        for (const [key, other] of registry) {
+          if (key !== id && (card.contains(document.getElementById(key)) || other.title.trim() === original.trim())) return uncertain();
+        }
+      }
+      text.data = original.replace(/\S[\s\S]*\S|\S/, () => title.trim());
+      return '';
+    };
+  }
+
   async function panel(options: { id: string; title: string; element: HTMLElement; kind?: 'chart' | 'metric' | 'table'; load: (context: { query: (sql: string) => Promise<unknown> }) => Promise<unknown>; render: (data: any, element: HTMLElement) => unknown }) {
     const { id, title, element } = options;
     if (!validId(id)) throw new Error('面板ID仅支持80位以内的字母、数字、下划线及短横线');
@@ -98,6 +142,7 @@ export function dashboardBridgeRuntime(channel: string, editable: boolean) {
     const current = () => registry.get(id)?.generation === generation;
     element.querySelector('[data-dataagent-status]')?.remove();
     element.dataset.panelId = id;
+    const syncHeading = bindHeading(id, title, element);
     if (getComputedStyle(element).position === 'static') element.style.position = 'relative';
     let overlay: HTMLDivElement | null = null;
     let select: HTMLButtonElement | null = null;
@@ -114,7 +159,7 @@ export function dashboardBridgeRuntime(channel: string, editable: boolean) {
       try {
         const data = await options.load({ query: sql => query(sql, { panelId: id }) });
         if (!current()) return;
-        if (data && typeof data === 'object' && Array.isArray((data as { rows?: unknown[] }).rows) && !(data as { rows: unknown[] }).rows.length) { status('当前条件下暂无数据'); panelState(id, title, 'empty'); return; }
+        if (data && typeof data === 'object' && Array.isArray((data as { rows?: unknown[] }).rows) && !(data as { rows: unknown[] }).rows.length) { status('当前条件下暂无数据'); panelState(id, title, 'empty', '', syncHeading()); return; }
         overlay?.remove(); await options.render(data, element);
         await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
         if (!current()) return;
@@ -124,7 +169,7 @@ export function dashboardBridgeRuntime(channel: string, editable: boolean) {
           if (options.kind === 'chart' || element.querySelector('canvas,svg')) addZoom(element, title);
           warning = review(data, element, title, options.kind === 'chart');
         } catch { /* Optional display aids cannot invalidate a successful panel. */ }
-        panelState(id, title, 'ready', '', warning);
+        panelState(id, title, 'ready', '', [syncHeading(), warning].filter(Boolean).join(' · '));
       } catch (error) { if (current()) { const message = error instanceof Error ? error.message : String(error); status(message, true); panelState(id, title, 'error', message); } }
       finally { running = false; if (current() && select) element.append(select); }
     };
