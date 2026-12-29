@@ -145,6 +145,31 @@ class DashboardModelContextTest {
     }
 
     @Test
+    void repeatedPanelReadsHideOnlyTheReaderUntilAnEditOrANewTurn() {
+        var context = turn(true, false);
+        var state = context.get(DashboardTurn.class);
+        assertThat(state.recordPanelRead("本轮完整片段")).isFalse();
+        assertThat(state.recordPanelRead("本轮完整片段")).isTrue();
+        assertThat(call(context, "看板").tools())
+                .extracting(ToolSchema::getName)
+                .contains("open_dashboard_model", "edit_file")
+                .doesNotContain("read_file");
+        WrenScopedToolkitMiddleware.attach(context, new Toolkit());
+        dashboard.openModel(context);
+        assertThat(call(context, "看板").tools())
+                .extracting(ToolSchema::getName)
+                .contains("test_dashboard_sql", "edit_file")
+                .doesNotContain("read_file");
+        assertThat(call(turn(true, false), "看板").tools())
+                .extracting(ToolSchema::getName)
+                .contains("read_file");
+        state.resetPanelRead();
+        assertThat(call(context, "看板").tools())
+                .extracting(ToolSchema::getName)
+                .contains("read_file");
+    }
+
+    @Test
     void newDashboardKeepsTheCompleteModelAndNeedsNoExtraToolStep() {
         var context = turn(false, false);
         var prompt = prompts.onSystemPrompt(null, context, "新建").block();

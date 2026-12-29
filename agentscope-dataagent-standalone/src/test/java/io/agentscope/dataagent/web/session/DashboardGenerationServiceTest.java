@@ -794,6 +794,65 @@ class DashboardGenerationServiceTest {
     }
 
     @Test
+    void localProvinceTrendCanReadTheSharedQueryButOnlyReplaceItsOwnLoadAndRender()
+            throws Exception {
+        String shared = "const SQL_UA_PROVINCE = 'SELECT province, dau FROM daily';";
+        String load = "async ctx=>ctx.query(SQL_UA_PROVINCE)";
+        String render = "(res,el)=>drawBars(el,res.rows)";
+        String original =
+                """
+                <html><div id="ua_province"></div><script>
+                %s
+                const NATIONAL = 'SELECT national_dau FROM daily';
+                dataagent.panel({id:'ua_trend',title:'全国趋势',load:ctx=>ctx.query(NATIONAL)});
+                dataagent.panel({id:'ua_province',title:'省份活跃分布',kind:'chart',
+                  load:%s,render:%s});
+                </script></html>
+                """
+                        .formatted(shared, load, render);
+        Path page = seedPage(original);
+        var source = Sinks.many().unicast().<String>onBackpressureBuffer();
+        var demand = target("ua_province", "能不能把省份作为筛选维度，展示的仍然是每天的趋势折线图？这样我能方便的了解每个省份的趋势。");
+        var task = service.start("alice", board, demand, (g, m) -> source.asFlux());
+        var context = DashboardService.context("alice", "g");
+        var turn = new DashboardTurn(board, task.id(), true, false);
+        context.put(DashboardTurn.class, turn);
+        var fs = new DashboardFilesystem(dashboards);
+        String path = "apps/dashboard/index.html";
+        for (int i = 0; i < 2; i++) {
+            assertThat(fs.read(context, path, 0, 1).fileData().content()).contains("offset=1");
+            assertThat(turn.repeatedPanelRead()).isFalse();
+        }
+        String first = fs.read(context, path, 0, 0).fileData().content();
+        assertThat(first).contains(shared, load, render).doesNotContain("national_dau", "ua_trend");
+        turn.requestModel();
+        assertThat(fs.read(context, path, 0, 200).fileData().content())
+                .contains("已读取")
+                .doesNotContain(shared, load);
+        assertThat(turn.repeatedPanelRead()).isTrue();
+        assertThat(fs.edit(context, path, shared, "", false).isSuccess()).isFalse();
+        assertThat(turn.repeatedPanelRead()).isFalse();
+        assertThat(fs.read(context, path, 0, 0).fileData().content()).isEqualTo(first);
+        String query = "async ctx=>ctx.query('SELECT province, day, dau FROM daily')";
+        String line =
+                "(res,el)=>{const s=document.createElement('select'); el.append(s);"
+                        + "s.onchange=()=>drawLine(el,res.rows,s.value);}";
+        assertThat(fs.edit(context, path, load, query, false).isSuccess()).isTrue();
+        assertThat(fs.read(context, path, 0, 0).fileData().content())
+                .contains(query)
+                .doesNotContain(shared);
+        assertThat(fs.edit(context, path, render, line, false).isSuccess()).isTrue();
+        source.tryEmitNext(EDIT);
+        source.tryEmitNext(ANSWER);
+        source.tryEmitNext(DONE);
+        source.tryEmitComplete();
+        var result = awaitTerminal();
+        assertThat(result.status()).as(result.error()).isEqualTo("SUCCEEDED");
+        assertThat(Files.readString(page))
+                .isEqualTo(original.replace(load, query).replace(render, line));
+    }
+
+    @Test
     void legacyPanelTurnScopesNativeEditsAndRestoresLastVerifiedDraftOnSpillover()
             throws Exception {
         String original =

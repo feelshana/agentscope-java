@@ -3,6 +3,7 @@ package io.agentscope.dataagent.tools.data;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.dataagent.dataset.DashboardPanelScope;
 import io.agentscope.dataagent.dataset.DashboardService;
+import io.agentscope.dataagent.dataset.DashboardTurn;
 import io.agentscope.harness.agent.filesystem.AbstractFilesystem;
 import io.agentscope.harness.agent.filesystem.local.LocalFilesystem;
 import io.agentscope.harness.agent.filesystem.model.EditResult;
@@ -77,11 +78,21 @@ public final class DashboardFilesystem implements AbstractFilesystem {
                             return fs(w).read(c, file, offset, limit);
                         try {
                             String html = Files.readString(dashboards.file(w, p, false));
-                            return ReadResult.success(
-                                    new FileData(
-                                            DashboardPanelScope.read(
-                                                    html, w.panelId(), offset, limit),
-                                            "utf-8"));
+                            String panel =
+                                    DashboardPanelScope.read(html, w.panelId(), offset, limit);
+                            var turn = c.get(DashboardTurn.class);
+                            if (offset <= 0
+                                    && panel.endsWith(DashboardPanelScope.PANEL_END)
+                                    && turn != null
+                                    && turn.recordPanelRead(panel)) {
+                                panel =
+                                        "目标面板已读取，内容未变。重复读取不会返回整页。"
+                                                + (turn.readOnly()
+                                                        ? "请根据已有片段回答，缺少的信息请明确说明。"
+                                                        : "请使用已有片段。涉及取数时按已发布模型试查，在目标 load 和 render"
+                                                                + " 内实现。无法确定口径时请直接提问。");
+                            }
+                            return ReadResult.success(new FileData(panel, "utf-8"));
                         } catch (IOException e) {
                             return ReadResult.fail("读取面板草稿失败");
                         }
@@ -122,6 +133,8 @@ public final class DashboardFilesystem implements AbstractFilesystem {
                         try {
                             String existing = Files.readString(file);
                             if (w.panelId() != null) {
+                                var turn = c.get(DashboardTurn.class);
+                                if (turn != null) turn.resetPanelRead();
                                 if (all) return EditResult.fail("已指定面板，不支持批量替换，请一次只替换一处");
                                 String candidate =
                                         DashboardPanelScope.replace(

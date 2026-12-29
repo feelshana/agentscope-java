@@ -9,6 +9,8 @@ import java.util.regex.Pattern;
 
 /** Locates literal helper options without evaluating dashboard JavaScript. Unknown shapes fail closed. */
 public final class DashboardPanelScope {
+    public static final String PANEL_END = "【目标面板读取完毕】";
+
     private static final String UNSAFE = "无法安全定位唯一的目标面板，或修改涉及共享代码。请取消面板选择后说明需要调整的范围。";
     private static final Pattern SCRIPT = Pattern.compile("(?is)<!--.*?-->|<script\\b[^>]*>");
     private static final Pattern END = Pattern.compile("(?i)</script\\s*>");
@@ -50,6 +52,8 @@ public final class DashboardPanelScope {
     private final List<Span> blocks = new ArrayList<>();
     private final List<Span> fields = new ArrayList<>();
     private final List<Integer> titles = new ArrayList<>();
+    private Span panelScript;
+    private int load = -1;
     private int render = -1;
     private boolean found;
     private boolean registered;
@@ -72,7 +76,9 @@ public final class DashboardPanelScope {
             pos = script.end();
             if (script.group().startsWith("<!--")) continue;
             if (!end.find(pos)) throw unsafe();
+            boolean hadPanel = found;
             locate(pos, end.start());
+            if (!hadPanel && found) panelScript = new Span(pos, end.start());
             pos = end.end();
         }
         if (!found || fields.isEmpty() || (arrayName != null && registered)) throw unsafe();
@@ -214,11 +220,14 @@ public final class DashboardPanelScope {
         return result;
     }
 
-    /** Offset and limit refer to the virtual file made up of target snippets only. */
+    /** Offset and limit address only target snippets. The last page's appendix is never editable. */
     public static String read(String html, String id, int offset, int limit) {
-        var scope = new DashboardPanelScope(html, id);
+        return new DashboardPanelScope(html, id).page(offset, limit);
+    }
+
+    private String page(int offset, int limit) {
         var fragments = new ArrayList<String>();
-        for (Span block : scope.blocks) fragments.add(html.substring(block.start, block.end));
+        for (Span block : blocks) fragments.add(html.substring(block.start, block.end));
         String[] lines = String.join("\n\n", fragments).split("\n", -1);
         int start = Math.max(0, offset);
         if (start >= lines.length) throw new DatasetException("读取位置超过目标面板片段范围");
@@ -227,11 +236,28 @@ public final class DashboardPanelScope {
             if ((limit > 0 && i - start >= limit) || lines[i].length() + text.length() > 24000) {
                 if (i == start) throw new DatasetException("面板单行源码过长，请先取消面板选择并拆分代码");
                 text.append("后续片段请用 read_file offset=").append(i).append(" 继续读取。");
-                break;
+                return text.toString();
             }
             text.append(lines[i]).append('\n');
         }
-        return text.toString();
+        if (load >= 0 || render >= 0) {
+            int from = panelScript.start;
+            var code = masked(from, panelScript.end);
+            var uses = new StringBuilder();
+            for (int index : new int[] {load, render}) {
+                if (index < 0) continue;
+                Span field = fields.get(index);
+                uses.append(code, field.start - from, field.end - from).append('\n');
+            }
+            DashboardPanelDependencies.append(
+                    text,
+                    html,
+                    from,
+                    code,
+                    fields.get(load >= 0 ? load : render).start - from,
+                    uses);
+        }
+        return text.append(PANEL_END).toString();
     }
 
     private void locate(int start, int end) {
@@ -258,9 +284,7 @@ public final class DashboardPanelScope {
         if (!calls.isEmpty()) locateLoops(start, end, calls);
     }
 
-    /** Older pages pass each literal configuration through a shared registration loop.
-     * Only the array entry is exposed; the loop and the registry stay outside the edit. */
-    private void locateLoops(int start, int end, List<Span> calls) {
+    private StringBuilder masked(int start, int end) {
         // Keep original offsets. Strings and comments must not manufacture bindings or loops.
         var code = new StringBuilder(html.substring(start, end));
         for (int i = start; i < end; ) {
@@ -271,6 +295,13 @@ public final class DashboardPanelScope {
             }
             i = next;
         }
+        return code;
+    }
+
+    /** Older pages pass each literal configuration through a shared registration loop.
+     * Only the selected array entry is editable. The loop and registry stay unchanged. */
+    private void locateLoops(int start, int end, List<Span> calls) {
+        var code = masked(start, end);
         var loop = LOOP.matcher(code);
         int first = 0;
         while (loop.find()) {
@@ -349,7 +380,7 @@ public final class DashboardPanelScope {
         var values = new ArrayList<Span>();
         String literalId = null;
         boolean ambiguous = false;
-        int titleIndex = -1, renderIndex = -1;
+        int titleIndex = -1, loadIndex = -1, renderIndex = -1;
         for (Span prop : props) {
             var key = KEY.matcher(html).region(prop.start, prop.end);
             if (!key.lookingAt() || !names.add(key.group(2))) ambiguous = true;
@@ -358,6 +389,7 @@ public final class DashboardPanelScope {
                 if (literal.matches()) literalId = literal.group(2);
             } else if (registry ? "title".equals(key.group(2)) : EDITABLE.contains(key.group(2))) {
                 if ("title".equals(key.group(2))) titleIndex = values.size();
+                if ("load".equals(key.group(2))) loadIndex = values.size();
                 if ("render".equals(key.group(2))) renderIndex = values.size();
                 values.add(new Span(key.end(), prop.end));
             }
@@ -369,6 +401,7 @@ public final class DashboardPanelScope {
         else found = true;
         blocks.add(block);
         if (titleIndex >= 0) titles.add(fields.size() + titleIndex);
+        if (loadIndex >= 0) load = fields.size() + loadIndex;
         if (renderIndex >= 0) render = fields.size() + renderIndex;
         fields.addAll(values);
         return literalId;

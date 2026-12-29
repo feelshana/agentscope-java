@@ -242,6 +242,7 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
     private static boolean available(DashboardTurn turn, String name) {
         if (turn == null) return true;
         return switch (name) {
+            case "read_file" -> !turn.repeatedPanelRead();
             case "open_dashboard_model" -> turn.modelDeferred();
             case "test_dashboard_sql" -> !turn.modelDeferred();
             case "edit_file", "write_file", "wren_genbi" -> !turn.readOnly();

@@ -10,6 +10,8 @@ public final class DashboardTurn {
     private final boolean existingDraft;
     private final boolean readOnly;
     private volatile boolean modelRequested;
+    private String lastPanel;
+    private volatile boolean repeatedPanelRead;
     private final ConcurrentHashMap<String, String> samples = new ConcurrentHashMap<>();
 
     public DashboardTurn(String dashboardId) {
@@ -43,6 +45,23 @@ public final class DashboardTurn {
 
     public boolean modelDeferred() {
         return existingDraft && !modelRequested;
+    }
+
+    /** Only complete panel reads participate. A later page must always remain reachable. */
+    public synchronized boolean recordPanelRead(String panel) {
+        repeatedPanelRead = panel.equals(lastPanel);
+        lastPanel = panel;
+        return repeatedPanelRead;
+    }
+
+    public boolean repeatedPanelRead() {
+        return repeatedPanelRead;
+    }
+
+    /** Even a rejected exact replacement can require a fresh look at the original text. */
+    public synchronized void resetPanelRead() {
+        lastPanel = null;
+        repeatedPanelRead = false;
     }
 
     String generationId() {
