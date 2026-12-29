@@ -1634,3 +1634,13 @@ Codex 在 `codex/architecture-phase1` 完成 spec161 的群组授权、手动同
 ## 2026-12-29 · Codex · 看板与大模型服务，合并前检查
 
 [spec183](../specs/183-dashboard-edit-and-model-controls.md) 已实现。首次本地检查遇到缺依赖和既有交接文件过长，补齐依赖、归档原交接，使用独立工作树核验。修正工具角色测试数据后首轮 full 通过。补充测试覆盖迟到调用、旧版目标与自动修复重试。Playwright 本地模拟验证保存、短测和原面板重试。用户负责 66 部署和网关实测，见[操作说明](../guides/66-dashboard-model-controls.md)。
+
+## 2026-12-29 20:45 +08:00 · Codex · 66 重启后验收
+
+- 正式入口健康，运行 `2aeb9d811`。仅保存候选版本，未切换当前连接 12321 v4。三轮文本和工具测试中 12321 v5 推理用量均为 0，云网 v2 工具依次为 21、0、0。两连接各三档短测都只输出 1 token。未做真实超长输出或超时注入。
+- 两份草稿均未发布。样例双面板停止后恢复、重试保留范围、刷新后仅目标文本变化。科创副本 18/18，省份筛选联动通过，`ua_trend`、`ua_province` 在入队前被拒。只读检查提示面板为固定数组经循环传参，Java 最小复现确认该写法触发 409。待评估兼容固定数组，不自动修改共享循环。
+- 在应用目录执行 `mvn -o -B -ntp -Dskip.npm=true -Dskip.installnodenpm=true -Dtest=DashboardGenerationServiceTest,DashboardPanelScopeTest,DashboardHistoryMiddlewareTest,AdminModelServiceControllerTest,ModelServiceRegistryTest test`，34 项通过。仅更新交接记录，未改业务代码。
+
+## 2026-12-29 · Codex · 旧看板局部编辑修复
+
+用户确认修复旧数组注册。按 66 现场片段构造 18 面板样本，修复前复现任务入队失败。DashboardPanelScope 补静态数组定位，DashboardToolkit 补旧对象编辑说明。选测 DashboardPanelScopeTest、DashboardGenerationServiceTest 共 23 项通过，覆盖按 ID 读取、重名色值、共享代码保护、越界回退。合并前执行 `python scripts/check.py full`。用户负责再次部署 66，真实老看板待复测。

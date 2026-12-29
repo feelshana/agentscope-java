@@ -4,5 +4,7 @@
 
 - [spec183](../specs/183-dashboard-edit-and-model-controls.md) 已实现。重点检查 DashboardGenerationService、DashboardPanelScope、DashboardHistoryMiddleware、ManagedModelFactory、ModelServiceProbe 和工作台重试入口。
 - 已在本地跑过完整验证、补充回归和模拟接口浏览器流程。合并前对最终暂存内容执行 `python scripts/check.py full`。受环境限制的真实模型、Docker 和 Wren 验收以现场为准。
-- 下一步按[66 指引](../guides/66-dashboard-model-controls.md)核对连接、单面板修改及恢复。保留原预算，待真实网关和长输出验证后再决定是否调整。未部署，未变更线上配置。
+- 12/29 晚 66 已由用户部署 `2aeb9d811`，健康检查通过。按[66 指引](../guides/66-dashboard-model-controls.md)保存并测试 12321 v5、云网 v2（120 秒、请求关闭思考），未激活，当前仍为 12321 v4。32K、48K、64K 参数短测均返回，未验证实际长输出，未调整预算。
+- 样例主题双面板草稿实测通过。停止后提示恢复原稿，点击「重试此面板」仅左卡正文变化，右卡保留，重载后文件检查通过且 2/2 显示。旧版科创副本能按省切换，使用 `PANELS.forEach` 转发的两个目标在生成前被拒。未发布验收草稿。
+- 已按用户要求补固定数组兼容，局部替换只开放对应对象，保留公共注册和相邻面板。DashboardPanelScopeTest、DashboardGenerationServiceTest 共 23 项通过。用户重新部署后按指引复测科创副本的标题、线色、筛选和重载。
 - [上轮数据集建仪表盘和口径问数交接](archive/CURRENT_TASK-before-dashboard-controls-20261229.md)，其中的待办仍保留。

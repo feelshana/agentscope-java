@@ -11,11 +11,13 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.dataagent.dataset.DashboardGeneration;
 import io.agentscope.dataagent.dataset.DashboardService;
+import io.agentscope.dataagent.dataset.DashboardTurn;
 import io.agentscope.dataagent.dataset.KnowledgeBaseAccessService;
 import io.agentscope.dataagent.dataset.WrenCli;
 import io.agentscope.dataagent.dataset.WrenProperties;
 import io.agentscope.dataagent.dataset.WrenPublishedProject;
 import io.agentscope.dataagent.dataset.WrenQueryAccess;
+import io.agentscope.dataagent.tools.data.DashboardFilesystem;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupEntity;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -388,11 +390,15 @@ class DashboardGenerationServiceTest {
                     + "dataagent.panel({id:'other',render(){draw(2)}});</script></html>";
 
     private Path seedPage() throws Exception {
+        return seedPage(BOARD_HTML);
+    }
+
+    private Path seedPage(String html) throws Exception {
         Path page =
                 home.resolve("mdl/dashboards")
                         .resolve(board)
                         .resolve("project/apps/dashboard/index.html");
-        Files.writeString(page, BOARD_HTML);
+        Files.writeString(page, html);
         var base = dashboards.get("alice", board, true);
         dashboards.checkIdleDraft("alice", board, base.revision(), () -> {});
         return page;
@@ -402,6 +408,67 @@ class DashboardGenerationServiceTest {
         var req = request(null);
         return new DashboardGenerationService.Request(
                 req.requestId(), req.revision(), "只改省份", null, panel);
+    }
+
+    @Test
+    void legacyPanelTurnScopesNativeEditsAndRestoresLastVerifiedDraftOnSpillover()
+            throws Exception {
+        String original =
+                """
+                <html><div id="ua_trend"></div><div id="ua_province"></div><script>
+                var PANELS = [
+                  {id:'ua_trend',title:'日活跃用户趋势',kind:'metric',
+                   load:async function(){return '趋势';},render:function(v,el){el.textContent=v;}},
+                  {id:'ua_province',title:'省份活跃分布',kind:'metric',
+                   load:async function(){return '分布';},render:function(v,el){el.textContent=v;}}
+                ];
+                var PANEL_HANDLES = {};
+                async function init() {
+                  await dataagent.registerPanels(PANELS.map(function(p){return {id:p.id,title:p.title};}));
+                  PANELS.forEach(function(p){
+                    var el = document.getElementById(p.id);
+                    PANEL_HANDLES[p.id] = dataagent.panel({
+                      id:p.id,title:p.title,element:el,kind:p.kind,load:p.load,render:p.render
+                    });
+                  });
+                }
+                init();
+                </script></html>
+                """;
+        Path page = seedPage(original);
+        var source = Sinks.many().unicast().<String>onBackpressureBuffer();
+        var task = service.start("alice", board, target("ua_province"), (g, m) -> source.asFlux());
+        assertThat(task.panelId()).isEqualTo("ua_province");
+        var context = DashboardService.context("alice", "g");
+        context.put(DashboardTurn.class, new DashboardTurn(board, task.id()));
+        var fs = new DashboardFilesystem(dashboards);
+        String path = "apps/dashboard/index.html";
+        assertThat(fs.read(context, path, 0, 0).fileData().content())
+                .contains("省份活跃分布")
+                .doesNotContain("日活跃用户趋势", "PANEL_HANDLES");
+        assertThat(fs.edit(context, path, "日活跃用户趋势", "跨面板", false).isSuccess()).isFalse();
+        assertThat(fs.edit(context, path, "省份活跃分布", "各省活跃用户分布", false).isSuccess()).isTrue();
+        source.tryEmitNext("{\"type\":\"done\"}");
+        source.tryEmitComplete();
+        var success = awaitTerminal();
+        assertThat(success.status()).isEqualTo("SUCCEEDED");
+        String updated = original.replace("省份活跃分布", "各省活跃用户分布");
+        assertThat(Files.readString(page)).isEqualTo(updated);
+        assertThat(dashboards.get("alice", board, true).verified()).isTrue();
+
+        // Simulate an out-of-scope write that bypassed the native editing tool.
+        var second = Sinks.many().unicast().<String>onBackpressureBuffer();
+        service.start("alice", board, target("ua_province"), (g, m) -> second.asFlux());
+        Files.writeString(page, updated.replace("日活跃用户趋势", "跨面板"));
+        second.tryEmitNext("{\"type\":\"done\"}");
+        second.tryEmitComplete();
+        var failure = awaitTerminal();
+        assertThat(failure.status()).isEqualTo("FAILED");
+        assertThat(failure.resultRevision()).isEqualTo(success.resultRevision());
+        assertThat(Files.readString(page)).isEqualTo(updated);
+        var draft = dashboards.get("alice", board, true);
+        assertThat(draft.verified()).isTrue();
+        assertThat(draft.publishedRevision()).isNull();
     }
 
     @Test

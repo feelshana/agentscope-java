@@ -3,6 +3,7 @@ package io.agentscope.dataagent.dataset;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -16,6 +17,20 @@ public final class DashboardPanelScope {
     private static final Pattern KEY =
             Pattern.compile("\\s*(?:async\\s+)?(['\"]?)([a-zA-Z_$][\\w$]*)\\1\\s*(?=[:(]|$)");
     private static final Pattern ID = Pattern.compile(":\\s*(['\"`])([a-zA-Z0-9_-]{1,80})\\1\\s*");
+    private static final String IDENT = "[a-zA-Z_$][\\w$]*";
+    private static final Pattern LOOP =
+            Pattern.compile(
+                    ("(?<![\\w$.])(%1$s)\\s*\\.\\s*forEach\\s*\\(\\s*(?:async\\s+)?"
+                         + "(?:function\\s*\\(\\s*(%1$s)\\s*\\)|(?:\\(\\s*(%1$s)\\s*\\)|(%1$s))\\s*=>)\\s*\\{")
+                            .formatted(IDENT));
+    private static final Pattern ARRAY_USE =
+            Pattern.compile(
+                    "\\s*\\.\\s*(?:(?:map|forEach|filter|find|findIndex|some|every|reduce|slice)\\s*\\(|length\\b(?!\\s*=(?!=)))");
+    private static final Pattern FIELD_READ =
+            Pattern.compile(
+                    "\\s*\\.\\s*" + IDENT + "(?![\\w$])(?!\\s*(?:=(?!=)|[+*/%-]=|\\+\\+|--))");
+    private static final Pattern FORWARDED =
+            Pattern.compile(":\\s*(" + IDENT + ")\\s*\\.\\s*(" + IDENT + ")\\s*");
     private static final Pattern OUTSIDE =
             Pattern.compile(
                     "\\b(?:dataagent\\s*\\.\\s*(?:panel|registerPanels)|document\\s*\\.\\s*(?!createElement\\b|createTextNode\\b)\\w+|window\\s*\\.\\s*\\w+|globalThis\\b)|(?i:</?(?:script|html|style)\\b)");
@@ -26,6 +41,7 @@ public final class DashboardPanelScope {
     private final List<Span> fields = new ArrayList<>();
     private boolean found;
     private boolean registered;
+    private String arrayName;
 
     private record Span(int start, int end) {}
 
@@ -47,7 +63,7 @@ public final class DashboardPanelScope {
             locate(pos, end.start());
             pos = end.end();
         }
-        if (!found || fields.isEmpty()) throw unsafe();
+        if (!found || fields.isEmpty() || (arrayName != null && registered)) throw unsafe();
     }
 
     /** The same check applies to every edit and to the complete turn before accepting its draft. */
@@ -58,8 +74,9 @@ public final class DashboardPanelScope {
 
     private void check(String after) {
         var next = new DashboardPanelScope(after, id);
-        if (fields.size() != next.fields.size() || blocks.size() != next.blocks.size())
-            throw unsafe();
+        if (fields.size() != next.fields.size()
+                || blocks.size() != next.blocks.size()
+                || !Objects.equals(arrayName, next.arrayName)) throw unsafe();
         int a = 0, b = 0;
         for (int i = 0; i < fields.size(); i++) {
             Span old = fields.get(i);
@@ -69,7 +86,9 @@ public final class DashboardPanelScope {
             String left = html.substring(old.start, old.end);
             String right = after.substring(change.start, change.end);
             if (!left.equals(right)
-                    && (OUTSIDE.matcher(left).find() || OUTSIDE.matcher(right).find()))
+                    && (OUTSIDE.matcher(left).find()
+                            || OUTSIDE.matcher(right).find()
+                            || (arrayName != null && reference(arrayName).matcher(right).find())))
                 throw unsafe();
             a = old.end;
             b = change.end;
@@ -117,6 +136,7 @@ public final class DashboardPanelScope {
 
     private void locate(int start, int end) {
         var call = CALL.matcher(html);
+        var calls = new ArrayList<Span>();
         for (int i = start; i < end; ) {
             if (html.charAt(i) == 'd'
                     && (i == start || !Character.isJavaIdentifierPart(html.charAt(i - 1)))
@@ -130,36 +150,123 @@ public final class DashboardPanelScope {
                     var entries = new ArrayList<Span>();
                     if (balanced(options.start, options.end, 0, entries) != options.end) continue;
                     for (Span entry : entries) capture(entry, true);
-                } else if (!registry) capture(options, false);
+                } else if (!registry && capture(options, false) == null) {
+                    calls.add(options);
+                }
             } else i = token(i, end, 0);
+        }
+        if (!calls.isEmpty()) locateLoops(start, end, calls);
+    }
+
+    /** Older pages pass each literal configuration through a shared registration loop.
+     * Only the array entry is exposed; the loop and the registry stay outside the edit. */
+    private void locateLoops(int start, int end, List<Span> calls) {
+        // Keep original offsets. Strings and comments must not manufacture bindings or loops.
+        var code = new StringBuilder(html.substring(start, end));
+        for (int i = start; i < end; ) {
+            int next = token(i, end, 0);
+            if (next > i + 1) {
+                char mask = html.startsWith("//", i) || html.startsWith("/*", i) ? ' ' : '#';
+                for (int j = i; j < next; j++) code.setCharAt(j - start, mask);
+            }
+            i = next;
+        }
+        var loop = LOOP.matcher(code);
+        int first = 0;
+        while (loop.find()) {
+            int body = start + loop.end() - 1;
+            while (first < calls.size() && calls.get(first).start <= body) first++;
+            if (first == calls.size()) break;
+            int close = balanced(body, end, 0, null);
+            String name = loop.group(1);
+            String item =
+                    loop.group(2) != null
+                            ? loop.group(2)
+                            : Objects.requireNonNullElse(loop.group(3), loop.group(4));
+            for (int i = first; i < calls.size() && calls.get(i).end < close; i++) {
+                if (!forwards(calls.get(i), item)) continue;
+                // A reassigned or shadowed callback argument cannot identify the array entry.
+                var refs = reference(item).matcher(code).region(loop.end(), close - start);
+                var read = FIELD_READ.matcher(code);
+                while (refs.find()) {
+                    if (!read.region(refs.end(), close - start).lookingAt()) throw unsafe();
+                }
+                captureArray(code, start, name, loop.start());
+            }
         }
     }
 
-    private void capture(Span block, boolean registry) {
-        if (html.charAt(block.start) != '{') return;
+    private static Pattern reference(String name) {
+        return Pattern.compile("(?<![\\w$.])" + Pattern.quote(name) + "(?![\\w$])");
+    }
+
+    private void captureArray(CharSequence code, int start, String name, int loop) {
+        // Require a single literal binding, without aliases, parameter shadowing or later writes.
+        var declaration =
+                Pattern.compile("\\b(?:const|let|var)\\s+(" + Pattern.quote(name) + ")\\s*=\\s*\\[")
+                        .matcher(code);
+        if (!declaration.find() || declaration.end() > loop) throw unsafe();
+        var refs = reference(name).matcher(code);
+        var use = ARRAY_USE.matcher(code);
+        while (refs.find()) {
+            if (refs.start() != declaration.start(1)
+                    && !use.region(refs.end(), code.length()).lookingAt()) throw unsafe();
+        }
+        var entries = new ArrayList<Span>();
+        int after = balanced(start + declaration.end() - 1, start + loop, 0, entries) - start;
+        while (after < loop && Character.isWhitespace(code.charAt(after))) after++;
+        if (after == loop || code.charAt(after) != ';') throw unsafe();
+        var ids = new HashSet<String>();
+        for (Span entry : entries) {
+            String key = capture(entry, false);
+            if (key == null || !ids.add(key)) throw unsafe();
+            if (id.equals(key)) arrayName = name;
+        }
+    }
+
+    private boolean forwards(Span options, String item) {
+        if (html.charAt(options.start) != '{') return false;
+        var props = new ArrayList<Span>();
+        if (balanced(options.start, options.end, 0, props) != options.end) return false;
+        var names = new HashSet<String>();
+        for (Span prop : props) {
+            var key = KEY.matcher(html).region(prop.start, prop.end);
+            if (!key.lookingAt() || !names.add(key.group(2))) return false;
+            String name = key.group(2);
+            if ("element".equals(name)) continue;
+            var value = FORWARDED.matcher(html).region(key.end(), prop.end);
+            if (!value.matches() || !item.equals(value.group(1)) || !name.equals(value.group(2)))
+                return false;
+        }
+        return names.containsAll(Set.of("id", "title", "load", "render"));
+    }
+
+    private String capture(Span block, boolean registry) {
+        if (html.charAt(block.start) != '{') return null;
         List<Span> props = new ArrayList<>();
-        if (balanced(block.start, block.end, 0, props) != block.end) return;
+        if (balanced(block.start, block.end, 0, props) != block.end) return null;
         var names = new HashSet<String>();
         var values = new ArrayList<Span>();
-        boolean match = false;
+        String literalId = null;
         boolean ambiguous = false;
         for (Span prop : props) {
             var key = KEY.matcher(html).region(prop.start, prop.end);
             if (!key.lookingAt() || !names.add(key.group(2))) ambiguous = true;
             else if ("id".equals(key.group(2))) {
                 var literal = ID.matcher(html).region(key.end(), prop.end);
-                match = literal.matches() && id.equals(literal.group(2));
+                if (literal.matches()) literalId = literal.group(2);
             } else if (registry ? "title".equals(key.group(2)) : EDITABLE.contains(key.group(2))) {
                 values.add(new Span(key.end(), prop.end));
             }
         }
-        if (!match) return;
+        if (!id.equals(literalId)) return ambiguous ? null : literalId;
         if (ambiguous || (registry ? registered : found)) throw unsafe();
         if (!registry && CALL.matcher(html).region(block.start, block.end).find()) throw unsafe();
         if (registry) registered = true;
         else found = true;
         blocks.add(block);
         fields.addAll(values);
+        return literalId;
     }
 
     /** Split direct members only. Nested function calls, template expressions and comments are opaque. */

@@ -32,6 +32,140 @@ class DashboardPanelScopeTest {
                     + "dataagent.panel({id:'b', title:'其他',render(){draw('bar')}});\n"
                     + "</script></html>";
 
+    private static String legacyPage() {
+        StringBuilder others = new StringBuilder();
+        for (int i = 1; i <= 16; i++) {
+            others.append("{id:'extra")
+                    .append(i)
+                    .append("',title:'其他',kind:'chart',load:readRows,render:draw},\n");
+        }
+        return """
+        <html><script>
+        var PANEL_HANDLES = {};
+        var PANELS = [
+          /* 日活跃趋势 */
+          {id:'ua_trend', title:'日活跃用户趋势', kind:'chart',
+           load:function(){return sqlUaTrend();},
+           render:function(res,el){renderChart(el,{color:'#3166CD',data:rowsOf(res)});}},
+          /* 省份活跃分布 */
+          {id:'ua_province', title:'省份活跃分布', kind:'chart',
+           load:function(){return SQL_UA_PROVINCE;},
+           render:function(res,el){renderChart(el,{color:'#3166CD',data:rowsOf(res)});}},
+          %s
+        ];
+        async function setup() {
+          await dataagent.registerPanels(PANELS.map(function(p){ return {id:p.id, title:p.title}; }));
+          PANELS.forEach(function(p){
+            var el = document.getElementById(p.id);
+            PANEL_HANDLES[p.id] = dataagent.panel({
+              id: p.id, title: p.title, element: el, kind: p.kind, load: p.load, render: p.render
+            });
+          });
+        }
+        setup();
+        </script></html>
+        """
+                .formatted(others);
+    }
+
+    @Test
+    void legacyLoopScopesReadsAndEditsToOneOfEighteenLiteralEntries() {
+        String page = legacyPage().replace("\n", "\r\n");
+        String trend = "ua_trend";
+        String province = "ua_province";
+        DashboardPanelScope.validate(page, page, trend);
+        DashboardPanelScope.validate(page, page, province);
+        assertThat(DashboardPanelScope.read(page, trend, 0, 0))
+                .contains("日活跃用户趋势", "sqlUaTrend()", "renderChart")
+                .doesNotContain("ua_province", "SQL_UA_PROVINCE", "extra", "PANEL_HANDLES");
+        assertThat(DashboardPanelScope.read(page, province, 0, 0))
+                .contains("省份活跃分布", "SQL_UA_PROVINCE")
+                .doesNotContain("ua_trend", "sqlUaTrend", "extra", "PANEL_HANDLES");
+
+        String renamed = DashboardPanelScope.replace(page, province, "省份活跃分布", "各省活跃用户分布");
+        DashboardPanelScope.validate(page, renamed, province);
+        assertThat(renamed).isEqualTo(page.replace("title:'省份活跃分布'", "title:'各省活跃用户分布'"));
+        String recolored = DashboardPanelScope.replace(page, trend, "#3166CD", "#7856D8");
+        DashboardPanelScope.validate(page, recolored, trend);
+        assertThat(recolored).isEqualTo(page.replaceFirst("#3166CD", "#7856D8"));
+    }
+
+    @Test
+    void legacyLoopProtectsTheRegistrationAndOtherPanelsOnEditAndFinalValidation() {
+        String page = legacyPage();
+        for (String original :
+                new String[] {"PANEL_HANDLES", "sqlUaTrend()", "ua_province", "title:p.title"}) {
+            assertThatThrownBy(
+                            () ->
+                                    DashboardPanelScope.replace(
+                                            page, "ua_province", original, "other"))
+                    .as("edit %s", original)
+                    .isInstanceOf(DatasetException.class);
+            assertThatThrownBy(
+                            () ->
+                                    DashboardPanelScope.validate(
+                                            page, page.replace(original, "other"), "ua_province"))
+                    .as("final validation %s", original)
+                    .isInstanceOf(DatasetException.class);
+        }
+    }
+
+    @Test
+    void legacyLoopRejectsAmbiguityAndMismatchedForwardingBeforeGeneration() {
+        String page = legacyPage();
+        for (String invalid :
+                new String[] {
+                    page.replace("'extra1'", "'ua_province'"),
+                    page.replace("'ua_province'", "getPanelId()"),
+                    page.replace("id: p.id", "id: other.id"),
+                    page.replace("render: p.render", "render: other.render"),
+                    page.replace("PANELS.forEach", "other.forEach"),
+                    page.replace("setup() {", "setup(PANELS) {"),
+                    page.replace("var el =", "p = replacement; var el ="),
+                    page.replace("var el =", "p.id = 'other'; var el ="),
+                    page.replace("var el =", "PANELS.push(extra); var el ="),
+                    page.replace("var el =", "PANELS = other; var el ="),
+                    page.replace("var el =", "var PANELS = []; var el ="),
+                    page.replace("var PANELS = [", "var PANELS = [...extra,"),
+                    page.replace("];", "].filter(Boolean);"),
+                    page.replace("dataagent.panel({", "/* dataagent.panel({ */ draw({"),
+                    page.replace(
+                            "setup();", "setup(); dataagent.panel({id:'ua_province',title:'其他'});")
+                }) {
+            assertThatThrownBy(() -> DashboardPanelScope.validate(invalid, invalid, "ua_province"))
+                    .as("invalid forwarding in %s", invalid)
+                    .isInstanceOfSatisfying(
+                            DatasetException.class,
+                            error -> assertThat(error.status()).isEqualTo(409));
+        }
+    }
+
+    @Test
+    void legacyLoopIgnoresDecoysAndDoesNotAllowNewAccessToOtherEntries() {
+        String page =
+                legacyPage()
+                        .replace("var PANELS =", "/* var PANELS = []; */ const PANELS =")
+                        .replace(
+                                "PANELS.forEach(function(p){",
+                                """
+                                const sample = 'PANELS.forEach(function(p){ dataagent.panel({id:p.id}) });';
+                                PANELS.forEach(p => { prepareElement(p.id); });
+                                PANELS.forEach((p) => {
+                                """);
+        DashboardPanelScope.validate(page, page, "ua_province");
+        assertThat(DashboardPanelScope.replace(page, "ua_province", "#3166CD", "#7856D8"))
+                .containsOnlyOnce("#7856D8");
+        assertThatThrownBy(
+                        () ->
+                                DashboardPanelScope.replace(
+                                        page,
+                                        "ua_province",
+                                        "return SQL_UA_PROVINCE;",
+                                        "PANELS.forEach(q => q.title = 'bad'); return"
+                                                + " SQL_UA_PROVINCE;"))
+                .isInstanceOf(DatasetException.class);
+    }
+
     @Test
     void readAndEditOnlyTheSelectedPanelAmongEighteen() {
         String page = PAGE;

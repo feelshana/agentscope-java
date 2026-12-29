@@ -1134,6 +1134,7 @@ ${cwd}/shared/               ← 运行态共享层（SharedWorkspaceSeeder 物�
 - `DashboardQueryService#query` 以当前查看用户身份，经 `WrenQueryAccess`、只读校验、`FactQueryWindowPolicy` 和官方 `run_sql` 查询；Wren队列开始执行前重新检查看板修订与权限。单次最多1000行，截断拒绝展示为完整统计。内部live协议 `dataagent.query(sql)` 返回表格JSON，无用户/数据库凭证传入生成代码；这是官方GenBI通用网页流程的内部托管适配，不要求浏览器WASM。
 - `/dashboards` 列表与 `/dashboards/:dashboardId` 工作台按路由延迟加载；左侧通过任务状态恢复原生持久会话，右侧 `DashboardPreview` 的可信外层限制子框架导航，内层HTML为只有脚本能力的opaque-origin srcdoc，CSP关闭外联、嵌套框架和表单；宿主核对消息来源/通道并限制并行查询，所有业务查询仍由服务端授权。ECharts运行库仅在实际预览时载入。生成代码和官方verify均不等于浏览器验收。
 - [spec183](docs/specs/183-dashboard-edit-and-model-controls.md) 的局部修改以草稿修订和面板 ID 为准。服务端将生成任务绑定到原生 DashboardTurn，工具访问核对当前任务。DashboardPanelScope 只允许定位唯一的静态声明，读取目标和必要信息，以 edit_file 做单处替换，终态再次比较目标外内容。无法证明范围时拒绝局部操作。自动修复继承目标和检查点。失败或停止时在资产锁内核对任务和修订，尝试恢复非空旧草稿，首轮无旧稿则保留待检查内容。工作台按修订显示恢复结果，重试带回原需求。
+- 旧页面可在同一脚本内先定义带固定 ID 的对象数组，再用 `forEach` 把每个对象的字段原样传给 `dataagent.panel`。定位器跳过注释和字符串，静态核对数组、回调参数和字段转发，只把选中对象交给工具。其他数组项、登记循环和共享函数保持原文。重复 ID、动态拼装、参数改写等无法确定目标的情况仍拒绝局部修改。新建面板继续使用独立声明。
 - DashboardHistoryMiddleware 只处理分析主题看板的模型输入，折叠往轮工具内容，保留近期需求及本轮工具链。完整会话和磁盘草稿仍是回看与编辑依据。
 - spec147：`DashboardGenerationService#finish` 在对话正常结束且 HTML 修订变化时核对最终文件，复用相同修订的通过记录；缺少结果则进入 CHECKING，调用 `DashboardService#checkGeneratedDraft`，失败以 CHECK_FAILED 收尾。编辑者可通过 POST /api/dashboards/{id}/check 补检既有草稿，读取进度不会启动检查。工具显式校验与服务端补检在 CLI 运行期间保留项目写互斥，草稿、进度和预览可读；记录通过前再次核对内容、访问权和模型。verified.txt 兼容旧哈希，并按修订记录最近一次失败。发布仍独立复验且仅由 MANAGE 确认。
 - 工作台分别展示生成任务、草稿文件检查、当前版本的浏览器预览及发布条件。预览停滞可刷新，发布确认绑定弹窗打开时的修订。任务快照可提示其他编辑者正在工作，仅返回请求者自己的对话内容。
