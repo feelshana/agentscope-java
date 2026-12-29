@@ -27,7 +27,7 @@ public final class ExecutionTimingMiddleware implements MiddlewareBase {
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON =
             new com.fasterxml.jackson.databind.ObjectMapper();
 
-    private record Trace(String id, AtomicInteger models, AtomicInteger tools) {}
+    private record Trace(String id, AtomicInteger models, AtomicInteger tools, String userMsgId) {}
 
     public static String traceId(RuntimeContext context) {
         Trace trace = context == null ? null : context.get(Trace.class);
@@ -96,7 +96,8 @@ public final class ExecutionTimingMiddleware implements MiddlewareBase {
                             new Trace(
                                     UUID.randomUUID().toString(),
                                     new AtomicInteger(),
-                                    new AtomicInteger()));
+                                    new AtomicInteger(),
+                                    ModelInputChars.userMessageId(input)));
                     long start = System.nanoTime();
                     ctx.put(
                             CallTiming.Observer.class,
@@ -134,7 +135,7 @@ public final class ExecutionTimingMiddleware implements MiddlewareBase {
                                                     || input.options().getMaxTokens() == null
                                             ? 0
                                             : input.options().getMaxTokens()));
-                    var call = new ModelUsageLog.Call(ctx, id);
+                    var call = new ModelUsageLog.Call(ctx, id, t == null ? null : t.userMsgId());
                     return Flux.defer(() -> next.apply(input))
                             .contextWrite(view -> view.put(ModelUsageLog.Call.class, call))
                             .doOnNext(

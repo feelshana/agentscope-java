@@ -388,8 +388,10 @@ public class DashboardService {
         synchronized (lock(id)) {
             Asset asset = requireDraft(user, id);
             var task = activeGeneration(id);
-            if (task == null || !task.id().equals(taskId) || !task.userId().equals(user))
-                throw new DatasetException("生成任务已变化，取消恢复", 409);
+            if (task == null
+                    || task.readOnly()
+                    || !task.id().equals(taskId)
+                    || !task.userId().equals(user)) throw new DatasetException("生成任务已变化，取消恢复", 409);
             requireCheckIdle(id);
             return restorePage(user, id, asset, expectedRevision, task.checkpointRevision());
         }
@@ -456,6 +458,7 @@ public class DashboardService {
     public <T> T editPage(RuntimeContext context, Function<Workspace, T> action) {
         return withWorkspace(
                 context,
+                true,
                 w -> {
                     Path page = w.root().resolve("apps/" + APP_NAME + "/index.html");
                     String before = html(page);
@@ -674,6 +677,11 @@ public class DashboardService {
     }
 
     public <T> T withWorkspace(RuntimeContext context, Function<Workspace, T> action) {
+        return withWorkspace(context, false, action);
+    }
+
+    private <T> T withWorkspace(
+            RuntimeContext context, boolean mutating, Function<Workspace, T> action) {
         DashboardTurn turn = context == null ? null : context.get(DashboardTurn.class);
         if (turn == null) throw new DatasetException("请从仪表盘工作台发起对话", 403);
         synchronized (lock(turn.dashboardId())) {
@@ -692,6 +700,9 @@ public class DashboardService {
                 throw new DatasetException("此看板已有其他操作，请刷新后重试", 409);
             if (!java.util.Objects.equals(turn.generationId(), task == null ? null : task.id()))
                 throw new DatasetException("生成任务已结束或变化，请刷新后重试", 409);
+            // Recheck the server's journal under the asset lock, even for delayed tool calls.
+            if (mutating && task != null && task.readOnly())
+                throw new DatasetException("本轮仅检查面板，不可修改草稿或执行构建与校验", 403);
             return action.apply(
                     new Workspace(
                             asset,
@@ -729,6 +740,7 @@ public class DashboardService {
             var check =
                     withWorkspace(
                             context,
+                            true,
                             workspace ->
                                     reserveCheck(
                                             workspace.asset(),
@@ -743,6 +755,7 @@ public class DashboardService {
         }
         return withWorkspace(
                 context,
+                true,
                 workspace -> {
                     if (!"build".equals(action))
                         throw new DatasetException("仅开放 GenBI build 和 verify", 403);

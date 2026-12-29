@@ -32,10 +32,14 @@ bash docker/deploy-formal.sh
 
 ## 核对实际模型调用
 
+用测试副本先选中一个面板，点「快捷提示 → 只读检查」并发送。确认收到答案和「检查完成，草稿未变化」，原来的撤销点仍可用。接着改标题，刷新核对标题和修改入口。再要求解释当前面板所用指标的业务口径，核对助手按需加载已发布模型。最后另起一轮仅修改配色，检查未重复加载。测试草稿无需发布。
+
 各完成一次问数和看板修改。在「更多 → 版本发布 → 运行日志」选择执行耗时日志 `execution-timing.log`，搜索 `model.usage`。按 `requestId` 和 `traceId` 找到本轮，用 `callId` 区分工具调用前后的多次模型请求。
 
 - 核对 `modelServiceId`、`modelRevision` 和 `maxOutputTokens`，看板默认仍为 32768。用 `firstChunkMs` 和 `durationMs` 对比等待首个响应分片和整次请求耗时。
 - 检查 `inputTokens`、`outputTokens` 和 `reasoningTokens`。空值表示没有收到对应统计，0 表示网关上报了零。`thinkingReceived` 只表示是否收到非空思考内容，不能单凭 false 判断网关关闭了思考。
+- 用同一轮的 `dashboard.context` 查看加载方式。已有看板先记 `DEFERRED`，此时 `mdlChars` 和 `workflowChars` 应为 0。需要取数时再记 `ON_DEMAND`，新建看板记 `CREATE`。两项长度已包含在 `businessChars` 中。
+- `model.usage.contextChars` 分别记录系统提示、历史、本轮用户消息、助手消息、工具返回和工具定义的 UTF-16 字符长度。只对比同一模型下相同任务的首个请求，避免把后续工具结果或不同网关的计数方式当成优化差异。
 - 结合 `status`、`finishReason` 和 `errorKind` 判断正常结束、截断、取消或异常。只有识别到超时异常才标记 timeout，其他错误仍需结合网关排查。
 
 ## 回退

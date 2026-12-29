@@ -4,13 +4,16 @@ import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.tool.Tool;
 import io.agentscope.core.tool.ToolParam;
 import io.agentscope.dataagent.dataset.DashboardService;
+import io.agentscope.dataagent.dataset.DashboardTurn;
 
 /** Allowlisted official GenBI commands, without shell or publication capabilities. */
 public final class DashboardToolkit {
     public static final String PROMPT =
             """
             你是仪表盘助手。在当前绑定的已发布知识库上使用官方 genbi、usage 技能生成完整看板，
-            复用当前草稿，按用户自然语言修改。先读取 genbi 技能，再调用 wren_genbi build 获取官方指令。
+            新建时先读取 genbi 技能，再调用 wren_genbi build 获取官方指令。已有草稿按用户本轮需求修改。
+            只读检查先用 read_file 读取目标后直接回答，不写入、不构建、不做文件验证。
+            仅改配色、标题、文案或布局时直接读取并局部编辑，不加载业务模型、技能正文或构建指令。
             官方工具负责指令与检查，网页代码由你编写，不能说工具自动生成了网页。
             【内部 live 托管适配，优先于技能中通用浏览器托管步骤】
             平台已经准备 apps/dashboard/mdl.json。只用原生 write_file/edit_file 编写
@@ -66,6 +69,16 @@ public final class DashboardToolkit {
     public DashboardToolkit(DashboardService dashboards, DashboardQueryService queries) {
         this.queries = queries;
         this.dashboards = dashboards;
+    }
+
+    @Tool(
+            name = "open_dashboard_model",
+            description = "加载本轮看板绑定的已发布业务模型、取数规则与查询工具。涉及指标、口径或取数逻辑时先调用一次，等待下一步上下文再继续。")
+    public String openModel(RuntimeContext context) {
+        DashboardTurn turn = context.get(DashboardTurn.class);
+        if (turn == null) return "当前没有绑定看板，请重新打开看板。";
+        turn.requestModel();
+        return "已请求本轮业务模型，下一步请按授权范围和取数规则操作。";
     }
 
     @Tool(

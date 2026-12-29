@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.dataagent.dataset.DashboardGeneration;
 import io.agentscope.dataagent.dataset.DashboardPanelScope;
 import io.agentscope.dataagent.dataset.DashboardService;
+import io.agentscope.dataagent.dataset.DashboardTurn;
 import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.WrenProjectAccess;
 import jakarta.annotation.PreDestroy;
@@ -16,6 +17,7 @@ import java.time.Instant;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Sinks;
@@ -25,6 +27,21 @@ import reactor.core.scheduler.Schedulers;
 @Service
 public class DashboardGenerationService {
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final String DIAGNOSTICS = "\n\n[DataAgent看板诊断v1]\n";
+    private static final Pattern INSPECT =
+            Pattern.compile(
+                    "^(?:请问|请|帮我|本轮|本次|这次|这轮|先|仅做|只做){0,4}(?:只读|[只仅](?:检查|查看|核对|读取|回答|分析|解释)|看看|看一下|解释|说明一下|检查一下|分析一下)");
+    private static final Pattern QUESTION =
+            Pattern.compile(
+                    "为什么|什么(维度|指标|口径|条件|意思)|是什么|有哪些|哪[些个种]|是否(为|有|已)|有没有|怎么(算|统计|计算|展示|取数)");
+    private static final Pattern HOW_TO =
+            Pattern.compile("(?:怎么|如何|怎样)(?:才能|可以|去)?(?:修改|改|调整|优化|修复|添加|换成)|(?:修改|优化|调整|改进)建议");
+    private static final Pattern NO_WRITE =
+            Pattern.compile(
+                    "^(?:请|本轮|本次|先|暂时|暂){0,3}(?:不要|不用|无需|不|禁止|别)(?:改动?|修改|写入|保存|编辑)(?:任何)?(?:文件|草稿|看板|页面|面板|内容|代码)?$");
+    private static final Pattern EDIT =
+            Pattern.compile(
+                    "改|写入|保存|编辑|新增(?!用户|人数)|加上|加一?个|添加|增加|删除|去掉|移除|替换|调整|更新(?!时间|日期|频率)|修复|设置|换[成为一下]|变[成为]|优化|生成|重做|隐藏|放大|缩小|设为|做成|显示为|[把将].{1,80}作为|按.{1,40}筛选并");
     private final DashboardService dashboards;
     private final DashboardDeletionService deletion;
     private final Map<String, Live> live = new ConcurrentHashMap<>();
@@ -51,18 +68,23 @@ public class DashboardGenerationService {
             String answer,
             String error,
             String panelId,
-            String retryMessage) {}
+            String retryMessage,
+            boolean readOnly) {}
 
     private static final class Live {
         final Path file;
         final Sinks.One<Boolean> stop = Sinks.one();
         DashboardGeneration record;
         final String original;
-        boolean doneFrame, stopped, nextAnswer, finishing;
+        final DashboardTurn turn;
+        boolean doneFrame, stopped, nextAnswer, finishing, readFailed;
         long lastSaved;
 
-        Live(Path file, DashboardGeneration record, String original) {
-            this.original = original;
+        Live(Path file, DashboardGeneration record, String id, String html) {
+            this.original = record.panelId() == null || record.readOnly() ? null : html;
+            this.turn =
+                    new DashboardTurn(
+                            id, record.id(), html != null && !html.isBlank(), record.readOnly());
             this.file = file;
             this.record = record;
         }
@@ -154,6 +176,10 @@ public class DashboardGenerationService {
                             if (!current.revision().equals(request.revision()))
                                 throw new DatasetException("草稿已变化，请刷新后再生成", 409);
                             String panelId = target;
+                            boolean readOnly =
+                                    panelId != null
+                                            && request.parentRunId() == null
+                                            && requestedInspection(request.message());
                             int attempt = 0;
                             String checkpoint;
                             if (request.parentRunId() != null) {
@@ -161,6 +187,7 @@ public class DashboardGenerationService {
                                         || !previous.id().equals(request.parentRunId())
                                         || !previous.userId().equals(user)
                                         || !"SUCCEEDED".equals(previous.status())
+                                        || previous.readOnly()
                                         || previous.autoAttempt() != 0
                                         || !current.revision().equals(previous.resultRevision()))
                                     throw new DatasetException("本轮自动修复已结束，请手动提出新的修改", 409);
@@ -174,14 +201,25 @@ public class DashboardGenerationService {
                                 if (panelId != null)
                                     DashboardPanelScope.validate(
                                             current.html(), current.html(), panelId);
-                                checkpoint =
-                                        dashboards
-                                                .checkpoint(
-                                                        user,
-                                                        id,
-                                                        current.revision(),
-                                                        () -> deletion.requireIdle(id))
-                                                .revision();
+                                if (readOnly) {
+                                    // Keep the user's undo target without creating or rotating any
+                                    // snapshots.
+                                    checkpoint =
+                                            own != null
+                                                            && current.revision()
+                                                                    .equals(own.resultRevision())
+                                                    ? own.checkpointRevision()
+                                                    : current.revision();
+                                } else {
+                                    checkpoint =
+                                            dashboards
+                                                    .checkpoint(
+                                                            user,
+                                                            id,
+                                                            current.revision(),
+                                                            () -> deletion.requireIdle(id))
+                                                    .revision();
+                                }
                             }
                             var record =
                                     new DashboardGeneration(
@@ -200,13 +238,10 @@ public class DashboardGenerationService {
                                             "",
                                             null,
                                             panelId,
-                                            attempt == 1 ? previous.message() : null);
+                                            attempt == 1 ? previous.message() : null,
+                                            readOnly);
                             write(workspace.file(), record);
-                            var running =
-                                    new Live(
-                                            workspace.file(),
-                                            record,
-                                            panelId == null ? null : current.html());
+                            var running = new Live(workspace.file(), record, id, current.html());
                             live.put(id, running);
                             admitted[0] = running;
                             group[0] = workspace.asset().groupId();
@@ -215,6 +250,7 @@ public class DashboardGenerationService {
         if (admitted[0] != null) {
             Live running = admitted[0];
             Flux.defer(() -> execution.apply(group[0], running.record.message()))
+                    .contextWrite(ctx -> ctx.put(DashboardTurn.class, running.turn))
                     .subscribeOn(Schedulers.boundedElastic())
                     .publishOn(Schedulers.boundedElastic())
                     .takeUntilOther(running.stop.asMono())
@@ -226,14 +262,37 @@ public class DashboardGenerationService {
         return response;
     }
 
+    // Limit inspection to explicit, unmixed requests. Never infer it from model or tool output.
+    private static boolean requestedInspection(String message) {
+        int offset = message.lastIndexOf(DIAGNOSTICS);
+        String text = offset < 0 ? message : message.substring(0, offset);
+        boolean inspection = false;
+        for (String clause : text.split("[，。；、,;!！?？\\n]")) {
+            String phrase = clause.strip();
+            if (NO_WRITE.matcher(phrase).matches()) {
+                inspection = true;
+                continue;
+            }
+            // Asking how to edit is different from asking to apply an edit in this turn.
+            var advice = HOW_TO.matcher(phrase);
+            if (advice.find()) {
+                inspection = true;
+                phrase = advice.replaceAll("");
+            }
+            if (EDIT.matcher(phrase).find()) return false;
+            inspection |= INSPECT.matcher(phrase).find() || QUESTION.matcher(phrase).find();
+        }
+        return inspection;
+    }
+
     // Older clients encode the selected panel only in the final preview diagnostics.
     private static String panelTarget(String explicit, String message) {
-        String marker = "\n\n[DataAgent看板诊断v1]\n";
-        int offset = message.lastIndexOf(marker);
+        int offset = message.lastIndexOf(DIAGNOSTICS);
         if (offset >= 0) {
             try {
                 var target =
-                        JSON.readTree(message.substring(offset + marker.length())).path("target");
+                        JSON.readTree(message.substring(offset + DIAGNOSTICS.length()))
+                                .path("target");
                 if (!target.isMissingNode() && !target.isNull()) {
                     String id = target.path("id").asText("");
                     if (explicit != null && !explicit.equals(id))
@@ -294,10 +353,21 @@ public class DashboardGenerationService {
                 else if ("tool_call".equals(type)) {
                     running.nextAnswer = true;
                     String tool = event.path("toolName").asText();
-                    phase =
-                            tool.equals("write_file") || tool.equals("edit_file")
-                                    ? "编写或修改页面"
-                                    : tool.equals("wren_genbi") ? "处理看板工程" : "检查数据与查询";
+                    boolean write = tool.equals("write_file") || tool.equals("edit_file");
+                    if (record.readOnly()) {
+                        phase = "正在检查面板";
+                        if (write || tool.equals("wren_genbi")) error = "只读检查已阻止修改，请重新检查";
+                    } else
+                        phase =
+                                write
+                                        ? "编写或修改页面"
+                                        : tool.equals("wren_genbi") ? "处理看板工程" : "检查数据与查询";
+                } else if (record.readOnly()
+                        && "tool_result".equals(type)
+                        && "read_file".equals(event.path("toolName").asText())) {
+                    // Native FilesystemTool returns a plain-text error. A later successful read can
+                    // retry it.
+                    running.readFailed = event.path("toolResult").asText("").startsWith("Error: ");
                 } else if ("error".equals(type))
                     error = limit(event.path("error").asText("生成失败，请重试"), 500);
                 else if ("done".equals(type)) running.doneFrame = true;
@@ -329,9 +399,18 @@ public class DashboardGenerationService {
                         && running.doneFrame
                         && !running.stopped
                         && !shuttingDown) {
-                    if (revision.equals(task.baseRevision()))
-                        throw new DatasetException("目标面板未发生变化。请检查修改要求，涉及共享代码时需确认后改为整页修改。", 409);
-                    DashboardPanelScope.validate(running.original, draft.html(), task.panelId());
+                    if (task.readOnly()) {
+                        if (!revision.equals(task.baseRevision()))
+                            throw new DatasetException("检查期间草稿发生变化，请刷新后重试", 409);
+                        if (running.readFailed) throw new DatasetException("读取面板失败，请重新检查", 409);
+                        if (running.nextAnswer || task.answer().isBlank())
+                            throw new DatasetException("未收到面板检查结果，请重试", 409);
+                    } else {
+                        if (revision.equals(task.baseRevision()))
+                            throw new DatasetException("目标面板未发生变化。请检查修改要求，涉及共享代码时需确认后改为整页修改。", 409);
+                        DashboardPanelScope.validate(
+                                running.original, draft.html(), task.panelId());
+                    }
                 }
                 checking =
                         failure == null
@@ -377,7 +456,9 @@ public class DashboardGenerationService {
         if (!"SUCCEEDED".equals(status)) {
             error = explain(error, status);
             // Do not nest the run monitor around asset locks: polling takes them in reverse order.
-            if (revision != null
+            if (task.readOnly()) {
+                if (task.baseRevision().equals(revision)) error += " 草稿未变化。";
+            } else if (revision != null
                     && !DashboardService.emptyRevision(task.checkpointRevision())
                     && !revision.equals(task.checkpointRevision())) {
                 try {
@@ -398,10 +479,12 @@ public class DashboardGenerationService {
                         case "CANCELLED" -> "本轮已停止";
                         case "CHECK_FAILED" -> "草稿文件检查未通过";
                         case "SUCCEEDED" ->
-                                !running.record.baseRevision().equals(revision)
-                                        ? "草稿已通过文件检查"
-                                        : "本轮对话已结束";
-                        default -> "本轮生成失败";
+                                task.readOnly()
+                                        ? "检查完成，草稿未变化"
+                                        : !running.record.baseRevision().equals(revision)
+                                                ? "草稿已通过文件检查"
+                                                : "本轮对话已结束";
+                        default -> task.readOnly() ? "面板检查失败" : "本轮生成失败";
                     };
             running.record =
                     running.record.progress(
@@ -540,7 +623,8 @@ public class DashboardGenerationService {
                 record.answer(),
                 record.error(),
                 record.panelId(),
-                record.retryMessage());
+                record.retryMessage(),
+                record.readOnly());
     }
 
     private static String limit(String text, int size) {

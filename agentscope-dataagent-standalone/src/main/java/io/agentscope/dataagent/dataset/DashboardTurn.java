@@ -7,6 +7,9 @@ import java.util.function.Supplier;
 public final class DashboardTurn {
     private final String dashboardId;
     private final String generationId;
+    private final boolean existingDraft;
+    private final boolean readOnly;
+    private volatile boolean modelRequested;
     private final ConcurrentHashMap<String, String> samples = new ConcurrentHashMap<>();
 
     public DashboardTurn(String dashboardId) {
@@ -14,8 +17,32 @@ public final class DashboardTurn {
     }
 
     public DashboardTurn(String dashboardId, String generationId) {
+        this(dashboardId, generationId, false, false);
+    }
+
+    public DashboardTurn(
+            String dashboardId, String generationId, boolean existingDraft, boolean readOnly) {
         this.dashboardId = dashboardId;
         this.generationId = generationId;
+        this.existingDraft = existingDraft;
+        this.readOnly = readOnly;
+    }
+
+    public boolean existingDraft() {
+        return existingDraft;
+    }
+
+    public boolean readOnly() {
+        return readOnly;
+    }
+
+    /** A tool can request context, never an authorization or a different knowledge base. */
+    public void requestModel() {
+        modelRequested = true;
+    }
+
+    public boolean modelDeferred() {
+        return existingDraft && !modelRequested;
     }
 
     String generationId() {

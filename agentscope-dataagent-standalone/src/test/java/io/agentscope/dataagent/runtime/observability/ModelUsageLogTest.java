@@ -13,17 +13,24 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
+import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.MsgRole;
+import io.agentscope.core.message.ToolResultMessage;
+import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.middleware.AgentInput;
 import io.agentscope.core.middleware.ModelCallInput;
 import io.agentscope.core.model.ChatResponse;
 import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.Model;
+import io.agentscope.core.model.ToolSchema;
 import io.agentscope.dataagent.runtime.context.InvocationContextKeys;
 import io.agentscope.dataagent.runtime.model.ModelServiceRegistry;
 import io.agentscope.dataagent.runtime.model.SwitchingModel;
 import io.agentscope.extensions.model.openai.dto.OpenAIResponse;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
@@ -106,12 +113,37 @@ class ModelUsageLogTest {
                         .put(InvocationContextKeys.AGENT_ID, "dashboard-agent")
                         .build();
         var options = GenerateOptions.builder().maxTokens(32768).build();
-        var in = new ModelCallInput(List.of(), List.of(), options, switching);
+        var request = Msg.builder().role(MsgRole.USER).textContent("改标题").build();
+        var messages =
+                List.of(
+                        Msg.builder().role(MsgRole.SYSTEM).textContent("规则").build(),
+                        Msg.builder().role(MsgRole.USER).textContent("旧").build(),
+                        new ToolResultMessage("past", "read_file", "历史结果"),
+                        Msg.builder()
+                                .role(MsgRole.ASSISTANT)
+                                .metadata(Map.of(Msg.METADATA_SYNTHETIC, true))
+                                .textContent("引用")
+                                .build(),
+                        request,
+                        Msg.builder()
+                                .role(MsgRole.ASSISTANT)
+                                .content(new ToolUseBlock("one", "edit", Map.of("k", "值")))
+                                .build(),
+                        new ToolResultMessage("one", "edit", "SELECT fixture-secret"),
+                        Msg.builder().role(MsgRole.USER).textContent("提醒").build(),
+                        Msg.builder().role(MsgRole.SYSTEM).textContent("中文").build());
+        var tool =
+                ToolSchema.builder()
+                        .name("edit")
+                        .description("编辑")
+                        .parameters(Map.of("enum", List.of("甲", "乙")))
+                        .build();
+        var in = new ModelCallInput(messages, List.of(tool), options, switching);
         var timing = new ExecutionTimingMiddleware();
         timing.onAgent(
                         null,
                         ctx,
-                        new AgentInput(List.of()),
+                        new AgentInput(List.of(request)),
                         ignored ->
                                 timing.onModelCall(
                                         null,
@@ -133,6 +165,12 @@ class ModelUsageLogTest {
         assertThat(record.path("modelRevision").asLong()).isEqualTo(5);
         assertThat(record.path("maxOutputTokens").asInt()).isEqualTo(32768);
         assertThat(record.path("inputTokens").asInt()).isEqualTo(21);
+        assertThat(record.get("contextChars"))
+                .isEqualTo(
+                        json.readTree(
+                                """
+                                {"system":4,"history":7,"user":5,"assistant":6,"toolResult":21,"toolSchema":12}
+                                """));
         assertThat(record.path("outputTokens").asInt()).isEqualTo(35);
         assertThat(record.path("reasoningTokens").asInt()).isEqualTo(11);
         assertThat(record.path("thinkingReceived").asBoolean()).isTrue();
@@ -169,11 +207,17 @@ class ModelUsageLogTest {
         when(registry.capture(any()))
                 .thenReturn(new ModelServiceRegistry.Snapshot(null, 0, "startup", model, null));
         var helper = SwitchingModel.forCall(new SwitchingModel(registry, model), null);
-        var source = helper.stream(List.of(), List.of(), null);
+        var messages = new ArrayList<Msg>();
+        messages.add(Msg.builder().role(MsgRole.USER).textContent("A").build());
+        var source = helper.stream(messages, List.of(), null);
         assertThat(source.blockLast()).isSameAs(withZero);
+        messages.add(Msg.builder().role(MsgRole.USER).textContent("问答").build());
         assertThat(source.blockLast()).isSameAs(missing);
         var one = result();
         var two = result();
+        assertThat(one.path("contextChars").path("user").asInt()).isEqualTo(1);
+        assertThat(two.path("contextChars").path("history").asInt()).isEqualTo(1);
+        assertThat(two.path("contextChars").path("user").asInt()).isEqualTo(2);
         assertThat(one.get("inputTokens").isNull()).isTrue();
         assertThat(one.get("outputTokens").asInt()).isEqualTo(6);
         assertThat(one.get("reasoningTokens").asInt(-1)).isZero();
@@ -184,6 +228,20 @@ class ModelUsageLogTest {
         assertThat(two.get("agentId").isNull()).isTrue();
         assertThat(one.get("callId")).isNotEqualTo(two.get("callId"));
         assertThat(rows).isEmpty();
+    }
+
+    @Test
+    void unavailableInputMetadataDoesNotSuppressUsageOrBreakTheStream() throws Exception {
+        var unreadable = mock(Msg.class);
+        when(unreadable.getContent()).thenThrow(new IllegalStateException("fixture-secret"));
+        var chunk = ChatResponse.builder().finishReason("stop").build();
+        var stream =
+                ModelUsageLog.observe(
+                        null, "svc", 3, null, List.of(unreadable), null, () -> Flux.just(chunk));
+        assertThat(stream.blockLast()).isSameAs(chunk);
+        var row = result();
+        assertThat(row.get("contextChars").isNull()).isTrue();
+        assertThat(row.get("finishReason").asText()).isEqualTo("stop");
     }
 
     @Test

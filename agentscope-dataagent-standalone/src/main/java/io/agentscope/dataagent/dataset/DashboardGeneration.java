@@ -19,7 +19,8 @@ public record DashboardGeneration(
         String answer,
         String error,
         @JsonInclude(JsonInclude.Include.NON_NULL) String panelId,
-        @JsonInclude(JsonInclude.Include.NON_NULL) String retryMessage) {
+        @JsonInclude(JsonInclude.Include.NON_NULL) String retryMessage,
+        @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean readOnly) {
     public static final String FILE_NAME = "generation.json";
 
     public boolean active() {
@@ -49,6 +50,7 @@ public record DashboardGeneration(
                 nextAnswer,
                 nextError,
                 panelId,
-                retryMessage);
+                retryMessage,
+                readOnly);
     }
 }

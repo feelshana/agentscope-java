@@ -9,7 +9,7 @@ import { ShellNavigationToggle } from '../components/ShellNavigation';
 import { compareDashboards, dashboardOutline } from '../components/dashboardComparison';
 import DashboardLibrary from '../components/DashboardLibrary';
 import DashboardMetadataDialog from '../components/DashboardMetadataDialog';
-import { canAutomaticallyRepair, retryDashboardRequest, dashboardScopeError, dashboardPrompt, dashboardUserText, generationActive, generationMessages, previewSummary, PreviewReport, PanelReference } from '../components/dashboardRuntime';
+import { canAutomaticallyRepair, dashboardInspectionComplete, retryDashboardRequest, dashboardScopeError, dashboardPrompt, dashboardUserText, generationActive, generationMessages, previewSummary, PreviewReport, PanelReference } from '../components/dashboardRuntime';
 import DataSourceDialog from '../components/DataSourceDialog';
 import DashboardPermissions from '../components/DashboardPermissions';
 import { DashboardAssistantMark, DashboardMoreMenu, DashboardConversationStarters, DashboardPromptPicker } from '../components/DashboardWorkbenchUi';
@@ -22,7 +22,8 @@ const DashboardPreview = React.lazy(() => import('../components/DashboardPreview
 const errorText = dashboardErrorText;
 const MAX_COMPOSER_LENGTH = 12000;
 
-function AssistantMessage({ text }: { text: string }) {
+function AssistantMessage({ text, unconfirmed }: Pick<DashboardMessage, 'text' | 'unconfirmed'>) {
+  if (unconfirmed) return <details className="dashboard-response-details"><summary>本轮未成功，查看助手原回复</summary><Markdown>{text}</Markdown></details>;
   const parts = dashboardReplyParts(text);
   return <><Markdown>{parts.main}</Markdown>{parts.details && <details className="dashboard-response-details"><summary>查看完整回复与生成说明</summary><Markdown>{parts.details}</Markdown></details>}</>;
 }
@@ -259,7 +260,7 @@ function DashboardWorkbench({ id }: { id: string }) {
     const target = restoreFrom || checkpoint;
     if (!dashboard || !target || busy || operationPending || published || dashboard.revision !== (restoreFrom ? dashboard.publishedRevision : generation?.resultRevision)) return;
     automatic.current = null; setUndoing(true); setError('');
-    try { await restoreDashboard(dashboard, target); await reload(); setCheckpoint(null); setReport(null); setSelected(null); setNotice(restoreFrom ? '已撤销恢复，找回了之前的草稿。' : '已恢复本轮修改前的页面，聊天记录保留。'); }
+    try { await restoreDashboard(dashboard, target); await reload(); setCheckpoint(null); setReport(null); setSelected(null); setNotice(restoreFrom ? '已撤销恢复，找回了之前的草稿。' : generation?.readOnly ? '已撤销上次修改，聊天记录保留。' : '已恢复本轮修改前的页面，聊天记录保留。'); }
     catch (e) { setError(errorText(e)); }
     finally { setUndoing(false); }
   };
@@ -353,6 +354,8 @@ function DashboardWorkbench({ id }: { id: string }) {
   const latestOutcome = generation && !busy && !syncingDraft && (generation.resultRevision ?? generation.baseRevision) === dashboard.revision
     && (['FAILED', 'CANCELLED', 'INTERRUPTED'].includes(generation.status) || (generation.status === 'CHECK_FAILED' && (!dashboard.verified || dashboard.resetContext) && !checking))
     ? generation : null;
+  const inspection = !busy && !syncingDraft && dashboardInspectionComplete(generation, dashboard.revision);
+  const canUndo = !busy && !syncingDraft && !dashboard.undoRevision && !!checkpoint && generation?.resultRevision === dashboard.revision && checkpoint !== dashboard.revision;
   const retry = latestOutcome && retryDashboardRequest(latestOutcome, currentReport);
   const retryGeneration = () => {
     if (!retry || input.trim()) return;
@@ -361,7 +364,7 @@ function DashboardWorkbench({ id }: { id: string }) {
     void send(text, false, undefined, target);
   };
   const progress = busyElsewhere ? '其他人编辑中' : checking ? checkLabel : busy ? phase : syncingDraft || restoring || generationLoading ? '恢复工作台' : pollError ? '正在重新连接'
-    : undoing ? '正在撤销' : publishing ? '正在发布' : latestOutcome ? latestOutcome.phase : dashboard.html ? (dashboard.verified ? '可继续编辑' : checkLabel) : '等待需求';
+    : undoing ? '正在撤销' : publishing ? '正在发布' : latestOutcome ? latestOutcome.phase : inspection ? '检查完成' : dashboard.html ? (dashboard.verified ? '可继续编辑' : checkLabel) : '等待需求';
   const needsAttention = dashboard.fileCheck?.status === 'FAILED' || dashboard.fileCheck?.status === 'MODEL_CHANGED' || !!currentReport?.issues.length;
   const canCheck = !!dashboard.html && dashboard.canEdit && !dashboard.verified && dashboard.fileCheck?.status !== 'MODEL_CHANGED';
   const saving = busy ? activity || '正在生成…' : status.kind === 'published' && !published ? '草稿与已发布版一致'
@@ -407,7 +410,7 @@ function DashboardWorkbench({ id }: { id: string }) {
       {!published && <section ref={conversation} className="dashboard-conversation" aria-label="看板对话"><header className="dashboard-conversation-heading"><DashboardAssistantMark /><h2>看板助手</h2><span className={`dashboard-assistant-progress${busy || checking || syncingDraft ? ' is-busy' : ''}`} role="status"><i aria-hidden="true" />{progress}</span></header><div className="dashboard-messages" ref={messageList} onScroll={event => { const node = event.currentTarget; followMessages.current = node.scrollHeight - node.clientHeight - node.scrollTop < 64; setShowLatest(!followMessages.current); }}>
         {!dashboard.html && !visibleMessages.length && !restoring && !generationLoading && <DashboardConversationStarters disabled={composerDisabled} onPick={pickPrompt} />}
         {restoring && <p className="dashboard-muted" role="status">正在恢复对话…</p>}
-        {visibleMessages.filter(message => message.text.trim()).map(message => <article className={`dashboard-message ${message.role}`} key={message.id} aria-label={message.role === 'user' ? '用户消息' : '看板助手回复'}>{(message.role === 'assistant' || message.text.startsWith('【自动修复一次】')) && <div className="dashboard-message-label">{message.role === 'assistant' && <DashboardAssistantMark small />}<span>{message.role === 'assistant' ? '看板助手' : '自动修复 · 1次上限'}</span></div>}{message.role === 'assistant' ? <AssistantMessage text={message.text} /> : <><p>{dashboardUserText(message.text).replace('【自动修复一次】', '')}</p>{dashboardUserText(message.text) !== message.text && <small className="dashboard-diagnostic-attached">已附带修改目标与运行检查</small>}</>}</article>)}
+        {visibleMessages.filter(message => message.text.trim()).map(message => <article className={`dashboard-message ${message.role}`} key={message.id} aria-label={message.role === 'user' ? '用户消息' : '看板助手回复'}>{(message.role === 'assistant' || message.text.startsWith('【自动修复一次】')) && <div className="dashboard-message-label">{message.role === 'assistant' && <DashboardAssistantMark small />}<span>{message.role === 'assistant' ? '看板助手' : '自动修复 · 1次上限'}</span></div>}{message.role === 'assistant' ? <AssistantMessage text={message.text} unconfirmed={message.unconfirmed} /> : <><p>{dashboardUserText(message.text).replace('【自动修复一次】', '')}</p>{dashboardUserText(message.text) !== message.text && <small className="dashboard-diagnostic-attached">已附带修改目标与运行检查</small>}</>}</article>)}
         {latestOutcome && <div className="dashboard-generation-outcome" role="alert">
           <strong>{latestOutcome.phase}</strong>
           <p>{latestOutcome.error || '任务已停止，可查看当前草稿后继续修改。'}</p>
@@ -416,7 +419,19 @@ function DashboardWorkbench({ id }: { id: string }) {
             onClick={retryGeneration}>{retry.target ? '重试此面板' : '重试本轮'}</button>
             : <p>无法确认原修改范围，请重新选择面板并提交需求。</p>}
         </div>}
-        {!busy && !syncingDraft && !dashboard.undoRevision && checkpoint && generation?.resultRevision === dashboard.revision && checkpoint !== dashboard.revision && <section className={`dashboard-turn-result${needsAttention ? ' needs-attention' : ''}`} aria-label="本轮页面结果"><div><Icon name={needsAttention ? 'warn' : 'check'} size="sm" /><strong>草稿已保存</strong><span>{checkLabel}</span></div><p>{report?.revision === dashboard.revision ? previewSummary(report) : '正在准备预览自检'}</p><footer><span>{dashboard.revision === dashboard.publishedRevision ? '当前版本已发布' : '发布前仅影响草稿'}</span><button type="button" disabled={operationPending || restoring} title="只恢复页面文件，聊天记录保留" onClick={() => void undo()}>{undoing ? '正在恢复…' : '撤销本轮修改'}</button></footer></section>}
+        {(inspection || canUndo) && <section className={`dashboard-turn-result${needsAttention ? ' needs-attention' : ''}`} aria-label="本轮页面结果">
+          <div><Icon name={needsAttention ? 'warn' : 'check'} size="sm" />
+            <strong>{inspection ? '检查完成，草稿未变化' : generation?.readOnly ? '保留上次修改' : '草稿已保存'}</strong>
+            <span>{checkLabel}</span>
+          </div>
+          <p>{report?.revision === dashboard.revision ? previewSummary(report) : '正在准备预览自检'}</p>
+          {canUndo && <footer>
+            <span>{dashboard.revision === dashboard.publishedRevision ? '当前版本已发布' : '发布前仅影响草稿'}</span>
+            <button type="button" disabled={operationPending || restoring} title="只恢复页面文件，聊天记录保留" onClick={() => void undo()}>
+              {undoing ? '正在恢复…' : generation?.readOnly ? '撤销上次修改' : '撤销本轮修改'}
+            </button>
+          </footer>}
+        </section>}
         {busy && <div className="dashboard-generation-state" role="status"><span className="dashboard-spinner" />{activity || '正在处理…'}</div>}
       </div>{showLatest && <button type="button" className="dashboard-jump-latest" onClick={() => { followMessages.current = true; setShowLatest(false); const node = messageList.current; if (node) node.scrollTop = node.scrollHeight; }}><Icon name="arrowDown" size="sm" />回到最新</button>}{selected && <div className="dashboard-target"><span>修改范围：{selected.title}{selected.revision !== dashboard.revision && '（草稿已变化，请重新选择）'}</span><button type="button" aria-label="清除面板选择" onClick={() => setSelected(null)}><Icon name="close" size="sm" /></button></div>}
         <form className="dashboard-composer" onSubmit={event => { event.preventDefault(); void send(); }}>

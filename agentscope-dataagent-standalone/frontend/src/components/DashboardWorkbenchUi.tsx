@@ -62,6 +62,7 @@ const EDIT_PROMPTS: WorkbenchPrompt[] = [
 ];
 
 const PANEL_PROMPTS: WorkbenchPrompt[] = [
+  { title: '只读检查', icon: 'search', prompt: '只读检查选中的面板。请说明当前标题、展示方式和筛选条件，不修改草稿。' },
   { title: '优化图表样式', icon: 'sliders', prompt: '只优化选中面板的样式和标签可读性，保留现有数据、指标口径和其他面板。' },
   { title: '改进图表表达', icon: 'chart', prompt: '核对选中面板的数据及分析目标，选择更合适的图表类型或排序方式，只调整这个面板，保留统计口径。' },
 ];

@@ -93,6 +93,8 @@ public final class SwitchingModel implements Model, MiddlewareBase {
                                     pinned.id(),
                                     pinned.revision(),
                                     effective,
+                                    messages,
+                                    tools,
                                     () -> pinned.model().stream(messages, tools, effective));
                         })
                 .subscribeOn(Schedulers.boundedElastic());
@@ -117,6 +119,8 @@ public final class SwitchingModel implements Model, MiddlewareBase {
                         pinned.id(),
                         pinned.revision(),
                         effective,
+                        messages,
+                        tools,
                         () -> pinned.model().stream(messages, tools, effective));
             }
 

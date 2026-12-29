@@ -69,7 +69,14 @@ class DashboardGenerationControllerTest {
                 .thenAnswer(
                         call -> {
                             BiFunction<String, String, Flux<String>> engine = call.getArgument(3);
-                            engine.apply("server-group", "原需求").collectList().block();
+                            engine.apply("server-group", "原需求")
+                                    .contextWrite(
+                                            ctx ->
+                                                    ctx.put(
+                                                            DashboardTurn.class,
+                                                            new DashboardTurn("d", requestId)))
+                                    .collectList()
+                                    .block();
                             return null;
                         });
         client.post()

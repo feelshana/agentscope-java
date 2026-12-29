@@ -14,9 +14,16 @@ export function generationMessages(history: import('./dashboardState').Dashboard
     const message = history[i];
     if (message.id === userId || (message.role === 'user' && message.text === task.message && (message.timestampMs || 0) >= Date.parse(task.startedAt) - 1000)) { index = i; break; }
   }
-  if (!generationActive(task) && index >= 0 && history[index].id !== userId && history.slice(index + 1).some(message => message.role === 'assistant')) return history;
+  const active = generationActive(task);
+  const unconfirmed = !active && task.status !== 'SUCCEEDED';
+  // A model may claim it saved a file even after an edit was rejected or rolled back.
+  // Keep the full native reply available, scoped to this turn only.
+  if (!active && index >= 0 && history[index].id !== userId && history[index + 1]) {
+    if (!unconfirmed || history[index + 1].role !== 'assistant') return history;
+    return history.map((message, i) => i === index + 1 ? { ...message, unconfirmed } : message);
+  }
   const prefix = index < 0 ? history : history.slice(0, index);
-  return [...prefix, { id: userId, role: 'user', text: task.message }, ...(task.answer ? [{ id: `generation-answer-${task.id}`, role: 'assistant' as const, text: task.answer }] : [])];
+  return [...prefix, { id: userId, role: 'user', text: task.message }, ...(task.answer ? [{ id: `generation-answer-${task.id}`, role: 'assistant' as const, text: task.answer, ...(unconfirmed ? { unconfirmed } : {}) }] : [])];
 }
 
 /** FIFO backpressure; limits govern work, not the number of charts a page may show. */
@@ -66,6 +73,13 @@ export function previewSummary(report: PreviewReport): string {
 }
 
 const CONTEXT = '\n\n[DataAgent看板诊断v1]\n';
+
+/** Inspection never saves the page. A preceding edit may still be undoable. */
+export function dashboardInspectionComplete(task: import('../api/dashboards').DashboardGeneration | null, revision: string) {
+  return !!task?.readOnly && task.status === 'SUCCEEDED'
+    && task.resultRevision === revision && task.baseRevision === revision;
+}
+
 export function dashboardPrompt(text: string, report?: PreviewReport | null, selected?: PanelReference | null, resetContext = false): string {
   if (!report && !selected && !resetContext) return text;
   const failures = new Map<string, PreviewIssue>();

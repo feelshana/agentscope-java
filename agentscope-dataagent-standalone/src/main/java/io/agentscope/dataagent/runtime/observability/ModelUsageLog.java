@@ -1,13 +1,16 @@
 package io.agentscope.dataagent.runtime.observability;
 
 import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.ThinkingBlock;
 import io.agentscope.core.model.ChatResponse;
 import io.agentscope.core.model.GenerateOptions;
+import io.agentscope.core.model.ToolSchema;
 import io.agentscope.dataagent.runtime.context.InvocationContextKeys;
 import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeoutException;
@@ -17,9 +20,14 @@ import reactor.core.publisher.SignalType;
 
 /** One terminal record per actual model subscription, including calls outside the agent loop. */
 public final class ModelUsageLog {
-    public record Call(RuntimeContext context, String id) {}
+    public record Call(RuntimeContext context, String id, String userMsgId) {
+        public Call(RuntimeContext context, String id) {
+            this(context, id, null);
+        }
+    }
 
     private final long start = System.nanoTime();
+    private final ModelInputChars contextChars;
     private volatile Long firstChunkMs;
     private volatile Integer input;
     private volatile Integer output;
@@ -28,7 +36,17 @@ public final class ModelUsageLog {
     private volatile String finish;
     private volatile String errorKind;
 
-    private ModelUsageLog() {}
+    private ModelUsageLog(Call call, List<Msg> messages, List<ToolSchema> tools) {
+        ModelInputChars counts = null;
+        try {
+            counts =
+                    ModelInputChars.measure(
+                            messages, tools, call == null ? null : call.userMsgId());
+        } catch (RuntimeException ignored) {
+            // Unavailable input metadata must not change the call or hide provider usage.
+        }
+        contextChars = counts;
+    }
 
     public static Flux<ChatResponse> observe(
             Call call,
@@ -36,9 +54,20 @@ public final class ModelUsageLog {
             long revision,
             GenerateOptions options,
             Supplier<Flux<ChatResponse>> source) {
+        return observe(call, serviceId, revision, options, null, null, source);
+    }
+
+    public static Flux<ChatResponse> observe(
+            Call call,
+            String serviceId,
+            long revision,
+            GenerateOptions options,
+            List<Msg> messages,
+            List<ToolSchema> tools,
+            Supplier<Flux<ChatResponse>> source) {
         return Flux.defer(
                 () -> {
-                    ModelUsageLog log = new ModelUsageLog();
+                    ModelUsageLog log = new ModelUsageLog(call, messages, tools);
                     return Flux.defer(source)
                             .doOnNext(log::chunk)
                             .doOnError(log::failed)
@@ -123,6 +152,7 @@ public final class ModelUsageLog {
             fields.put("modelRevision", revision);
             fields.put("maxOutputTokens", options == null ? null : options.getMaxTokens());
             fields.put("inputTokens", input);
+            fields.put("contextChars", contextChars);
             fields.put("outputTokens", output);
             fields.put("reasoningTokens", reasoning);
             fields.put("thinkingReceived", thinking);

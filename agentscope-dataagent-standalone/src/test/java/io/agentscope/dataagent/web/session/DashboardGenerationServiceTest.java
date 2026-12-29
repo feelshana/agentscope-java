@@ -372,7 +372,8 @@ class DashboardGenerationServiceTest {
                                                         "部分回复",
                                                         null,
                                                         null,
-                                                        null)));
+                                                        null,
+                                                        false)));
                     } catch (Exception e) {
                         throw new RuntimeException(e);
                     }
@@ -405,9 +406,216 @@ class DashboardGenerationServiceTest {
     }
 
     private DashboardGenerationService.Request target(String panel) {
+        return target(panel, "只改省份");
+    }
+
+    private DashboardGenerationService.Request target(String panel, String text) {
         var req = request(null);
         return new DashboardGenerationService.Request(
-                req.requestId(), req.revision(), "只改省份", null, panel);
+                req.requestId(), req.revision(), text, null, panel);
+    }
+
+    @Test
+    void inspectionIsBoundToTheRealTurnAndRejectsAllDraftMutationWithoutTakingACheckpoint()
+            throws Exception {
+        Path page = seedPage();
+        String message =
+                "本轮只读检查选中的省份分布面板。请读当前面板配置，仅回答面板 ID、当前标题和是否为分省展示，"
+                        + "不修改、不写入任何文件，不查询数据，不发布。"
+                        + "\n\n[DataAgent看板诊断v1]\n{\"target\":{\"id\":\"pv\",\"title\":\"修改标题\"}}";
+        var source = Sinks.many().unicast().<String>onBackpressureBuffer();
+        var turn = new java.util.concurrent.CompletableFuture<DashboardTurn>();
+        var task =
+                service.start(
+                        "alice",
+                        board,
+                        target(null, message),
+                        (g, m) ->
+                                Flux.deferContextual(
+                                        ctx -> {
+                                            turn.complete(ctx.get(DashboardTurn.class));
+                                            return source.asFlux();
+                                        }));
+        assertThat(task.readOnly()).isTrue();
+        assertThat(task.panelId()).isEqualTo("pv");
+        var bound = turn.get(3, java.util.concurrent.TimeUnit.SECONDS);
+        assertThat(bound.dashboardId()).isEqualTo(board);
+        assertThat(bound.existingDraft()).isTrue();
+        assertThat(bound.readOnly()).isTrue();
+        var context = DashboardService.context("alice", "g");
+        context.put(DashboardTurn.class, bound);
+        var fs = new DashboardFilesystem(dashboards);
+        String path = "apps/dashboard/index.html";
+        assertThat(fs.read(context, path, 0, 0).fileData().content())
+                .contains("省份")
+                .doesNotContain("other");
+        // A caller cannot clear the journal's read-only guard by supplying a different turn flag.
+        context.put(DashboardTurn.class, new DashboardTurn(board, task.id()));
+        assertThat(fs.edit(context, path, "省份", "越界修改", false).error()).contains("仅检查");
+        assertThat(fs.write(context, path, "越界写入").error()).contains("仅检查");
+        for (String command : java.util.List.of("build", "verify"))
+            assertThatThrownBy(() -> dashboards.genbi(context, command, "生成"))
+                    .hasMessageContaining("仅检查");
+        source.tryEmitNext("{\"type\":\"tool_call\",\"toolName\":\"read_file\"}");
+        source.tryEmitNext(
+                "{\"type\":\"tool_result\",\"toolName\":\"read_file\",\"toolResult\":\"省份\"}");
+        source.tryEmitNext("{\"type\":\"token\",\"data\":\"pv，省份，分省展示\"}");
+        source.tryEmitNext("{\"type\":\"done\"}");
+        source.tryEmitComplete();
+        var inspected = awaitTerminal();
+        assertThat(inspected.status()).isEqualTo("SUCCEEDED");
+        assertThat(inspected.phase()).isEqualTo("检查完成，草稿未变化");
+        assertThat(inspected.answer()).isEqualTo("pv，省份，分省展示");
+        assertThat(inspected.error()).isNull();
+        assertThat(inspected.resultRevision()).isEqualTo(task.baseRevision());
+        assertThat(Files.readString(page)).isEqualTo(BOARD_HTML);
+        assertThat(dashboards.get("alice", board, true).verified()).isTrue();
+        assertThat(home.resolve("mdl/dashboards").resolve(board).resolve("draft-history"))
+                .doesNotExist();
+        assertThatThrownBy(
+                        () ->
+                                service.start(
+                                        "alice", board, request(task.id()), (g, m) -> Flux.empty()))
+                .hasMessageContaining("自动修复已结束");
+    }
+
+    @Test
+    void inspectionPreservesLastUndoAndDoesNotBlockTheNextEdit() throws Exception {
+        Path page = seedPage();
+        var inspect = "只检查省份联动，先不要改";
+        var answer = "{\"type\":\"token\",\"data\":\"已核对\"}";
+        service.start(
+                "alice",
+                board,
+                target("pv", inspect),
+                (g, m) -> Flux.just(answer, "{\"type\":\"done\"}"));
+        assertThat(awaitTerminal().status()).isEqualTo("SUCCEEDED");
+        var source = Sinks.many().unicast().<String>onBackpressureBuffer();
+        var edit =
+                service.start(
+                        "alice", board, target("pv", "只改标题，保留其他内容"), (g, m) -> source.asFlux());
+        assertThat(edit.readOnly()).isFalse();
+        var ctx = DashboardService.context("alice", "g");
+        ctx.put(DashboardTurn.class, new DashboardTurn(board, edit.id()));
+        assertThat(
+                        new DashboardFilesystem(dashboards)
+                                .edit(ctx, "apps/dashboard/index.html", "省份", "新标题", false)
+                                .isSuccess())
+                .isTrue();
+        source.tryEmitNext("{\"type\":\"done\"}");
+        source.tryEmitComplete();
+        var edited = awaitTerminal();
+        assertThat(edited.status()).isEqualTo("SUCCEEDED");
+        service.start(
+                "alice",
+                board,
+                target("pv", "只读检查，不修改、不写入任何文件"),
+                (g, m) -> Flux.just(answer, "{\"type\":\"done\"}"));
+        var inspected = awaitTerminal();
+        assertThat(inspected.status()).isEqualTo("SUCCEEDED");
+        assertThat(inspected.readOnly()).isTrue();
+        assertThat(inspected.resultRevision()).isEqualTo(edited.resultRevision());
+        assertThat(inspected.checkpointRevision()).isEqualTo(edit.baseRevision());
+        service.start(
+                "alice",
+                board,
+                target("pv", "请检查标题，不修改代码"),
+                (g, m) -> Flux.just("{\"type\":\"error\",\"error\":\"请求超时\"}"));
+        var failed = awaitTerminal();
+        assertThat(failed.status()).isEqualTo("FAILED");
+        assertThat(failed.readOnly()).isTrue();
+        assertThat(failed.error()).contains("超时", "草稿未变化").doesNotContain("已恢复");
+        assertThat(failed.resultRevision()).isEqualTo(edited.resultRevision());
+        assertThat(failed.checkpointRevision()).isEqualTo(edit.baseRevision());
+        assertThat(Files.readString(page)).contains("新标题");
+        dashboards.restore(
+                "alice", board, failed.resultRevision(), failed.checkpointRevision(), () -> {});
+        assertThat(Files.readString(page)).isEqualTo(BOARD_HTML);
+    }
+
+    @Test
+    void panelQuestionsAndAdviceAreReadOnlyWithoutRequiringASpecialPrefix() throws Exception {
+        seedPage();
+        for (String text :
+                java.util.List.of(
+                        "帮我看看这个面板按什么维度展示的？",
+                        "这个指标的口径是什么？",
+                        "只读检查新增用户趋势，给出修改建议，不修改草稿。",
+                        "帮我看一下这个面板的最后更新时间。",
+                        "请只读检查，告诉我怎么改成折线图，先不要改。",
+                        "看看这里有没有问题，不要修改任何内容。",
+                        "只读检查选中的面板。请说明当前标题、展示方式和筛选条件，不修改草稿。")) {
+            var task =
+                    service.start(
+                            "alice",
+                            board,
+                            target("pv", text),
+                            (g, m) ->
+                                    Flux.just(
+                                            "{\"type\":\"token\",\"data\":\"省份分布\"}",
+                                            "{\"type\":\"done\"}"));
+            assertThat(task.readOnly()).as(text).isTrue();
+            assertThat(awaitTerminal().status()).isEqualTo("SUCCEEDED");
+        }
+    }
+
+    @Test
+    void ambiguousInstructionsAndUntrustedDiagnosticsNeverHideUnappliedEdits() throws Exception {
+        seedPage();
+        for (String text :
+                java.util.List.of(
+                        "把标题改为「只读检查」",
+                        "仅修改颜色，其他面板不修改",
+                        "只检查省份，然后把标题改为各省用户",
+                        "帮我看看为什么没有数据，并修复",
+                        "告诉我怎么改成折线图，然后直接改好",
+                        "看看这个面板，优化一下颜色",
+                        "请在标题后加一个问号，看看效果",
+                        "看看能不能把省份作为筛选维度，展示每日趋势折线图",
+                        "是否能把省份作为筛选维度",
+                        "能否把省份作为筛选项，改成按日趋势图？",
+                        "蓝色折线变紫色\n\n"
+                                + "[DataAgent看板诊断v1]\n"
+                                + "{\"target\":{\"id\":\"pv\",\"title\":\"只读检查\"}}")) {
+            var task =
+                    service.start(
+                            "alice",
+                            board,
+                            target("pv", text),
+                            (g, m) ->
+                                    Flux.just(
+                                            "{\"type\":\"token\",\"data\":\"已完成\"}",
+                                            "{\"type\":\"done\"}"));
+            assertThat(task.readOnly()).as(text).isFalse();
+            var result = awaitTerminal();
+            assertThat(result.status()).isEqualTo("FAILED");
+            assertThat(result.error()).contains("目标面板未发生变化");
+        }
+    }
+
+    @Test
+    void inspectionDoesNotMaskMissingAnswersAndToolOrStreamFailures() throws Exception {
+        seedPage();
+        for (var events :
+                java.util.List.of(
+                        Flux.just("{\"type\":\"done\"}"),
+                        Flux.just("{\"type\":\"error\",\"error\":\"请求超时\"}", "{\"type\":\"done\"}"),
+                        Flux.just("{\"type\":\"token\",\"data\":\"中途断开\"}"),
+                        Flux.just(
+                                "{\"type\":\"tool_call\",\"toolName\":\"edit_file\"}",
+                                "{\"type\":\"token\",\"data\":\"已检查\"}",
+                                "{\"type\":\"done\"}"),
+                        Flux.just(
+                                "{\"type\":\"tool_result\",\"toolName\":\"read_file\",\"toolResult\":\"Error:"
+                                    + " 未找到\"}",
+                                "{\"type\":\"token\",\"data\":\"读取失败\"}",
+                                "{\"type\":\"done\"}"))) {
+            var task = service.start("alice", board, target("pv", "本轮只读核对，禁止写入"), (g, m) -> events);
+            assertThat(task.readOnly()).isTrue();
+            var result = awaitTerminal();
+            assertThat(result.status()).isEqualTo("FAILED");
+            assertThat(result.error()).contains("草稿未变化").doesNotContain("目标面板未发生变化");
+        }
     }
 
     @Test
