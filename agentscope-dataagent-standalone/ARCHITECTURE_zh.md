@@ -746,7 +746,7 @@ manifest 尚不存在时（首次升级到该策略）执行一次性「采纳�
 - **认证**：`SecurityConfig`（WebFlux Security）：`POST /api/auth/login`、actuator health/info、`/api/webhook/**` 公开；
   其余 `/api/**` 需 JWT（`JwtAuthFilter` 校验 Bearer 或 `?token=` 查询参数，后者供 `<img src>` 使用）。CORS 放开（含 Vite dev 5173）。
 - **外部 AI 客户端**（spec184、ADR0187）：`AccessTokenService` 管理每人一个的接入令牌，表 `dataagent_access_token` 只存摘要，签发或续期起 30 天有效，可撤销；`AccessTokenController` 供本人在“更多 → 接入 MobileWork”页面（`MobileWorkPage`）操作。`SecurityConfig.AccessTokenFilter` 只在 `/api/mcp/{主题 ID}` 识别它，身份只有 `SCOPE_ask`、不带角色；JWT 不能访问这个地址，接入令牌访问其他接口按未登录处理。
-  `McpController` 是无状态的 MCP（Streamable HTTP）地址，只有 `ask_data` 一个工具，经 `ChatController#send` 走 `data-agent`，容量、授权复核、审计和会话存储不另做。取数期间每 10 秒发一次保活；取消通知或断开连接会停止提问；会话编号随答案返回、由模型带回。过期令牌仍可连接，但提问只得到续期提示；无权限、未发布和不存在的主题返回同一句话。`McpAnswer` 把超过 1500 字的答案按整段取舍，其余给出平台会话链接。
+  `McpController` 是无状态的 MCP（Streamable HTTP）地址，只有 `ask_data` 一个工具，经 `ChatController#send` 走 `data-agent`，容量、授权复核、审计和会话存储不另做。取数期间每 10 秒发一次保活；取消通知或断开连接会停止提问；会话编号随答案返回、由模型带回。过期令牌仍可连接，但提问只得到续期提示；无权限、未发布和不存在的主题返回同一句话。`McpAnswer` 把超过 1500 字的答案按整段取舍，其余给出平台会话链接。`McpSkillController` 供登录用户下载该主题的 MobileWork 技能包（`GET /api/mcp-skill/{主题 ID}`，需 QUERY 且已发布），由模板 `mobilework/SKILL.md` 填入主题名称和说明，与工具同名，不含令牌和数据。
 - **前端会话**：入口 HTML 自带品牌等待画面，覆盖前端资源加载、BI 免登和首次会话校验，页面或错误提示挂载时自动收起。`SessionGate` 在受保护页面挂载前通过 `auth.me` 校验缓存令牌；`auth.apiFetch` 统一处理同源 API 的 401，只有请求使用的令牌仍为当前令牌时才清除登录状态，显示“登录状态已失效，请重新登录”。登录接口及外部资源不触发退出；403 和网络故障保留会话，首次校验网络失败提供重试。
 - **授权**：`web/share/AgentAclService` + `AgentAccessGuard`：每个 agent 按 Tier（RUN/EDIT/…）鉴权，
   Controller 入口统一 `guard.require(userId, agentId, Tier.X)`。

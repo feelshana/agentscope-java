@@ -22,6 +22,8 @@
 .mwc-row code { flex: 1; min-width: 0; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
 .mwc-row small { flex-basis: 100%; color: var(--overview-muted); font-size: 12px; }
 .mwc-copy { flex: none; }
+.mwc-step p code, .mwc-ask code { overflow-wrap: anywhere; }
+.mwc-ask { margin: 0; padding-left: 22px; color: var(--overview-muted); font-size: 13px; }
 .mwc-missing { color: var(--overview-muted); font-size: 13px; line-height: 1.6; padding: 4px 0; }
 .mwc-note { display: flex; align-items: flex-start; gap: 7px; margin: 4px 0 0; color: var(--overview-muted); font-size: 12px; line-height: 1.7; }
 .mwc-note svg { flex: none; margin-top: 3px; }

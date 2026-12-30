@@ -33,7 +33,7 @@ export default function MorePage() {
       <div className="more-entries">
         <Link className="overview-surface more-entry" to="/more/mobilework">
           <span className="overview-icon more-entry-icon"><Icon name="link" /></span>
-          <span className="more-entry-copy"><strong>接入 MobileWork</strong><small>取地址和令牌，填好后就能在 MobileWork 里问数。</small></span>
+          <span className="more-entry-copy"><strong>接入 MobileWork</strong><small>取地址、令牌和技能包，填好后就能在 MobileWork 里问数。</small></span>
           <Icon name="chevron" size="sm" className="more-entry-arrow" />
         </Link>
       </div>

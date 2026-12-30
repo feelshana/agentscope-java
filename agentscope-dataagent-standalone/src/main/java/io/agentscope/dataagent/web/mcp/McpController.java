@@ -60,7 +60,7 @@ public class McpController {
             Pattern.compile("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
     private static final DateTimeFormatter DAY =
             DateTimeFormatter.ofPattern("M 月 d 日").withZone(ZoneId.of("Asia/Shanghai"));
-    private static final String UNAVAILABLE = "这个分析主题不存在、还没有发布，或者你没有使用权限。请到智能分析里确认。";
+    static final String UNAVAILABLE = "这个分析主题不存在、还没有发布，或者你没有使用权限。请到智能分析里确认。";
     private static final Logger log = LoggerFactory.getLogger(McpController.class);
     private static final ObjectMapper JSON = new ObjectMapper();
 

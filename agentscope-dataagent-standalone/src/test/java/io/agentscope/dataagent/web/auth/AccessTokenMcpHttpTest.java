@@ -20,17 +20,20 @@ import io.agentscope.dataagent.web.api.AccessTokenController;
 import io.agentscope.dataagent.web.api.ChatController;
 import io.agentscope.dataagent.web.config.SecurityConfig;
 import io.agentscope.dataagent.web.mcp.McpController;
+import io.agentscope.dataagent.web.mcp.McpSkillController;
 import io.agentscope.dataagent.web.persistence.jpa.AccessTokenRepository;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupEntity;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupRepository;
 import io.agentscope.dataagent.web.persistence.jpa.JpaUserStore;
 import io.agentscope.dataagent.web.persistence.jpa.UserEntity;
 import io.agentscope.dataagent.web.persistence.jpa.UserEntityRepository;
+import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -41,6 +44,7 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.zip.ZipInputStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -108,7 +112,8 @@ class AccessTokenMcpHttpTest {
         KnowledgeBaseAccessService.class,
         IamGroupAuthorization.class,
         AccessTokenController.class,
-        McpController.class
+        McpController.class,
+        McpSkillController.class
     })
     static class App {
         @Bean
@@ -303,6 +308,48 @@ class AccessTokenMcpHttpTest {
         when(chat.send(any(), any(), any()))
                 .thenReturn(Mono.error(new IllegalStateException("jdbc:mysql://internal")));
         assertThat(text(ask(own, token, "会员规模", null))).doesNotContain("jdbc");
+    }
+
+    @Test
+    void theSkillPackageIsOnlyForTopicsTheSignedInUserMayAsk() throws Exception {
+        String owner = user("user");
+        String reader = user("user");
+        String own = topic(reader, "自己的主题", 1);
+        var response =
+                client.send(
+                        HttpRequest.newBuilder(
+                                        URI.create(
+                                                "http://localhost:"
+                                                        + port
+                                                        + "/api/mcp-skill/"
+                                                        + own))
+                                .header("Authorization", "Bearer " + signIn(reader))
+                                .build(),
+                        HttpResponse.BodyHandlers.ofByteArray());
+        assertThat(response.statusCode()).isEqualTo(200);
+        String name = "askdata-" + own.substring(0, 4);
+        assertThat(response.headers().firstValue("Content-Disposition").orElse(""))
+                .contains("\"" + name + ".zip\"");
+        try (var zip = new ZipInputStream(new ByteArrayInputStream(response.body()))) {
+            assertThat(zip.getNextEntry().getName()).isEqualTo(name + "/SKILL.md");
+            assertThat(new String(zip.readAllBytes(), StandardCharsets.UTF_8))
+                    .startsWith("---\nname: " + name + "\n")
+                    .contains("自己的主题")
+                    .doesNotContain("{{");
+            assertThat(zip.getNextEntry()).isNull();
+        }
+
+        String hidden = topic(owner, "别人的主题", 1);
+        String draft = topic(reader, "未发布主题", 0);
+        for (String topic : List.of(hidden, draft, UUID.randomUUID().toString())) {
+            var refused = send("GET", "/api/mcp-skill/" + topic, null, signIn(reader));
+            assertThat(refused.statusCode()).isEqualTo(404);
+            assertThat(refused.body()).doesNotContain("别人的主题", "未发布主题");
+        }
+        assertThat(send("GET", "/api/mcp-skill/" + own, null, null).statusCode()).isEqualTo(401);
+        assertThat(send("GET", "/api/mcp-skill/" + own, null, issue(reader)).statusCode())
+                .as("an access token only asks questions")
+                .isEqualTo(401);
     }
 
     @Test

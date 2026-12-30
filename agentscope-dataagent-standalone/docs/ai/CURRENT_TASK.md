@@ -8,6 +8,7 @@
 - 样例主题双面板草稿实测通过。停止后提示恢复原稿，点击「重试此面板」仅左卡正文变化，右卡保留，重载后文件检查通过且 2/2 显示。旧版科创副本能按省切换，使用 `PANELS.forEach` 转发的两个目标在生成前被拒。未发布验收草稿。
 - 已按用户要求补固定数组兼容，局部替换只开放对应对象，保留公共注册和相邻面板。DashboardPanelScopeTest、DashboardGenerationServiceTest 共 23 项通过。用户重新部署后按指引复测科创副本的标题、线色、筛选和重载。
 - [上轮数据集建仪表盘和口径问数交接](archive/CURRENT_TASK-before-dashboard-controls-20261229.md)，其中的待办仍保留。
-- MobileWork 接入（[spec184](../specs/184-mobilework-connect.md)、ADR0187，Claude）已实现并合入 `develop-2.0`，未上线：“更多 → 接入 MobileWork”页面取地址和令牌，填进 MobileWork 就能问数；接入令牌只能问数、30 天有效、可续期和撤销，登录令牌仍 24 小时。
-  - 上线按[66 上线清单](../guides/66-mobilework-connect.md)：先执行 0187 迁移，再配 `DATAAGENT_PUBLIC_URL`，然后发布；上线后由用户在 MobileWork 里按页面填一次实测。
+- MobileWork 接入（[spec184](../specs/184-mobilework-connect.md)、ADR0187，Claude）首版已由用户上线：“更多 → 接入 MobileWork”页面取地址和令牌，填进 MobileWork 就能问数；接入令牌只能问数、30 天有效、可续期和撤销，登录令牌仍 24 小时。
+  - 用户明确业务流程要包含选技能。页面已补技能下载（`McpSkillController`，按主题生成）、选技能步骤、生成令牌后自动复制、不再默认选第一个主题，**已提交本地，待推送和重新发布；发布前的完整检查中途停止，没有结果**，见[66 清单](../guides/66-mobilework-connect.md)。
+  - 用户的 MobileWork 已接上正式工具 `askdata-5a0e`。还没试问：上传平台生成的技能包、选技能提问、追问、核对数字和链接。测试时临时关掉了用户的技能 `zongbu-changgui-fenxi` 和试用工具 `askdata`，要恢复。
   - 待定：`ask_data` 的答案里没有“部分完成”和查询截断提示。大范围推广前改为可信登录并确认数据合规。用户已搁置：平台长清单把两项未达标填成扣分项数值。

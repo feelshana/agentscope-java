@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { connectFields, daysLeft } from '../src/utils/mobileworkConnect.ts';
-import { issueAccessToken, renewAccessToken } from '../src/api/accessToken.ts';
+import { connectFields, connectName, daysLeft } from '../src/utils/mobileworkConnect.ts';
+import { downloadSkill, issueAccessToken, renewAccessToken } from '../src/api/accessToken.ts';
 
 const TOPIC = '5a0e2712-6af2-4a05-99dd-88590de2430d';
 const values = (token, topic = TOPIC) => Object.fromEntries(connectFields('https://data.example.com', '/dify/dataagent', topic, token).map(f => [f.label, f.value]));
@@ -44,4 +44,28 @@ test('creating and renewing are separate requests and a refusal shows the server
     await assert.rejects(renewAccessToken(), /还没有接入令牌/);
     assert.deepEqual(calls, ['POST /api/access-token', 'POST /api/access-token/renew']);
   } finally { Object.assign(globalThis, saved); }
+});
+
+test('the skill package is requested for the chosen topic and saved under the name of the tool', async () => {
+  const saved = { fetch: globalThis.fetch, sessionStorage: globalThis.sessionStorage, window: globalThis.window, document: globalThis.document };
+  const { createObjectURL, revokeObjectURL } = URL;
+  globalThis.window = { location: { origin: 'https://data.example.com', href: 'https://data.example.com/' } };
+  globalThis.sessionStorage = { getItem: () => 'signed-in', setItem() {}, removeItem() {} };
+  const links = [];
+  globalThis.document = { createElement: () => { const link = { click() { links.push(link.download); }, remove() {} }; return link; }, body: { appendChild() {} } };
+  URL.createObjectURL = () => 'blob:x'; URL.revokeObjectURL = () => {};
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push([String(url).replace(/^.*\/api/, '/api'), new Headers(init.headers).get('Authorization')]);
+    return calls.length === 1 ? new Response('zip', { status: 200 })
+      : new Response(JSON.stringify({ message: '这个分析主题不存在' }), { status: 404 });
+  };
+  try {
+    await downloadSkill(TOPIC, connectName(TOPIC));
+    assert.deepEqual(calls[0], [`/api/mcp-skill/${TOPIC}`, 'Bearer signed-in']);
+    assert.deepEqual(links, ['askdata-5a0e.zip']);
+    assert.equal(connectName(TOPIC), values('dak_x')['连接器名称']);
+    await assert.rejects(downloadSkill(TOPIC, 'x'), /这个分析主题不存在/);
+    assert.equal(links.length, 1);
+  } finally { Object.assign(globalThis, saved); Object.assign(URL, { createObjectURL, revokeObjectURL }); }
 });

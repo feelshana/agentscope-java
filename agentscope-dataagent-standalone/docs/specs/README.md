@@ -10,7 +10,7 @@ spec 是一页纸的需求与验收标准，写代码之前先写（模板：[00
 
 - [185 问数长消息、数据出处与部分完成提示](185-query-completion-and-sources.md) · 已确认，本地实施与验收。
 
-- [184 在 MobileWork 里问分析主题](184-mobilework-connect.md) · 已实现，待上线和在 MobileWork 里实测（ADR0187）：用户在“更多 → 接入 MobileWork”页面取地址和令牌，填进 MobileWork 就能问数；令牌只能问数、30 天有效、可续期和撤销，登录令牌仍为 24 小时。
+- [184 在 MobileWork 里问分析主题](184-mobilework-connect.md) · 首版已上线，技能下载和自动复制令牌待重新发布（ADR0187）：用户在“更多 → 接入 MobileWork”页面取地址、令牌和技能包，填进 MobileWork 就能问数；令牌只能问数、30 天有效、可续期和撤销，登录令牌仍为 24 小时。
 
 - [183 看板局部修改与模型思考控制](183-dashboard-edit-and-model-controls.md) · 已确认，待 66 环境验收。
 
