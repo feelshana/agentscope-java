@@ -29,10 +29,13 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.ReActAgent;
 import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.event.AgentResultEvent;
+import io.agentscope.core.event.ExceedMaxItersEvent;
 import io.agentscope.core.event.RequireUserConfirmEvent;
 import io.agentscope.core.event.TextBlockDeltaEvent;
 import io.agentscope.core.event.ToolResultEndEvent;
 import io.agentscope.core.event.ToolResultTextDeltaEvent;
+import io.agentscope.core.message.GenerateReason;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.ToolCallState;
@@ -120,6 +123,59 @@ class ChatControllerHitlTest {
                         modelProvider,
                         conversationScopes,
                         groupService);
+    }
+
+    @Test
+    void queryStreamUsesTheNativeLimitOnlyForACompletedSummary() throws Exception {
+        when(toolBus.subscribeRequest(anyString())).thenReturn(Flux.empty());
+        var reply = Msg.builder().role(MsgRole.ASSISTANT).textContent("MAX_ITERATIONS").build();
+        var exceeded = new ExceedMaxItersEvent("", 7, 7);
+        var summary = new AgentResultEvent(reply.withGenerateReason(GenerateReason.MAX_ITERATIONS));
+        var ordinary = new AgentResultEvent(reply);
+        when(channel.dispatchStream(any()))
+                .thenReturn(Flux.just(exceeded, summary))
+                .thenReturn(Flux.just(ordinary))
+                .thenReturn(Flux.just(summary))
+                .thenReturn(Flux.just(exceeded, ordinary))
+                .thenReturn(
+                        Flux.concat(
+                                Flux.just(exceeded), Flux.error(new RuntimeException("error"))));
+        var limited = endOfQuery();
+        assertThat(limited.path("type").asText()).isEqualTo("done");
+        assertThat(limited.path("stopReason").asText()).isEqualTo("MAX_ITERATIONS");
+        assertThat(limited.path("maxIters").asInt()).isEqualTo(7);
+        var normal = endOfQuery();
+        assertThat(normal.path("type").asText()).isEqualTo("done");
+        assertThat(normal.has("stopReason")).isFalse();
+        assertThat(normal.has("maxIters")).isFalse();
+        var noCount = endOfQuery();
+        assertThat(noCount.path("stopReason").asText()).isEqualTo("MAX_ITERATIONS");
+        assertThat(noCount.has("maxIters")).isFalse();
+        assertThat(endOfQuery().path("type").asText()).isEqualTo("error");
+        assertThat(endOfQuery().path("type").asText()).isEqualTo("error");
+    }
+
+    private JsonNode endOfQuery() throws Exception {
+        var req = new ChatController.ChatRequest("问数", "test", List.of());
+        var last =
+                controller.stream("data-agent", req, authentication)
+                        .blockLast(java.time.Duration.ofSeconds(5));
+        return new ObjectMapper().readTree(last.data());
+    }
+
+    @Test
+    void queryLimitHandlingDoesNotChangeOtherAgentStreams() throws Exception {
+        when(toolBus.subscribeRequest(anyString())).thenReturn(Flux.empty());
+        when(channel.dispatchStream(any()))
+                .thenReturn(Flux.just(new ExceedMaxItersEvent("", 7, 7)));
+        var req = new ChatController.ChatRequest("其他问题", "test", List.of());
+        var last =
+                controller.stream("other-agent", req, authentication)
+                        .blockLast(java.time.Duration.ofSeconds(5));
+        var json = new ObjectMapper().readTree(last.data());
+        assertThat(json.path("type").asText()).isEqualTo("done");
+        assertThat(json.has("stopReason")).isFalse();
+        assertThat(json.has("maxIters")).isFalse();
     }
 
     @Test

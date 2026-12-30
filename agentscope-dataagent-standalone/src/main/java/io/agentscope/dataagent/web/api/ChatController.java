@@ -21,11 +21,13 @@ import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.AgentResultEvent;
 import io.agentscope.core.event.ConfirmResult;
+import io.agentscope.core.event.ExceedMaxItersEvent;
 import io.agentscope.core.event.ModelCallStartEvent;
 import io.agentscope.core.event.RequireUserConfirmEvent;
 import io.agentscope.core.event.TextBlockDeltaEvent;
 import io.agentscope.core.event.ToolCallDeltaEvent;
 import io.agentscope.core.event.ToolCallStartEvent;
+import io.agentscope.core.message.GenerateReason;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.ToolCallState;
@@ -70,6 +72,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -581,6 +584,8 @@ public class ChatController {
         doneFrame.put("requestId", requestId);
 
         AtomicLong lastTokenAt = new AtomicLong();
+        boolean query = WrenQueryToolRegistrar.QUERY_AGENT_ID.equals(agentId);
+        AtomicInteger iterationLimit = new AtomicInteger();
         Sinks.One<ServerSentEvent<String>> scopeFrame = Sinks.one();
         Flux<ServerSentEvent<String>> agentEvents =
                 executeChatStream(
@@ -617,9 +622,21 @@ public class ChatController {
                         .doFinally(signal -> scopeFrame.tryEmitEmpty())
                         .doOnNext(
                                 event -> {
+                                    if (query && event instanceof ExceedMaxItersEvent exceeded) {
+                                        iterationLimit.set(exceeded.getMaxIters());
+                                    }
                                     if (event instanceof AgentResultEvent result
                                             && result.getResult() != null) {
                                         doneFrame.put("answerId", result.getResult().getId());
+                                        if (query
+                                                && result.getResult().getGenerateReason()
+                                                        == GenerateReason.MAX_ITERATIONS) {
+                                            doneFrame.put(
+                                                    "stopReason",
+                                                    GenerateReason.MAX_ITERATIONS.name());
+                                            if (iterationLimit.get() > 0)
+                                                doneFrame.put("maxIters", iterationLimit.get());
+                                        }
                                     }
                                 })
                         .flatMap(event -> toAgentFrame(event, outlineProgress))
@@ -631,6 +648,11 @@ public class ChatController {
                         .concatWith(
                                 Mono.fromSupplier(
                                         () -> {
+                                            // A failed summary has no MAX_ITERATIONS result.
+                                            if (iterationLimit.get() > 0
+                                                    && !doneFrame.containsKey("stopReason"))
+                                                throw new IllegalStateException(
+                                                        "已达到本次分析的执行轮次上限，未能生成总结。请拆分问题后重试。");
                                             var timingContext =
                                                     RuntimeContext.builder()
                                                             .put(

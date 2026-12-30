@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answerSources, answerTables, citeNumbers, tablesBehind } from '../src/utils/answerSources.ts';
+import { answerSources, answerTables, citeNumbers, groupReports, sourceCatalog, tablesBehind } from '../src/utils/answerSources.ts';
 import { reportUrlPrefix } from '../src/api/reports.ts';
 import { reportHref, reportIdFrom, validReportId } from '../src/utils/reportLink.ts';
 
@@ -9,6 +9,36 @@ const query = (extra, data, name) => ({ name: 'query_cube',
     + (name ? `\n\n**结果表（平台）：** ${name}（1 行，列：n）。` : '') });
 const member = { table: 'vip_d', reportName: '会员日报', reportId: 'a1' };
 const active = { table: 'active_d', reportName: '活跃日报', reportId: 'b2' };
+
+test('grouped tables count physical names, keep distinct reports and deduplicate caliber names', () => {
+  const sources = answerSources([
+    query({ sources: [{ ...active, calibers: ['活跃'] }, { table: 'vip_d' }] }, { rows: [[1]] }),
+    query({ sources: [{ ...active, calibers: ['上月活跃'] }] }, { rows: [[2]] }),
+    query({ sources: [{ ...active, reportName: '渠道日报', reportId: 'c3', calibers: ['活跃'] }] }, { rows: [[3]] }),
+    query({ sources: [{ table: 'vip_d', reportName: '会员日报' }, { table: 'vip_d', reportName: '会员明细' }] }, { rows: [[4]] }),
+  ]);
+  const tables = groupReports(answerTables(sources).tables);
+  assert.deepEqual(tables.map(t => [t.name, t.count, t.reports.map(r => r.reportName)]),
+    [['active_d', 2, ['活跃日报', '渠道日报']], ['vip_d', 0, ['会员日报', '会员明细']]]);
+});
+
+test('the catalog preserves receipt indices and includes both sides of a cross-query comparison', () => {
+  const sources = answerSources([query({}, { rows: [[1]] }), query({ sources: [active] }, { rows: [[2]] }),
+    query({ sources: [member] }, { rows: [[3]] })]);
+  const catalog = sourceCatalog(sources, [{ source: 3, basis: [{ source: 2, row: 0 }, { source: 3, row: 0 }] }]);
+  assert.deepEqual(catalog.map(s => s.id), [2, 3]);
+  assert.deepEqual(groupReports(answerTables(catalog).tables).map(t => t.name), ['active_d', 'vip_d']);
+});
+
+test('no report button for offline input, empty answers or a file alone', () => {
+  const sources = answerSources([query({ offline: ['提交数'] }, { columns: [], rows: [] }),
+    { name: 'run_python', result: '### artifact: file.txt' }]);
+  const catalog = sourceCatalog(sources, []);
+  assert.deepEqual(catalog.map(s => s.id), [1]);
+  assert.deepEqual(answerTables(catalog), { tables: [], offline: 1 });
+  assert.deepEqual(sourceCatalog(sources.slice(1), []), []);
+  assert.deepEqual(sourceCatalog([], []), []);
+});
 
 test('a pasted report address gives its id and only safe ids become links', () => {
   const id = '98622ba2f92b11f1ae1220658ed79c57';

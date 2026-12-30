@@ -32,6 +32,7 @@ import io.agentscope.dataagent.runtime.marketplace.NacosDataAgentMarketplace;
 import io.agentscope.dataagent.runtime.marketplace.UserMarketplaceRegistry.DataAgentMarketplaceFactoryRegistration;
 import io.agentscope.dataagent.runtime.session.DataDynamicContextMiddleware;
 import io.agentscope.dataagent.runtime.session.GroupScopedMemoryNamespace;
+import io.agentscope.dataagent.runtime.session.QuerySummaryMiddleware;
 import io.agentscope.dataagent.runtime.session.WrenScopedToolkitMiddleware;
 import io.agentscope.dataagent.tools.data.DataSourceRegistry;
 import io.agentscope.dataagent.tools.data.ModelingToolkitRegistrar;
@@ -704,6 +705,7 @@ public class DataAgentConfig {
                         b.middleware(
                                 new io.agentscope.dataagent.runtime.session
                                         .AnalysisSkillMiddleware());
+                        b.middleware(new QuerySummaryMiddleware());
                     } else if (!io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService
                             .AGENT_ID
                             .equals(agentId)) {

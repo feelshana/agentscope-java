@@ -18,9 +18,11 @@ package io.agentscope.harness.agent.memory.session;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.message.GenerateReason;
 import io.agentscope.core.message.ImageBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
@@ -42,6 +44,36 @@ import org.junit.jupiter.api.io.TempDir;
 class SessionTranscriptWriterTest {
 
     @TempDir Path workspace;
+
+    @Test
+    void onlyTheCurrentLimitedAssistantGetsTheObservedLimit() throws Exception {
+        RuntimeContext rc = RuntimeContext.builder().sessionId("r").build();
+        try (WorkspaceManager wm = new WorkspaceManager(workspace)) {
+            SessionTranscriptWriter writer = new SessionTranscriptWriter(wm);
+            writer.appendMessages(
+                    rc,
+                    List.of(
+                            text("a", MsgRole.ASSISTANT, "old")
+                                    .withGenerateReason(GenerateReason.MAX_ITERATIONS),
+                            text("u", MsgRole.USER, "MAX_ITERATIONS"),
+                            text("b", MsgRole.ASSISTANT, "summary")
+                                    .withGenerateReason(GenerateReason.MAX_ITERATIONS)),
+                    "agent-a",
+                    "r",
+                    7);
+        }
+        Path file = workspace.resolve("agents/agent-a/sessions/r.jsonl");
+        SessionTree tree = new SessionTree(file, workspace, null);
+        tree.load();
+        var entries = tree.getMessageEntries();
+        assertEquals("MAX_ITERATIONS", entries.get(0).getStopReason());
+        assertNull(entries.get(0).getMaxIters());
+        assertNull(entries.get(1).getStopReason());
+        assertNull(entries.get(1).getMaxIters());
+        assertEquals("MAX_ITERATIONS", entries.get(2).getStopReason());
+        assertEquals(7, entries.get(2).getMaxIters());
+        assertFalse(Files.readAllLines(file).get(1).contains("stopReason"));
+    }
 
     @Test
     void appendMessages_isIdempotent_andKeepsChain() throws Exception {

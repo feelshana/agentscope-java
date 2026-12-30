@@ -79,7 +79,12 @@ export interface HitlToolCall {
   input: Record<string, unknown>;
 }
 
-export interface ChatEvent {
+export interface ChatCompletion {
+  stopReason?: string | null;
+  maxIters?: number | null;
+}
+
+export interface ChatEvent extends ChatCompletion {
   type: 'token' | 'tool_progress' | 'tool_call' | 'tool_result' | 'hitl_request' | 'done' | 'error' | string;
   data?: string;
   toolName?: string;

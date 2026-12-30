@@ -91,6 +91,9 @@ public abstract sealed class SessionEntry
         /** Present for placeholder / non-text messages so "happened" is still recorded. */
         private final List<String> blockTypes;
 
+        private final String stopReason;
+        private final Integer maxIters;
+
         @JsonCreator
         public MessageEntry(
                 @JsonProperty("id") String id,
@@ -99,12 +102,27 @@ public abstract sealed class SessionEntry
                 @JsonProperty("role") String role,
                 @JsonProperty("content") String content,
                 @JsonProperty("toolCallId") String toolCallId,
-                @JsonProperty("blockTypes") List<String> blockTypes) {
+                @JsonProperty("blockTypes") List<String> blockTypes,
+                @JsonProperty("stopReason") String stopReason,
+                @JsonProperty("maxIters") Integer maxIters) {
             super(id, parentId, timestamp);
             this.role = role;
             this.content = content;
             this.toolCallId = toolCallId;
             this.blockTypes = blockTypes;
+            this.stopReason = stopReason;
+            this.maxIters = maxIters;
+        }
+
+        public MessageEntry(
+                String id,
+                String parentId,
+                Instant timestamp,
+                String role,
+                String content,
+                String toolCallId,
+                List<String> blockTypes) {
+            this(id, parentId, timestamp, role, content, toolCallId, blockTypes, null, null);
         }
 
         public MessageEntry(
@@ -135,6 +153,14 @@ public abstract sealed class SessionEntry
 
         public List<String> getBlockTypes() {
             return blockTypes;
+        }
+
+        public String getStopReason() {
+            return stopReason;
+        }
+
+        public Integer getMaxIters() {
+            return maxIters;
         }
     }
 

@@ -33,6 +33,8 @@ export type IconName =
   | 'user'
   | 'send'
   | 'folder'
+  | 'downloadFolder'
+  | 'sourceLayers'
   | 'code'
   | 'chart'
   | 'warn'
@@ -172,6 +174,8 @@ const PATHS: Record<IconName, React.ReactNode> = {
   ),
   send: <path d="M22 2L11 13M22 2l-7 20-4-9-9-4z" />,
   folder: <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />,
+  downloadFolder: <><path d="M3 8.5V6a2 2 0 0 1 2-2h4l2.5 2.5H19a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M12 9.5v7m-3-3 3 3 3-3" /></>,
+  sourceLayers: <path d="m12 3 9.5 5-9.5 5-9.5-5zM2.5 12l9.5 5 9.5-5m-19 4 9.5 5 9.5-5" />,
   code: <path d="M16 18l6-6-6-6M8 6l-6 6 6 6" />,
   chart: (
     <>

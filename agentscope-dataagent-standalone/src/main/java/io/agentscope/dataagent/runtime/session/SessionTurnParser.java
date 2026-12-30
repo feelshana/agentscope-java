@@ -114,6 +114,10 @@ public final class SessionTurnParser {
                 String toolName = text(node, "toolName");
                 String toolInput = node.has("toolInput") ? node.get("toolInput").toString() : null;
                 String toolResult = node.has("toolResult") ? node.get("toolResult").asText() : null;
+                boolean limited =
+                        "ASSISTANT".equals(role)
+                                && "MAX_ITERATIONS".equals(text(node, "stopReason"));
+                int maxIters = node.path("maxIters").asInt(0);
 
                 turns.add(
                         new TurnEntry(
@@ -124,7 +128,11 @@ public final class SessionTurnParser {
                                 timestampMs,
                                 toolName,
                                 toolInput,
-                                toolResult));
+                                toolResult,
+                                null,
+                                null,
+                                limited ? "MAX_ITERATIONS" : null,
+                                limited && maxIters > 0 ? maxIters : null));
             } catch (Exception e) {
                 log.debug("Skipping unparseable session line: {}", e.getMessage());
             }
@@ -165,6 +173,8 @@ public final class SessionTurnParser {
      * @param toolName name of the tool invoked (null for non-tool entries)
      * @param toolInput JSON string of the tool invocation arguments (null if not applicable)
      * @param toolResult JSON string of the tool result (null if not applicable)
+     * @param stopReason explicit assistant stop marker, absent on older transcripts
+     * @param maxIters observed iteration limit of a partial reply, if known
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     @JsonInclude(JsonInclude.Include.NON_NULL)
@@ -178,7 +188,35 @@ public final class SessionTurnParser {
             String toolInput,
             String toolResult,
             String toolCallId,
-            ConversationScopeRegistry.Selection knowledgeScope) {
+            ConversationScopeRegistry.Selection knowledgeScope,
+            String stopReason,
+            Integer maxIters) {
+        public TurnEntry(
+                String id,
+                String parentId,
+                String role,
+                String content,
+                long timestampMs,
+                String toolName,
+                String toolInput,
+                String toolResult,
+                String toolCallId,
+                ConversationScopeRegistry.Selection knowledgeScope) {
+            this(
+                    id,
+                    parentId,
+                    role,
+                    content,
+                    timestampMs,
+                    toolName,
+                    toolInput,
+                    toolResult,
+                    toolCallId,
+                    knowledgeScope,
+                    null,
+                    null);
+        }
+
         public TurnEntry(
                 String id,
                 String parentId,

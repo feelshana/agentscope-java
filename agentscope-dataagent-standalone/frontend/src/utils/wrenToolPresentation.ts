@@ -53,6 +53,18 @@ export interface WrenDisplayResult {
   error: boolean;
 }
 
+/** Analysis receipts may carry a five-row sample. row_count is the returned count, never a total. */
+export function returnedRows(data: unknown): number {
+  if (!record(data) || !Array.isArray(data.rows)) return 0;
+  const count = data.row_count;
+  return typeof count === 'number' && Number.isSafeInteger(count) && count >= data.rows.length
+    ? count : data.rows.length;
+}
+
+export function limitedRowsText(count: number): string {
+  return count > 0 ? `仅返回前 ${count.toLocaleString('zh-CN')} 行` : '未返回数据行';
+}
+
 export function parseWrenResult(raw: string): WrenDisplayResult {
   let text = unwrap(raw).trim();
   let receipt: Record<string, unknown> | undefined;

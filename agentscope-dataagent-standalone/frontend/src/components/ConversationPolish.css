@@ -225,87 +225,12 @@
 .da-guidance-btn:focus-visible { outline:2px solid var(--da-primary); outline-offset:2px; }
 .da-guidance-ext { font-size:12px; opacity:.82; line-height:1; }
 
-.da-artifact-chip {
-  display:inline-flex;
-  align-items:center;
-  gap:8px;
-  height:36px;
-  padding:4px 12px 4px 5px;
-  border:1px solid #e5e2f0;
-  border-radius:10px;
-  background:#ffffff;
-  color:#272b3b;
-  font:inherit;
-  font-size:12.5px;
-  font-weight:550;
-  line-height:1;
-  cursor:pointer;
-  box-shadow:0 1px 2px rgba(24,24,48,.04),0 3px 8px -4px rgba(45,38,94,.08);
-  transition:transform .16s ease,box-shadow .16s ease,border-color .16s ease,background .16s ease,color .16s ease;
-}
-.da-artifact-chip:hover:not(:disabled) {
-  transform:translateY(-1px);
-  border-color:#cfc6f2;
-  background:#fdfcff;
-  box-shadow:0 2px 4px rgba(24,24,48,.05),0 8px 18px -8px rgba(93,72,196,.24);
-}
-.da-artifact-chip.is-data:hover:not(:disabled) {
-  border-color:#a7e3c9;
-  background:#fcfffd;
-  box-shadow:0 2px 4px rgba(16,80,54,.05),0 8px 18px -8px rgba(5,150,105,.22);
-}
-.da-artifact-chip:active:not(:disabled) { transform:translateY(0); }
-.da-artifact-chip:disabled { opacity:.55; cursor:default; }
-.da-artifact-chip:focus-visible { outline:2px solid var(--da-primary); outline-offset:2px; }
-.da-artifact-chip-icon {
-  display:grid;
-  place-items:center;
-  width:26px;
-  height:26px;
-  flex:none;
-  border-radius:7px;
-}
-.da-artifact-chip-icon .da-icon { width:14px; height:14px; }
-.da-artifact-chip.is-data .da-artifact-chip-icon {
-  background:#ecfdf5;
-  border:1px solid #d1fae5;
-  color:#059669;
-}
-.da-artifact-chip.is-file .da-artifact-chip-icon {
-  background:#f2effe;
-  border:1px solid #e3dcfa;
-  color:var(--da-primary,#674ce0);
-}
-.da-artifact-chip-label { white-space:nowrap; }
-.da-artifact-chip-meta {
-  padding:2px 7px;
-  border-radius:999px;
-  background:#f4f4f8;
-  color:#60657a;
-  font-size:11px;
-  font-weight:500;
-  font-variant-numeric:tabular-nums;
-  line-height:1.35;
-  white-space:nowrap;
-}
-.da-artifact-chip.is-data:hover:not(:disabled) .da-artifact-chip-meta { background:#e8faf2; color:#047857; }
-.da-artifact-chip.is-file:hover:not(:disabled) .da-artifact-chip-meta { background:#efeafd; color:var(--da-primary,#674ce0); }
-.da-artifact-chip-tail {
-  display:inline-flex;
-  align-items:center;
-  color:#9096ab;
-  transition:transform .16s ease,color .16s ease;
-}
-.da-artifact-chip-tail .da-icon { width:13px; height:13px; }
-.da-artifact-chip.is-data:hover:not(:disabled) .da-artifact-chip-tail { color:#059669; transform:translateY(1px); }
-.da-artifact-chip.is-file:hover:not(:disabled) .da-artifact-chip-tail { color:var(--da-primary,#674ce0); transform:translateX(2px); }
-
 @media (max-width:640px) {
   .da-guidance-tags,.da-guidance-note,.da-guidance-actions { padding-left:0; }
 }
 @media (prefers-reduced-motion:reduce) {
-  .da-guidance-btn,.da-artifact-chip,.da-artifact-chip-tail { transition:none; }
-  .da-guidance-btn:hover,.da-artifact-chip:hover { transform:none; }
+  .da-guidance-btn { transition:none; }
+  .da-guidance-btn:hover { transform:none; }
 }
 
 /* Copy a question: a small, quiet button under the user's turn, clear on hover or focus. */

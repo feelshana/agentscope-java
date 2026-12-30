@@ -2,11 +2,12 @@ import React, { lazy, Suspense, useEffect, useId, useMemo, useRef, useState } fr
 import Icon from './Icon';
 import Markdown from './Markdown';
 import ErrorNotice from './ErrorNotice';
+import LongQuestion from './LongQuestion';
 import AttachmentImage from './AttachmentImage';
 import { ArtifactInfo, artifactSrc, downloadArtifact, parseResult } from './PythonCodeBlock';
 import { downloadFile, fileUrl } from '../api/artifacts';
 import { toolIcon, type ToolInspectPayload } from './ToolCallBlock';
-import { officialToolName, record, wrenToolLabel } from '../utils/wrenToolPresentation';
+import { limitedRowsText, officialToolName, record, returnedRows, wrenToolLabel } from '../utils/wrenToolPresentation';
 import { decodeToolValue, displayText, inputFields, inspectResult, parseUserToolNote, tableData, valueText } from '../utils/toolInspectorPresentation';
 import './ToolInspector.css';
 import { copyText } from '../utils/clipboard';
@@ -44,17 +45,20 @@ function Code({ text, label }: { text: string; label?: string }) {
     {text.length > limit && <button className="da-ti-text-button" type="button" onClick={() => setLimit(n => n + 50000)}>展开更多原文（已显示 {limit.toLocaleString()} / {text.length.toLocaleString()} 字符）</button>}</>;
 }
 
-function ResultTable({ data, sourceLabel = '返回' }: { data: NonNullable<ReturnType<typeof tableData>>; sourceLabel?: string }) {
+function ResultTable({ data, sourceLabel = '返回', count = data.rows.length }: {
+  data: NonNullable<ReturnType<typeof tableData>>; sourceLabel?: string; count?: number;
+}) {
   const [limit, setLimit] = useState(50);
   const isNum = (v: unknown) => typeof v === 'number' || (typeof v === 'string' && /^-?\d+(?:\.\d+)?$/.test(v.trim()));
   const numeric = data.columns.map((_, i) => data.rows.some(row => isNum(row[i]))
     && data.rows.every(row => row[i] == null || isNum(row[i])));
-  return <><div className="da-ti-caption"><strong>{sourceLabel} {data.rows.length.toLocaleString()} 行 · {data.columns.length} 列</strong>
-    {data.rows.length > limit && <small>当前显示前 {limit} 行</small>}</div>
-    {data.truncated && <div className="da-ti-notice">接口标记结果已截断，这里仅展示已返回的数据，不能据此推断完整总量。</div>}
+  const shown = Math.min(limit, data.rows.length);
+  return <><div className="da-ti-caption"><strong>{sourceLabel} {count.toLocaleString()} 行 · {data.columns.length} 列</strong>
+    {count > shown && <small>预览前 {shown} 行</small>}</div>
+    {data.truncated && <div className="da-ti-notice">查询结果已截断，{limitedRowsText(count)}。请缩小时间范围或减少分组后重查。</div>}
     {data.rows.length ? <div className="da-ti-table-scroll" role="region" aria-label="查询结果表格，可横向滚动" tabIndex={0}><table><thead><tr>{data.columns.map((c, i) => <th className={numeric[i] ? 'is-numeric' : undefined} key={i}>{c}</th>)}</tr></thead>
       <tbody>{data.rows.slice(0, limit).map((row, i) => <tr key={i}>{row.map((v, j) => <td className={numeric[j] ? 'is-numeric' : undefined} key={j}>{valueText(v)}</td>)}</tr>)}</tbody></table></div>
-      : <div className="da-ti-empty"><Icon name="table" size="lg" /><h3>查询成功，未返回数据行</h3><p>不等同于业务指标为 0。可核对日期、筛选条件和数据覆盖范围。</p></div>}
+      : !data.truncated && <div className="da-ti-empty"><Icon name="table" size="lg" /><h3>查询成功，未返回数据行</h3><p>不等同于业务指标为 0。可核对日期、筛选条件和数据覆盖范围。</p></div>}
     {data.rows.length > limit && <button type="button" className="da-ti-text-button" onClick={() => setLimit(n => n + 50)}>显示更多（仅展开本次返回）</button>}</>;
 }
 
@@ -147,11 +151,6 @@ function ResultContent({ tool, display, onInput }: { tool: ToolInspectPayload; d
   const input = inputFields(tool.input);
   const args = record(input.arguments) ? input.arguments : {};
   const sql = display.receipt?.sql ?? (record(display.data) ? display.data.sql : undefined) ?? args.sql ?? input.sql;
-  if (tool.id === '__python_artifacts__') return <>{(tool.pythonTools ?? []).map((t, i) => <section className="da-ti-call-files" key={i}>
-    <h3>分析步骤 {i + 1}</h3>{t.result === undefined ? <p className="da-ti-muted">本次调用没有保存结果回执。</p> : <>
-      {inspectResult('run_python', t.result).state === 'error' && <p className="da-ti-notice">本次执行失败，已保存文件可能不完整。</p>}
-      <ArtifactList artifacts={parseResult(displayText(decodeToolValue(t.result))).artifacts} /></>}</section>)}
-    {!tool.pythonTools?.length && <p className="da-ti-muted">当前记录中没有分析文件。</p>}<p className="da-ti-muted">文件按分析步骤分别保留，同名文件不会跨步骤合并。</p></>;
   if (display.state === 'unconfirmed') return <div className="da-ti-empty"><Icon name="clock" size="lg" /><h3>结果未确认</h3><p>尚未收到该调用的结果回执。可先查看输入；有新返回时这里会更新。</p><button type="button" onClick={onInput}>查看输入</button></div>;
   if (display.state === 'error' && tool.name === 'run_python') {
     const failed = parseResult(display.text);
@@ -181,9 +180,9 @@ function ResultContent({ tool, display, onInput }: { tool: ToolInspectPayload; d
     {matches.map((m, i) => <article className="da-ti-match" key={i}><h3>{i + 1}. {record(m) ? valueText(m.nl_query ?? m.nl ?? m.question) : valueText(m)}</h3>
       {record(m) && <Structured value={Object.fromEntries(Object.entries(m).filter(([k]) => !['nl_query', 'nl', 'question'].includes(k)))} />}</article>)}</>;
   const parsedNote = parseUserToolNote(display.note);
-  return <>{typeof display.receipt?.question === 'string' && <h3>{display.receipt.question}</h3>}
+  return <>{typeof display.receipt?.question === 'string' && <LongQuestion text={display.receipt.question} compact />}
     {typeof sql === 'string' && <Code text={sql} label="SQL" />}
-    {table ? <ResultTable data={table} /> : display.data !== undefined ? <Structured value={display.data} /> : null}
+    {table ? <ResultTable data={table} count={returnedRows(display.data)} /> : display.data !== undefined ? <Structured value={display.data} /> : null}
     {parsedNote.downloads.length > 0 && <NoteDownloads downloads={parsedNote.downloads} />}
     {parsedNote.text && (parsedNote.text.length > 20000 ? <Code text={parsedNote.text} label="返回文本" /> : <Markdown>{parsedNote.text}</Markdown>)}
     {display.data === undefined && !parsedNote.text && parsedNote.downloads.length === 0 && <p className="da-ti-muted">工具已返回，内容为空。</p>}</>;
@@ -220,7 +219,7 @@ function Inspector({ tool, onClose }: ToolInspectorProps) {
   const id = useId();
   const display = useMemo(() => inspectResult(tool.name, tool.result), [tool.name, tool.result]);
   const input = useMemo(() => inputFields(tool.input), [tool.input]);
-  const title = tool.id === '__python_artifacts__' ? '分析文件' : wrenToolLabel(tool.name, tool.input) ?? LABELS[tool.name] ?? tool.name;
+  const title = wrenToolLabel(tool.name, tool.input) ?? LABELS[tool.name] ?? tool.name;
   const args = record(input.arguments) ? input.arguments : {};
   const code = tool.name === 'run_python' ? input.code : args.sql ?? input.sql;
   const otherInput = { ...input };
@@ -231,8 +230,8 @@ function Inspector({ tool, onClose }: ToolInspectorProps) {
     const rest = { ...otherInput.arguments }; delete rest.sql;
     if (Object.keys(rest).length) otherInput.arguments = rest; else delete otherInput.arguments;
   }
-  const source = rawPart === 'input' ? tool.input : tool.id === '__python_artifacts__' ? JSON.stringify(tool.pythonTools, null, 2) : tool.result;
-  const state = tool.id === '__python_artifacts__' ? 'returned' : display.state;
+  const source = rawPart === 'input' ? tool.input : tool.result;
+  const state = display.state;
   const stateLabel = { unconfirmed: '结果未确认', returned: '已返回', success: '执行成功', error: '调用失败' }[state];
   const latest = useRef({ onClose, expanded, narrow });
   latest.current = { onClose, expanded, narrow };
@@ -280,7 +279,7 @@ function Inspector({ tool, onClose }: ToolInspectorProps) {
         {tool.input !== undefined && !record(decodeToolValue(tool.input)) ? <Code text={displayText(decodeToolValue(tool.input))} label="参数" /> : null}
         {tool.input === undefined ? <p className="da-ti-muted">当前记录没有保存输入参数。</p> : null}
         <button type="button" className="da-ti-text-button" onClick={() => { setRawPart('input'); setTab('raw'); tabs.current[2]?.focus(); }}>查看完整原始输入</button>
-      </> : <><div className="da-ti-raw-meta"><code>{officialToolName(tool.name, tool.input)}</code><span title={tool.id}>调用标识 · {tool.id === '__python_artifacts__' ? '文件汇总' : tool.id.slice(-8)}</span></div>
+      </> : <><div className="da-ti-raw-meta"><code>{officialToolName(tool.name, tool.input)}</code><span title={tool.id}>调用标识 · {tool.id.slice(-8)}</span></div>
         <div className="da-ti-raw-select"><label htmlFor={`${id}-raw-source`}>原始内容类型</label><select id={`${id}-raw-source`} value={rawPart} onChange={e => setRawPart(e.target.value)}><option value="result">原始返回</option><option value="input">原始输入</option></select></div>
         {source !== undefined ? <Code key={rawPart} text={source} label="原文" /> : <div className="da-ti-notice">当前记录没有保存{rawPart === 'input' ? '输入' : '结果回执'}。</div>}
         <p className="da-ti-muted">保留原始字符、转义及错误信息，不自动补齐或重新执行工具。</p></>}

@@ -1,5 +1,5 @@
 import { mentions, rounds, unitCovers, unitScale, type Mention } from './numberTrace';
-import { parseWrenResult, record } from './wrenToolPresentation';
+import { limitedRowsText, officialToolName, parseWrenResult, record, returnedRows } from './wrenToolPresentation';
 
 /**
  * spec170 (ADR0173): the sources of an answer and the numbers that point at them. Everything is
@@ -39,6 +39,8 @@ export interface AnswerSource {
   /** spec172: the source tables read, and assessment items filled in offline. */
   tables?: SourceTable[];
   offline?: string[];
+  /** Only explicit query limits, including any passed on to a calculation via its inputs. */
+  limits?: string[];
   /** The tool result the source was read from. */
   raw?: string;
 }
@@ -62,6 +64,18 @@ export interface Citation {
 }
 
 interface ToolLike { name: string; input?: string; result?: string }
+
+/** A compute preview, history eviction or client-side preview limit is not a truncated query. */
+function queryLimits(data: unknown, label: string, resultName?: string): string[] {
+  if (!record(data) || !Array.isArray(data.rows) || data.truncated !== true) return [];
+  return [`${label}${resultName ? `（${resultName}）` : ''}${limitedRowsText(returnedRows(data))}`];
+}
+
+export function truncatedResults(tools: ToolLike[]): string[] {
+  // Avoid reparsing large receipts without a possible flag when the chat rerenders.
+  const candidates = tools.filter(t => t.name !== 'compute' && t.result?.includes('truncated') && t.result.includes('true'));
+  return [...new Set(answerSources(candidates).flatMap(s => s.limits ?? []))];
+}
 
 function str(v: unknown): string | undefined {
   return typeof v === 'string' && v.trim() ? v : undefined;
@@ -94,9 +108,10 @@ function sourceTables(value: unknown): SourceTable[] {
 function mergeTables(all: SourceTable[]): SourceTable[] {
   const out = new Map<string, SourceTable>();
   for (const t of all) {
-    const key = `${t.table}#${t.reportId ?? ''}`;
+    const key = JSON.stringify([t.table, t.reportId ?? null, t.reportId ? null : t.reportName]);
     const known = out.get(key);
-    out.set(key, known ? { ...known, calibers: [...new Set([...known.calibers, ...t.calibers])] } : t);
+    out.set(key, known ? { ...known, reportName: known.reportName || t.reportName,
+      calibers: [...new Set([...known.calibers, ...t.calibers])] } : t);
   }
   return [...out.values()];
 }
@@ -133,6 +148,32 @@ export function answerTables(sources: AnswerSource[]): { tables: SourceTable[]; 
   };
 }
 
+/** Keep the original superscript numbers, including both inputs of a derived number. */
+export function sourceCatalog(sources: AnswerSource[], citations: Citation[]): AnswerSource[] {
+  const ids = new Set<number>();
+  for (const c of citations) {
+    if (c.source != null) ids.add(c.source);
+    c.basis?.forEach(input => ids.add(input.source));
+  }
+  return ids.size ? sources.filter(s => ids.has(s.id))
+    : sources.filter(s => s.kind === 'query' && (s.caliber || s.tables?.length || s.offline?.length || s.rows.length));
+}
+
+/** Count physical tables once even when different queries link to different reports. */
+export function groupReports(tables: SourceTable[]) {
+  const groups = new Map<string, SourceTable[]>();
+  for (const table of tables) {
+    const group = groups.get(table.table);
+    if (group) group.push(table);
+    else groups.set(table.table, [table]);
+  }
+  return Array.from(groups, ([name, items]) => ({
+    name,
+    reports: items.filter((t): t is SourceTable & { reportName: string } => !!t.reportName),
+    count: new Set(items.flatMap(t => t.calibers)).size,
+  }));
+}
+
 /** Every query and script result of the turn, numbered in the order they ran. */
 export function answerSources(tools: ToolLike[]): AnswerSource[] {
   const out: AnswerSource[] = [];
@@ -161,10 +202,12 @@ export function answerSources(tools: ToolLike[]): AnswerSource[] {
         resultName: record(receipt) ? str(receipt.name) : undefined,
         tables: mergeTables(read.flatMap(s => s.tables ?? [])),
         offline: [...new Set(read.flatMap(s => s.offline ?? []))],
+        limits: [...new Set(read.flatMap(s => s.limits ?? []))],
       });
       continue;
     }
-    if (t.name !== 'query_cube' && t.name !== 'run_sql') continue;
+    const tool = officialToolName(t.name, t.input);
+    if (tool !== 'query_cube' && tool !== 'run_sql') continue;
     const display = parseWrenResult(t.result);
     if (display.error) continue;
     const receipt = display.receipt ?? {};
@@ -174,19 +217,23 @@ export function answerSources(tools: ToolLike[]): AnswerSource[] {
     const tables = sourceTables(receipt.sources);
     const offline = Array.isArray(receipt.offline) ? receipt.offline.map(String) : [];
     const name = str(grounding?.table) ?? (record(receipt.args) ? str(receipt.args.cube) : undefined);
+    const label = name ?? (tool === 'run_sql' ? 'SQL 查询' : '查询');
+    const resultName = /\*\*结果表（平台）：\*\* (q\d+)（/.exec(t.result)?.[1];
     out.push({
-      id: out.length + 1, kind: 'query', label: name ?? (t.name === 'run_sql' ? 'SQL 查询' : '查询'), table: name,
+      id: out.length + 1, kind: 'query', label, table: name,
       ...main, conditions: conditions(grounding),
       unused: Array.isArray(grounding?.unused) ? grounding.unused.map(String) : [],
       period: str(grounding?.period), periodBasis: str(grounding?.periodBasis), catalogPeriod: str(grounding?.catalogPeriod),
       caliber, args: receipt.args ?? (str(receipt.sql) ? { sql: receipt.sql } : undefined), raw: t.result,
-      resultName: /\*\*结果表（平台）：\*\* (q\d+)（/.exec(t.result)?.[1], tables, offline,
+      resultName, tables, offline,
+      limits: queryLimits(display.data, (tables.length === 1 && tables[0].reportName) || label, resultName),
     });
     if (Array.isArray(receipt.companions))
       for (const c of receipt.companions.filter(record))
         out.push({
           id: out.length + 1, kind: 'companion', label: str(c.label) ?? '附带查询', table: name,
           ...table(c), conditions: [], unused: [], period: str(grounding?.period),
+          limits: queryLimits(c, str(c.label) ?? '附带查询'),
           periodBasis: str(grounding?.periodBasis), catalogPeriod: str(grounding?.catalogPeriod), caliber, args: c.args,
           raw: t.result, tables, offline,
         });

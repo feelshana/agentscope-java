@@ -1,7 +1,7 @@
 import { useHistoryState } from './SessionState';
 import { LandingSavedTabs, SaveButton } from './LandingSavedTabs';
 import { toast } from './Toast';
-import { normalizeChartReferences } from './answerRefs';
+import { citedChartIds, normalizeChartReferences } from './answerRefs';
 import KnowledgeScopeLabel from './KnowledgeScopeLabel';
 import { singleKnowledgeSelection, SINGLE_KNOWLEDGE_NOTICE } from '../utils/singleKnowledgeSelection';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -14,7 +14,7 @@ import { AnalysisFollowUps, AnalysisMenu, AnalysisParamsCard, METHOD_PLACEHOLDER
 import type { MethodChoice } from './AnalysisPanel';
 import { analysisSuggestions } from '../utils/analysisSuggestions';
 import { TurnEntry, messagePage } from '../api/sessions';
-import ToolCallBlock, { ToolInspectPayload, ToolRetryGroup } from './ToolCallBlock';
+import ToolCallBlock, { ToolInspectPayload, ToolErrorGroup } from './ToolCallBlock';
 import TaskTrace from './TaskTrace';
 import { groupTraceNodes, summarizeTrace, type TraceSummary } from '../utils/chatTrace';
 import ChartBlock from './ChartBlock';
@@ -31,11 +31,10 @@ import Brand from './Brand';
 import OntologyGraphView from './OntologyGraphView';
 import type { OntologyGraphData } from '../api/ontology';
 import Markdown from './Markdown';
-import QueryDataDownloads from './QueryDataDownloads';
-import CitedAnswer from './CitedAnswer';
+import CitedAnswer, { type SourceDetail } from './CitedAnswer';
+import LongQuestion from './LongQuestion';
+import { truncatedResults } from '../utils/answerSources';
 import { numberSlips, slipText } from '../utils/numberTrace';
-import { citedChartIds, queryDataFiles } from './answerRefs';
-import PythonArtifactsPanel from './PythonArtifactsPanel';
 import { pythonImageResolver } from './PythonCodeBlock';
 import AnswerFeedback from './AnswerFeedback';
 import { feedbackBatch } from '../api/chat';
@@ -44,7 +43,7 @@ import CopyAnswerButton from './CopyAnswerButton';
 import ErrorNotice from './ErrorNotice';
 import QueryGuidanceCard from './QueryGuidanceCard';
 import { parseGuidancePayload } from '../utils/queryGuidance';
-import { isNearBottom, isSendKey, splitFailedAnswer } from '../utils/chatInteraction';
+import { isNearBottom, isSendKey, iterationLimitOf, splitFailedAnswer } from '../utils/chatInteraction';
 import { inspectResult, tableData } from '../utils/toolInspectorPresentation';
 import { extractVegaSpec } from '../utils/charts';
 import { listGroupPage, listGroupCards, DatasetGroup, GroupPage, type KnowledgeMode } from '../api/datasets';
@@ -69,6 +68,19 @@ interface ToolEntry {
   result?: string;
 }
 
+// The composer rerenders on each keystroke. Reuse notices for unchanged tool results.
+const QueryLimitNotice = React.memo(function QueryLimitNotice({ tools }: { tools: ToolEntry[] }) {
+  const notices = truncatedResults(tools);
+  if (!notices.length) return null;
+  return (
+    <div className="da-truncated-results" role="note">
+      <strong>查询结果已截断</strong>
+      {notices.map(notice => <div key={notice}>{notice}。</div>)}
+      可缩小查询范围后再试。
+    </div>
+  );
+});
+
 /** One ordered step of the execution trace: a narration/thinking text or a tool call. */
 type TraceNode =
   | { kind: 'text'; id: string; text: string }
@@ -90,6 +102,7 @@ interface Message {
   /** True only when the turn was interrupted and produced no usable answer. */
   failed?: boolean;
   interrupted?: boolean;
+  iterationLimit?: number;
   /** Timestamp (ms) when the assistant turn started streaming. */
   startedAtMs?: number;
   /** Elapsed time (ms) from start to done. */
@@ -255,9 +268,8 @@ function splitToolRender(
   const answer: React.ReactNode[] = [];
   // Charts by id: the answer text may cite them in place (![…](chart://id)).
   const charts = new Map<string, React.ReactNode>();
-  const traceOptions = { turnFinished: !m.pending, turnFailed: !!m.failed || !!m.interrupted };
-  const grouped = groupTraceNodes(m.trace, traceOptions);
-  const summary = summarizeTrace(m.trace, traceOptions);
+  const grouped = groupTraceNodes(m.trace);
+  const summary = summarizeTrace(grouped);
 
   for (const item of grouped) {
     if (item.kind === 'text') {
@@ -266,14 +278,13 @@ function splitToolRender(
       );
       continue;
     }
-    if (item.kind === 'retry_group') {
+    if (item.kind === 'error_group') {
       trace.push(
         <div key={item.id} style={item.parentCallId ? { marginLeft: 16, paddingLeft: 8, borderLeft: '2px solid var(--da-border)' } : undefined}>
-          <ToolRetryGroup
+          <ToolErrorGroup
             toolName={item.toolName}
             input={item.input}
             tools={item.tools}
-            recovered={item.recovered}
             finished={!m.pending}
             onInspect={onInspect}
           />
@@ -291,7 +302,6 @@ function splitToolRender(
           input={t.input}
           result={t.result}
           finished={!m.pending}
-          recovered={item.recovered}
           onInspect={onInspect}
         />
       </div>,
@@ -345,21 +355,19 @@ function turnsToMessages(turns: TurnEntry[]): Message[] {
       cur = null;
     } else if (role === 'TOOL') {
       if (t.toolName && isHiddenTool(t.toolName)) continue;
-      if (t.toolName === 'run_python' && t.toolResult) {
-        const isEvicted = t.toolResult.includes('Tool output was too large');
-        console.log(`[turnsToMessages] loaded run_python result: len=${t.toolResult.length}, evicted=${isEvicted}, preview=[${t.toolResult.substring(0, 300)}]`);
-      }
       if (!cur) {
         cur = { id: `${t.id}-host`, role: 'assistant', text: '', tools: [], trace: [] };
         out.push(cur);
       }
       const name = t.toolName ?? 'tool';
       if (t.toolResult != null) {
-        // A tool_result turn: attach to the most recent same-name call still awaiting
-        // a result, so tool_use + tool_result pairs render as ONE row.
+        // Parallel calls can use the same tool for different reports. Prefer their exact id.
         let idx = -1;
         for (let i = cur.tools.length - 1; i >= 0; i--) {
-          if (cur.tools[i].name === name && cur.tools[i].result === undefined) { idx = i; break; }
+          const call = cur.tools[i];
+          if (call.result !== undefined || call.name !== name) continue;
+          if (t.toolCallId && call.callId === t.toolCallId) { idx = i; break; }
+          if (idx < 0 && (!t.toolCallId || !call.callId)) idx = i;
         }
         if (idx >= 0) {
           const targetId = cur.tools[idx].id;
@@ -387,7 +395,7 @@ function turnsToMessages(turns: TurnEntry[]): Message[] {
           cur.text = '';
         }
         // A tool_use turn: create the row; its result arrives on a later turn.
-        const entry: ToolEntry = { id: t.id, name, input: t.toolInput ?? undefined };
+        const entry: ToolEntry = { id: t.id, name, callId: t.toolCallId ?? undefined, input: t.toolInput ?? undefined };
         cur.tools = [...cur.tools, entry];
         cur.trace = [...cur.trace, { kind: 'tool', id: t.id, tool: entry }];
       }
@@ -404,6 +412,7 @@ function turnsToMessages(turns: TurnEntry[]): Message[] {
       cur.id = t.id;
       cur.answerId = t.id;
       cur.text = t.content ?? '';
+      cur.iterationLimit = iterationLimitOf(t);
     }
   }
   for (const m of out) {
@@ -420,6 +429,8 @@ export interface ChatPanelProps {
   onTitle?: (title: string) => void;
   /** Opens a tool call's input/result in the side inspector panel. */
   onInspect?: (t: ToolInspectPayload) => void;
+  onSource: (detail: SourceDetail) => void;
+  activeSource?: SourceDetail;
   /** ID of the tool currently open in the inspector; ChatPanel syncs its latest result. */
   inspectorId?: string | null;
   /** Called with the resolved tool payload whenever inspectorId's tool updates. */
@@ -433,6 +444,8 @@ export default function ChatPanel({
   onSessionUpdate,
   onTitle,
   onInspect,
+  onSource,
+  activeSource,
   inspectorId,
   onToolResolved,
   onBrowseKnowledge,
@@ -829,6 +842,11 @@ export default function ChatPanel({
     setShowLatest(false);
   }, [effectiveAgentId, curKey]);
 
+  function showSource(detail: SourceDetail) {
+    followBottom.current = false;
+    onSource(detail);
+  }
+
   useLayoutEffect(() => {
     const node = threadRef.current;
     if (!node) return;
@@ -1194,7 +1212,8 @@ export default function ChatPanel({
             next.set(convId, {
               ...cur,
               messages: cur.messages.map(m => m.id === replyMsg.id
-                ? { ...m, answerId: evt.answerId, pending: false, elapsedMs: m.startedAtMs ? Date.now() - m.startedAtMs : undefined }
+                ? { ...m, answerId: evt.answerId, pending: false, iterationLimit: iterationLimitOf(evt),
+                    elapsedMs: m.startedAtMs ? Date.now() - m.startedAtMs : undefined }
                 : m),
               busy: false,
             });
@@ -1470,7 +1489,7 @@ export default function ChatPanel({
   return (
     <div style={S.root}>
       <div className="da-chat-thread-region">
-      <div style={S.thread} ref={threadRef} onScroll={e => {
+      <div className="da-chat-scroll" style={S.thread} ref={threadRef} onScroll={e => {
         const node = e.currentTarget;
         const previous = lastScroll.current;
         // Content removal or a larger viewport can clamp scrollTop without user input.
@@ -1512,11 +1531,9 @@ export default function ChatPanel({
           const failure = m.failed ? splitFailedAnswer(m.text) : null;
           const answerText = failure ? failure.answer : m.text;
           const webSources = m.pending || m.failed ? [] : citedWebSources(answerText, m.tools);
-          const queryFiles = m.pending ? [] : queryDataFiles(m.tools.map(t => t.result));
           const slips = m.pending || m.failed ? [] : numberSlips(answerText ?? '',
             m.tools.filter(t => t.name !== 'run_python').map(t => t.result),
             m.tools.filter(t => t.name === 'run_python').map(t => t.result));
-          const hasPythonResults = !m.pending && m.tools.some(t => t.name === 'run_python' && t.result);
           // A chart the text cites is drawn where it is cited, not again below the answer.
           const cited = citedChartIds(normalizeChartReferences(answerText ?? '', charts.keys()));
           const inlineCharts = new Map([...charts].filter(([id]) => cited.has(id)));
@@ -1528,7 +1545,9 @@ export default function ChatPanel({
               className={`da-bubble-row ${m.role === 'user' ? 'user' : 'agent'} da-enter`}
             >
               {m.role === 'user' ? (
-                <div className="da-user-turn"><div className="da-bubble user">{m.text}</div>
+                <div className="da-user-turn"><div className="da-bubble user">
+                  <LongQuestion text={m.text} onToggle={() => { followBottom.current = false; }} />
+                </div>
                   <div className="da-user-meta"><CopyAnswerButton label="问题" text={m.text} /><KnowledgeScopeLabel scope={m.knowledgeScope} /></div></div>
               ) : (
                 <div className="da-agent-turn">
@@ -1540,56 +1559,61 @@ export default function ChatPanel({
                     running={!!m.pending}
                     active={trace.length > 0}
                     hasError={!!m.failed}
-                    hadToolErrors={m.tools.some(t => t.result?.startsWith('error:') === true)}
                     stepCount={summary.stepCount}
-                    recoveredRetryCount={summary.recoveredRetryCount}
-                    unrecoveredErrorCount={summary.unrecoveredErrorCount}
+                    errorCount={summary.errorCount}
+                    iterationLimit={effectiveAgentId === 'data-agent' ? m.iterationLimit : undefined}
                     elapsedMs={m.elapsedMs}
                   >
                     {trace}
                   </TaskTrace>
+                  {!m.pending && effectiveAgentId === 'data-agent' && <QueryLimitNotice tools={m.tools} />}
                   <div className="da-answer">
                     {/* spec171 P3: an analysis playbook's steps lead the answer, ticked as they are recorded. */}
                     {playbookChecklists(m.tools).map(checklist => (
                       <PlaybookChecklist key={`playbook-${checklist.title}`} checklist={checklist} finished={!m.pending} />
                     ))}
-                    {answerText
-                      ? <CitedAnswer
-                          tools={m.tools}
-                          question={prevUserQuestion}
-                          pending={!!m.pending || !!m.failed}
-                          charts={inlineCharts}
-                          resolveImage={answerText.includes('![') ? pythonImageResolver(m.tools) : undefined}
-                        >{answerText}</CitedAnswer>
-                      : m.pending
-                        ? m.capacityMessage || m.preparingMessage
-                          ? <div role="status" style={{ color: 'var(--da-text-muted)', fontSize: 14 }}>{m.capacityMessage || m.preparingMessage}</div>
-                          : <div className="da-typing"><span /><span /><span /></div>
-                        : null}
-                    {failure && <ErrorNotice error={failure.error} context="chat" />}
-                    {m.webSearchRetry && !m.pending && !m.failed && m.id === messages[messages.length - 1]?.id
-                      && webSearchAvailable === true && (
-                      <button type="button" className="da-btn da-btn-sm" disabled={busy || scopeRestoring}
-                        onClick={() => m.webSearchRetry && handleSend({ ...m.webSearchRetry, webSearch: true })}>
-                        仅本次联网重试
-                      </button>
-                    )}
-                    {webSources.length > 0 && (
-                      <details className="da-web-sources">
-                        <summary>网页来源（{webSources.length}）</summary>
-                        <ul>{webSources.map(source => (
-                          <li key={source.url}><a href={source.url} target="_blank" rel="noreferrer">{source.title}</a></li>
-                        ))}</ul>
-                      </details>
-                    )}
-                    {slips.length > 0 && <div role="note" className="da-number-slip" style={{ color: 'var(--da-text-muted)', fontSize: 12, margin: '6px 0' }}>数字核对：{slipText(slips)}</div>}
-                    {answer}
-                    {!m.pending && (queryFiles.length > 0 || hasPythonResults) && (
-                      <div className="da-answer-artifacts">
-                        <QueryDataDownloads files={queryFiles} />
-                        {hasPythonResults && <PythonArtifactsPanel tools={m.tools} onInspect={onInspect} />}
-                      </div>
-                    )}
+                    <CitedAnswer
+                      answerId={m.id}
+                      selected={activeSource?.answerId === m.id ? activeSource : undefined}
+                      onSource={showSource}
+                      tools={m.tools}
+                      question={prevUserQuestion}
+                      pending={m.pending}
+                      failed={m.failed}
+                      charts={inlineCharts}
+                      resolveImage={answerText.includes('![') ? pythonImageResolver(m.tools) : undefined}
+                      answer={answerText}
+                      actions={!m.pending && !m.failed && answerText.trim() && (
+                        agentId === 'data-agent' && curKey && m.text.trim()
+                          && !m.tools.some(t => (t.name === 'propose_analysis' || t.name === 'suggest_dashboard' || t.name === 'suggest_modeling_update') && t.result && !t.result.startsWith('error:'))
+                          ? <AnswerFeedback readFeedback={feedbackReader.read} agentId={agentId} session={curKey} answerId={m.answerId} text={m.text}
+                              analysis={m.tools.some(t => t.result?.includes('"queryType":"ANALYSIS"') === true)}
+                              starAction={star} copyAction={<CopyAnswerButton text={answerText} />} />
+                          : <div className="da-answer-tools"><CopyAnswerButton text={answerText} />{m.answerId && star(m.answerId)}</div>
+                      )}
+                    >
+                      {!answerText && m.pending && (m.capacityMessage || m.preparingMessage
+                        ? <div role="status" style={{ color: 'var(--da-text-muted)', fontSize: 14 }}>{m.capacityMessage || m.preparingMessage}</div>
+                        : <div className="da-typing"><span /><span /><span /></div>)}
+                      {failure && <ErrorNotice error={failure.error} context="chat" />}
+                      {m.webSearchRetry && !m.pending && !m.failed && m.id === messages[messages.length - 1]?.id
+                        && webSearchAvailable === true && (
+                        <button type="button" className="da-btn da-btn-sm" disabled={busy || scopeRestoring}
+                          onClick={() => m.webSearchRetry && handleSend({ ...m.webSearchRetry, webSearch: true })}>
+                          仅本次联网重试
+                        </button>
+                      )}
+                      {webSources.length > 0 && (
+                        <details className="da-web-sources">
+                          <summary>网页来源（{webSources.length}）</summary>
+                          <ul>{webSources.map(source => (
+                            <li key={source.url}><a href={source.url} target="_blank" rel="noreferrer">{source.title}</a></li>
+                          ))}</ul>
+                        </details>
+                      )}
+                      {slips.length > 0 && <div role="note" className="da-number-slip" style={{ color: 'var(--da-text-muted)', fontSize: 12, margin: '6px 0' }}>数字核对：{slipText(slips)}</div>}
+                      {answer}
+                    </CitedAnswer>
                     {agentId === 'data-agent' && !m.pending && (() => {
                       // spec102: an analysis proposal renders as its card; other answers may get
                       // follow-up analyses chosen by a fixed rule on their last query result.
@@ -1609,14 +1633,6 @@ export default function ChatPanel({
                         {latest && methods.length > 0 && !analysisDisabledReason && <OnboardingTip tip="follow_ups">想知道为什么变化、有没有异常或未来走势？点上面的按钮，确认参数后即可继续分析并生成图表。</OnboardingTip>}
                       </>;
                     })()}
-                    {!m.pending && !m.failed && answerText.trim() && (
-                      agentId === 'data-agent' && curKey && m.text.trim()
-                        && !m.tools.some(t => (t.name === 'propose_analysis' || t.name === 'suggest_dashboard' || t.name === 'suggest_modeling_update') && t.result && !t.result.startsWith('error:'))
-                        ? <AnswerFeedback readFeedback={feedbackReader.read} agentId={agentId} session={curKey} answerId={m.answerId} text={m.text}
-                            analysis={m.tools.some(t => t.result?.includes('"queryType":"ANALYSIS"') === true)}
-                            starAction={star} copyAction={<CopyAnswerButton text={answerText} />} />
-                        : <div className="da-answer-tools"><CopyAnswerButton text={answerText} />{m.answerId && star(m.answerId)}</div>
-                    )}
                   </div>
                 </div>
               )}

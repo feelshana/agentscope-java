@@ -233,7 +233,9 @@ public class ConversationScopeRegistry {
                                             t.toolInput(),
                                             t.toolResult(),
                                             t.toolCallId(),
-                                            scope);
+                                            scope,
+                                            t.stopReason(),
+                                            t.maxIters());
                         })
                 .toList();
     }
