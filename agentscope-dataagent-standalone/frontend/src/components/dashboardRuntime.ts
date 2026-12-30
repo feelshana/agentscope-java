@@ -141,9 +141,21 @@ export function retryDashboardRequest(task: Pick<DashboardGeneration, 'panelId' 
   if (task.readOnly && !id) return null;
   if ((message.includes(CONTEXT) && !diagnostics) || (legacy != null && (!legacy.id || legacy.id !== id))
     || (id != null && (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,80}$/.test(id)))) return null;
-  const title = report?.panels.find(panel => panel.id === id)?.title;
+  const title = report?.panels.find(panel => panel.id === id)?.title
+    || (typeof legacy?.title === 'string' ? legacy.title.slice(0, 120) : '');
   const text = diagnostics ? message.slice(0, message.lastIndexOf(CONTEXT)) : message;
   return { text: text.replace(/^【自动修复一次】/, ''), target: id ? { id, title: title || id } : null, ...(task.readOnly ? { readOnly: true } : {}) };
+}
+
+/** Offer a separate, user-confirmed turn only for an unchanged, blocked panel edit. */
+export function wholeDashboardRetry(task: DashboardGeneration, retry: ReturnType<typeof retryDashboardRequest>,
+  revision: string, selected: (PanelReference & { revision: string }) | null) {
+  if (task.status !== 'FAILED' || task.panelScopeBlocked !== true || task.readOnly || task.autoAttempt !== 0
+      || !revision || task.baseRevision !== revision || task.resultRevision !== revision
+      || !retry?.target || retry.target.id !== task.panelId || !retry.text.trim() || retry.text.includes(CONTEXT)
+      || (selected && (selected.id !== task.panelId || selected.revision !== revision))) return null;
+  const { title, id } = retry.target;
+  return `请在整页范围内，只调整「${title}」（${id}）所需的代码，保留其他面板、布局和统计口径，不要重写整页。\n\n${retry.text}`;
 }
 
 export function dashboardScopeError(revision: string, selected: (PanelReference & { revision: string }) | null, repair?: PreviewReport): string | null {

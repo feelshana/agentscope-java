@@ -170,6 +170,24 @@ class DashboardModelContextTest {
     }
 
     @Test
+    void aThirdIdenticalReadStopsTheTurnBeforeAnotherModelCall() {
+        for (boolean loaded : List.of(false, true)) {
+            var context = turn(true, false);
+            var state = context.get(DashboardTurn.class);
+            if (loaded) {
+                WrenScopedToolkitMiddleware.attach(context, new Toolkit());
+                dashboard.openModel(context);
+            }
+            state.recordPanelRead("same");
+            state.recordPanelRead("same");
+            assertThatThrownBy(() -> state.recordPanelRead("same"))
+                    .isInstanceOf(DatasetException.class);
+            assertThatThrownBy(() -> call(context, "看板")).hasMessageContaining("多次读取");
+        }
+        verifyNoInteractions(gateway);
+    }
+
+    @Test
     void newDashboardKeepsTheCompleteModelAndNeedsNoExtraToolStep() {
         var context = turn(false, false);
         var prompt = prompts.onSystemPrompt(null, context, "新建").block();

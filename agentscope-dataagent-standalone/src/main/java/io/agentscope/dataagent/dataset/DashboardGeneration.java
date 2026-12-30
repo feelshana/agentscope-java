@@ -20,7 +20,8 @@ public record DashboardGeneration(
         String error,
         @JsonInclude(JsonInclude.Include.NON_NULL) String panelId,
         @JsonInclude(JsonInclude.Include.NON_NULL) String retryMessage,
-        @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean readOnly) {
+        @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean readOnly,
+        @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean panelScopeBlocked) {
     public static final String FILE_NAME = "generation.json";
 
     public boolean active() {
@@ -41,7 +42,8 @@ public record DashboardGeneration(
                 nextError,
                 finished,
                 revision,
-                checkpointRevision);
+                checkpointRevision,
+                false);
     }
 
     /** A completed unchanged turn can retain the previous undo target after rollback is settled. */
@@ -52,7 +54,8 @@ public record DashboardGeneration(
             String nextError,
             String finished,
             String revision,
-            String undoRevision) {
+            String undoRevision,
+            boolean scopeBlocked) {
         return new DashboardGeneration(
                 id,
                 userId,
@@ -70,6 +73,7 @@ public record DashboardGeneration(
                 nextError,
                 panelId,
                 retryMessage,
-                readOnly);
+                readOnly,
+                scopeBlocked);
     }
 }

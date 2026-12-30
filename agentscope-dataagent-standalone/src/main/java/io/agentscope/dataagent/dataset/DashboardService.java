@@ -685,6 +685,7 @@ public class DashboardService {
         DashboardTurn turn = context == null ? null : context.get(DashboardTurn.class);
         if (turn == null) throw new DatasetException("请从仪表盘工作台发起对话", 403);
         synchronized (lock(turn.dashboardId())) {
+            if (turn.panelStop() != null) throw turn.panelStop();
             Asset asset = requireDraft(context.getUserId(), turn.dashboardId());
             requireCurrentModel(context.getUserId(), asset);
             requireCheckIdle(asset.id());

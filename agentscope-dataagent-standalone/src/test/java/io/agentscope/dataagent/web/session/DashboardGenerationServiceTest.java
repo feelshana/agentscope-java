@@ -373,6 +373,7 @@ class DashboardGenerationServiceTest {
                                                         null,
                                                         null,
                                                         null,
+                                                        false,
                                                         false)));
                     } catch (Exception e) {
                         throw new RuntimeException(e);
@@ -850,6 +851,103 @@ class DashboardGenerationServiceTest {
         assertThat(result.status()).as(result.error()).isEqualTo("SUCCEEDED");
         assertThat(Files.readString(page))
                 .isEqualTo(original.replace(load, query).replace(render, line));
+    }
+
+    private io.agentscope.core.agent.RuntimeContext startPanelEdit(Sinks.Many<String> source)
+            throws Exception {
+        var bound = new java.util.concurrent.CompletableFuture<DashboardTurn>();
+        service.start(
+                "alice",
+                board,
+                target("pv"),
+                (g, m) ->
+                        Flux.deferContextual(
+                                ctx -> {
+                                    bound.complete(ctx.get(DashboardTurn.class));
+                                    return source.asFlux();
+                                }));
+        var context = DashboardService.context("alice", "g");
+        context.put(DashboardTurn.class, bound.get(3, java.util.concurrent.TimeUnit.SECONDS));
+        return context;
+    }
+
+    @Test
+    void scopeRefusalStopsRetriesAndRestoresEarlierChangesInTheTurn() throws Exception {
+        var page = seedPage();
+        var fs = new DashboardFilesystem(dashboards);
+        String path = "apps/dashboard/index.html";
+        String outside = "document.getElementById('other').remove()";
+        for (String followUp : java.util.List.of("answer", "repeat", "read", "miss")) {
+            var source = Sinks.many().unicast().<String>onBackpressureBuffer();
+            var context = startPanelEdit(source);
+            var turn = context.get(DashboardTurn.class);
+            assertThat(fs.edit(context, path, "省份", "临时标题", false).isSuccess()).isTrue();
+            assertThat(fs.edit(context, path, "draw(1)", outside, false).isSuccess()).isFalse();
+            assertThat(turn.panelStop()).isNull();
+            assertThat(fs.read(context, path, 0, 0).fileData().content()).contains("临时标题");
+            if ("answer".equals(followUp)) {
+                source.tryEmitNext(ANSWER);
+                source.tryEmitNext(DONE);
+                source.tryEmitComplete();
+            } else {
+                if ("read".equals(followUp)) {
+                    assertThat(fs.read(context, path, 0, 0).fileData().content()).contains("已读取");
+                    assertThat(fs.read(context, path, 0, 0).error()).contains("目标面板");
+                } else {
+                    String match = "miss".equals(followUp) ? "typo" : "draw(1)";
+                    assertThat(fs.edit(context, path, match, outside, false).isSuccess()).isFalse();
+                }
+                assertThat(turn.panelStop()).isNotNull();
+                assertThat(fs.edit(context, path, "临时标题", "迟到", false).isSuccess()).isFalse();
+                source.tryEmitError(new IllegalStateException("transport wrapped the failure"));
+            }
+            var failed = awaitTerminal();
+            assertThat(failed.status()).isEqualTo("FAILED");
+            assertThat(failed.panelScopeBlocked()).isTrue();
+            assertThat(failed.error()).contains("目标面板", "已恢复");
+            assertThat(failed.resultRevision()).isEqualTo(failed.baseRevision());
+            assertThat(Files.readString(page)).isEqualTo(BOARD_HTML);
+            assertThat(service.current("alice", board).panelScopeBlocked()).isTrue();
+        }
+        var source = Sinks.many().unicast().<String>onBackpressureBuffer();
+        var context = startPanelEdit(source);
+        assertThat(fs.edit(context, path, "draw(1)", outside, false).isSuccess()).isFalse();
+        assertThat(fs.edit(context, path, "draw(1)", "draw(3)", false).isSuccess()).isTrue();
+        source.tryEmitNext(EDIT);
+        source.tryEmitNext(ANSWER);
+        source.tryEmitNext(DONE);
+        source.tryEmitComplete();
+        var success = awaitTerminal();
+        assertThat(success.status()).as(success.error()).isEqualTo("SUCCEEDED");
+        assertThat(success.panelScopeBlocked()).isFalse();
+        assertThat(Files.readString(page)).isEqualTo(BOARD_HTML.replace("draw(1)", "draw(3)"));
+    }
+
+    @Test
+    void textMismatchAndTimeoutDoNotOfferPageScope() throws Exception {
+        seedPage();
+        var fs = new DashboardFilesystem(dashboards);
+        String path = "apps/dashboard/index.html";
+        for (boolean timeout : java.util.List.of(true, false)) {
+            var source = Sinks.many().unicast().<String>onBackpressureBuffer();
+            var context = startPanelEdit(source);
+            if (timeout) {
+                fs.edit(context, path, "draw(1)", "window.close()", false);
+                source.tryEmitError(new IllegalStateException("timeout"));
+            } else {
+                fs.edit(context, path, "typo", "changed", false);
+                fs.edit(context, path, "typo", "changed", false);
+                assertThat(context.get(DashboardTurn.class).panelStop()).isNotNull();
+                source.tryEmitNext(EDIT);
+                source.tryEmitNext(ANSWER);
+                source.tryEmitNext(DONE);
+                source.tryEmitComplete();
+            }
+            var failed = awaitTerminal();
+            assertThat(failed.status()).isEqualTo("FAILED");
+            assertThat(failed.panelScopeBlocked()).isFalse();
+            assertThat(failed.error()).contains(timeout ? "超时" : "未能唯一匹配");
+        }
     }
 
     @Test

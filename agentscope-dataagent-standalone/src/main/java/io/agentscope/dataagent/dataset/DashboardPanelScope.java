@@ -11,7 +11,13 @@ import java.util.regex.Pattern;
 public final class DashboardPanelScope {
     public static final String PANEL_END = "【目标面板读取完毕】";
 
-    private static final String UNSAFE = "无法安全定位唯一的目标面板，或修改涉及共享代码。请取消面板选择后说明需要调整的范围。";
+    /** Distinguish a scope refusal from a recoverable exact-text mismatch. */
+    public static final class ScopeViolation extends DatasetException {
+        private ScopeViolation() {
+            super("无法确认修改仅限于目标面板。请缩小修改范围，或取消面板选择后按整页范围修改。", 409);
+        }
+    }
+
     private static final Pattern SCRIPT = Pattern.compile("(?is)<!--.*?-->|<script\\b[^>]*>");
     private static final Pattern END = Pattern.compile("(?i)</script\\s*>");
     private static final Pattern CALL =
@@ -62,7 +68,7 @@ public final class DashboardPanelScope {
     private record Span(int start, int end) {}
 
     private static DatasetException unsafe() {
-        return new DatasetException(UNSAFE, 409);
+        return new ScopeViolation();
     }
 
     private DashboardPanelScope(String html, String id) {

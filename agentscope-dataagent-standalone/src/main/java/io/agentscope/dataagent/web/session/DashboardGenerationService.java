@@ -70,7 +70,8 @@ public class DashboardGenerationService {
             String error,
             String panelId,
             String retryMessage,
-            boolean readOnly) {}
+            boolean readOnly,
+            boolean panelScopeBlocked) {}
 
     private static final class Live {
         final Path file;
@@ -236,7 +237,8 @@ public class DashboardGenerationService {
                                             null,
                                             panelId,
                                             attempt == 1 ? previous.message() : null,
-                                            readOnly);
+                                            readOnly,
+                                            false);
                             write(workspace.file(), record);
                             var running =
                                     new Live(
@@ -393,12 +395,16 @@ public class DashboardGenerationService {
 
     private static void validateResult(
             Live running, DashboardGeneration task, String revision, String html) {
+        if (running.turn.lastPanelRejection() instanceof DashboardPanelScope.ScopeViolation blocked)
+            throw blocked;
         if (revision.equals(task.baseRevision())) {
-            if (running.writeAttempted || task.autoAttempt() > 0)
+            if (running.writeAttempted
+                    || running.turn.lastPanelRejection() != null
+                    || task.autoAttempt() > 0)
                 throw new DatasetException(
                         task.panelId() == null
                                 ? "已尝试修改，但草稿未发生变化，请检查修改要求或重试。"
-                                : "目标面板未发生变化。请检查修改要求，涉及共享代码时需确认后改为整页修改。",
+                                : "目标面板未发生变化，请检查修改要求后重试。",
                         409);
             if (running.failedChecks.contains("open_dashboard_model"))
                 throw new DatasetException("加载业务模型失败，请重试", 409);
@@ -413,11 +419,13 @@ public class DashboardGenerationService {
             if (task.panelId() != null)
                 DashboardPanelScope.validate(running.original, html, task.panelId());
         }
-        if (running.writeFailed || running.genbiFailed)
+        if (running.writeFailed || running.genbiFailed || running.turn.lastPanelRejection() != null)
             throw new DatasetException("看板工具执行失败，请检查修改要求后重试。", 409);
     }
 
     private void finish(String user, String id, Live running, Throwable failure) {
+        // A middleware error may arrive as a generic stream error or without a done frame.
+        if (running.turn.panelStop() != null) failure = running.turn.panelStop();
         String revision = null;
         boolean checking = false;
         try {
@@ -488,6 +496,13 @@ public class DashboardGenerationService {
             }
         }
         synchronized (running) {
+            boolean scopeBlocked =
+                    failure instanceof DashboardPanelScope.ScopeViolation
+                            && "FAILED".equals(status)
+                            && task.panelId() != null
+                            && !task.readOnly()
+                            && task.autoAttempt() == 0
+                            && task.baseRevision().equals(revision);
             String phase =
                     switch (status) {
                         case "INTERRUPTED" -> "服务重启，本轮已中断";
@@ -499,7 +514,7 @@ public class DashboardGenerationService {
                                         : !running.record.baseRevision().equals(revision)
                                                 ? "草稿已通过文件检查"
                                                 : "本轮对话已结束，草稿未修改";
-                        default -> task.readOnly() ? "面板检查失败" : "本轮生成失败";
+                        default -> scopeBlocked ? "局部修改受限" : task.readOnly() ? "面板检查失败" : "本轮生成失败";
                     };
             running.record =
                     running.record.progress(
@@ -511,7 +526,8 @@ public class DashboardGenerationService {
                             revision,
                             task.autoAttempt() == 0 && task.baseRevision().equals(revision)
                                     ? running.priorUndo
-                                    : task.checkpointRevision());
+                                    : task.checkpointRevision(),
+                            scopeBlocked);
             try {
                 saveCurrent(running.file, running.record);
                 live.remove(id, running);
@@ -562,7 +578,8 @@ public class DashboardGenerationService {
                             "服务已重启，请查看当前草稿后重试。",
                             Instant.now().toString(),
                             revision,
-                            undo);
+                            undo,
+                            false);
             saveCurrent(file, record);
         }
         return record;
@@ -646,7 +663,8 @@ public class DashboardGenerationService {
                 record.error(),
                 record.panelId(),
                 record.retryMessage(),
-                record.readOnly());
+                record.readOnly(),
+                record.panelScopeBlocked());
     }
 
     private static String limit(String text, int size) {

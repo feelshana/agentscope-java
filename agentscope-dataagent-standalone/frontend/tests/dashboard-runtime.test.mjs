@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DashboardQueryQueue, previewSummary, dashboardPrompt, dashboardUserText, retryDashboardRequest, dashboardScopeError, canAutomaticallyRepair } from '../src/components/dashboardRuntime.ts';
+import { DashboardQueryQueue, previewSummary, dashboardPrompt, dashboardUserText, retryDashboardRequest, wholeDashboardRetry, dashboardScopeError, canAutomaticallyRepair } from '../src/components/dashboardRuntime.ts';
 import { dashboardBridgeMessage } from '../src/components/dashboardState.ts';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -148,4 +148,42 @@ test('old selections cannot silently become whole-page edits and manual repair m
   assert.equal(dashboardScopeError('r1', null, next), null);
   next.panels.push({ id: 'a', state: 'error' });
   assert.equal(dashboardScopeError('r1', selected, next), null);
+});
+
+test('a confirmed board edit keeps the original request and panel identity without carrying old scope or diagnostics', () => {
+  const target = { id: 'ua_province', title: '省份活跃分布' };
+  const text = '能不能把省份作为筛选维度，展示的仍然是每天的趋势折线图？这样我能方便的了解每个省份的趋势。';
+  const past = report({ issues: [{ kind: 'query', panelId: target.id, message: '旧错误' }] });
+  const task = { status: 'FAILED', panelScopeBlocked: true, autoAttempt: 0, panelId: target.id,
+    baseRevision: 'r1', resultRevision: 'r1', message: dashboardPrompt(text, past, target) };
+  const retry = retryDashboardRequest(task);
+  const prompt = wholeDashboardRetry(task, retry, 'r1', { ...target, revision: 'r1' });
+  assert.ok(prompt.endsWith(text));
+  assert.match(prompt, /省份活跃分布.*ua_province.*保留其他面板.*统计口径/);
+  assert.doesNotMatch(prompt, /DataAgent看板诊断|旧错误/);
+  assert.equal(wholeDashboardRetry(task, retry, 'r1', null), prompt);
+  const next = report({ panels: [{ ...target, state: 'ready' }, { id: 'other', title: '其他', state: 'ready' }] });
+  const message = dashboardPrompt(prompt, next, null);
+  const payload = JSON.parse(message.split('[DataAgent看板诊断v1]\n')[1]);
+  assert.equal(payload.target, null);
+  assert.equal(payload.panels.length, 2);
+  assert.deepEqual(retryDashboardRequest({ message }), { text: prompt, target: null });
+  assert.deepEqual(retry, { text, target });
+});
+
+test('a board retry is unavailable on unrelated failures, automatic repairs, inspections, ambiguous targets or changed drafts', () => {
+  const target = { id: 'sales', title: '销售' };
+  const task = { status: 'FAILED', panelScopeBlocked: true, autoAttempt: 0, panelId: target.id,
+    baseRevision: 'r1', resultRevision: 'r1', message: dashboardPrompt('调整图例', report(), target) };
+  const request = (changes, revision = 'r1', selected = null) => {
+    const next = { ...task, ...changes };
+    return wholeDashboardRetry(next, retryDashboardRequest(next), revision, selected);
+  };
+  for (const changes of [{ panelScopeBlocked: false }, { panelScopeBlocked: undefined, error: '涉及共享代码' },
+    { readOnly: true }, { autoAttempt: 1 }, { status: 'SUCCEEDED' }, { status: 'CANCELLED' }, { status: 'CHECK_FAILED' },
+    { panelId: null }, { panelId: 'other' }, { message: task.message.slice(0, -1) }, { message: '' },
+    { resultRevision: null }, { resultRevision: 'r2' }, { baseRevision: 'r0' }]) assert.equal(request(changes), null);
+  assert.equal(request({}, 'r2'), null);
+  assert.equal(request({}, 'r1', { ...target, revision: 'r0' }), null);
+  assert.equal(request({}, 'r1', { id: 'other', revision: 'r1' }), null);
 });

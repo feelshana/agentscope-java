@@ -137,6 +137,8 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
                             Flux<io.agentscope.core.event.AgentEvent>>
                     next) {
         DashboardTurn turn = context.get(DashboardTurn.class);
+        // A model may still request a tool omitted from the schema. Stop before another call.
+        if (turn != null && turn.panelStop() != null) return Flux.error(turn.panelStop());
         if (turn != null && turn.modelDeferred())
             return next.apply(withTools(input, null, context));
         Scoped existing = context.get(Scoped.class);

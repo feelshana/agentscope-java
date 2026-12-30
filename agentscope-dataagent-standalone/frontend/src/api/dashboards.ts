@@ -18,6 +18,7 @@ export interface Dashboard {
 
 export interface DashboardGeneration {
   readOnly?: boolean;
+  panelScopeBlocked?: boolean;
   id: string; status: 'QUEUED' | 'RUNNING' | 'CHECKING' | 'SUCCEEDED' | 'FAILED' | 'CHECK_FAILED' | 'CANCELLED' | 'INTERRUPTED';
   phase: string; startedAt: string; finishedAt: string | null; baseRevision: string; checkpointRevision: string;
   resultRevision: string | null; panelId?: string | null; autoAttempt: number; message: string; retryMessage?: string | null; answer: string; error: string | null;

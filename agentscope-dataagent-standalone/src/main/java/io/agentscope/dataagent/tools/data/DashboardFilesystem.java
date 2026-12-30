@@ -4,6 +4,7 @@ import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.dataagent.dataset.DashboardPanelScope;
 import io.agentscope.dataagent.dataset.DashboardService;
 import io.agentscope.dataagent.dataset.DashboardTurn;
+import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.harness.agent.filesystem.AbstractFilesystem;
 import io.agentscope.harness.agent.filesystem.local.LocalFilesystem;
 import io.agentscope.harness.agent.filesystem.model.EditResult;
@@ -134,11 +135,16 @@ public final class DashboardFilesystem implements AbstractFilesystem {
                             String existing = Files.readString(file);
                             if (w.panelId() != null) {
                                 var turn = c.get(DashboardTurn.class);
-                                if (turn != null) turn.resetPanelRead();
                                 if (all) return EditResult.fail("已指定面板，不支持批量替换，请一次只替换一处");
-                                String candidate =
-                                        DashboardPanelScope.replace(
-                                                existing, w.panelId(), old, replacement);
+                                String candidate;
+                                try {
+                                    candidate =
+                                            DashboardPanelScope.replace(
+                                                    existing, w.panelId(), old, replacement);
+                                } catch (DatasetException rejected) {
+                                    if (turn != null) turn.panelEditRejected(rejected);
+                                    throw rejected;
+                                }
                                 if (candidate.getBytes(StandardCharsets.UTF_8).length
                                         > DashboardService.MAX_HTML_BYTES)
                                     return EditResult.fail("HTML最多512KB");
@@ -156,6 +162,7 @@ public final class DashboardFilesystem implements AbstractFilesystem {
                                 } finally {
                                     Files.deleteIfExists(staged);
                                 }
+                                if (turn != null && !candidate.equals(existing)) turn.panelEdited();
                                 return EditResult.ok(target, 1);
                             }
                             String updated =

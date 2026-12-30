@@ -9,7 +9,7 @@ import { ShellNavigationToggle } from '../components/ShellNavigation';
 import { compareDashboards, dashboardOutline } from '../components/dashboardComparison';
 import DashboardLibrary from '../components/DashboardLibrary';
 import DashboardMetadataDialog from '../components/DashboardMetadataDialog';
-import { canAutomaticallyRepair, dashboardUnchangedLabel, retryDashboardRequest, dashboardScopeError, dashboardPrompt, dashboardUserText, generationActive, generationMessages, previewSummary, PreviewReport, PanelReference } from '../components/dashboardRuntime';
+import { canAutomaticallyRepair, dashboardUnchangedLabel, retryDashboardRequest, wholeDashboardRetry, dashboardScopeError, dashboardPrompt, dashboardUserText, generationActive, generationMessages, previewSummary, PreviewReport, PanelReference } from '../components/dashboardRuntime';
 import DataSourceDialog from '../components/DataSourceDialog';
 import DashboardPermissions from '../components/DashboardPermissions';
 import { DashboardAssistantMark, DashboardMoreMenu, DashboardConversationStarters, DashboardPromptPicker } from '../components/DashboardWorkbenchUi';
@@ -46,6 +46,7 @@ function DashboardWorkbench({ id }: { id: string }) {
   const [restoring, setRestoring] = useState(true);
   const [publishing, setPublishing] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [scopeConfirmation, setScopeConfirmation] = useState<string | null>(null);
   const [maintenance, setMaintenance] = useState<'sync-model' | 'restore-published' | 'duplicate' | null>(null);
   const [dialog, setDialog] = useState<'restore-published' | 'duplicate' | null>(null);
   const [copyName, setCopyName] = useState('');
@@ -194,6 +195,9 @@ function DashboardWorkbench({ id }: { id: string }) {
   useEffect(() => {
     setPromptPicker(null);
   }, [composerDisabled, dashboard?.revision, selected?.id]);
+  useEffect(() => {
+    setScopeConfirmation(null);
+  }, [composerDisabled, dashboard?.revision, generation?.id, selected?.id, input, readOnly]);
   useEffect(() => {
     if (!dashboard?.canEdit || published) return;
     let disposed = false; let timer: ReturnType<typeof setTimeout>;
@@ -374,11 +378,20 @@ function DashboardWorkbench({ id }: { id: string }) {
   const previousEdit = !!generation && generation.baseRevision === generation.resultRevision;
   const canUndo = !busy && !syncingDraft && !dashboard.undoRevision && !!checkpoint && generation?.resultRevision === dashboard.revision && checkpoint !== dashboard.revision;
   const retry = latestOutcome && retryDashboardRequest(latestOutcome, currentReport);
+  const boardRequest = latestOutcome && dashboard.canEdit && !readOnly
+    ? wholeDashboardRetry(latestOutcome, retry, dashboard.revision, selected) : null;
+  const retryDisabled = composerDisabled || !!input.trim();
   const retryGeneration = () => {
-    if (!retry || input.trim()) return;
+    if (!retry || retryDisabled) return;
     const { text, target } = retry;
     setSelected(target ? { ...target, revision: dashboard.revision } : null);
     void send(text, false, undefined, target, retry.readOnly);
+  };
+  const confirmBoardRequest = () => {
+    if (!boardRequest || retryDisabled || scopeConfirmation !== latestOutcome?.id) return;
+    setScopeConfirmation(null);
+    setSelected(null);
+    void send(boardRequest, false, undefined, null, false);
   };
   const progress = busyElsewhere ? '其他人编辑中' : checking ? checkLabel : busy ? phase : syncingDraft || restoring || generationLoading ? '恢复工作台' : pollError ? '正在重新连接'
     : undoing ? '正在撤销' : publishing ? '正在发布' : latestOutcome ? latestOutcome.phase : unchanged ? (generation?.readOnly ? '检查完成' : '草稿未修改') : dashboard.html ? (dashboard.verified ? '可继续编辑' : checkLabel) : '等待需求';
@@ -434,9 +447,13 @@ function DashboardWorkbench({ id }: { id: string }) {
         {latestOutcome && <div className="dashboard-generation-outcome" role="alert">
           <strong>{latestOutcome.phase}</strong>
           <p>{latestOutcome.error || '任务已停止，可查看当前草稿后继续修改。'}</p>
-          {retry ? <button type="button" className="da-btn da-btn-outline da-btn-sm" disabled={composerDisabled || !!input.trim()}
-            title={input.trim() ? '请先发送或清空正在编辑的需求' : retry.readOnly ? '按原面板范围重新检查，不修改草稿' : '用当前草稿和原修改范围重新提交本轮需求'}
-            onClick={retryGeneration}>{retry.readOnly ? '重试只读检查' : retry.target ? '重试此面板' : '重试本轮'}</button>
+          {retry ? <div className="dashboard-retry-actions">
+            <button type="button" className="da-btn da-btn-outline da-btn-sm" disabled={retryDisabled}
+              title={input.trim() ? '请先发送或清空正在编辑的需求' : retry.readOnly ? '按原面板范围重新检查，不修改草稿' : '用当前草稿和原修改范围重新提交本轮需求'}
+              onClick={retryGeneration}>{retry.readOnly ? '重试只读检查' : retry.target ? '重试此面板' : '重试本轮'}</button>
+            {boardRequest && <button type="button" className="da-btn da-btn-outline da-btn-sm" disabled={retryDisabled}
+              aria-haspopup="dialog" onClick={() => setScopeConfirmation(latestOutcome.id)}>切换整页范围…</button>}
+          </div>
             : <p>无法确认原修改范围，请重新选择面板并提交需求。</p>}
         </div>}
         {(unchanged || canUndo) && <section className={`dashboard-turn-result${needsAttention ? ' needs-attention' : ''}`} aria-label="本轮页面结果">
@@ -495,6 +512,14 @@ function DashboardWorkbench({ id }: { id: string }) {
         {dashboard.html ? <React.Suspense fallback={<div className="dashboard-loading" role="status">正在准备图表预览…</div>}><DashboardPreview key={`${id}-${published}-${previewKey}`} dashboard={dashboard} draft={!published} onReport={acceptReport} onSelect={acceptSelection} onRepair={!published && dashboard.canEdit ? repair : undefined} repairDisabled={composerDisabled} /></React.Suspense> : <div className="dashboard-canvas-empty"><span className="dashboard-feature-icon"><Icon name="chart" /></span><h2>你的业务全景，即将在这里呈现</h2><p>{busy ? '助手正在梳理指标和数据，生成后会自动更新。' : '在对话中描述想法，开始生成第一版看板。'}</p><span>按分析主题权限查询 · 对话修改 · 管理者发布</span></div>}
       </section>
     </div>
+    {scopeConfirmation === latestOutcome?.id && boardRequest && <DataSourceDialog className="dashboard-dialog" title="切换到整页修改？"
+      description="助手可以修改共享查询和页面代码，可能影响其他面板。确认后将按以下要求修改草稿，不会自动发布。" onClose={() => setScopeConfirmation(null)}>
+      <div className="dashboard-dialog-body"><div className="dashboard-publish-summary dashboard-scope-request">{boardRequest}</div></div>
+      <footer className="dashboard-dialog-foot">
+        <button type="button" className="dashboard-secondary clear" onClick={() => setScopeConfirmation(null)}>取消</button>
+        <button type="button" className="dashboard-primary" disabled={retryDisabled} onClick={confirmBoardRequest}>确认并继续修改</button>
+      </footer>
+    </DataSourceDialog>}
     {dialog && <DataSourceDialog className="dashboard-dialog" title={dialog === 'duplicate' ? '另存为新仪表盘' : '恢复至已发布版本？'} busy={!!maintenance} onClose={() => setDialog(null)}>
       <div className="dashboard-dialog-body dashboard-maintenance">
         {dialog === 'duplicate' ? <><label>新仪表盘名称<input autoFocus value={copyName} maxLength={80} onChange={e => setCopyName(e.target.value)} /></label><p>复制当前草稿并绑定最新模型。副本不会自动发布，原看板和聊天记录保持不变。</p></>
