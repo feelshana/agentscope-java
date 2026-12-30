@@ -741,6 +741,8 @@ manifest 尚不存在时（首次升级到该策略）执行一次性「采纳�
 
 - **认证**：`SecurityConfig`（WebFlux Security）：`POST /api/auth/login`、actuator health/info、`/api/webhook/**` 公开；
   其余 `/api/**` 需 JWT（`JwtAuthFilter` 校验 Bearer 或 `?token=` 查询参数，后者供 `<img src>` 使用）。CORS 放开（含 Vite dev 5173）。
+- **外部 AI 客户端**（spec184、ADR0187）：`AccessTokenService` 管理每人一个的接入令牌，表 `dataagent_access_token` 只存摘要，签发或续期起 30 天有效，可撤销；`AccessTokenController` 供本人在“更多 → 接入 MobileWork”页面（`MobileWorkPage`）操作。`SecurityConfig.AccessTokenFilter` 只在 `/api/mcp/{主题 ID}` 识别它，身份只有 `SCOPE_ask`、不带角色；JWT 不能访问这个地址，接入令牌访问其他接口按未登录处理。
+  `McpController` 是无状态的 MCP（Streamable HTTP）地址，只有 `ask_data` 一个工具，经 `ChatController#send` 走 `data-agent`，容量、授权复核、审计和会话存储不另做。取数期间每 10 秒发一次保活；取消通知或断开连接会停止提问；会话编号随答案返回、由模型带回。过期令牌仍可连接，但提问只得到续期提示；无权限、未发布和不存在的主题返回同一句话。`McpAnswer` 把超过 1500 字的答案按整段取舍，其余给出平台会话链接。
 - **前端会话**：入口 HTML 自带品牌等待画面，覆盖前端资源加载、BI 免登和首次会话校验，页面或错误提示挂载时自动收起。`SessionGate` 在受保护页面挂载前通过 `auth.me` 校验缓存令牌；`auth.apiFetch` 统一处理同源 API 的 401，只有请求使用的令牌仍为当前令牌时才清除登录状态，显示“登录状态已失效，请重新登录”。登录接口及外部资源不触发退出；403 和网络故障保留会话，首次校验网络失败提供重试。
 - **授权**：`web/share/AgentAclService` + `AgentAccessGuard`：每个 agent 按 Tier（RUN/EDIT/…）鉴权，
   Controller 入口统一 `guard.require(userId, agentId, Tier.X)`。
@@ -886,6 +888,7 @@ spec 045 / ADR 0055：无已登记问题、无待确认原生 HITL 时，页面�
 | `dataagent.iam.jdbc-url` / `username` / `password` | 空 | IAM 资源群组只读 MySQL 连接，由 `DATAAGENT_IAM_JDBC_URL`、`DATAAGENT_IAM_USERNAME`、`DATAAGENT_IAM_PASSWORD` 设置。未配置地址或账号时定时任务跳过。 |
 | `dataagent.iam.sync-cron` | `0 0 3 * * *` | `DATAAGENT_IAM_SYNC_CRON` 按 Asia/Shanghai 调度，`-` 关闭定时同步，仍可手动同步。 |
 | `dataagent.report.url-prefix` | `https://dc.migu.cn/sdar/#/reportView?id=` | 相关报表地址前缀，后接报表 ID（spec172）；环境变量 `DATAAGENT_REPORT_URL_PREFIX`，留空则只显示报表名称、不带链接。 |
+| `dataagent.public-url` | 空 | 用户打开平台的地址，含部署前缀，如 `https://主机/dify/dataagent`；环境变量 `DATAAGENT_PUBLIC_URL`。只用于外部 AI 客户端答案里的会话链接（spec184），留空则不带链接，改为提示到历史会话查看。 |
 | `dataagent.workspace` | JVM cwd | 运行态工作目录 |
 | `dataagent.agent.name` | `data-agent` | 自动生成 `agentscope.json` 时的 agent 名；系统提示词默认用内置常量，覆盖用 `DATAAGENT_AGENT_SYS_PROMPT`（见 4.5） |
 | `dataagent.agent.subagents-enabled` | false | 子代理编排（harness `agent_spawn` / `agent_send` / `task_*`）。关闭可省下每轮固定约 6.2k 字符的 `## Subagents` 提示词段与相应工具 schema；**不影响网关、会话路由与聊天**（`buildSubagentEntries` 不读该开关），内置定义也不删（ADR 0009） |

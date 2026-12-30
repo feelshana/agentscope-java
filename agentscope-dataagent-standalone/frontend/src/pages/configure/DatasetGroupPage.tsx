@@ -690,8 +690,10 @@ function KnowledgeBaseWorkspace({ groupId }: { groupId: string }) {
       )}
       statusAction={hasStatusAction ? <button type="button" className="da-btn da-btn-primary kbw-flow-action"
         data-tone={statusAction.tone} onClick={statusAction.action}>{statusAction.label}</button> : statusAction}
-      queryAction={canAsk && <button type="button" className={`da-btn kbw-query-action${hasStatusAction ? '' : ' da-btn-primary'}`} onClick={ask}>
-        <Icon name="chat" size="sm" />去问数</button>}
+      queryAction={canAsk && <>
+        <button type="button" className="da-btn kbw-connect-action" onClick={() => void go(`/more/mobilework?topic=${encodeURIComponent(groupId)}`)}>接入 MobileWork</button>
+        <button type="button" className={`da-btn kbw-query-action${hasStatusAction ? '' : ' da-btn-primary'}`} onClick={ask}>
+          <Icon name="chat" size="sm" />去问数</button></>}
       onLibrary={() => void go('/configure/datasets')}
       onSelect={select} onDataset={openDataset} versionRef={setVersionTarget} actionsRef={setActionsTarget}>
       {error && current !== 'datasets' && <div className="kbw-error kw-alert" role="alert">{error}</div>}
