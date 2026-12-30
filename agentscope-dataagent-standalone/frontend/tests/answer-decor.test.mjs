@@ -55,6 +55,16 @@ test('a cited rate keeps its bar and a cited state its badge', () => {
   assert.match(html, /进行中·暂达标<\/span><sup class="da-cite">/);
 });
 
+test('selecting one citation does not highlight another number from the same report', () => {
+  const text = '本期 902.75 万[¹](cite://1/0)户，上期 1012.35 万[¹](cite://1/1)户';
+  const render = activeCitation => renderToStaticMarkup(React.createElement(Markdown, {
+    children: text, onCite: () => {}, activeCitation,
+  })).split('</style>')[1];
+  assert.deepEqual([...render(0).matchAll(/aria-pressed="(true|false)"/g)].map(m => m[1]), ['true', 'false']);
+  assert.deepEqual([...render(1).matchAll(/aria-pressed="(true|false)"/g)].map(m => m[1]), ['false', 'true']);
+  assert.doesNotMatch(render(undefined), /aria-pressed="true"/);
+});
+
 // 2026-12-23: users copied 1224 cited by source 2 and pasted 12242.
 test('a citation mark is not part of the text a user copies', () => {
   const text = '付费用户 1224[²](cite://2/0) 户，另有 87[?](cite://u/1) 户\n\n| 指标 | 数值 |\n|---|---|\n| 活跃 | 1224[²](cite://2/2) |';

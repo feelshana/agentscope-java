@@ -501,17 +501,20 @@ class CaliberSelectionTest {
         var daily = CaliberQueryGate.prepare(root, unfiltered, today, (args, gap) -> {});
         assertThat(daily.refusal()).isNull();
         assertThat(daily.args())
-                .containsEntry(
-                        "filters",
-                        List.of("caliber:in:全部用户", "period:gte:20261111", "period:lte:20261210"))
-                .containsEntry("dimensions", List.of("period"));
+                .containsEntry("filters", List.of("caliber:in:全部用户", "period:eq:20261208"))
+                .containsEntry("dimensions", List.of());
         assertThat(unfiltered)
                 .containsEntry("filters", List.of("caliber:in:全部用户"))
                 .containsEntry("dimensions", List.of());
         var grouped =
                 CaliberQueryGate.prepare(
                         root, query.apply(List.of(), List.of("period")), today, (args, gap) -> {});
-        assertThat(grouped.args()).isEqualTo(daily.args());
+        // Only a question grouped by period reads a run of days.
+        assertThat(grouped.args())
+                .containsEntry(
+                        "filters",
+                        List.of("caliber:in:全部用户", "period:gte:20261109", "period:lte:20261208"))
+                .containsEntry("dimensions", List.of("period"));
         var explicit = query.apply(List.of("period:eq:20261001"), List.of());
         var prepared = CaliberQueryGate.prepare(root, explicit, today, (args, gap) -> {});
         assertThat(prepared.refusal()).isNull();

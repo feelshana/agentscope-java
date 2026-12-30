@@ -17,6 +17,7 @@ package io.agentscope.harness.agent.memory.session;
 
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.message.ContentBlock;
+import io.agentscope.core.message.GenerateReason;
 import io.agentscope.core.message.ImageBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
@@ -85,6 +86,16 @@ public class SessionTranscriptWriter {
      */
     public void appendMessages(
             RuntimeContext rc, List<Msg> messages, String agentId, String sessionId) {
+        appendMessages(rc, messages, agentId, sessionId, null);
+    }
+
+    /** The observed iteration limit applies only to the final message of this invocation. */
+    public void appendMessages(
+            RuntimeContext rc,
+            List<Msg> messages,
+            String agentId,
+            String sessionId,
+            Integer maxIters) {
         if (messages == null || messages.isEmpty() || agentId == null || sessionId == null) {
             return;
         }
@@ -128,7 +139,11 @@ public class SessionTranscriptWriter {
                 if (msg.getRole() == null || isSessionContextMessage(msg)) {
                     continue;
                 }
-                List<SessionEntry> derived = deriveEntries(msg, lastId);
+                List<SessionEntry> derived =
+                        deriveEntries(
+                                msg,
+                                lastId,
+                                msg == messages.get(messages.size() - 1) ? maxIters : null);
                 for (SessionEntry entry : derived) {
                     if (existingIds.contains(entry.getId())) {
                         continue;
@@ -203,6 +218,10 @@ public class SessionTranscriptWriter {
      * </ul>
      */
     static List<SessionEntry> deriveEntries(Msg msg, String parentId) {
+        return deriveEntries(msg, parentId, null);
+    }
+
+    private static List<SessionEntry> deriveEntries(Msg msg, String parentId, Integer maxIters) {
         List<SessionEntry> out = new ArrayList<>();
         String msgId = normalizeEntryId(msg.getId());
         String role = msg.getRole().name();
@@ -239,23 +258,32 @@ public class SessionTranscriptWriter {
         boolean hasText = !textParts.isEmpty();
         boolean hasTools = !toolUses.isEmpty() || !toolResults.isEmpty();
 
-        if (hasText || (!hasTools && !allBlockTypes.isEmpty())) {
+        if (hasText || !hasTools) {
             // Text message, or A7 placeholder when only non-renderable blocks exist.
             String entryId = msgId != null ? msgId : null;
             String content = hasText ? String.join("\n", textParts) : "";
-            List<String> blockTypes = hasText ? null : List.copyOf(allBlockTypes);
+            List<String> blockTypes =
+                    hasText
+                            ? null
+                            : allBlockTypes.isEmpty()
+                                    ? List.of("empty")
+                                    : List.copyOf(allBlockTypes);
+            boolean limited =
+                    msg.getRole() == MsgRole.ASSISTANT
+                            && msg.getGenerateReason() == GenerateReason.MAX_ITERATIONS;
             SessionEntry.MessageEntry message =
                     new SessionEntry.MessageEntry(
-                            entryId, lastParent, null, role, content, null, blockTypes);
+                            entryId,
+                            lastParent,
+                            null,
+                            role,
+                            content,
+                            null,
+                            blockTypes,
+                            limited ? GenerateReason.MAX_ITERATIONS.name() : null,
+                            limited ? maxIters : null);
             out.add(message);
             lastParent = message.getId();
-        } else if (!hasTools && allBlockTypes.isEmpty()) {
-            // Empty content list — still leave a trace so the turn is visible.
-            SessionEntry.MessageEntry placeholder =
-                    new SessionEntry.MessageEntry(
-                            msgId, lastParent, null, role, "", null, List.of("empty"));
-            out.add(placeholder);
-            lastParent = placeholder.getId();
         }
 
         int useIndex = 0;

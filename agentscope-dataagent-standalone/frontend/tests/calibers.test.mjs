@@ -276,12 +276,23 @@ test('the rules page lists hand-written rule files only, never the generated cal
 });
 
 test('a caliber knowledge base offers question routes and terms, keeping sections that hold rules (spec157)', async () => {
-  const { sectionsFor, SECTIONS, generatedRulesText } = await import('../src/components/modeling/ruleText.ts');
+  const { sectionsFor, SECTIONS } = await import('../src/components/modeling/ruleText.ts');
   assert.deepEqual(sectionsFor(false), SECTIONS);
   assert.deepEqual(sectionsFor(true).map(s => [s.heading, s.label]), [['Canonical tables', '问题路由'], ['Naming conventions', '术语']]);
   assert.deepEqual(sectionsFor(true, new Set(['Default filters'])).map(s => s.label), ['问题路由', '默认过滤', '术语']);
-  assert.equal(generatedRulesText('# 口径指标\n\n<!-- 由平台生成 -->\n\n## 通用规则\n\n- 先看问题路由'), '## 通用规则\n\n- 先看问题路由');
-  assert.match(generatedRulesText('# 口径指标\n\n## Canonical tables\n\n| 业务 |'), /^## 选表总表/);
+});
+
+test('the model\'s table catalog is split into its tables and the text every question also gets', async () => {
+  const { splitCatalog } = await import('../src/components/modeling/ruleText.ts');
+  const { tables, rest } = splitCatalog('\n# 口径问数：怎么查\n\n1. 先选表\n\n# 表目录\n\n每张表一段。\n'
+    + '\n## vip_metrics（会员（在订），按日）\n- 指标：会员数\n\n## play_detail（对象统计表：剧集）\n- 查法：run_sql\n'
+    + '\n# 通用规则\n\n- 不相加\n\n# 人写的业务规则\n\n## 问题路由\n- 问活跃');
+  assert.deepEqual(tables, [
+    { name: 'vip_metrics', title: '会员（在订），按日', body: '- 指标：会员数' },
+    { name: 'play_detail', title: '对象统计表：剧集', body: '- 查法：run_sql' },
+  ]);
+  assert.match(rest, /^# 口径问数：怎么查[\s\S]*# 通用规则[\s\S]*## 问题路由\n- 问活跃$/);
+  assert.deepEqual(splitCatalog(''), { tables: [], rest: '' });
 });
 
 test('the overview says which tables answer only their calibers and which are detail tables (spec160 §17)', async () => {
@@ -372,4 +383,29 @@ test('spec165: lookup settings start from the scope totals and keep what was sav
   assert.deepEqual(fresh, { totals: ['全部', '全国'], defaults: {}, words: [], read: null });
   const saved = { totals: ['全部'], defaults: { scene: 'APP' }, words: [{ say: ['电视端'], where: { screen: '大屏' } }], read: 'full' };
   assert.deepEqual(lookupDraft(table({ lookup: saved })), saved);
+});
+test('defaults of filter columns are chosen on the dimensions page and saved with it', async () => {
+  const { defaultChoices, namedRows, toDimensionSettings } = await import('../src/components/modeling/caliberPresentation.ts');
+  const column = over => ({ column: 'bus_type', label: '付费或订购', role: 'condition', scopeName: null, total: null, defaultValue: null, skipReason: null,
+    profile: 'PROFILED', words: [], parent: null, probe: 'auto', usedBy: [], values: [], ...over });
+  const value = (v, over = {}) => ({ value: v, total: false, writtenIn: [], inData: true, aliases: [], description: null, parent: null, hidden: false, keep: false, ...over });
+  assert.deepEqual(defaultChoices(column({ values: [value('全国', { total: true }), value('上海'), value('旧', { hidden: true })] })), { total: '全国', options: ['上海'] });
+  assert.deepEqual(defaultChoices(column({ values: [value('付费'), value('订购')] })), { total: null, options: ['付费', '订购'] });
+  // A saved default the sampling did not return stays visible; an unsampled column offers nothing.
+  assert.deepEqual(defaultChoices(column({ defaultValue: '免费', values: [value('免费', { inData: false }), value('付费')] })).options, ['免费', '付费']);
+  assert.deepEqual(defaultChoices(column({ profile: 'PENDING', values: [value('付费', { inData: null })] })).options, []);
+  assert.deepEqual(toDimensionSettings([column({ defaultValue: '付费' }), column({ role: 'unset', defaultValue: '付费' })]).map(c => c.defaultValue), ['付费', null]);
+  // The whole-table placeholder is not a caliber.
+  assert.equal(namedRows(table({ rows: [{ name: '整表' }] })).length, 0);
+});
+
+test('a table mixing summary and detail rows asks for a decision before release (spec180)', async () => {
+  const { mixText, publishCheck, unreadMix } = await import('../src/components/modeling/caliberPresentation.ts');
+  const mix = { status: 'MIXED', period: '202611', columns: [{ column: 'lvl2', totals: ['全部'] }], kept: false, suggest: true };
+  const detail = table({ model: 'freq', kind: 'DETAIL', listPath: 'details/freq.yml', status: 'CURRENT', scenarioReviewed: true, scopeIssues: [], ruleWarnings: [],
+    rows: [{ name: '明细声明', review: 'PASSED', valueIssues: [] }], mix });
+  assert.equal(mixText(detail), 'lvl2 列既有“全部”又有明细');
+  assert.match(publishCheck([detail]).blocking[0].detail, /改为组合表/);
+  assert.equal(publishCheck([{ ...detail, mix: { ...mix, kept: true, suggest: false } }]).blocking.length, 0);
+  assert.deepEqual(unreadMix([detail, table({ model: 'old', mix: { ...mix, status: 'UNKNOWN' } }), table({ model: 'none' })]), ['old']);
 });

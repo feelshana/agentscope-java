@@ -27,6 +27,8 @@ public class AdminModelServiceController {
 
     public record RevisionRequest(long revision) {}
 
+    public record OutputProbeRequest(long revision, Integer maxOutputTokens) {}
+
     public AdminModelServiceController(ModelServiceRegistry registry) {
         this.registry = registry;
     }
@@ -65,6 +67,15 @@ public class AdminModelServiceController {
             Authentication auth, @PathVariable String id, @RequestBody RevisionRequest request) {
         requireAdmin(auth);
         return response(registry.test(id, request.revision()));
+    }
+
+    @PostMapping("/{id}/probe-output")
+    public Mono<ResponseEntity<ModelServiceRegistry.TestResult>> probeOutput(
+            Authentication auth, @PathVariable String id, @RequestBody OutputProbeRequest request) {
+        requireAdmin(auth);
+        if (request.maxOutputTokens() == null)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "请选择请求输出上限。");
+        return response(registry.probeOutput(id, request.revision(), request.maxOutputTokens()));
     }
 
     @PostMapping("/{id}/activate")

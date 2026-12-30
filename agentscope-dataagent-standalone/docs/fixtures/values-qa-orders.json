@@ -1,0 +1,17 @@
+[
+{"id": "取值·微信小程序", "q": "小程序下了多少单", "kind": "number", "expect": 191},
+{"id": "取值·线下", "q": "实体店有多少笔订单", "kind": "number", "expect": 57},
+{"id": "取值·官网", "q": "官网渠道的订单数是多少", "kind": "number", "expect": 160},
+{"id": "取值·APP", "q": "我们自己的 APP 上有多少订单", "kind": "number", "expect": 250},
+{"id": "取值·数码", "q": "数码类一共多少笔订单", "kind": "number", "expect": 152},
+{"id": "取值·运动", "q": "运动类商品有多少订单", "kind": "number", "expect": 162},
+{"id": "取值·厨电", "q": "厨电有多少笔订单", "kind": "number", "expect": 174},
+{"id": "取值·台灯", "q": "桌面台灯卖了多少单", "kind": "number", "expect": 51},
+{"id": "取值·榨汁机", "q": "便携式榨汁机有多少订单", "kind": "number", "expect": 46},
+{"id": "取值·坚果", "q": "坚果礼包有多少笔订单", "kind": "number", "expect": 40},
+{"id": "取值·取消", "q": "取消掉的订单有几笔", "kind": "number", "expect": 49},
+{"id": "取值·背包", "q": "轻便双肩包有多少订单", "kind": "number", "expect": 45},
+{"id": "取值·秋日", "q": "秋日促销活动带来多少订单", "kind": "number", "expect": 28},
+{"id": "取值·充电宝", "q": "充电宝有多少笔订单", "kind": "number", "expect": 46},
+{"id": "取值·不存在", "q": "拼多多渠道有多少订单", "kind": "contains", "expect": "没有"}
+]

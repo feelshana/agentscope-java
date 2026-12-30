@@ -108,7 +108,7 @@ export default function CaliberRowForm({ groupId, table, row, columns, onSaved, 
           <option value="">选择列…</option>
           {unused.map(c => <option key={c.name} value={c.name}>{columnText(known, c.name)}</option>)}
         </select></label>}
-      <p className="da-small">候选取值来自采样（日表前天一天）；采样中没有的取值也可输入（标为琥珀色），发布检查会提示。可选的列在“维度”中设为口径条件。</p>
+      <p className="da-small">候选取值来自采样（日表前天一天）；采样中没有的取值也可输入（标为琥珀色），发布检查会提示。可选的列在“维度”中设为“筛选条件”。</p>
       {multiple && <label className="cw-check-line"><input type="checkbox" checked={edit.combine}
         onChange={e => setEdit(x => ({ ...x, combine: e.target.checked }))} />
         合并统计：业务已确认这几个取值对应的行可以相加（统计结果表通常不能相加，不确定时请拆成多个口径）</label>}

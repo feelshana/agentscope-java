@@ -16,6 +16,7 @@
 package io.agentscope.dataagent.web.toolbus;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import io.agentscope.core.message.ToolResultState;
 import io.agentscope.dataagent.runtime.context.InvocationContextKeys;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
@@ -54,7 +55,8 @@ public class ToolEventBus {
                         event.requestId(),
                         event.runId(),
                         seq,
-                        event.parentToolCallId()));
+                        event.parentToolCallId(),
+                        event.toolState()));
     }
 
     /**
@@ -93,6 +95,7 @@ public class ToolEventBus {
      * @param seq global sequence number assigned by the bus at publish time for ordering
      * @param parentToolCallId the tool-call id of the parent tool that spawned this sub-agent call,
      *     or null for top-level tool calls
+     * @param toolState native execution state when available, separate from the tool payload
      */
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record ToolEvent(
@@ -104,7 +107,31 @@ public class ToolEventBus {
             String requestId,
             String runId,
             long seq,
-            String parentToolCallId) {
+            String parentToolCallId,
+            ToolResultState toolState) {
+
+        public ToolEvent(
+                String sessionKey,
+                String eventType,
+                String toolName,
+                String toolCallId,
+                Map<String, Object> data,
+                String requestId,
+                String runId,
+                long seq,
+                String parentToolCallId) {
+            this(
+                    sessionKey,
+                    eventType,
+                    toolName,
+                    toolCallId,
+                    data,
+                    requestId,
+                    runId,
+                    seq,
+                    parentToolCallId,
+                    null);
+        }
 
         public static ToolEvent toolCall(
                 String sessionKey,
@@ -158,16 +185,7 @@ public class ToolEventBus {
                 String result,
                 String requestId,
                 String runId) {
-            return new ToolEvent(
-                    sessionKey,
-                    "TOOL_RESULT",
-                    toolName,
-                    toolCallId,
-                    Map.of("result", result != null ? result : ""),
-                    requestId,
-                    runId,
-                    0L,
-                    null);
+            return toolResult(sessionKey, toolName, toolCallId, result, requestId, runId, null);
         }
 
         public static ToolEvent toolResult(
@@ -178,6 +196,26 @@ public class ToolEventBus {
                 String requestId,
                 String runId,
                 String parentToolCallId) {
+            return toolResult(
+                    sessionKey,
+                    toolName,
+                    toolCallId,
+                    result,
+                    requestId,
+                    runId,
+                    parentToolCallId,
+                    null);
+        }
+
+        public static ToolEvent toolResult(
+                String sessionKey,
+                String toolName,
+                String toolCallId,
+                String result,
+                String requestId,
+                String runId,
+                String parentToolCallId,
+                ToolResultState toolState) {
             return new ToolEvent(
                     sessionKey,
                     "TOOL_RESULT",
@@ -187,7 +225,8 @@ public class ToolEventBus {
                     requestId,
                     runId,
                     0L,
-                    parentToolCallId);
+                    parentToolCallId,
+                    toolState);
         }
     }
 }

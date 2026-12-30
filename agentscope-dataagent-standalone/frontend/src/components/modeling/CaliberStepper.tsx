@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import type { CaliberTable } from '../../api/calibers';
-import { stepProgress, tableStatus } from './caliberPresentation';
+import { namedRows, stepProgress, tableStatus } from './caliberPresentation';
 import type { CaliberStep } from './caliberPresentation';
 
 /**
@@ -45,7 +45,7 @@ export default function CaliberStepper({ table, step, onBack, onCheck, onPublish
     { id: 'review', label: table.kind === 'DETAIL' ? '声明' : '表说明', show: true,
       count: p.reviewTotal && p.reviewed < p.reviewTotal ? `${p.reviewed}/${p.reviewTotal}` : undefined },
     { id: 'dimensions', label: '维度', show: configurable },
-    { id: 'calibers', label: '口径', show: configurable, count: table.rows.length ? String(table.rows.length) : undefined },
+    { id: 'calibers', label: '口径', show: configurable, count: namedRows(table).length ? String(namedRows(table).length) : undefined },
     { id: 'verify', label: '验证', show: !!table.listPath,
       count: p.verifyTotal ? `${p.passed}/${p.verifyTotal}` : undefined },
   ];

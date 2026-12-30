@@ -18,6 +18,7 @@ package io.agentscope.harness.agent.middleware;
 import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
+import io.agentscope.core.event.ExceedMaxItersEvent;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.middleware.AgentInput;
 import io.agentscope.core.state.AgentState;
@@ -26,6 +27,7 @@ import io.agentscope.harness.agent.memory.session.SessionTranscriptWriter;
 import io.agentscope.harness.agent.transcript.TranscriptStore;
 import io.agentscope.harness.agent.workspace.WorkspaceManager;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -65,9 +67,15 @@ public class TranscriptMiddleware implements HarnessRuntimeMiddleware {
             AgentInput input,
             Function<AgentInput, Flux<AgentEvent>> next) {
         final RuntimeContext rc = ctx != null ? ctx : RuntimeContext.empty();
+        AtomicReference<Integer> limit = new AtomicReference<>();
         return next.apply(input)
+                .doOnNext(
+                        event -> {
+                            if (event instanceof ExceedMaxItersEvent exceeded)
+                                limit.set(exceeded.getMaxIters());
+                        })
                 .concatWith(
-                        Mono.defer(() -> appendTranscript(agent, rc))
+                        Mono.defer(() -> appendTranscript(agent, rc, limit.get()))
                                 .subscribeOn(Schedulers.boundedElastic())
                                 .onErrorResume(
                                         e -> {
@@ -78,7 +86,7 @@ public class TranscriptMiddleware implements HarnessRuntimeMiddleware {
                                 .then(Mono.<AgentEvent>empty()));
     }
 
-    private Mono<Void> appendTranscript(Agent agent, RuntimeContext rc) {
+    private Mono<Void> appendTranscript(Agent agent, RuntimeContext rc, Integer maxIters) {
         AgentState state = RuntimeContext.resolveAgentState(rc, agent);
         if (state == null) {
             return Mono.empty();
@@ -106,7 +114,9 @@ public class TranscriptMiddleware implements HarnessRuntimeMiddleware {
                                 io.agentscope.core.util.CallTiming.run(
                                         rc,
                                         "completion.transcript.total",
-                                        () -> writer.appendMessages(rc, messages, key, sessionId)))
+                                        () ->
+                                                writer.appendMessages(
+                                                        rc, messages, key, sessionId, maxIters)))
                 .then()
                 .doOnSuccess(v -> log.debug("Transcript append completed"))
                 .onErrorResume(

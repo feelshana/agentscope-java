@@ -126,7 +126,7 @@ class RowQueryTest {
                         "c1_dim:eq:全部",
                         "c2_dim:eq:全部",
                         "channel_dim:eq:端内渠道");
-        assertThat(q.defaultPeriod().notice()).contains("最新一天（20261205）");
+        assertThat(q.defaultPeriod().notice()).contains("20261205", "采样期");
         assertThat(String.join("", q.notes())).contains("统计范围", "渠道=端内渠道");
         // The phrase may be copied whole.
         assertThat(filters(ask("大屏自主付费用户有多少", said("大屏自主付费用户")))).isEqualTo(filters(q));
@@ -283,7 +283,7 @@ class RowQueryTest {
         var probes =
                 RowQuery.latestProbes(
                         published, said("大屏"), true, java.time.LocalDate.of(2026, 12, 11));
-        assertThat(probes).hasSize(RowQuery.PROBED_DAYS);
+        assertThat(probes).hasSize(DefaultPeriods.DAYS);
         assertThat(CaliberList.texts(probes.get(0).get("filters")))
                 .startsWith("period:eq:20261209")
                 .contains("screen_dim:eq:全部", "channel_dim:eq:全部");
@@ -303,6 +303,22 @@ class RowQueryTest {
         var sampled = prepare(said("大屏"), new RowQuery.Asked("大屏会员有多少", List.of(), Set.of()));
         assertThat(sampled.defaultPeriod().sampled()).isTrue();
         assertThat(sampled.defaultPeriod().notice()).contains("采样期");
+    }
+
+    /** spec181: 整体 only says "not limited", so a table without that name still answers. */
+    @Test
+    void anOverallValueSetsNoCondition() {
+        var limited = prepare(plan("整体"), RowQuery.Asked.NOTHING);
+        assertThat(limited.refusal()).isNull();
+        assertThat(filters(limited)).contains("screen_dim:eq:全部");
+        // 全国 is a place: a table that does not hold it cannot answer for it.
+        assertThat(prepare(plan("全国"), RowQuery.Asked.NOTHING).refusal()).contains("都没有");
+    }
+
+    private static Map<String, Object> plan(String value) {
+        Map<String, Object> out = new java.util.LinkedHashMap<>(args(List.of(), List.of()));
+        out.put("scope", List.of(Map.of("mention", value, "value", value)));
+        return out;
     }
 
     @Test
@@ -534,6 +550,55 @@ class RowQueryTest {
                         new RowQuery.Asked("对，就是它", List.of("省专会员有多少"), Set.of()));
         assertThat(confirmed.refusal()).isNull();
         assertThat(filters(confirmed)).contains("channel_dim:eq:省侧渠道");
+    }
+
+    @Test
+    void aConfiguredWordingWinsOverTheValueTheModelWrote() {
+        // 足球会员 answered as 足球 in two of six live runs although a person had configured it.
+        var q =
+                ask(
+                        "黄金会员有多少",
+                        Map.of(
+                                "cube",
+                                "vip_metrics",
+                                "measures",
+                                List.of("members"),
+                                "scope",
+                                List.of(Map.of("mention", "黄金会员", "value", "足球")),
+                                "assumptions",
+                                "黄金会员按足球统计"));
+        assertThat(q.refusal()).isNull();
+        assertThat(filters(q)).contains("c1_dim:eq:标准", "c2_dim:eq:黄金");
+        assertThat(String.join("", q.notes()))
+                .contains("「黄金会员」是知识库里人配置的业务叫法", "没有用你写的「足球」")
+                .doesNotContain("你做的取数假设", "按清单名称「足球」取数");
+        // Several values for a configured word do not send the user a question either.
+        assertThat(choose("黄金会员有多少", "value:eq:黄金会员=足球|标准").refusal()).isNull();
+        assertThat(filters(choose("黄金会员有多少", "value:eq:黄金会员=足球|标准"))).contains("c2_dim:eq:黄金");
+        // The same meaning written another way is not reported as a correction.
+        assertThat(String.join("", choose("端内会员有多少", "value:eq:端内=端内渠道").notes()))
+                .doesNotContain("没有用你写的");
+        var lowest = choose("黄金会员有多少", "value:eq:黄金会员=黄金");
+        assertThat(filters(lowest)).contains("c1_dim:eq:标准", "c2_dim:eq:黄金");
+        assertThat(String.join("", lowest.notes())).doesNotContain("没有用你写的");
+        // The user narrowed an earlier word now, so what the model writes for it stands.
+        var narrowed =
+                prepare(
+                        args(List.of("value:eq:黄金会员=标准"), List.of()),
+                        new RowQuery.Asked("我指的是标准", List.of("黄金会员有多少"), Set.of()));
+        assertThat(narrowed.refusal()).isNull();
+        assertThat(filters(narrowed)).contains("c1_dim:eq:标准", "c2_dim:eq:全部");
+    }
+
+    @Test
+    void theCardSaysEachThingOnceAndInOneWay() {
+        String card = CaliberContext.table(published, "vip_metrics");
+        assertThat(card)
+                .contains("- members：在订会员数（默认：没说具体指标时用它）", "## 可以拆开看的维度（groupBy）")
+                .contains("period:eq:20261001", "groupBy 写 period")
+                .doesNotContain("dimensions", "不能写进 filters", "来源列 c1");
+        assertThat(card.split("每个结果只取一行", -1)).hasSize(2);
+        assertThat(card.split("只说统计对象|没说具体指标", -1)).hasSize(2);
     }
 
     @Test

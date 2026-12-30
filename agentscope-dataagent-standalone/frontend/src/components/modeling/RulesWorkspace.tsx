@@ -6,14 +6,14 @@ import type { BusinessDocument } from '../../api/draftReview';
 import Icon from '../Icon';
 import type { IconName } from '../Icon';
 import { WorkspaceMenu } from '../KnowledgeWorkspace';
-import Markdown from '../Markdown';
-import { brokenRefs, canonicalText, filterText, generatedRulesText, ruleWorkspaceTitle, ruleKey, rulePath, ruleRefs, SECTIONS, sectionOf, sectionsFor, termText } from './ruleText';
+import { brokenRefs, canonicalText, filterText, ruleWorkspaceTitle, ruleKey, rulePath, ruleRefs, SECTIONS, sectionOf, sectionsFor, termText } from './ruleText';
 import type { RuleItem, RuleSection } from './ruleText';
 import type { SemanticSnapshot } from './semanticSnapshot';
 import type { MarkTone } from './SemanticWorkbench';
 import './ModelingWorkbenchTheme.css';
 import './RulesWorkspace.css';
 import PlaybookPanel from './PlaybookPanel';
+import CatalogPanel from './CatalogPanel';
 
 const starters: { section: RuleSection; icon: IconName; example: string }[] = [
   { section: SECTIONS[0], icon: 'filter', example: filterText({ scope: '全国', condition: "只取 province_name = '全国'", exception: '' }) },
@@ -26,12 +26,10 @@ const fileExample = `## ${SECTIONS[0].heading}\n- ${starters[0].example}\n\n## $
 const documentPrompt = '请阅读当前知识库已有的业务文档，列出候选的默认过滤、术语或指定取数表规则。注明来自哪份文档、原文依据及需要确认的口径。本轮只给提议，请不要写入草稿。';
 
 export default function RulesWorkspace({ groupId, rules, models, selected, isDraft, isMarked, ready, editable, canEdit, hasInspector, viewActions,
-  onSelectRule, onCreate, onMove, onAsk, onDocuments, caliberKb = false, generatedRules }: {
+  onSelectRule, onCreate, onMove, onAsk, onDocuments, caliberKb = false }: {
   groupId: string;
   /** spec157: a caliber knowledge base offers only question routes and terms. */
   caliberKb?: boolean;
-  /** The platform-generated caliber selection index, shown read-only. */
-  generatedRules?: string;
   rules: RuleItem[];
   models: SemanticSnapshot['models'];
   selected?: RuleItem;
@@ -237,10 +235,7 @@ export default function RulesWorkspace({ groupId, rules, models, selected, isDra
       </div>
       <div className="rw-content" ref={sections}>
         {error && <p className="da-alert da-alert-error" role="alert">{error}</p>}
-        {ready && generatedRules && <details className="rw-generated">
-          <summary><Icon name="file" size="sm" /><strong>选表规则</strong><span>平台按口径清单自动生成，只读；问数时最先读到。要改选表信息，请到「口径」页修改清单</span></summary>
-          <div className="rw-generated-body"><Markdown readOnly>{generatedRulesText(generatedRules)}</Markdown></div>
-        </details>}
+        {ready && caliberKb && <CatalogPanel groupId={groupId} />}
         {ready && <details className="rw-generated">
           <summary><Icon name="list" size="sm" /><strong>分析思路</strong><span>在建模对话中描述分析流程后由助手整理；平台核对每一步对到的表、指标和维度，发布后问数按步骤执行</span></summary>
           <div className="rw-generated-body"><PlaybookPanel groupId={groupId} /></div>

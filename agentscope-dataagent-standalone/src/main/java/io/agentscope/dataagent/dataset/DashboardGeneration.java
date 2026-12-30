@@ -1,5 +1,7 @@
 package io.agentscope.dataagent.dataset;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+
 /** Bounded product status for one native generation; full conversation stays in the transcript. */
 public record DashboardGeneration(
         String id,
@@ -15,7 +17,11 @@ public record DashboardGeneration(
         int autoAttempt,
         String message,
         String answer,
-        String error) {
+        String error,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String panelId,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String retryMessage,
+        @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean readOnly,
+        @JsonInclude(JsonInclude.Include.NON_DEFAULT) boolean panelScopeBlocked) {
     public static final String FILE_NAME = "generation.json";
 
     public boolean active() {
@@ -29,6 +35,27 @@ public record DashboardGeneration(
             String nextError,
             String finished,
             String revision) {
+        return progress(
+                nextStatus,
+                nextPhase,
+                nextAnswer,
+                nextError,
+                finished,
+                revision,
+                checkpointRevision,
+                false);
+    }
+
+    /** A completed unchanged turn can retain the previous undo target after rollback is settled. */
+    public DashboardGeneration progress(
+            String nextStatus,
+            String nextPhase,
+            String nextAnswer,
+            String nextError,
+            String finished,
+            String revision,
+            String undoRevision,
+            boolean scopeBlocked) {
         return new DashboardGeneration(
                 id,
                 userId,
@@ -38,11 +65,15 @@ public record DashboardGeneration(
                 startedAt,
                 finished,
                 baseRevision,
-                checkpointRevision,
+                undoRevision,
                 revision,
                 autoAttempt,
                 message,
                 nextAnswer,
-                nextError);
+                nextError,
+                panelId,
+                retryMessage,
+                readOnly,
+                scopeBlocked);
     }
 }

@@ -43,6 +43,59 @@ public final class DetailQueryGate {
 
     private DetailQueryGate() {}
 
+    /** spec181: a point query on a table's query entry for one period. */
+    public record Probe(String period, String sql) {}
+
+    /**
+     * The point queries finding the newest period of the one query entry the SQL reads, newest
+     * first; empty when it reads none or several.
+     */
+    public static List<Probe> latestProbes(Path published, String sql, java.time.LocalDate today) {
+        if (published == null || sql == null) return List.of();
+        Set<String> tables;
+        try {
+            tables = new TablesNamesFinder().getTables(CCJSqlParserUtil.parse(sql));
+        } catch (JSQLParserException | RuntimeException e) {
+            return List.of();
+        }
+        List<DetailDeclaration> used =
+                DetailDeclaration.compiled(published).values().stream()
+                        .filter(
+                                d ->
+                                        tables.stream()
+                                                .anyMatch(t -> bare(t).equalsIgnoreCase(d.entry())))
+                        .toList();
+        if (used.size() != 1) return List.of();
+        DetailDeclaration d = used.get(0);
+        return probes(
+                d.entry(),
+                new CaliberList.Time(
+                        d.time().column(),
+                        "yyyymm".equals(d.time().format()) ? "month" : "day",
+                        d.time().format()),
+                today);
+    }
+
+    static List<Probe> probes(String table, CaliberList.Time time, java.time.LocalDate today) {
+        return RowQuery.probedPeriods(time, today).stream()
+                .map(p -> probe(table, time.column(), p))
+                .toList();
+    }
+
+    static Probe probe(String table, String column, String period) {
+        return new Probe(
+                period,
+                "SELECT "
+                        + column
+                        + " FROM "
+                        + table
+                        + " WHERE "
+                        + column
+                        + " = '"
+                        + period
+                        + "' LIMIT 1");
+    }
+
     public static String check(Path published, String sql) {
         Map<String, DetailDeclaration> details =
                 published == null ? Map.of() : DetailDeclaration.compiled(published);
@@ -97,9 +150,13 @@ public final class DetailQueryGate {
         for (PlainSelect p : selects) {
             if (p.getWhere() != null) where.append(' ').append(p.getWhere());
             if (p.getGroupBy() != null) grouped.append(' ').append(p.getGroupBy());
+            // Listed next to each row, a range is as visible as a group.
+            if (p.getSelectItems() != null) grouped.append(' ').append(p.getSelectItems());
         }
         String whereCode = CaliberQueryGate.stripLiterals(where.toString());
         String groupCode = CaliberQueryGate.stripLiterals(grouped.toString());
+        String period = wrongPeriod(used, statement.toString());
+        if (period != null) return period;
         for (DetailDeclaration d : used) {
             DetailDeclaration.Time t = d.time();
             if (!mentions(whereCode, t.column()))
@@ -111,9 +168,9 @@ public final class DetailQueryGate {
                         + t.column()
                         + " = '"
                         + DetailDeclaration.latest(t, java.time.LocalDate.now())
-                        + "'；用户没说日期时取服务时间往前 "
-                        + t.latestLagDays()
-                        + " 天。";
+                        + "'（用户没说日期时就用这个"
+                        + DetailDeclaration.latestText(t)
+                        + "日期）。";
             for (DetailDeclaration.Scope s : d.scope())
                 if (!mentions(whereCode, s.column()) && !mentions(groupCode, s.column()))
                     return "查询 "
@@ -122,7 +179,7 @@ public final class DetailQueryGate {
                             + s.column()
                             + " 分组"
                             + (s.defaultValue() == null
-                                    ? "，用户没说时先问。"
+                                    ? "；用户没说时把它写进 SELECT 逐个列出，取值超过 6 个时先问。"
                                     : "；用户没说时写 WHERE "
                                             + s.column()
                                             + " = '"
@@ -135,6 +192,67 @@ public final class DetailQueryGate {
             }
         }
         return null;
+    }
+
+    /**
+     * A text period compared with a literal of another length matches the wrong rows or none (a
+     * yyyymm column against '20261001'), and an empty result then reads as "no data".
+     */
+    private static String wrongPeriod(Set<DetailDeclaration> used, String sql) {
+        for (DetailDeclaration d : used) {
+            DetailDeclaration.Time t = d.time();
+            List<String> formats =
+                    used.stream()
+                            .map(DetailDeclaration::time)
+                            .filter(o -> o.column().equalsIgnoreCase(t.column()))
+                            .map(DetailDeclaration.Time::format)
+                            .toList();
+            // A real date column takes several spellings; the database checks those.
+            if (formats.contains("date")) continue;
+            for (String literal : periodLiterals(sql, t.column()))
+                if (formats.stream().noneMatch(f -> isPeriod(f, literal)))
+                    return "时间条件写法不对："
+                            + t.column()
+                            + " 的格式是 "
+                            + t.format()
+                            + "，例如 '"
+                            + DetailDeclaration.latest(t, java.time.LocalDate.now())
+                            + "'，不能写 '"
+                            + literal
+                            + "'。请按这个格式改写全部时间条件后重新查询，不要据此回答没有数据。";
+        }
+        return null;
+    }
+
+    private static boolean isPeriod(String format, String literal) {
+        String month = "\\d{4}(0[1-9]|1[0-2])";
+        return literal.matches("yyyymm".equals(format) ? month : month + "(0[1-9]|[12]\\d|3[01])");
+    }
+
+    /** Literals compared with the column by an operator, BETWEEN or IN. */
+    private static List<String> periodLiterals(String sql, String column) {
+        String literal = "'[^']*'|\\d+";
+        Matcher m =
+                Pattern.compile(
+                                "(?i)(?<![\\p{L}\\p{N}_])[`\"]?"
+                                        + Pattern.quote(column)
+                                        + "[`\"]?\\s*(?:(?:=|<>|!=|>=|<=|>|<)\\s*("
+                                        + literal
+                                        + ")|(?:NOT\\s+)?BETWEEN\\s+("
+                                        + literal
+                                        + ")\\s+AND\\s+("
+                                        + literal
+                                        + ")|(?:NOT\\s+)?IN\\s*\\(([^()]*)\\))")
+                        .matcher(sql);
+        Pattern one = Pattern.compile(literal);
+        List<String> out = new ArrayList<>();
+        while (m.find())
+            for (int g = 1; g <= m.groupCount(); g++) {
+                if (m.group(g) == null) continue;
+                Matcher v = one.matcher(m.group(g));
+                while (v.find()) out.add(v.group().replace("'", ""));
+            }
+        return out;
     }
 
     /**
@@ -209,7 +327,7 @@ public final class DetailQueryGate {
     }
 
     /** "db.`play_detail`" → "play_detail". */
-    private static String bare(String table) {
+    static String bare(String table) {
         String name = table;
         int dot = name.lastIndexOf('.');
         if (dot >= 0) name = name.substring(dot + 1);

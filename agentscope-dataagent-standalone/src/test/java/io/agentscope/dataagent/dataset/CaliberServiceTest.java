@@ -65,6 +65,37 @@ class CaliberServiceTest {
         assertThat(service.overview("alice", "g").get(0).published()).isEqualTo("NONE");
     }
 
+    @Test
+    void theRulesPageShowsTheCatalogAndTableTextTheModelReads() throws Exception {
+        DatasetGroupEntity caliber = new DatasetGroupEntity("g", "alice", "会员", "");
+        caliber.setKnowledgeMode(DatasetGroupEntity.MODE_CALIBER);
+        caliber.setMdlVersion(3);
+        when(groups.getGroup("alice", "g")).thenReturn(caliber);
+        assertThat(service.queryCatalog("alice", "g").text()).isEmpty();
+        Path published = root.getParent().resolve("published");
+        write("calibers/vip_m.yml", LIST);
+        for (String file : List.of("models/vip_m/metadata.yml", "calibers/vip_m.yml")) {
+            Files.createDirectories(published.resolve(file).getParent());
+            Files.copy(root.resolve(file), published.resolve(file));
+        }
+        assertThat(CaliberCompiler.sync(published)).isEmpty();
+
+        var catalog = service.queryCatalog("alice", "g");
+        assertThat(catalog.version()).isEqualTo(3);
+        assertThat(catalog.text())
+                .isEqualTo(CaliberContext.catalog(published))
+                .contains("## vip_metrics（会员规模");
+        assertThat(service.queryTable("alice", "g", "vip_metrics"))
+                .isEqualTo(CaliberContext.table(published, "vip_metrics"));
+        assertThatThrownBy(() -> service.queryTable("alice", "g", "other"))
+                .isInstanceOf(DatasetException.class)
+                .hasMessageContaining("没有「other」");
+        // Another user's knowledge base stays hidden.
+        assertThatThrownBy(() -> service.queryCatalog("bob", "g")).hasMessageContaining("知识库不存在");
+        assertThatThrownBy(() -> service.queryTable("bob", "g", "vip_metrics"))
+                .hasMessageContaining("知识库不存在");
+    }
+
     @BeforeEach
     void setUp() throws Exception {
         workspace =
@@ -746,6 +777,82 @@ class CaliberServiceTest {
                 .hasMessageContaining("验证结果已过期");
         assertThat(service.overview("alice", "g").get(0).rows().get(0).review())
                 .isEqualTo(CaliberReviews.VERIFY_PENDING);
+    }
+
+    /** spec180: only a person with MANAGE decides how a mixed table is answered. */
+    @Test
+    void aManagerSwitchesAMixedDeclarationToACombinationTableOrKeepsIt() throws Exception {
+        String path = "details/vip_m.yml";
+        write(
+                "models/vip_m/metadata.yml",
+                Files.readString(root.resolve("models/vip_m/metadata.yml"))
+                        + "  - {name: day, type: VARCHAR}\n");
+        write(
+                path,
+                """
+                model: vip_m
+                entry: vip_detail
+                subject: 会员规模
+                columns: [day, vip_type_2, vip_type_6, cnt_zd]
+                time: {column: day, format: yyyymmdd}
+                grain: [day, vip_type_2, vip_type_6]
+                """);
+        // Not read yet: the page offers the check, nothing is decided for the person.
+        var unread = service.overview("alice", "g").get(0);
+        assertThat(unread.mix().status()).isEqualTo(TableMix.UNKNOWN);
+        assertThatThrownBy(() -> service.combine("alice", "g", path))
+                .hasMessageContaining("没有发现汇总值");
+
+        dataset.setSampleSummaryJson(
+                DatasetSampling.encode(
+                        DatasetSampling.withMix(
+                                DatasetSampling.empty("SUCCESS"),
+                                new TableMix(
+                                        TableMix.MIXED,
+                                        "20261124",
+                                        List.of(
+                                                new TableMix.Column(
+                                                        "vip_type_6", List.of("全部")))))));
+        assertThat(service.overview("alice", "g").get(0).mix().suggest()).isTrue();
+
+        assertThatThrownBy(() -> service.combine("bob", "g", path))
+                .isInstanceOf(DatasetException.class);
+        assertThatThrownBy(() -> service.keepMix("bob", "g", path, true))
+                .isInstanceOf(DatasetException.class);
+        assertThatThrownBy(() -> service.detectMix("bob", "g"))
+                .isInstanceOf(DatasetException.class);
+        assertThat(root.resolve(path)).exists();
+        assertThat(TableMix.kept(root, "vip_m")).isFalse();
+
+        var kept = service.keepMix("alice", "g", path, true);
+        assertThat(kept.mix().kept()).isTrue();
+        assertThat(kept.mix().suggest()).isFalse();
+
+        // Access revoked while waiting for the workspace lock.
+        when(groups.getGroup("alice", "g"))
+                .thenReturn(new DatasetGroupEntity("g", "alice", "会员", ""))
+                .thenThrow(new DatasetException("知识库不存在", 404));
+        assertThatThrownBy(() -> service.combine("alice", "g", path))
+                .isInstanceOf(DatasetException.class);
+        assertThat(root.resolve(path)).exists();
+
+        org.mockito.Mockito.doReturn(new DatasetGroupEntity("g", "alice", "会员", ""))
+                .when(groups)
+                .getGroup("alice", "g");
+        var combined = service.combine("alice", "g", path);
+        assertThat(combined.listPath()).isEqualTo("calibers/vip_m.yml");
+        // The documents did not change, so nothing asks for a new draft.
+        assertThat(combined.documents()).isNotEmpty();
+        assertThat(combined.status()).isEqualTo("CURRENT");
+        assertThat(combined.lookup().totals()).containsExactly("全部");
+        assertThat(combined.publishable()).isFalse();
+        assertThat(combined.mix().suggest()).isFalse();
+        assertThat(root.resolve(path)).doesNotExist();
+
+        // Turning it off is the person's decision and is not suggested again.
+        var off = service.saveLookup("alice", "g", "calibers/vip_m.yml", null);
+        assertThat(off.mix().kept()).isTrue();
+        assertThat(off.mix().suggest()).isFalse();
     }
 
     /** spec165: only a person with MANAGE switches a table to the user's words, and back. */

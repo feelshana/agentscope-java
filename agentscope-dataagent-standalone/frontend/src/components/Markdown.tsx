@@ -156,8 +156,12 @@ const MD_STYLE = `
 .claw-md .da-cite { font-size: 0.75em; font-weight: 600; line-height: 0; margin-left: 2px; vertical-align: super; -webkit-user-select: none; user-select: none; }
 .claw-md .da-cite [data-mark]::before { content: attr(data-mark); }
 .claw-md .da-cite button, .claw-md .da-cite span { border: none; background: none; padding: 0 1px; cursor: pointer; color: var(--da-primary); font: inherit; }
+.claw-md .da-cite button { line-height: 1.4; min-width: 1.35em; border-radius: 3px; }
+.claw-md .da-cite button:is(:hover, :focus-visible) { background: var(--da-primary-soft); }
 .claw-md .da-cite button:hover { text-decoration: underline; }
 .claw-md .da-cite-unverified button, .claw-md .da-cite-unverified span { color: #b45309; }
+.claw-md .da-cite button[aria-pressed="true"] { color: white; background: var(--da-primary); box-shadow: 0 0 0 2px var(--da-primary-soft); }
+.claw-md .da-cite-unverified button[aria-pressed="true"] { background: #b45309; }
 `;
 
 function Badge({ badge }: { badge: StatusBadge }) {
@@ -188,7 +192,8 @@ interface MarkdownDisplay {
   setLightbox: (url: string) => void;
   setDownloadError: (error: string | null) => void;
   /** spec170: opens the source of a cited number; the index is the citation's. */
-  onCite?: (index: number) => void;
+  onCite?: (index: number, trigger: HTMLButtonElement) => void;
+  activeCitation?: number;
 }
 
 const MarkdownDisplayContext = createContext<MarkdownDisplay | null>(null);
@@ -220,7 +225,7 @@ const components: Components = {
     return <blockquote className={isSummary(text) ? 'claw-md-summary' : undefined}>{children}</blockquote>;
   },
   a: function MarkdownLink({ href, children, title }) {
-    const { setDownloadError, readOnly, onCite } = useContext(MarkdownDisplayContext)!;
+    const { setDownloadError, readOnly, onCite, activeCitation } = useContext(MarkdownDisplayContext)!;
     const cite = CITE_REF.exec(href ?? '');
     if (cite) {
       const unverified = cite[1] === 'u';
@@ -230,7 +235,9 @@ const components: Components = {
       const mark = unverified ? '?' : cite[1];
       return <sup className={`da-cite${unverified ? ' da-cite-unverified' : ''}`}>
         {onCite
-          ? <button type="button" title={label} aria-label={label} data-mark={mark} onClick={() => onCite(Number(cite[2]))} />
+          ? <button type="button" title={label} aria-label={label} data-mark={mark}
+              aria-pressed={Number(cite[2]) === activeCitation}
+              onClick={e => onCite(Number(cite[2]), e.currentTarget)} />
           : <span title={label} role="img" aria-label={label} data-mark={mark} />}
       </sup>;
     }
@@ -275,9 +282,10 @@ const components: Components = {
 };
 
 /** Render answers with stable image components while text continues streaming. */
-export default function Markdown({ children, fontSize, charts, resolveImage, readOnly, portalRoot, onCite }: {
+export default function Markdown({ children, fontSize, charts, resolveImage, readOnly, portalRoot, onCite, activeCitation }: {
   readOnly?: boolean;
-  onCite?: (index: number) => void;
+  onCite?: (index: number, trigger: HTMLButtonElement) => void;
+  activeCitation?: number;
   portalRoot?: Element | null;
   children: string;
   fontSize?: number | string;
@@ -295,7 +303,7 @@ export default function Markdown({ children, fontSize, charts, resolveImage, rea
   }, [lightbox]);
 
   return (
-    <MarkdownDisplayContext.Provider value={{ charts, resolveImage, setLightbox, setDownloadError, readOnly, onCite }}>
+    <MarkdownDisplayContext.Provider value={{ charts, resolveImage, setLightbox, setDownloadError, readOnly, onCite, activeCitation }}>
       <style>{MD_STYLE}</style>
       <div className="claw-md" style={fontSize != null ? { fontSize } : undefined}>
         <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeColumns]} components={components} urlTransform={keepChartUrls}>{children}</ReactMarkdown>

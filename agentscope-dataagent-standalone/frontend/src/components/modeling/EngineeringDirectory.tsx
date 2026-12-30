@@ -47,7 +47,7 @@ export function engineeringEntryDisplay(path: string): { primary: string; second
 const FIXED_NAMES: Record<string, string> = {
   'relationships.yml': '表间关系',
   'knowledge/knowledge.yml': '知识配置',
-  'knowledge/rules/calibers.md': '选表规则（平台按口径清单生成）',
+  'knowledge/rules/calibers.md': '口径索引（平台生成，问数不读取）',
   'knowledge/rules/general.md': '业务规则',
   'knowledge/rules/naming.md': '术语',
 };

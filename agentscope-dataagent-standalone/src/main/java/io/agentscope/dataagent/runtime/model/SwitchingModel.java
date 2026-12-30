@@ -10,6 +10,7 @@ import io.agentscope.core.model.ChatResponse;
 import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.Model;
 import io.agentscope.core.model.ToolSchema;
+import io.agentscope.dataagent.runtime.observability.ModelUsageLog;
 import java.util.List;
 import java.util.function.Function;
 import reactor.core.publisher.Flux;
@@ -87,7 +88,14 @@ public final class SwitchingModel implements Model, MiddlewareBase {
                                             ? options
                                             : GenerateOptions.mergeOptions(
                                                     pinned.connection(), options);
-                            return pinned.model().stream(messages, tools, effective);
+                            return ModelUsageLog.observe(
+                                    context.getOrDefault(ModelUsageLog.Call.class, null),
+                                    pinned.id(),
+                                    pinned.revision(),
+                                    effective,
+                                    messages,
+                                    tools,
+                                    () -> pinned.model().stream(messages, tools, effective));
                         })
                 .subscribeOn(Schedulers.boundedElastic());
     }
@@ -106,7 +114,14 @@ public final class SwitchingModel implements Model, MiddlewareBase {
                         pinned.connection() == null
                                 ? options
                                 : GenerateOptions.mergeOptions(pinned.connection(), options);
-                return pinned.model().stream(messages, tools, effective);
+                return ModelUsageLog.observe(
+                        new ModelUsageLog.Call(context, null),
+                        pinned.id(),
+                        pinned.revision(),
+                        effective,
+                        messages,
+                        tools,
+                        () -> pinned.model().stream(messages, tools, effective));
             }
 
             @Override

@@ -362,7 +362,7 @@ public final class DimensionProbe {
                         (col, c) -> {
                             boolean scope = scopeColumns.contains(col.toLowerCase(Locale.ROOT));
                             if (scope && DimensionDictionary.ROLE_CONDITION.equals(c.role()))
-                                errors.add("列 " + col + " 已是统计范围，不能同时作为口径条件");
+                                errors.add("列 " + col + " 已是统计范围，不能同时作为筛选条件");
                             if (DimensionDictionary.ROLE_OFF.equals(c.role())
                                     && listColumns.contains(col.toLowerCase(Locale.ROOT)))
                                 errors.add("列 " + col + " 已被口径或统计范围使用，不能设为不使用");

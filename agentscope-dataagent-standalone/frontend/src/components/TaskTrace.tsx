@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import Icon from './Icon';
+import './TaskTrace.css';
 
 export interface TaskTraceProps {
   /** True while the assistant turn is still streaming / invoking tools. */
@@ -8,14 +9,14 @@ export interface TaskTraceProps {
   active: boolean;
   /** True only when the turn was interrupted and produced no usable answer. */
   hasError?: boolean;
-  /** True when some tools errored but the agent recovered and still answered. */
+  /** Fallback for callers without a per-tool count. */
   hadToolErrors?: boolean;
   /** Total tool execution steps in this trace. */
   stepCount?: number;
-  /** Failed tool calls that were subsequently recovered in this turn. */
-  recoveredRetryCount?: number;
-  /** Failed tool calls that did not recover in this turn. */
-  unrecoveredErrorCount?: number;
+  /** Calls with an explicit error result, regardless of later calls. */
+  errorCount?: number;
+  /** Confirmed iteration stop. Zero means the server did not provide the limit. */
+  iterationLimit?: number | null;
   /** True when the turn was interrupted before completion. */
   interrupted?: boolean;
   /** Elapsed time in ms (shown after completion). */
@@ -30,8 +31,8 @@ export default function TaskTrace({
   hasError = false,
   hadToolErrors = false,
   stepCount = 0,
-  recoveredRetryCount = 0,
-  unrecoveredErrorCount = 0,
+  errorCount = 0,
+  iterationLimit,
   interrupted = false,
   elapsedMs,
   children,
@@ -40,6 +41,7 @@ export default function TaskTrace({
   const userToggled = useRef(false);
 
   const failed = hasError || interrupted;
+  const partial = !running && !failed && iterationLimit != null;
 
   useEffect(() => {
     if (!userToggled.current) setOpen(running || failed);
@@ -57,15 +59,15 @@ export default function TaskTrace({
     status = '已中断';
   } else if (hasError) {
     status = '执行失败';
+  } else if (partial) {
+    status = '部分完成';
+  } else if (errorCount > 0 || hadToolErrors) {
+    status = '本轮已结束';
   } else {
     status = '已完成';
   }
 
-  const statusTitle = !running && !interrupted && !hasError && (hadToolErrors || recoveredRetryCount > 0)
-    ? '执行过程中部分步骤已自动重试并恢复'
-    : undefined;
-
-  const statusClass = running ? 'running' : interrupted ? 'interrupted' : hasError ? 'failed' : '';
+  const statusClass = running ? 'running' : interrupted ? 'interrupted' : hasError ? 'failed' : partial ? 'partial' : '';
 
   const elapsedText = !running && elapsedMs != null
     ? formatElapsed(elapsedMs)
@@ -74,19 +76,21 @@ export default function TaskTrace({
   return (
     <div className="da-trace">
       <button type="button" className="da-trace-head" onClick={toggle} aria-expanded={open}>
-        <span className={`da-trace-status ${statusClass}`} title={statusTitle}>{status}</span>
+        <span className={`da-trace-status ${statusClass}`}>{status}</span>
         {!running && stepCount > 0 && <span className="da-trace-meta">{stepCount} 步</span>}
         {elapsedText && <span className="da-trace-elapsed">{elapsedText}</span>}
-        {!running && !failed && unrecoveredErrorCount > 0 && (
-          <span className="da-trace-pill warn">{unrecoveredErrorCount} 步未成功</span>
-        )}
-        {!running && !failed && unrecoveredErrorCount === 0 && recoveredRetryCount > 0 && (
-          <span className="da-trace-pill retry">含 {recoveredRetryCount} 次重试</span>
+        {!running && errorCount > 0 && (
+          <span className="da-trace-pill warn" title="展开执行记录可查看报错详情">{errorCount} 次调用报错</span>
         )}
         <span className={`da-trace-chevron${open ? ' open' : ''}`} aria-hidden="true">
           <Icon name="chevron" size="sm" />
         </span>
       </button>
+      {partial && (
+        <div className="da-trace-limit" role="status">
+          已达本轮执行上限{iterationLimit > 0 && `（${iterationLimit} 轮）`}。可继续追问未完成的部分。
+        </div>
+      )}
       {open && <div className="da-trace-body">{children}</div>}
     </div>
   );

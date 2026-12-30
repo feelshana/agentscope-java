@@ -1,3 +1,11 @@
+import type { ChatCompletion } from '../api/chat';
+
+/** A missing limit is different from an older record with no stop reason at all. */
+export function iterationLimitOf({ stopReason, maxIters }: ChatCompletion): number | undefined {
+  if (stopReason !== 'MAX_ITERATIONS') return undefined;
+  return maxIters && Number.isSafeInteger(maxIters) && maxIters > 0 ? maxIters : 0;
+}
+
 /** Composition events and the legacy 229 code cover IME confirmation across browsers. */
 export function isSendKey(event: { key: string; shiftKey: boolean; isComposing?: boolean; keyCode?: number }, composing = false): boolean {
   return event.key === 'Enter' && !event.shiftKey && !composing && !event.isComposing && event.keyCode !== 229;

@@ -413,6 +413,11 @@ public final class CaliberCompiler {
     }
 
     static String periodDescription(CaliberList.Time t) {
+        return periodDescription(t, "dimensions 中加入 period");
+    }
+
+    /** How to filter the period; {@code listed} is how this table's queries split by it. */
+    static String periodDescription(CaliberList.Time t, String listed) {
         boolean month = "month".equals(t.grain());
         String one = periodValue(t, SAMPLE);
         String unit = month ? "月" : "日";
@@ -449,7 +454,9 @@ public final class CaliberCompiler {
                 + unit
                 + "写 "
                 + many
-                + "，并在 dimensions 中加入 period 逐"
+                + "，并在 "
+                + listed
+                + " 逐"
                 + unit
                 + "列出，不能把多"
                 + unit
@@ -921,13 +928,14 @@ public final class CaliberCompiler {
 
     /** Parses and compiles one list against the workspace's models. */
     public static Compiled compile(Path root, String listPath, String yaml) {
+        return compile(root, listPath, yaml, DimensionDictionary.read(root, listPath));
+    }
+
+    /** With dimension settings that are saved together with the list. */
+    static Compiled compile(Path root, String listPath, String yaml, DimensionDictionary dict) {
         CaliberList.Parsed parsed = CaliberList.parse(listPath, yaml);
         if (!parsed.ok()) return new Compiled(null, null, null, null, null, parsed.errors());
-        return compile(
-                parsed.list(),
-                listPath,
-                modelColumns(root, parsed.list().model()),
-                DimensionDictionary.read(root, listPath));
+        return compile(parsed.list(), listPath, modelColumns(root, parsed.list().model()), dict);
     }
 
     /**
@@ -1188,7 +1196,7 @@ public final class CaliberCompiler {
                                                         .toList())
                                         + "）：业务叫法和维度值、写法见该表说明；"
                                         + "限定词对不上口径时也要按说明的写法查询，由平台给出结论。"
-                                        + "没说时间时平台取最新一期，问走势时取最近 30 天（月表最近 12 个月）。\n"
+                                        + "\n"
                                 : "")
                 .toString();
     }
@@ -1202,8 +1210,8 @@ public final class CaliberCompiler {
         return new StringBuilder()
                 .append("- 指标：用户只说统计对象、没说具体指标时用默认指标；默认指标为“无，先问”时先问；指标标注“待业务确认”时，回答中如实说明含义未确认。\n")
                 .append(
-                        "- 时间：用户明确指定时间时，按表里 period 的原值格式写筛选。用户未指定时间时省略 period 筛选，平台在本次 query_cube"
-                                + " 中直接补条件：日表取含当天的最近 30 天并逐日列出，月表取上个月。回答开头按查询回执说明实际使用的默认时间。\n")
+                        "- 时间：用户明确指定时间时，按表里 period 的原值格式写筛选；没说时间时按“日期理解”里的默认日期规则，query_cube 省略"
+                                + " period 筛选，由平台补上。\n")
                 .append("- 不同口径之间可能互相包含，多天、多月的结果也不能相加或平均；用户要合计、一共时，分别列出各项数值并说明不能相加，不给出合计。\n")
                 .append(
                         "- 计算：差值、增幅、环比、同比、占比、倍数等要在查询结果上再算的数，先用 query_cube"
@@ -1278,7 +1286,7 @@ public final class CaliberCompiler {
                 scope.add(
                         sc.column()
                                 + (sc.defaultValue() == null
-                                        ? "（没说时先问）"
+                                        ? "（没说时逐个列出）"
                                         : "（没说时取 " + sc.defaultValue() + "）"));
             DetailDeclaration.Time t = d.time();
             out.append("| ")
@@ -1301,13 +1309,13 @@ public final class CaliberCompiler {
                     .append("（")
                     .append("date".equals(t.format()) ? "日期，写法 '2026-10-01'" : t.format())
                     .append("） | ")
-                    .append(
-                            t.latestLagDays() == 0
-                                    ? "取服务时间当天"
-                                    : "取服务时间往前 " + t.latestLagDays() + " 天")
+                    .append("取" + DetailDeclaration.latestText(t))
                     .append(" |\n");
         }
-        out.append("\n- SQL 必须带时间列条件；“必须筛选或分组”的列要写条件或按它分组，用户没说时按默认值取，并在回答中说明。\n")
+        out.append(
+                        "\n"
+                                + "- SQL 必须带时间列条件；“必须筛选或分组”的列要写条件、按它分组或写进 SELECT"
+                                + " 逐行列出；用户没说时按默认值取，没有默认值时逐个列出，并在回答中说明。\n")
                 .append("- 不可相加的列不能跨日期、跨范围或跨行 SUM、AVG；多天、多范围时分别列出，不给合计。\n")
                 .append("- 平台在执行前检查以上要求，写错时会给出正确写法。\n");
         return out.toString();

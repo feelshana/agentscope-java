@@ -39,7 +39,7 @@ export function DashboardMoreMenu({ canEdit, disabled, onInfo, onPermissions, ve
   </div>;
 }
 
-type WorkbenchPrompt = { title: string; icon: IconName; prompt: string };
+type WorkbenchPrompt = { title: string; icon: IconName; prompt: string; readOnly?: boolean };
 
 const STARTERS: (WorkbenchPrompt & { detail: string })[] = [
   { title: '业务总览', detail: '核心指标 · 趋势 · 排名', icon: 'chart', prompt: '基于当前知识库，生成一张业务总览看板，包含可用的核心指标、趋势和排名。先核实数据范围和指标口径，再选择合适的图表。' },
@@ -62,6 +62,7 @@ const EDIT_PROMPTS: WorkbenchPrompt[] = [
 ];
 
 const PANEL_PROMPTS: WorkbenchPrompt[] = [
+  { title: '只读检查', icon: 'search', readOnly: true, prompt: '只读检查选中的面板。请说明当前标题、展示方式和筛选条件，不修改草稿。' },
   { title: '优化图表样式', icon: 'sliders', prompt: '只优化选中面板的样式和标签可读性，保留现有数据、指标口径和其他面板。' },
   { title: '改进图表表达', icon: 'chart', prompt: '核对选中面板的数据及分析目标，选择更合适的图表类型或排序方式，只调整这个面板，保留统计口径。' },
 ];
@@ -74,7 +75,7 @@ export function DashboardPromptPicker({ scope, disabled, open, pending, canAppen
   canAppend: boolean;
   onToggle: () => void;
   onDismiss: () => void;
-  onPick: (text: string) => void;
+  onPick: (text: string, readOnly?: boolean) => void;
   onApply: (mode: 'append' | 'replace') => void;
 }) {
   const id = useId();
@@ -117,7 +118,7 @@ export function DashboardPromptPicker({ scope, disabled, open, pending, canAppen
           <button type="button" data-prompt-focus={canAppend ? '' : undefined} disabled={!canAppend} onClick={() => onApply('append')}>追加到末尾</button>
         </div>
       </> : <div className="dashboard-prompt-choices">{prompts.map((item, index) =>
-        <button key={item.title} type="button" data-prompt-focus={index === 0 ? '' : undefined} onClick={() => onPick(item.prompt)}>
+        <button key={item.title} type="button" data-prompt-focus={index === 0 ? '' : undefined} onClick={() => onPick(item.prompt, item.readOnly)}>
           <Icon name={item.icon} size="sm" />{item.title}
         </button>)}</div>}
     </section>}

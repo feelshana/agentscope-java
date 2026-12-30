@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { answerSources, citeNumbers, markQuestion, superscript, withCitations, CITE_REF } from '../src/utils/answerSources.ts';
+import { answerSources, citeNumbers, markQuestion, superscript, truncatedResults, withCitations, CITE_REF } from '../src/utils/answerSources.ts';
 
 const receipt = (extra) => `[WREN_QUERY_RECEIPT]${JSON.stringify({ tool: 'query_cube', sql: '', ...extra })}`;
 const member = receipt({
@@ -20,6 +20,40 @@ const tools = [
   { name: 'query_cube', result: member },
   { name: 'run_python', input: JSON.stringify({ code: 'print(round(511099/41850698*100, 2))' }), result: '1.22' },
 ];
+
+test('only explicitly truncated queries show a limit, with returned rows rather than the UI preview or request limit', () => {
+  const query = (extra, data) => ({ name: 'query_cube',
+    result: receipt({ sources: [{ table: 'play_d', reportName: '播放日报' }], limit: 10000, ...extra })
+      + '\n' + JSON.stringify(data) + '\n\n**结果表（平台）：** q12（1,000 行 × 1 列）' });
+  const rows = Array.from({ length: 1000 }, (_, i) => [i]);
+  const limited = query({}, { rows, truncated: true });
+  assert.deepEqual(truncatedResults([limited]), ['播放日报（q12）仅返回前 1,000 行']);
+  assert.deepEqual(truncatedResults([
+    query({}, { rows, truncated: false }), query({}, { rows }), query({}, { rows, truncated: 'true' }),
+    query({}, { rows: rows.slice(0, 5), row_count: 1000, truncated: false }),
+    { name: 'query_cube', result: 'error: {"truncated":true,"rows":[[1]]}' },
+    { name: 'query_cube', result: 'response\n[TRUNCATED]' },
+    { name: 'run_python', result: '{"truncated":true,"rows":[[1]]}' },
+    { name: 'compute', result: '[COMPUTE_RECEIPT]{"inputs":[]}\n{"rows":[[1]],"row_count":300,"truncated":true}' },
+  ]), []);
+  const sample = query({ queryType: 'ANALYSIS' }, { rows: rows.slice(0, 5), row_count: 1000, truncated: true });
+  assert.deepEqual(truncatedResults([sample]), ['播放日报（q12）仅返回前 1,000 行']);
+  const indirect = { ...limited, name: 'wren_call_tool', input: '{"tool_name":"query_cube"}' };
+  assert.deepEqual(truncatedResults([indirect]), truncatedResults([limited]));
+});
+
+test('only computations using truncated sources inherit their warnings, including indirect inputs', () => {
+  const query = { name: 'run_sql', result: '{"rows":[[1]],"truncated":true}\n\n**结果表（平台）：** q1（1 行 × 1 列）' };
+  const compute = (name, inputs) => ({ name: 'compute',
+    result: '[COMPUTE_RECEIPT]' + JSON.stringify({ name, inputs }) + '\n{"rows":[[1]],"truncated":false}' });
+  const steps = [query, compute('c1', ['q1']), compute('c2', ['c1', 'q1']), compute('c3', [])];
+  const [source, c1, c2, c3] = answerSources(steps);
+  assert.deepEqual(source.limits, ['SQL 查询（q1）仅返回前 1 行']);
+  assert.deepEqual(c1.limits, source.limits);
+  assert.deepEqual(c2.limits, source.limits);
+  assert.deepEqual(c3.limits, []);
+  assert.deepEqual(truncatedResults(steps), source.limits);
+});
 
 test('each query, companion and script is a numbered source', () => {
   const sources = answerSources(tools);
@@ -95,6 +129,17 @@ test('a row unit and a compute result count as sources', () => {
   assert.equal(by['67.31 万'].source, 2);
   assert.equal(by['166'].kind, 'query');
   assert.equal(by['123.45 万'].kind, 'unverified');
+});
+
+// 2026-12-27: value_unit is the unit of unit_value, not of the stored measure in the same row.
+test('value_unit scales the converted value only', () => {
+  const kpi = receipt({ args: { cube: 'kpi_index_2026_metrics' }, grounding: { table: 'kpi_index_2026_metrics' } }) + '\n'
+    + JSON.stringify({ columns: ['caliber', 'kpi_index_value', 'unit_value', 'value_unit'], rows: [['付费活跃用户规模', 22955349, 2295.5349, '万户']] });
+  const sources = answerSources([{ name: 'query_cube', result: kpi }]);
+  const by = Object.fromEntries(citeNumbers('规模 2295.53 万户，共 22,955,349 人，误写为 22,955,349 万户。', sources).map(c => [c.text, c]));
+  assert.equal(by['2295.53 万'].cell.column, 2);
+  assert.equal(by['22,955,349'].cell.column, 1);
+  assert.equal(by['22,955,349 万'].kind, 'unverified');
 });
 
 // 2026-12-19: a day-over-day change of one province among dozens of result cells, and of two

@@ -11,6 +11,7 @@ Each question keeps the fields of run_caliber_set.py (id, q, kind, expect, alt) 
   cube_ok     a successful query read the expected Cube (null when the question names none)
   refused     data queries the platform turned down (no query receipt came back)
   unverified  numbers in the answer found in no tool result (made up, or computed off the record)
+  misread     refusals saying "several rows" (spec181: an empty period must not look like one)
   calls, secs model tool calls and wall time
 "compare" exits 1 when accuracy drops or made-up numbers rise, so it can gate a change.
 """
@@ -44,7 +45,8 @@ def plain(text):
 
 
 RESULT_NUMBER = re.compile(r'-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?')
-SHOWN = re.compile(r'(?<![\d.])(\d+(?:\.(\d+))?)(?:[eE]([+-]?\d+))?\s*(万|亿|%)?')
+# A file name such as 12e4567ab is not scientific notation.
+SHOWN = re.compile(r'(?<![\d.])(\d+(?:\.(\d+))?)(?:[eE]([+-]?\d{1,2})(?![\dA-Za-z]))?\s*(万|亿|%)?')
 
 
 GROUPED = re.compile(r'(?<![\d.,])\d{1,3}(?:,\d{3})+(?:\.\d+)?(?![\d])')
@@ -101,6 +103,7 @@ def score(r):
     r['ok'] = runner.grade(r)
     queries = [c for c in r['calls'] if c['name'] in DATA_QUERIES]
     r['refused'] = sum(1 for c in queries if RECEIPT not in (c.get('result') or ''))
+    r['misread'] = sum('对应了多行' in (c.get('result') or '') for c in queries)
     want = r.get('cube')
     r['cube_ok'] = None if not want else any(
         c['name'] == 'query_cube' and arguments(c).get('cube') == want and RECEIPT in (c.get('result') or '')
@@ -121,6 +124,7 @@ def summary(results):
         'refused_queries': sum(r['refused'] for r in results),
         'questions_refused': sum(1 for r in results if r['refused']),
         'unverified_numbers': sum(len(r['unverified']) for r in results),
+        'misread_empty': sum(r['misread'] for r in results),
         'calls_per_question': round(sum(r['calls_n'] for r in results) / n, 2) if n else 0,
         'median_secs': secs[n // 2] if n else 0,
     }
@@ -154,7 +158,10 @@ def run(argv):
     runner.configure(group, token, base)
     items = [item for path in sets for item in json.load(open(path, encoding='utf-8'))]
     with cf.ThreadPoolExecutor(3) as ex:
-        results = [score(r) for r in ex.map(runner.ask, items)]
+        results = list(ex.map(runner.ask, items))
+    # Kept before scoring: a scoring error must not lose the answers.
+    json.dump(results, open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+    results = [score(r) for r in results]
     json.dump(results, open(out, 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
     report(results)
 

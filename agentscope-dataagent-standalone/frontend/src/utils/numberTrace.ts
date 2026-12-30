@@ -23,6 +23,16 @@ interface Source { value: number; unit?: string }
 /** A row unit (spec159 assessment results carry `unit` per row) does not apply to ratio columns. */
 const RATIO_COLUMN = /(?:rate|ratio)$/;
 const UNIT_COLUMN = /(?:^|\.)(?:unit|value_unit|caliber_unit)$/;
+const CONVERTED_UNIT = /(?:^|\.)(?:value_unit|caliber_unit)$/;
+const CONVERTED_VALUE = /(?:^|\.)(?:unit_value|caliber_value)$/;
+
+/**
+ * Whether a row's unit column describes a value column. `value_unit` names the unit of the converted
+ * `unit_value` only: the stored measure beside it (22955349 人 in a 万户 row) keeps its own unit.
+ */
+export function unitCovers(unitColumn: string, column: string): boolean {
+  return !CONVERTED_UNIT.test(unitColumn) || CONVERTED_VALUE.test(column);
+}
 
 function numeric(cell: unknown): number | undefined {
   if (typeof cell === 'number' && Number.isFinite(cell)) return cell;
@@ -35,6 +45,7 @@ function querySources(result: string): Source[] {
   const display = parseWrenResult(result);
   const data = display.data;
   if (display.error || !record(data) || !Array.isArray(data.rows)) return [];
+  const computed = result.startsWith('[COMPUTE_RECEIPT]');
   const card = display.receipt?.caliber;
   const units = new Map<string, string>();
   if (record(card) && Array.isArray(card.calibers))
@@ -49,11 +60,15 @@ function querySources(result: string): Source[] {
     const at = keys.findIndex(k => UNIT_COLUMN.test(k));
     const rowUnit = at >= 0 && typeof cells[at] === 'string' && cells[at] ? cells[at] as string : undefined;
     const named = cells.find(c => typeof c === 'string' && units.has(c));
-    const unit = rowUnit ?? (typeof named === 'string' ? units.get(named) : only);
+    const cardUnit = typeof named === 'string' ? units.get(named) : only;
     cells.forEach((cell, i) => {
       const value = numeric(cell);
       const ratio = rowUnit !== undefined && RATIO_COLUMN.test(keys[i] ?? '');
-      if (value !== undefined) out.push({ value, unit: ratio ? undefined : unit });
+      if (value === undefined) return;
+      const covered = rowUnit !== undefined && unitCovers(keys[at], keys[i] ?? '');
+      out.push({ value, unit: ratio ? undefined : covered ? rowUnit : cardUnit });
+      // compute renames columns, so a value beside value_unit may be in that unit or not: accept both.
+      if (computed && rowUnit !== undefined && !covered && !ratio) out.push({ value, unit: rowUnit });
     });
   }
   return out;

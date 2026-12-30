@@ -46,7 +46,7 @@ export function dashboardReplyParts(text: string): { main: string; details: stri
   return { main: text, details: '' };
 }
 
-export type DashboardMessage = { id: string; role: 'user' | 'assistant'; text: string; timestampMs?: number };
+export type DashboardMessage = { id: string; role: 'user' | 'assistant'; text: string; timestampMs?: number; unconfirmed?: boolean; unchanged?: boolean };
 
 /** Tool completion is not the same as successful page generation. */
 export function dashboardToolProgress(type: string, tool?: string, result?: string): string | null {

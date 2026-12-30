@@ -36,7 +36,6 @@ public final class RowQuery {
 
     private static final Set<String> SELECTING = Set.of("in", "eq");
     private static final int MAX_PLACES = 8;
-    private static final int MONTHS = 12;
 
     private RowQuery() {}
 
@@ -65,32 +64,16 @@ public final class RowQuery {
         }
     }
 
-    /** Periods probed for the newest one: a week of days, or three months. */
-    static final int PROBED_DAYS = 7;
-
-    static final int PROBED_MONTHS = 3;
-
-    /**
-     * spec170: the periods to try, newest first, without a time in the question: daily tables from
-     * the day before yesterday back, monthly ones from last month back. Each is probed alone so a
-     * large table is never sorted by period.
-     */
+    /** spec170: the periods to try without a time in the question, newest first (spec181). */
     static List<String> probedPeriods(CaliberList.Time time, LocalDate today) {
-        List<String> out = new ArrayList<>();
-        if ("month".equals(time.grain()))
-            for (int back = 1; back <= PROBED_MONTHS; back++)
-                out.add(
-                        CaliberCompiler.periodValue(
-                                time, today.withDayOfMonth(1).minusMonths(back)));
-        else
-            for (int back = 2; back < 2 + PROBED_DAYS; back++)
-                out.add(CaliberCompiler.periodValue(time, today.minusDays(back)));
-        return out;
+        return DefaultPeriods.candidates(time.grain(), today).stream()
+                .map(day -> CaliberCompiler.periodValue(time, day))
+                .toList();
     }
 
     /**
      * spec170: one point query per probed period on the table's overall row, newest first; the
-     * first returning a row is the latest period. Empty when the Cube has no lookup, or {@code
+     * first returning a row is the latest period. Empty when the Cube has no period, or {@code
      * unlessDated} and the query says when.
      */
     public static List<Map<String, Object>> latestProbes(
@@ -128,7 +111,19 @@ public final class RowQuery {
         String cube = CaliberList.text(args.get("cube"));
         String listPath = CaliberQueryGate.listPath(published, cube);
         CaliberList list = listPath == null ? null : CaliberQueryGate.list(published, listPath);
-        if (list == null || list.lookup() == null) return null;
+        if (list == null || list.scenario().time() == null) return null;
+        if (list.lookup() == null) {
+            // Grouped by period alone: a row comes back exactly when the period has any.
+            CaliberList.Measure any = list.scenario().defaultMeasure();
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("cube", cube);
+            out.put(
+                    "measures",
+                    List.of((any == null ? list.scenario().measures().get(0) : any).name()));
+            out.put("dimensions", List.of(CaliberCompiler.PERIOD));
+            out.put("limit", 1);
+            return out;
+        }
         RowCatalogs.Loaded loaded = RowCatalogs.load(published, listPath);
         if (loaded == null) return null;
         NameCatalog.Location overall = loaded.catalog().locate(List.of(), Map.of());
@@ -147,6 +142,15 @@ public final class RowQuery {
                 List.of((primary == null ? list.scenario().measures().get(0) : primary).name()));
         out.put("limit", 1);
         return out;
+    }
+
+    /** spec181: whether the query asks for a period after the default one. */
+    public static boolean afterDefault(Path published, Map<String, Object> args, LocalDate today) {
+        String listPath = CaliberQueryGate.listPath(published, CaliberList.text(args.get("cube")));
+        CaliberList list = listPath == null ? null : CaliberQueryGate.list(published, listPath);
+        if (list == null || list.scenario().time() == null) return false;
+        String expected = DefaultPeriods.expected(list.scenario().time(), today);
+        return beyondLatest(args, expected) != null;
     }
 
     /** A note when the query asks for periods the table does not have yet, or null. */
@@ -365,6 +369,19 @@ public final class RowQuery {
                                                 + "按"
                                                 + name
                                                 + "统计”，让用户能马上看出是否对上。"));
+        choices.replaced()
+                .forEach(
+                        (word, value) ->
+                                notes.add(
+                                        "「"
+                                                + word
+                                                + "」是知识库里人配置的业务叫法，已按它的条件取数，没有用你写的「"
+                                                + value
+                                                + "」：回答按「"
+                                                + word
+                                                + "」说明统计范围，不要写成按「"
+                                                + value
+                                                + "」统计。"));
         List<String> unused = new ArrayList<>();
         List<String> written = new ArrayList<>();
         if (asked.question() != null) {
@@ -418,7 +435,7 @@ public final class RowQuery {
         if (plan != null) {
             String misplaced = PlanArgs.pin(plan.scope(), catalog, dimensions, pins);
             if (misplaced != null) return refuse(args, misplaced);
-            notes.addAll(PlanArgs.notes(plan));
+            notes.addAll(PlanArgs.notes(plan, choices.replaced().keySet()));
         }
 
         NameCatalog.Location place = catalog.locate(pins, defaults);
@@ -426,7 +443,16 @@ public final class RowQuery {
         if (place.kind() == NameCatalog.Kind.NONE)
             return refuse(args, missing(list, dict, catalog, defaults, used, meant) + seen(loaded));
         boolean several = place.kind() == NameCatalog.Kind.SEVERAL;
-        if (several && (!grouped.isEmpty() || place.cells().size() > MAX_PLACES))
+        // spec180: no summary row for the object, only its parts: list them instead of asking.
+        Set<String> parts = several ? catalog.parts(place.cells(), grouped, pins) : null;
+        List<NameCatalog.Cell> listed =
+                parts == null
+                        ? List.of()
+                        : listed(catalog, place.cells(), parts, grouped, pins, defaults);
+        // spec181: what one query cannot read exactly is read by several, one per level.
+        List<List<NameCatalog.Cell>> blocks = parts == null ? List.of() : blocks(catalog, listed);
+        if (blocks.isEmpty()) parts = null;
+        if (several && parts == null && (!grouped.isEmpty() || place.cells().size() > MAX_PLACES))
             return refuse(
                     args,
                     "「"
@@ -463,7 +489,31 @@ public final class RowQuery {
         Map<String, Object> total = query(args, plain, periods, catalog, dimensions, List.of(cell));
         Map<String, Object> main = total;
         List<CaliberQueryGate.Companion> companions = new ArrayList<>();
-        if (!grouped.isEmpty()) {
+        List<String> shownBy = grouped;
+        if (parts != null) {
+            main = query(args, plain, periods, catalog, dimensions, blocks.get(0));
+            for (List<NameCatalog.Cell> more : blocks.subList(1, blocks.size()))
+                companions.add(
+                        new CaliberQueryGate.Companion(
+                                "没有汇总行、只能列到下一级的部分",
+                                query(args, plain, periods, catalog, dimensions, more)));
+            List<NameCatalog.Cell> wholes =
+                    place.cells().stream().filter(c -> !listed.contains(c)).toList();
+            for (NameCatalog.Cell w : wholes)
+                companions.add(
+                        new CaliberQueryGate.Companion(
+                                "不拆分的总数：" + RowCatalogs.label(list, dict, w),
+                                query(args, plain, periods, catalog, dimensions, List.of(w))));
+            Set<String> shown = new LinkedHashSet<>(parts);
+            shown.addAll(grouped);
+            shownBy = List.copyOf(shown);
+            notes.add(
+                    "「"
+                            + object
+                            + "」在表里没有总数行，上面按"
+                            + labels(dimensions, shownBy)
+                            + "逐个列出：回答时直接逐个给出数值，写明表里没有总数、各项可能重叠不能相加，不要自行合计，也不用再问用户指哪一个。");
+        } else if (!grouped.isEmpty()) {
             List<NameCatalog.Cell> split = catalog.split(pins, defaults, grouped);
             if (split.isEmpty()) {
                 List<String> able =
@@ -517,7 +567,7 @@ public final class RowQuery {
             total.remove("limit");
             companions.add(new CaliberQueryGate.Companion("不拆分的总数（各组可能重叠，不能用各组相加代替）", total));
         }
-        if (several) {
+        if (several && parts == null) {
             notes.add(
                     "「"
                             + object
@@ -534,7 +584,7 @@ public final class RowQuery {
                                 "第 " + (i + 1) + " 处：" + RowCatalogs.label(list, dict, next),
                                 query(args, plain, periods, catalog, dimensions, List.of(next))));
             }
-        } else
+        } else if (parts == null)
             notes.add(
                     "统计范围："
                             + RowCatalogs.label(list, dict, cell)
@@ -546,7 +596,7 @@ public final class RowQuery {
                         list,
                         dimensions,
                         catalog,
-                        grouped,
+                        shownBy,
                         cell,
                         meant,
                         sources,
@@ -661,12 +711,54 @@ public final class RowQuery {
         LocalDate to = CaliberList.Periods.parse(time, last);
         if (to == null)
             return new CaliberQueryGate.DefaultPeriod(time.grain(), loaded.first(), last, sampled);
-        LocalDate from =
-                "month".equals(time.grain())
-                        ? to.withDayOfMonth(1).minusMonths(MONTHS - 1L)
-                        : to.minusDays(CaliberQueryGate.DEFAULT_DAYS - 1L);
+        LocalDate from = DefaultPeriods.runStart(time.grain(), to);
         return new CaliberQueryGate.DefaultPeriod(
                 time.grain(), CaliberCompiler.periodValue(time, from), last, sampled);
+    }
+
+    /**
+     * The rows answering an object without a summary row: its parts themselves, or, split by a
+     * further column, the parts' own splits and the parts that have none.
+     */
+    private static List<NameCatalog.Cell> listed(
+            NameCatalog catalog,
+            List<NameCatalog.Cell> cells,
+            Set<String> parts,
+            List<String> grouped,
+            List<NameCatalog.Pin> pins,
+            Map<String, String> defaults) {
+        if (grouped.stream().allMatch(g -> parts.stream().anyMatch(g::equalsIgnoreCase)))
+            return cells;
+        List<NameCatalog.Cell> split = catalog.split(pins, defaults, grouped);
+        if (split.isEmpty()) return List.of();
+        List<NameCatalog.Cell> out = new ArrayList<>(split);
+        for (NameCatalog.Cell w : cells)
+            if (split.stream().noneMatch(s -> NameCatalog.within(w, s))) out.add(w);
+        return out;
+    }
+
+    private static final int MAX_BLOCKS = 4;
+
+    /**
+     * The cells split so that each part is read exactly by filtering its columns: all of them, or
+     * those set at the same columns together (包月's total of three products, and the 存量 and 新增
+     * of the one without a total). Empty when that takes too many queries.
+     */
+    private static List<List<NameCatalog.Cell>> blocks(
+            NameCatalog catalog, List<NameCatalog.Cell> cells) {
+        if (cells.isEmpty()) return List.of();
+        if (catalog.exact(cells)) return List.of(cells);
+        Map<Set<String>, List<NameCatalog.Cell>> levels = new LinkedHashMap<>();
+        for (NameCatalog.Cell c : cells) {
+            Set<String> set = new LinkedHashSet<>();
+            c.pins().forEach(p -> set.add(p.column()));
+            levels.computeIfAbsent(set, k -> new ArrayList<>()).add(c);
+        }
+        if (levels.size() > MAX_BLOCKS || !levels.values().stream().allMatch(catalog::exact))
+            return List.of();
+        return levels.values().stream()
+                .sorted(java.util.Comparator.comparingInt(l -> -l.size()))
+                .toList();
     }
 
     /** Every condition of the cells, written out; a column telling them apart is also grouped. */

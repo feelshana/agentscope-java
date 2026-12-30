@@ -1,4 +1,5 @@
 import { apiFetch, getToken } from './auth';
+import type { ChatCompletion } from './chat';
 
 function authHeaders(): Record<string, string> {
   const token = getToken();
@@ -36,7 +37,7 @@ export interface InboxOptions {
   signal?: AbortSignal;
 }
 
-export interface TurnEntry {
+export interface TurnEntry extends ChatCompletion {
   knowledgeScope?: import('./chat').KnowledgeScope;
   id: string;
   parentId: string | null;

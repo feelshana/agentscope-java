@@ -129,7 +129,7 @@ public class DashboardService {
             @com.fasterxml.jackson.annotation.JsonIgnore String creatorId,
             FileCheck fileCheck) {}
 
-    public record Workspace(Asset asset, Path root) {}
+    public record Workspace(Asset asset, Path root, String panelId) {}
 
     public DashboardService(
             WrenProperties props,
@@ -379,38 +379,59 @@ public class DashboardService {
             Asset asset = requireDraft(user, id);
             requireNoGeneration(id);
             requireIdle.run();
-            if (targetRevision == null || !targetRevision.matches("[a-f0-9]{64}"))
-                throw new DatasetException("草稿检查点不存在", 404);
-            Path draft = root(id).resolve("project/apps/" + APP_NAME + "/index.html");
-            if (!revision(html(draft)).equals(expectedRevision))
-                throw new DatasetException("草稿已变化，不能覆盖其他修改，请刷新", 409);
-            Path saved = root(id).resolve("draft-history").resolve(targetRevision + ".html");
-            WrenProjectAccess.assertNoLinks(saved);
-            if (!Files.isRegularFile(saved)) throw new DatasetException("草稿检查点不存在", 404);
-            String content = html(saved);
-            if (!revision(content).equals(targetRevision))
-                throw new DatasetException("草稿检查点内容不一致", 409);
-            requireDraft(user, id);
-            boolean sameModel =
-                    access.requireQuery(user, asset.groupId()).getMdlVersion()
-                            == asset.mdlVersion();
-            writeAtomic(draft, content);
-            Path verified = root(id).resolve("verified.txt");
-            if (sameModel
-                    && targetRevision.equals(
-                            html(saved.resolveSibling(targetRevision + ".verified"))))
-                writeAtomic(verified, targetRevision);
-            else
-                try {
-                    WrenProjectAccess.assertNoLinks(verified);
-                    Files.deleteIfExists(verified);
-                } catch (IOException e) {
-                    throw new DatasetException("恢复草稿检查状态失败", e);
-                }
-            Asset next = edited(asset, user, asset.mdlVersion(), true);
-            save(next);
-            return view(user, next, true);
+            return restorePage(user, id, asset, expectedRevision, targetRevision);
         }
+    }
+
+    /** The caller still owns this active run. Never undo a newer draft or an unrelated run. */
+    public View recoverGeneration(String user, String id, String taskId, String expectedRevision) {
+        synchronized (lock(id)) {
+            Asset asset = requireDraft(user, id);
+            var task = activeGeneration(id);
+            if (task == null
+                    || task.readOnly()
+                    || !task.id().equals(taskId)
+                    || !task.userId().equals(user)) throw new DatasetException("生成任务已变化，取消恢复", 409);
+            requireCheckIdle(id);
+            return restorePage(user, id, asset, expectedRevision, task.checkpointRevision());
+        }
+    }
+
+    public static boolean emptyRevision(String value) {
+        return revision("").equals(value);
+    }
+
+    private View restorePage(
+            String user, String id, Asset asset, String expectedRevision, String targetRevision) {
+        if (targetRevision == null || !targetRevision.matches("[a-f0-9]{64}"))
+            throw new DatasetException("草稿检查点不存在", 404);
+        Path draft = root(id).resolve("project/apps/" + APP_NAME + "/index.html");
+        if (!revision(html(draft)).equals(expectedRevision))
+            throw new DatasetException("草稿已变化，不能覆盖其他修改，请刷新", 409);
+        Path saved = root(id).resolve("draft-history").resolve(targetRevision + ".html");
+        WrenProjectAccess.assertNoLinks(saved);
+        if (!Files.isRegularFile(saved)) throw new DatasetException("草稿检查点不存在", 404);
+        String content = html(saved);
+        if (!revision(content).equals(targetRevision))
+            throw new DatasetException("草稿检查点内容不一致", 409);
+        requireDraft(user, id);
+        boolean sameModel =
+                access.requireQuery(user, asset.groupId()).getMdlVersion() == asset.mdlVersion();
+        writeAtomic(draft, content);
+        Path verified = root(id).resolve("verified.txt");
+        if (sameModel
+                && targetRevision.equals(html(saved.resolveSibling(targetRevision + ".verified"))))
+            writeAtomic(verified, targetRevision);
+        else
+            try {
+                WrenProjectAccess.assertNoLinks(verified);
+                Files.deleteIfExists(verified);
+            } catch (IOException e) {
+                throw new DatasetException("恢复草稿检查状态失败", e);
+            }
+        Asset next = edited(asset, user, asset.mdlVersion(), true);
+        save(next);
+        return view(user, next, true);
     }
 
     public void requireCurrentModel(String user, Asset asset) {
@@ -437,6 +458,7 @@ public class DashboardService {
     public <T> T editPage(RuntimeContext context, Function<Workspace, T> action) {
         return withWorkspace(
                 context,
+                true,
                 w -> {
                     Path page = w.root().resolve("apps/" + APP_NAME + "/index.html");
                     String before = html(page);
@@ -655,9 +677,15 @@ public class DashboardService {
     }
 
     public <T> T withWorkspace(RuntimeContext context, Function<Workspace, T> action) {
+        return withWorkspace(context, false, action);
+    }
+
+    private <T> T withWorkspace(
+            RuntimeContext context, boolean mutating, Function<Workspace, T> action) {
         DashboardTurn turn = context == null ? null : context.get(DashboardTurn.class);
         if (turn == null) throw new DatasetException("请从仪表盘工作台发起对话", 403);
         synchronized (lock(turn.dashboardId())) {
+            if (turn.panelStop() != null) throw turn.panelStop();
             Asset asset = requireDraft(context.getUserId(), turn.dashboardId());
             requireCurrentModel(context.getUserId(), asset);
             requireCheckIdle(asset.id());
@@ -666,7 +694,21 @@ public class DashboardService {
                     || !context.getUserId().equals(scope.ownerId())
                     || !List.of(asset.groupId()).equals(scope.groupIds()))
                 throw new DatasetException("仪表盘与本轮知识库不匹配", 403);
-            return action.apply(new Workspace(asset, root(asset.id()).resolve("project")));
+            var task = activeGeneration(asset.id());
+            if (task != null
+                    && (!context.getUserId().equals(task.userId())
+                            || "CHECKING".equals(task.status())))
+                throw new DatasetException("此看板已有其他操作，请刷新后重试", 409);
+            if (!java.util.Objects.equals(turn.generationId(), task == null ? null : task.id()))
+                throw new DatasetException("生成任务已结束或变化，请刷新后重试", 409);
+            // Recheck the server's journal under the asset lock, even for delayed tool calls.
+            if (mutating && task != null && task.readOnly())
+                throw new DatasetException("本轮仅检查面板，不可修改草稿或执行构建与校验", 403);
+            return action.apply(
+                    new Workspace(
+                            asset,
+                            root(asset.id()).resolve("project"),
+                            task == null ? null : task.panelId()));
         }
     }
 
@@ -699,6 +741,7 @@ public class DashboardService {
             var check =
                     withWorkspace(
                             context,
+                            true,
                             workspace ->
                                     reserveCheck(
                                             workspace.asset(),
@@ -713,6 +756,7 @@ public class DashboardService {
         }
         return withWorkspace(
                 context,
+                true,
                 workspace -> {
                     if (!"build".equals(action))
                         throw new DatasetException("仅开放 GenBI build 和 verify", 403);

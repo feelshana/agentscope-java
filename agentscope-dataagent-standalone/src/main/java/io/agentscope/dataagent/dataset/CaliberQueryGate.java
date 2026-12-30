@@ -32,22 +32,37 @@ public final class CaliberQueryGate {
 
     public record RegistrationGap(String dimension, String label, String value, boolean caliber) {}
 
-    public record DefaultPeriod(String grain, String from, String to, boolean sampled) {
+    /**
+     * The period the platform filled in. {@code expected}: the one the rule asks for (spec181),
+     * which differs from {@code to} when it had no rows; {@code sampled}: no recent period had.
+     */
+    public record DefaultPeriod(
+            String grain, String from, String to, boolean sampled, String expected) {
+        public DefaultPeriod(String grain, String from, String to, boolean sampled) {
+            this(grain, from, to, sampled, null);
+        }
+
         public DefaultPeriod(String grain, String from, String to) {
             this(grain, from, to, false);
         }
 
+        DefaultPeriod expecting(String period) {
+            return new DefaultPeriod(grain, from, to, sampled, period);
+        }
+
         public String notice() {
-            String basis = sampled ? "（近期逐期查找未找到数据，按知识库发布时的采样期）" : "";
-            if (from.equals(to) && !"month".equals(grain))
-                return "未指定时间，平台已按表中最新一天（" + to + "）查询" + basis + "。";
-            return "未指定时间，平台已默认按"
-                    + ("month".equals(grain)
-                            ? (from.equals(to) ? "上月（" + from : "最近月份（" + from + " 至 " + to)
-                            : "最近 30 天（" + from + " 至 " + to)
-                    + "）查询"
+            String rule = DefaultPeriods.monthly(grain) ? "上月" : "前日";
+            String basis;
+            if (expected == null) basis = "平台已按最新一期（" + to + "）查询";
+            else if (expected.equals(to)) basis = "平台已按" + rule + "（" + to + "）查询";
+            else basis = rule + "（" + expected + "）暂无数据，平台用的是最近有数据的一期（" + to + "）";
+            return "用户没说日期，"
                     + basis
-                    + "。";
+                    + (sampled ? "，它是知识库发布时的采样期，近几期都没有查到数据" : "")
+                    + (from.equals(to)
+                            ? "。"
+                            : "，并列出截至这一期的走势（" + from + " 至 " + to + "）；用户只问一个数时以最后一期为准，不取平均、不合计。")
+                    + "回答开头写明所用日期。";
         }
     }
 
@@ -125,12 +140,42 @@ public final class CaliberQueryGate {
     static Scoped scoped(
             Map<String, Object> args, CaliberList list, RowQuery.Asked asked, String dimension) {
         Map<String, Object> out = new LinkedHashMap<>(PlanArgs.strip(args));
-        if (!CaliberList.texts(args.get(PlanArgs.GROUP_BY)).isEmpty())
-            return new Scoped(
-                    out,
-                    "这张表按口径取数，groupBy 不适用：要按口径分组时在 dimensions 写 "
-                            + dimension
-                            + "，其他分组也直接写 dimensions。");
+        Object grouping = args.get(PlanArgs.GROUP_BY);
+        List<String> groups =
+                grouping instanceof String one ? List.of(one) : CaliberList.texts(grouping);
+        if (!groups.isEmpty()) {
+            // The model writes every table's grouping the same way; here it means dimensions.
+            List<String> dims = new ArrayList<>(CaliberList.texts(out.get("dimensions")));
+            for (String g : groups) {
+                String name = groupName(list, dimension, g);
+                if (name == null)
+                    return new Scoped(
+                            out,
+                            "「"
+                                    + g
+                                    + "」不是本表的维度。可以分组的维度："
+                                    + String.join(
+                                            "、",
+                                            java.util.stream.Stream.concat(
+                                                            java.util.stream.Stream.of(
+                                                                    dimension + "（口径）",
+                                                                    CaliberCompiler.PERIOD
+                                                                            + "（日期）"),
+                                                            list.scenario().scope().stream()
+                                                                    .map(
+                                                                            s ->
+                                                                                    s.name()
+                                                                                            + "（"
+                                                                                            + CaliberCompiler
+                                                                                                    .label(
+                                                                                                            s)
+                                                                                            + "）"))
+                                                    .toList())
+                                    + "。");
+                if (!dims.contains(name)) dims.add(name);
+            }
+            out.put("dimensions", dims);
+        }
         Object raw = args.get(PlanArgs.SCOPE);
         if (raw != null && !(raw instanceof List<?>))
             return new Scoped(out, "scope 要写成数组，每项是 {mention: 用户原词, value: 口径名}。");
@@ -213,6 +258,18 @@ public final class CaliberQueryGate {
         return new Scoped(out, null);
     }
 
+    /** The dimension of a table of named calibers a groupBy entry means, or null. */
+    private static String groupName(CaliberList list, String dimension, String group) {
+        String w = group == null ? "" : group.strip();
+        if (PlanArgs.period(w)) return CaliberCompiler.PERIOD;
+        if (w.equalsIgnoreCase(dimension) || w.equals("口径") || w.equals("指标")) return dimension;
+        for (CaliberList.Scope s : list.scenario().scope())
+            for (String name :
+                    java.util.Arrays.asList(s.name(), s.column(), CaliberCompiler.label(s)))
+                if (name != null && name.equalsIgnoreCase(w)) return s.name();
+        return null;
+    }
+
     /** At most this many caliber names are listed in a refusal. */
     private static final int MAX_NAMED = 10;
 
@@ -266,9 +323,19 @@ public final class CaliberQueryGate {
         args = mergePeriods(args);
         if (list.lookup() != null) {
             String time = hasPeriodFilter(args) ? time(cube, list, args) : null;
-            return time != null
-                    ? new PreparedQuery(args, null, time)
-                    : RowQuery.prepare(published, listPath, list, dict, args, asked);
+            if (time != null) return new PreparedQuery(args, null, time);
+            PreparedQuery q = RowQuery.prepare(published, listPath, list, dict, args, asked);
+            return q.defaultPeriod() == null || today == null
+                    ? q
+                    : new PreparedQuery(
+                            q.args(),
+                            q.defaultPeriod()
+                                    .expecting(
+                                            DefaultPeriods.expected(list.scenario().time(), today)),
+                            q.refusal(),
+                            q.notes(),
+                            q.companions(),
+                            q.grounding());
         }
         if (CaliberList.texts(args.get("filters")).stream()
                 .anyMatch(f -> f.matches("(?s)(term|value|none|said):.*")))
@@ -279,7 +346,12 @@ public final class CaliberQueryGate {
         CaliberList.Time time = list.scenario().time();
         DefaultPeriod period =
                 today != null && time != null && !hasPeriodFilter(args)
-                        ? defaultPeriod(time, today)
+                        ? defaultPeriod(
+                                time,
+                                today,
+                                asked == null ? null : asked.latest(),
+                                CaliberList.texts(args.get("dimensions"))
+                                        .contains(CaliberCompiler.PERIOD))
                         : null;
         Map<String, Object> dated = period == null ? args : withDefaultPeriod(args, period);
         List<String> notes = new ArrayList<>();
@@ -430,18 +502,18 @@ public final class CaliberQueryGate {
                 + " suggest_modeling_update 展示维护引导卡片，不要编造页面菜单路径。";
     }
 
-    static final int DEFAULT_DAYS = 30;
-
-    static DefaultPeriod defaultPeriod(CaliberList.Time time, LocalDate today) {
-        if ("month".equals(time.grain())) {
-            String month =
-                    CaliberCompiler.periodValue(time, today.withDayOfMonth(1).minusMonths(1));
-            return new DefaultPeriod("month", month, month);
-        }
-        return new DefaultPeriod(
-                "day",
-                CaliberCompiler.periodValue(time, today.minusDays(DEFAULT_DAYS - 1)),
-                CaliberCompiler.periodValue(time, today));
+    /** spec181: the default period, or the run up to it when the query is grouped by period. */
+    static DefaultPeriod defaultPeriod(
+            CaliberList.Time time, LocalDate today, String latest, boolean byPeriod) {
+        String expected = DefaultPeriods.expected(time, today);
+        String to = latest == null ? expected : latest;
+        LocalDate last = byPeriod ? CaliberList.Periods.parse(time, to) : null;
+        String from =
+                last == null
+                        ? to
+                        : CaliberCompiler.periodValue(
+                                time, DefaultPeriods.runStart(time.grain(), last));
+        return new DefaultPeriod(time.grain(), from, to, false, expected);
     }
 
     private static boolean isPeriodFilter(String filter) {
@@ -456,16 +528,14 @@ public final class CaliberQueryGate {
     private static Map<String, Object> withDefaultPeriod(
             Map<String, Object> args, DefaultPeriod period) {
         Map<String, Object> effective = new LinkedHashMap<>(args);
-        if ("month".equals(period.grain())) {
-            append(effective, "filters", "period:eq:" + period.from());
+        if (period.from().equals(period.to())) {
+            append(effective, "filters", "period:eq:" + period.to());
         } else {
             append(
                     effective,
                     "filters",
                     "period:gte:" + period.from(),
                     "period:lte:" + period.to());
-            if (!CaliberList.texts(args.get("dimensions")).contains(CaliberCompiler.PERIOD))
-                append(effective, "dimensions", CaliberCompiler.PERIOD);
         }
         return effective;
     }

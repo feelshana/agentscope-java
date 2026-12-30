@@ -380,7 +380,7 @@ function ScenarioDetail({ table, state }: { table: CaliberTable; state: QueueSta
       {s.useFor.length > 0 && <><dt>适用</dt><dd>{s.useFor.join('；')}</dd></>}
       {s.notFor.length > 0 && <><dt>不适用</dt><dd>{s.notFor.join('；')}</dd></>}
       {(s.routes?.length ?? 0) > 0 && <><dt>问题路由</dt><dd><ul>{s.routes!.map(r => <li key={r.ask.join('|')}>{routeText(r, s.measures)}</li>)}</ul>
-        <p className="da-small">问数时最先读到：用户用到这些说法就查本表的这些指标。</p></dd></>}
+        <p className="da-small">发布后写进选表目录，问数时每次都读：用户用到这些说法就查本表的这些指标。</p></dd></>}
     </dl>
     {(table.routeIssues?.length ?? 0) > 0 && <div role="alert" className="da-alert da-alert-error" aria-label="问题路由冲突">
       问题路由冲突，处理后才能发布：{table.routeIssues!.join('；')}</div>}

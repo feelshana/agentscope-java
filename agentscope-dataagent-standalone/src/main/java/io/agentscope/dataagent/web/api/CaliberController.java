@@ -79,6 +79,29 @@ public class CaliberController {
         return blocking(() -> calibers.saveLookup(userId, groupId, req.listPath(), req.lookup()));
     }
 
+    /** spec180: reads the type of every table not read before. */
+    @PostMapping("/mix/detect")
+    public Mono<List<CaliberService.Table>> detectMix(
+            @PathVariable String groupId, Authentication auth) {
+        String userId = (String) auth.getPrincipal();
+        return blocking(() -> calibers.detectMix(userId, groupId));
+    }
+
+    /** {@code combine}: answer by value combinations; false keeps the table's current type. */
+    public record MixRequest(String listPath, boolean combine) {}
+
+    /** spec180: a person decides how a table mixing summary and detail rows is answered. */
+    @PutMapping("/mix")
+    public Mono<CaliberService.Table> saveMix(
+            @PathVariable String groupId, @RequestBody MixRequest req, Authentication auth) {
+        String userId = (String) auth.getPrincipal();
+        return blocking(
+                () ->
+                        req.combine()
+                                ? calibers.combine(userId, groupId, req.listPath())
+                                : calibers.keepMix(userId, groupId, req.listPath(), true));
+    }
+
     public record SampleRequest(String listPath, String column) {}
 
     /** spec164: samples one column on a single day (the day before yesterday or latest month). */
@@ -125,6 +148,24 @@ public class CaliberController {
             @PathVariable String groupId, Authentication auth) {
         String userId = (String) auth.getPrincipal();
         return blocking(() -> calibers.overview(userId, groupId));
+    }
+
+    /** The published table catalog as the model reads it, for the rules page. */
+    @GetMapping("/catalog")
+    public Mono<CaliberService.QueryCatalog> catalog(
+            @PathVariable String groupId, Authentication auth) {
+        String userId = (String) auth.getPrincipal();
+        return blocking(() -> calibers.queryCatalog(userId, groupId));
+    }
+
+    public record TableText(String text) {}
+
+    /** The published description of one catalog table, as {@code open_table} returns it. */
+    @GetMapping("/catalog/table")
+    public Mono<TableText> catalogTable(
+            @PathVariable String groupId, @RequestParam String name, Authentication auth) {
+        String userId = (String) auth.getPrincipal();
+        return blocking(() -> new TableText(calibers.queryTable(userId, groupId, name)));
     }
 
     @PostMapping("/review")

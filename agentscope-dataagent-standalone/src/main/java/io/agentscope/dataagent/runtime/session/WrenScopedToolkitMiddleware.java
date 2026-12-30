@@ -6,6 +6,7 @@ import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.middleware.AgentInput;
 import io.agentscope.core.tool.Toolkit;
+import io.agentscope.dataagent.dataset.DashboardTurn;
 import io.agentscope.dataagent.dataset.DatasetScope;
 import io.agentscope.dataagent.dataset.FactQueryWindowPolicy;
 import io.agentscope.dataagent.dataset.MdlCatalog;
@@ -135,6 +136,11 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
                             io.agentscope.core.middleware.ModelCallInput,
                             Flux<io.agentscope.core.event.AgentEvent>>
                     next) {
+        DashboardTurn turn = context.get(DashboardTurn.class);
+        // A model may still request a tool omitted from the schema. Stop before another call.
+        if (turn != null && turn.panelStop() != null) return Flux.error(turn.panelStop());
+        if (turn != null && turn.modelDeferred())
+            return next.apply(withTools(input, null, context));
         Scoped existing = context.get(Scoped.class);
         if (existing != null) return next.apply(withTools(input, existing, context));
         rememberEarlier(context, input);
@@ -192,10 +198,12 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
             RuntimeContext context) {
         long start = System.nanoTime();
         boolean allowWebSearch = WebSearchTool.allowed(context);
+        DashboardTurn turn = context == null ? null : context.get(DashboardTurn.class);
         java.util.List<io.agentscope.core.model.ToolSchema> tools = new java.util.ArrayList<>();
         if (input.tools() != null)
             for (var tool : input.tools())
-                if (!WrenScopedMcpClient.READ_TOOLS.contains(tool.getName())
+                if (available(turn, tool.getName())
+                        && !WrenScopedMcpClient.READ_TOOLS.contains(tool.getName())
                         && !"web_fetch".equals(tool.getName())
                         && (allowWebSearch || !WebSearchTool.NAME.equals(tool.getName())))
                     tools.add(tool);
@@ -231,6 +239,17 @@ public final class WrenScopedToolkitMiddleware implements HarnessRuntimeMiddlewa
         }
         return new io.agentscope.core.middleware.ModelCallInput(
                 messages, tools, input.options(), input.model());
+    }
+
+    private static boolean available(DashboardTurn turn, String name) {
+        if (turn == null) return true;
+        return switch (name) {
+            case "read_file" -> !turn.repeatedPanelRead();
+            case "open_dashboard_model" -> turn.modelDeferred();
+            case "test_dashboard_sql" -> !turn.modelDeferred();
+            case "edit_file", "write_file", "wren_genbi" -> !turn.readOnly();
+            default -> true;
+        };
     }
 
     /** Binds a scoped toolkit without an MCP client; tests of the forwarding path only. */

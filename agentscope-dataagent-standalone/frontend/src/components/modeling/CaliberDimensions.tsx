@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { getDimensions, sampleDimension, sampleDimensionChains, saveDimensions } from '../../api/calibers';
 import type { CaliberTable, DimensionChain, DimensionColumn, DimensionRole, DimensionView } from '../../api/calibers';
 import CaliberStepper from './CaliberStepper';
-import { chainTree, dimensionProblems, toDimensionSettings } from './caliberPresentation';
+import { chainTree, defaultChoices, dimensionProblems, toDimensionSettings } from './caliberPresentation';
 import type { ChainNode } from './caliberPresentation';
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
@@ -18,14 +18,14 @@ const PROFILE_TEXT: Record<DimensionColumn['profile'], string> = {
 
 const ROLE_TEXT: Record<DimensionRole, string> = {
   unset: '未设置',
-  condition: '口径条件',
+  condition: '筛选条件',
   scope: '统计范围',
   off: '不使用',
 };
 
 /**
  * spec163 A4: the dimensions tab of one caliber list. Every column that can be a dimension is listed with
- * its role — caliber condition, scope dimension (with a total and a default) or not used. spec164: a person
+ * its role — filter column, scope dimension (with a total and a default) or not used. spec164: a person
  * samples each column on its own (one day); upper columns form hierarchies whose value combinations are
  * sampled on saving and shown as trees. Aliases and descriptions are given here and nowhere else.
  * Saving writes the draft (scope into the list, the rest into the dictionary); it takes effect on publish.
@@ -76,7 +76,7 @@ export default function CaliberDimensions({ groupId, table, onBack, onCalibers, 
   const setRole = (c: DimensionColumn, role: DimensionRole) => {
     const guess = c.values.find(v => /^(全部|全国|合计|汇总)$/.test(v.value))?.value ?? null;
     const total = role === 'scope' ? c.total ?? guess : c.total;
-    updateColumn(c.column, { role, total, defaultValue: role === 'scope' ? c.defaultValue ?? total : c.defaultValue });
+    updateColumn(c.column, { role, total, defaultValue: role === 'scope' ? c.defaultValue ?? total : null });
   };
   /** Samples one column; the other columns keep what is being edited. */
   const sample = async (c: DimensionColumn) => {
@@ -113,7 +113,7 @@ export default function CaliberDimensions({ groupId, table, onBack, onCalibers, 
     {!listPath ? <div className="da-card sm-empty">还没有口径清单，先起草表说明与指标，再设置维度。</div>
       : columns === null ? <div className="da-small">{error ? '读取失败' : '加载中…'}</div>
       : <div className="cw-table-wrap"><table className="da-table cw-dim-table" aria-label="维度">
-        <thead><tr><th>列</th><th>显示名</th><th>用途</th><th>用户叫法</th><th>汇总值</th><th>默认</th><th>上级维度</th><th>取值</th><th /></tr></thead>
+        <thead><tr><th>列</th><th>显示名</th><th>用途</th><th>用户叫法</th><th>汇总值</th><th>用户没说时取</th><th>上级维度</th><th>取值</th><th /></tr></thead>
         <tbody>{columns.map(c => {
           const used = c.usedBy.length > 0;
           const values = c.values.map(v => v.value);
@@ -132,7 +132,9 @@ export default function CaliberDimensions({ groupId, table, onBack, onCalibers, 
               <td>{c.role === 'scope' ? <ValuePick label={`${c.column}的汇总值`} value={c.total} values={values}
                 onChange={total => updateColumn(c.column, { total })} /> : <span className="da-small">—</span>}</td>
               <td>{c.role === 'scope' ? <ValuePick label={`${c.column}的默认值`} value={c.defaultValue} values={values}
-                onChange={defaultValue => updateColumn(c.column, { defaultValue })} /> : <span className="da-small">—</span>}</td>
+                onChange={defaultValue => updateColumn(c.column, { defaultValue })} />
+                : c.role === 'condition' && table.lookup ? <DefaultPick column={c}
+                  onChange={defaultValue => updateColumn(c.column, { defaultValue })} /> : <span className="da-small">—</span>}</td>
               <td>{c.role === 'scope' ? <select className="da-input" aria-label={`${c.column}的上级维度`} value={c.parent ?? ''}
                 onChange={e => updateColumn(c.column, { parent: e.target.value || null })}>
                 <option value="">无</option>
@@ -190,6 +192,16 @@ function ChainTree({ nodes }: { nodes: ChainNode[] }) {
   return <ul className="cw-dim-tree">{nodes.map(n => <li key={n.value}>{n.value}
     {n.marks.map(m => <span key={m} className="cw-dim-mark">{m}</span>)}
     <ChainTree nodes={n.children} /></li>)}</ul>;
+}
+
+/** What a filter column of a combination table takes when the question does not say. */
+function DefaultPick({ column, onChange }: { column: DimensionColumn; onChange: (v: string | null) => void }) {
+  const { total, options } = defaultChoices(column);
+  if (!options.length) return <span className="da-small">{column.profile === 'PENDING' ? '采样后可选' : '—'}</span>;
+  return <select className="da-input" aria-label={`${column.column}的默认值`} value={column.defaultValue ?? ''} onChange={e => onChange(e.target.value || null)}>
+    <option value="">{total ? `汇总值（${total}）` : '不设'}</option>
+    {options.map(v => <option key={v} value={v}>{v}</option>)}
+  </select>;
 }
 
 /** A sampled value, or one typed when the column was not sampled. */
