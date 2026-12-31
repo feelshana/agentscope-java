@@ -10,6 +10,7 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.ReActAgent;
+import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.TextBlock;
 import io.agentscope.core.message.ToolUseBlock;
@@ -65,6 +66,7 @@ class ModelServiceRegistryTest {
                                 successfulModel(
                                         i.<ModelServiceRegistry.Profile>getArgument(0).name()));
         registry = fresh();
+        when(factory.create(any(), any())).thenAnswer(i -> successfulModel("probe"));
     }
 
     ModelServiceRegistry fresh() {
@@ -84,7 +86,8 @@ class ModelServiceRegistryTest {
                 10,
                 0.2,
                 false,
-                false);
+                false,
+                null);
     }
 
     ModelServiceRegistry.ProfileView add(String name) {
@@ -125,6 +128,33 @@ class ModelServiceRegistryTest {
     }
 
     @Test
+    void probeLimitsAreInconclusiveAndNeverApproveActivation() {
+        var service = add("A");
+        Model model = mock(Model.class);
+        doReturn(model).when(factory).create(any(), any());
+        List<ContentBlock> partial =
+                List.of(TextBlock.builder().text("synthetic-private-content").build());
+        var chunk = ChatResponse.builder().content(partial).build();
+        var truncated = ChatResponse.builder().content(partial).finishReason("length").build();
+        when(model.stream(any(), any(), any()))
+                .thenReturn(Flux.just(chunk).repeat(128))
+                .thenReturn(Flux.just(truncated));
+        var probe = registry.probeOutput(service.id(), 1, 65536).block(Duration.ofSeconds(5));
+        assertThat(probe.success()).isFalse();
+        assertThat(probe.message())
+                .contains("分片保护上限", "无法确认参数支持")
+                .doesNotContain("synthetic-private-content");
+        assertThat(registry.view().services().get(0).lastTest()).isNull();
+        var regular = registry.test(service.id(), 1).block(Duration.ofSeconds(5));
+        assertThat(regular.success()).isFalse();
+        assertThat(regular.message())
+                .contains("截断", "思考配置")
+                .doesNotContain("synthetic-private-content");
+        assertThatThrownBy(() -> registry.activate(service.id(), 1, "admin"))
+                .isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test
     void encryptedRestoreAndExplicitDraftApplication() throws Exception {
         var a = add("A");
         assertThat(registry.view().active().id()).isNull();
@@ -149,6 +179,50 @@ class ModelServiceRegistryTest {
         assertThat(registry.view().history()).hasSize(2);
         assertThatThrownBy(() -> registry.delete(a.id(), 2))
                 .isInstanceOf(ResponseStatusException.class);
+    }
+
+    @Test
+    void legacyOpenAiCheckboxStaysInertUntilRetestedAndApplied() throws Exception {
+        var old = add("A");
+        apply(old);
+        var row = stored.get();
+        var original = cipher.decrypt(row.getEncryptedPayload());
+        assertThat(original).doesNotContain("thinkingFormat");
+        row.setEncryptedPayload(
+                cipher.encrypt(
+                        original.replace("\"disableThinking\":false", "\"disableThinking\":true")));
+        var upgraded = fresh();
+        assertThat(upgraded.view().services().get(0).disableThinking()).isTrue();
+        var before = upgraded.capture(null);
+        assertThat(before.connection().getAdditionalBodyParams()).isNullOrEmpty();
+        var draft =
+                upgraded.save(
+                                old.id(),
+                                new ModelServiceRegistry.Request(
+                                        1L,
+                                        "A",
+                                        old.provider(),
+                                        old.baseUrl(),
+                                        old.endpointPath(),
+                                        "private-alias",
+                                        "",
+                                        true,
+                                        null,
+                                        0.2,
+                                        true,
+                                        false,
+                                        ModelServiceRegistry.ThinkingFormat.DEEPSEEK))
+                        .services()
+                        .get(0);
+        assertThat(draft.timeoutSeconds()).isEqualTo(old.timeoutSeconds());
+        assertThat(draft.pendingChanges()).isTrue();
+        assertThat(upgraded.capture(null)).isSameAs(before);
+        var restarted = fresh();
+        assertThat(restarted.capture(null).connection().getAdditionalBodyParams()).isNullOrEmpty();
+        restarted.test(old.id(), 2).block(Duration.ofSeconds(5));
+        restarted.activate(old.id(), 2, "fixture-admin");
+        assertThat(fresh().capture(null).connection().getAdditionalBodyParams())
+                .containsKey("thinking");
     }
 
     @Test
@@ -186,7 +260,7 @@ class ModelServiceRegistryTest {
                                 .thenMany(successfulModel("fixture").stream(m, t, o));
                     }
                 };
-        doReturn(delayed).when(factory).create(any());
+        doReturn(delayed).when(factory).create(any(), any());
         var future = registry.test(a.id(), 1).toFuture();
         assertThat(started.await(3, TimeUnit.SECONDS)).isTrue();
         assertThatThrownBy(() -> registry.test(a.id(), 1).block())
@@ -206,7 +280,7 @@ class ModelServiceRegistryTest {
         Model failed = mock(Model.class);
         when(failed.stream(any(), any(), any()))
                 .thenReturn(Flux.error(new IllegalStateException("synthetic-secret-response")));
-        doReturn(failed).when(factory).create(any());
+        doReturn(failed).when(factory).create(any(), any());
         var result = registry.test(b.id(), 1).block(Duration.ofSeconds(5));
         assertThat(result.success()).isFalse();
         assertThat(result.message()).doesNotContain("synthetic-secret-response");

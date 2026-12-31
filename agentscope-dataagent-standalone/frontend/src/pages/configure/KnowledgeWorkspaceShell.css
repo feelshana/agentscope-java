@@ -579,7 +579,7 @@
 }
 
 
-.kbw-header .kbw-query-action { min-width: 76px; height: 28px; justify-content: center; white-space: nowrap; }
+.kbw-header .kbw-query-action, .kbw-header .kbw-connect-action { min-width: 76px; height: 28px; justify-content: center; white-space: nowrap; }
 .kbw-overview-copy { width: 72px; height: 28px; justify-content: center; }
 .kbw-header .mw-version-select { max-width: 192px; min-height: 28px; height: 28px; padding-block: 2px; font-size: 12px; }
 

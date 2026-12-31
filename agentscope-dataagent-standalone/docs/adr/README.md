@@ -8,6 +8,8 @@ ADR 记录"为什么这样做"。规则：
 
 ## 当前有效主线（按主题）
 
+[ADR0187 接入令牌与 MCP 问数地址](0187-scoped-access-token-and-mcp-endpoint.md) · 外部 AI 客户端用只能问数、可撤销的接入令牌，登录令牌期限不变。
+
 [ADR0186](0186-one-default-date-and-published-values.md) 没说日期时日表查前日、月表查上月，没有数据用最近一期并写明；普通知识库的维度取值由平台采样、随发布上线。
 
 [ADR0185](0185-table-type-decided-by-data.md) 同一列既有汇总值又有明细的表由平台读数据判断，一律走维度组合表；已有的表由人在口径页切换
@@ -95,6 +97,7 @@ ADR 记录"为什么这样做"。规则：
 | 内置示例数据 | [0134](0134-bundled-onboarding-sample-files.md)、[0122](0122-builtin-demo-datasource.md)、[0124](0124-synthetic-demo-version-isolation.md) | 上传示例随应用发布；可选的合成零售示例独立版本库保留只读和权限边界 |
 | 问数准备与性能 | [0100](0100-published-query-index-preparation.md)、[0101](0101-reuse-published-mcp-for-recall-warmup.md) | 发布后后台索引、召回预热、分段计时 |
 | BI账号、用户目录与全员库 | [0116](0116-bi-account-and-public-knowledge.md) | 客户端账号信任；只读投影；管理员集中配置全员QUERY |
+| 外部 AI 客户端接入 | [0187](0187-scoped-access-token-and-mcp-endpoint.md) | 接入令牌只在 MCP 问数地址有效，只存摘要，可续期、可撤销 |
 | 登录凭证 | [0137](0137-fixed-login-token-lifetime.md) | 签发起固定 24 小时，到期重新认证 |
 | 工程整合、单库与管理员 | [0114](0114-native-query-and-engineering-integration.md) | 原生建模问数优先；BI、私有图表、持久状态、人工模型切换与受限恢复 |
 | 会话与附件 | [0060](0060-durable-session-history-and-artifact-lifecycle.md)、[0061](0061-configurable-history-retention.md) | 持久历史、附件生命周期、保留策略 |

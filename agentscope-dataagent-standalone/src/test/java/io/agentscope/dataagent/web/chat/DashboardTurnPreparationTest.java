@@ -14,6 +14,7 @@ import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.DatasetGroupService;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService;
 import io.agentscope.dataagent.dataset.dataease.DataEaseTurn;
+import io.agentscope.dataagent.runtime.context.InvocationContextKeys;
 import io.agentscope.dataagent.runtime.session.ConversationScopeRegistry;
 import io.agentscope.dataagent.web.catalog.AgentCatalogService;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupEntity;
@@ -91,6 +92,8 @@ class DashboardTurnPreparationTest {
                         selection -> {});
         assertThat(inbound.runtimeContext().get(DashboardTurn.class).dashboardId())
                 .isEqualTo("dashboard");
+        String agentId = inbound.runtimeContext().get(InvocationContextKeys.AGENT_ID);
+        assertThat(agentId).isEqualTo(DashboardService.AGENT_ID);
         assertThat(scopes.get("alice", "dashboard")).isNull();
         when(dashboards.requireDraft("alice", "dashboard"))
                 .thenThrow(new DatasetException("权限已撤销", 403));

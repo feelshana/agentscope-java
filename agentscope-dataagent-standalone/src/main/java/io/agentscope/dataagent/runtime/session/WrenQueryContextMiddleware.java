@@ -2,10 +2,23 @@ package io.agentscope.dataagent.runtime.session;
 
 import io.agentscope.core.agent.Agent;
 import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.event.AgentEvent;
+import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.MsgRole;
+import io.agentscope.core.middleware.ModelCallInput;
+import io.agentscope.core.util.CallTiming;
+import io.agentscope.dataagent.dataset.DashboardTurn;
+import io.agentscope.dataagent.dataset.DatasetException;
+import io.agentscope.dataagent.dataset.DatasetScope;
 import io.agentscope.dataagent.dataset.WrenQueryAccess;
+import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupEntity;
 import io.agentscope.harness.agent.middleware.HarnessRuntimeMiddleware;
 import java.time.Clock;
 import java.time.ZonedDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
@@ -134,30 +147,54 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
     static final String LANGUAGE_REMINDER =
             "语言要求：接下来面向用户的所有文字（包括调用工具前后的一句话说明）只用简体中文，不输出任何英文句子；" + "表名、字段名、SQL 可以保留原文。";
 
+    // Per-invocation only. Never persist the MDL as a tool result or replay it next turn.
+    private record DashboardModel(Msg message) {}
+
     @Override
-    public reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent> onModelCall(
+    public Flux<AgentEvent> onModelCall(
             Agent agent,
             RuntimeContext context,
-            io.agentscope.core.middleware.ModelCallInput input,
-            java.util.function.Function<
-                            io.agentscope.core.middleware.ModelCallInput,
-                            reactor.core.publisher.Flux<io.agentscope.core.event.AgentEvent>>
-                    next) {
-        java.util.List<io.agentscope.core.message.Msg> messages =
-                new java.util.ArrayList<>(input.messages());
+            ModelCallInput input,
+            Function<ModelCallInput, Flux<AgentEvent>> next) {
+        DashboardTurn turn = context == null ? null : context.get(DashboardTurn.class);
+        if (turn != null && turn.existingDraft() && !turn.modelDeferred()) {
+            DashboardModel cached = context.get(DashboardModel.class);
+            if (cached != null) return forward(context, input, cached, next);
+            return fullPrompt(context, "")
+                    .flatMapMany(
+                            text -> {
+                                var model =
+                                        new DashboardModel(
+                                                Msg.builder()
+                                                        .role(MsgRole.SYSTEM)
+                                                        .textContent(text)
+                                                        .build());
+                                context.put(DashboardModel.class, model);
+                                return forward(context, input, model, next);
+                            });
+        }
+        return forward(context, input, null, next);
+    }
+
+    private static Flux<AgentEvent> forward(
+            RuntimeContext context,
+            ModelCallInput input,
+            DashboardModel model,
+            Function<ModelCallInput, Flux<AgentEvent>> next) {
+        var messages = new java.util.ArrayList<>(input.messages());
+        if (model != null) messages.add(model.message());
         Layered layered = context == null ? null : context.get(Layered.class);
         if (layered != null) messages.replaceAll(WrenQueryContextMiddleware::withoutUsage);
         messages.add(
-                io.agentscope.core.message.Msg.builder()
-                        .role(io.agentscope.core.message.MsgRole.SYSTEM)
+                Msg.builder()
+                        .role(MsgRole.SYSTEM)
                         .textContent(
                                 layered == null
                                         ? LANGUAGE_REMINDER
                                         : layered.tail() + "\n" + LANGUAGE_REMINDER)
                         .build());
         return next.apply(
-                new io.agentscope.core.middleware.ModelCallInput(
-                        messages, input.tools(), input.options(), input.model()));
+                new ModelCallInput(messages, input.tools(), input.options(), input.model()));
     }
 
     private static final java.util.regex.Pattern USAGE_SKILL =
@@ -181,8 +218,53 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
 
     @Override
     public Mono<String> onSystemPrompt(Agent agent, RuntimeContext context, String prompt) {
+        DashboardTurn turn = context == null ? null : context.get(DashboardTurn.class);
+        if (turn == null || !turn.existingDraft()) return fullPrompt(context, prompt);
         return Mono.fromCallable(
                         () -> {
+                            long start = System.nanoTime();
+                            context.put(DashboardModel.class, null);
+                            context.put(Layered.class, null);
+                            var group = dashboardGroup(context);
+                            String brief =
+                                    serviceTime(clock)
+                                            + "\n# 本轮已有看板草稿\n当前仅授权知识库："
+                                            + group.getName()
+                                            + "，已发布版本="
+                                            + group.getMdlVersion()
+                                            + "。先 read_file"
+                                            + " 查看草稿。仅检查页面、改标题、样式或布局时无需加载业务模型。涉及指标定义、口径、查询逻辑、取数、增加数据筛选或修复"
+                                            + " SQL 时，先单独调用一次"
+                                            + " open_dashboard_model，随后按本轮加载的已发布业务模型与查询工具操作。不要猜测字段、沿用历史查询结果。\n"
+                                            + (turn.readOnly() ? "本轮仅检查并回答，不修改任何文件，不构建或验证。\n" : "");
+                            logDashboardContext(context, start, "DEFERRED", brief.length(), 0, 0);
+                            return (prompt == null ? "" : prompt) + brief;
+                        })
+                .subscribeOn(Schedulers.boundedElastic());
+    }
+
+    private DatasetGroupEntity dashboardGroup(RuntimeContext context) {
+        DatasetScope scope = context.get(DatasetScope.class);
+        if (scope == null || !scope.hasGroupFilter() || scope.groupIds().size() != 1)
+            throw new DatasetException("看板必须绑定一个已授权的分析主题", 403);
+        return access.resolve(context, scope.groupIds().get(0));
+    }
+
+    private static void logDashboardContext(
+            RuntimeContext context, long start, String status, int total, int workflow, int mdl) {
+        CallTiming.record(
+                context,
+                "dashboard.context",
+                start,
+                status,
+                Map.of("businessChars", total, "workflowChars", workflow, "mdlChars", mdl));
+    }
+
+    private Mono<String> fullPrompt(RuntimeContext context, String prompt) {
+        return Mono.fromCallable(
+                        () -> {
+                            long start = System.nanoTime();
+                            var turn = context == null ? null : context.get(DashboardTurn.class);
                             if (context != null) context.put(Layered.class, null);
                             String layeredPrompt = layered(context, prompt);
                             if (layeredPrompt != null) return layeredPrompt;
@@ -190,7 +272,10 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
                             text.append(serviceTime(clock));
                             text.append("\n\n# 已授权 Wren 知识库\n");
                             java.util.List<String> limitedTables = new java.util.ArrayList<>();
-                            var visible = access.visible(context);
+                            var visible =
+                                    turn == null
+                                            ? access.visible(context)
+                                            : List.of(dashboardGroup(context));
                             if (visible.isEmpty())
                                 // 2026-10-22 log: with no knowledge base selected the model tried
                                 // the wren CLI through run_python and blamed the sandbox.
@@ -245,8 +330,9 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
                                 }
                             }
                             text.append(dateRules(limitedTables));
-                            text.append(officialWorkflow(visible));
-                            text.append(officialMdl(visible));
+                            String workflow = officialWorkflow(visible);
+                            String mdl = officialMdl(visible);
+                            text.append(workflow).append(mdl);
                             text.append(
                                     "数据库策略是当前平台窗口唯一来源，历史MDL或描述中的固定天数不能覆盖它。策略列表为空表示没有登记的受限表，不能凭历史描述推断限制。修改窗口到知识库事实表时间配置，无需修改MDL或重新发布。\n");
                             text.append("字段、业务口径、视图、Cube 与示例按需从官方工具读取；DIRTY 表示草稿未发布，问数仍使用已发布版本。\n");
@@ -274,6 +360,14 @@ public final class WrenQueryContextMiddleware implements HarnessRuntimeMiddlewar
                                     .append(
                                             "样本与规则仅从当前已发布工程获取，可通过官方 get_instructions"
                                                     + " 读取；不得使用未发布草稿。\n");
+                            if (turn != null)
+                                logDashboardContext(
+                                        context,
+                                        start,
+                                        turn.existingDraft() ? "ON_DEMAND" : "CREATE",
+                                        text.length() - (prompt == null ? 0 : prompt.length()),
+                                        workflow.length(),
+                                        mdl.length());
                             return text.toString();
                         })
                 .subscribeOn(Schedulers.boundedElastic());

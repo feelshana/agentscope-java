@@ -115,6 +115,11 @@ dataagent:
     username: ${DATAAGENT_DEMO_USERNAME:demo_commerce_reader}
     password: ${DATAAGENT_DEMO_PASSWORD:}
 
+  # Address users open this platform at, including the path prefix (spec184), e.g.
+  # https://host/dify/dataagent. Used for conversation links in answers given to external AI
+  # clients; blank leaves the links out.
+  public-url: ${DATAAGENT_PUBLIC_URL:}
+
   # Related BI reports of source tables (spec172): the report id is appended to this address.
   # Blank shows report names without a link.
   report:

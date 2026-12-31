@@ -30,6 +30,13 @@ export default function MorePage() {
           打开帮助<Icon name="chevron" size="sm" />
         </button>
       </section>
+      <div className="more-entries">
+        <Link className="overview-surface more-entry" to="/more/mobilework">
+          <span className="overview-icon more-entry-icon"><Icon name="link" /></span>
+          <span className="more-entry-copy"><strong>接入 MobileWork</strong><small>取地址、令牌和技能包，填好后就能在 MobileWork 里问数。</small></span>
+          <Icon name="chevron" size="sm" className="more-entry-arrow" />
+        </Link>
+      </div>
       {admin && <section className="more-admin" aria-labelledby="more-admin-title">
         <div className="more-section-heading"><h2 id="more-admin-title">管理</h2><p>仅全局管理员可见</p></div>
         <div className="more-entries">

@@ -1,0 +1,34 @@
+.mwc-page .kw-content { max-width: 920px; margin: 0; }
+.mwc-step { padding: 18px 20px; margin-bottom: 14px; color: var(--overview-ink); font-size: 14px; line-height: 1.7; }
+.mwc-step h2 { display: flex; align-items: center; gap: 9px; margin: 0 0 8px; font-size: 16px; font-weight: 650; }
+.mwc-step h2 i {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: var(--da-primary); color: #fff; font-size: 12px; font-style: normal;
+}
+.mwc-step p { margin: 8px 0 0; color: var(--overview-muted); font-size: 13px; }
+.mwc-step h2 + p { margin-top: 0; }
+.mwc-step p + .da-btn { margin-top: 12px; }
+.mwc-select { width: min(100%, 420px); }
+.mwc-actions, .mwc-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.mwc-confirm span { flex-basis: 100%; font-size: 13px; }
+.mwc-step .mwc-once { display: flex; align-items: flex-start; gap: 7px; color: var(--overview-ink); }
+.mwc-once svg { flex: none; margin-top: 4px; }
+.mwc-step .mwc-error, .mwc-error { color: var(--da-danger); }
+.mwc-fields { margin: 12px 0 0; border: 1px solid var(--da-border); border-radius: 10px; overflow: hidden; }
+.mwc-row { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 12px; padding: 10px 14px; }
+.mwc-row + .mwc-row { border-top: 1px solid var(--da-border); }
+.mwc-row dt { color: var(--overview-muted); font-size: 13px; line-height: 30px; }
+.mwc-row dd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; margin: 0; }
+.mwc-row code { flex: 1; min-width: 0; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
+.mwc-row small { flex-basis: 100%; color: var(--overview-muted); font-size: 12px; }
+.mwc-copy { flex: none; }
+.mwc-step p code, .mwc-ask code { overflow-wrap: anywhere; }
+.mwc-ask { margin: 0; padding-left: 22px; color: var(--overview-muted); font-size: 13px; }
+.mwc-missing { color: var(--overview-muted); font-size: 13px; line-height: 1.6; padding: 4px 0; }
+.mwc-note { display: flex; align-items: flex-start; gap: 7px; margin: 4px 0 0; color: var(--overview-muted); font-size: 12px; line-height: 1.7; }
+.mwc-note svg { flex: none; margin-top: 3px; }
+@container (max-width: 575px) {
+  .mwc-step { padding: 14px; }
+  .mwc-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .mwc-row dt { line-height: 1.6; }
+}

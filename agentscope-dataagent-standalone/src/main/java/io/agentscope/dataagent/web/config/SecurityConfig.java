@@ -15,6 +15,7 @@
  */
 package io.agentscope.dataagent.web.config;
 
+import io.agentscope.dataagent.web.auth.AccessTokenService;
 import io.agentscope.dataagent.web.auth.JwtService;
 import io.agentscope.dataagent.web.auth.UserStore;
 import io.jsonwebtoken.Claims;
@@ -41,6 +42,8 @@ import org.springframework.web.cors.reactive.UrlBasedCorsConfigurationSource;
 import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebFilter;
 import org.springframework.web.server.WebFilterChain;
+import org.springframework.web.util.pattern.PathPattern;
+import org.springframework.web.util.pattern.PathPatternParser;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 
@@ -49,6 +52,7 @@ import reactor.core.scheduler.Schedulers;
  *
  * <ul>
  *   <li>{@code POST /api/auth/login} — public (no token required)
+ *   <li>{@code /api/mcp/{groupId}} — requires an access token (ADR0187), nothing else opens it
  *   <li>{@code /api/**} — requires authenticated user
  *   <li>{@code /**} — public (serves React SPA static files)
  * </ul>
@@ -66,7 +70,10 @@ public class SecurityConfig {
 
     @Bean
     public SecurityWebFilterChain securityWebFilterChain(
-            ServerHttpSecurity http, JwtService jwtService, ObjectProvider<UserStore> users) {
+            ServerHttpSecurity http,
+            JwtService jwtService,
+            ObjectProvider<UserStore> users,
+            ObjectProvider<AccessTokenService> accessTokens) {
         return http.csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .headers(
                         headers ->
@@ -95,6 +102,8 @@ public class SecurityConfig {
                                         .pathMatchers(
                                                 "/api/scheduled-tasks", "/api/scheduled-tasks/**")
                                         .denyAll()
+                                        .pathMatchers("/api/mcp/**")
+                                        .hasAuthority(AccessTokenService.AUTHORITY)
                                         .pathMatchers("/api/**")
                                         .authenticated()
                                         .anyExchange()
@@ -106,6 +115,8 @@ public class SecurityConfig {
                 .addFilterBefore(
                         new JwtAuthFilter(jwtService, users),
                         SecurityWebFiltersOrder.AUTHENTICATION)
+                .addFilterBefore(
+                        new AccessTokenFilter(accessTokens), SecurityWebFiltersOrder.AUTHENTICATION)
                 .build();
     }
 
@@ -119,6 +130,50 @@ public class SecurityConfig {
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/**", config);
         return source;
+    }
+
+    /**
+     * Recognises access tokens on the MCP address only, so everywhere else such a token is simply an
+     * invalid credential. The identity carries no role, whatever roles its user has.
+     */
+    static class AccessTokenFilter implements WebFilter {
+        private static final PathPattern ADDRESS =
+                PathPatternParser.defaultInstance.parse("/api/mcp/{groupId}");
+
+        private final ObjectProvider<AccessTokenService> tokens;
+
+        AccessTokenFilter(ObjectProvider<AccessTokenService> tokens) {
+            this.tokens = tokens;
+        }
+
+        @Override
+        public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
+            String header = exchange.getRequest().getHeaders().getFirst("Authorization");
+            AccessTokenService service = tokens.getIfAvailable();
+            if (service == null
+                    || header == null
+                    || !header.startsWith("Bearer ")
+                    || !ADDRESS.matches(exchange.getRequest().getPath().pathWithinApplication()))
+                return chain.filter(exchange);
+            return Mono.fromCallable(() -> service.authenticate(header.substring(7).trim()))
+                    .subscribeOn(Schedulers.boundedElastic())
+                    .flatMap(
+                            found -> {
+                                if (found.isEmpty()) return chain.filter(exchange);
+                                var auth =
+                                        new UsernamePasswordAuthenticationToken(
+                                                found.get().userId(),
+                                                null,
+                                                List.of(
+                                                        new SimpleGrantedAuthority(
+                                                                AccessTokenService.AUTHORITY)));
+                                auth.setDetails(found.get());
+                                return chain.filter(exchange)
+                                        .contextWrite(
+                                                ReactiveSecurityContextHolder.withAuthentication(
+                                                        auth));
+                            });
+        }
     }
 
     /** WebFilter that extracts and validates the JWT Bearer token from each request. */

@@ -28,14 +28,23 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.ReActAgent;
+import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.event.AgentResultEvent;
+import io.agentscope.core.event.ExceedMaxItersEvent;
 import io.agentscope.core.event.RequireUserConfirmEvent;
 import io.agentscope.core.event.TextBlockDeltaEvent;
+import io.agentscope.core.event.ToolResultEndEvent;
+import io.agentscope.core.event.ToolResultTextDeltaEvent;
+import io.agentscope.core.message.GenerateReason;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.ToolCallState;
+import io.agentscope.core.message.ToolResultState;
 import io.agentscope.core.message.ToolUseBlock;
+import io.agentscope.core.middleware.ActingInput;
 import io.agentscope.core.model.Model;
 import io.agentscope.core.state.AgentState;
+import io.agentscope.dataagent.dataset.DashboardTurn;
 import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.DatasetGroupService;
 import io.agentscope.dataagent.dataset.ModelingTurnPurpose;
@@ -53,11 +62,13 @@ import io.agentscope.dataagent.web.identity.IdentityLinkStore;
 import io.agentscope.dataagent.web.persistence.jpa.DatasetGroupEntity;
 import io.agentscope.dataagent.web.share.AgentAccessGuard;
 import io.agentscope.dataagent.web.toolbus.ToolEventBus;
+import io.agentscope.dataagent.web.toolbus.ToolNotificationMiddleware;
 import io.agentscope.dataagent.web.usage.UsageStore;
 import io.agentscope.harness.agent.HarnessAgent;
 import io.agentscope.harness.agent.gateway.MsgContext;
 import io.agentscope.harness.agent.gateway.channel.RouteResult;
 import io.agentscope.harness.agent.gateway.channel.chatui.ChatUiChannel;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -112,6 +123,107 @@ class ChatControllerHitlTest {
                         modelProvider,
                         conversationScopes,
                         groupService);
+    }
+
+    @Test
+    void queryStreamUsesTheNativeLimitOnlyForACompletedSummary() throws Exception {
+        when(toolBus.subscribeRequest(anyString())).thenReturn(Flux.empty());
+        var reply = Msg.builder().role(MsgRole.ASSISTANT).textContent("MAX_ITERATIONS").build();
+        var exceeded = new ExceedMaxItersEvent("", 7, 7);
+        var summary = new AgentResultEvent(reply.withGenerateReason(GenerateReason.MAX_ITERATIONS));
+        var ordinary = new AgentResultEvent(reply);
+        when(channel.dispatchStream(any()))
+                .thenReturn(Flux.just(exceeded, summary))
+                .thenReturn(Flux.just(ordinary))
+                .thenReturn(Flux.just(summary))
+                .thenReturn(Flux.just(exceeded, ordinary))
+                .thenReturn(
+                        Flux.concat(
+                                Flux.just(exceeded), Flux.error(new RuntimeException("error"))));
+        var limited = endOfQuery();
+        assertThat(limited.path("type").asText()).isEqualTo("done");
+        assertThat(limited.path("stopReason").asText()).isEqualTo("MAX_ITERATIONS");
+        assertThat(limited.path("maxIters").asInt()).isEqualTo(7);
+        var normal = endOfQuery();
+        assertThat(normal.path("type").asText()).isEqualTo("done");
+        assertThat(normal.has("stopReason")).isFalse();
+        assertThat(normal.has("maxIters")).isFalse();
+        var noCount = endOfQuery();
+        assertThat(noCount.path("stopReason").asText()).isEqualTo("MAX_ITERATIONS");
+        assertThat(noCount.has("maxIters")).isFalse();
+        assertThat(endOfQuery().path("type").asText()).isEqualTo("error");
+        assertThat(endOfQuery().path("type").asText()).isEqualTo("error");
+    }
+
+    private JsonNode endOfQuery() throws Exception {
+        var req = new ChatController.ChatRequest("问数", "test", List.of());
+        var last =
+                controller.stream("data-agent", req, authentication)
+                        .blockLast(java.time.Duration.ofSeconds(5));
+        return new ObjectMapper().readTree(last.data());
+    }
+
+    @Test
+    void queryLimitHandlingDoesNotChangeOtherAgentStreams() throws Exception {
+        when(toolBus.subscribeRequest(anyString())).thenReturn(Flux.empty());
+        when(channel.dispatchStream(any()))
+                .thenReturn(Flux.just(new ExceedMaxItersEvent("", 7, 7)));
+        var req = new ChatController.ChatRequest("其他问题", "test", List.of());
+        var last =
+                controller.stream("other-agent", req, authentication)
+                        .blockLast(java.time.Duration.ofSeconds(5));
+        var json = new ObjectMapper().readTree(last.data());
+        assertThat(json.path("type").asText()).isEqualTo("done");
+        assertThat(json.has("stopReason")).isFalse();
+        assertThat(json.has("maxIters")).isFalse();
+    }
+
+    @Test
+    void dashboardToolFramesExposeNativeStateWithoutWrappingTheResult() throws Exception {
+        var json = new ObjectMapper();
+        var bus = new ToolEventBus();
+        var middleware = new ToolNotificationMiddleware(bus);
+        var frames = new ArrayList<ServerSentEvent<String>>();
+        var subscription = bus.events().map(controller::toToolFrame).subscribe(frames::add);
+        try {
+            var ctx = RuntimeContext.builder().sessionId("s").build();
+            var tool = new ToolUseBlock("id", "read_file", Map.of("path", "draft"));
+            var input = new ActingInput(List.of(tool));
+            for (var state : ToolResultState.values()) {
+                ctx.put(DashboardTurn.class, new DashboardTurn("board"));
+                middleware
+                        .onActing(
+                                null,
+                                ctx,
+                                input,
+                                ignored ->
+                                        Flux.just(
+                                                new ToolResultTextDeltaEvent(
+                                                        "r", "id", "read_file", "内容"),
+                                                new ToolResultEndEvent(
+                                                        "r", "id", "read_file", state)))
+                        .blockLast();
+                assertThat(frames).hasSize(2);
+                var call = json.readTree(frames.get(0).data());
+                assertThat(call.has("toolState")).isFalse();
+                assertThat(call.get("toolInput").asText()).isEqualTo("{\"path\":\"draft\"}");
+                var result = json.readTree(frames.get(1).data());
+                assertThat(result.get("type").asText()).isEqualTo("tool_result");
+                assertThat(result.get("toolResult").asText()).isEqualTo("内容");
+                assertThat(result.get("toolState").asText()).isEqualTo(state.name());
+                frames.clear();
+            }
+            ctx.put(DashboardTurn.class, null);
+            var error = new ToolResultEndEvent("r", "id", "read_file", ToolResultState.ERROR);
+            middleware.onActing(null, ctx, input, ignored -> Flux.just(error)).blockLast();
+            assertThat(json.readTree(frames.get(1).data()).has("toolState")).isFalse();
+            var old = ToolEventBus.ToolEvent.toolResult("s", "read", "id", "old", "req", "run");
+            var legacy = json.readTree(controller.toToolFrame(old).data());
+            assertThat(legacy.get("toolResult").asText()).isEqualTo("old");
+            assertThat(legacy.has("toolState")).isFalse();
+        } finally {
+            subscription.dispose();
+        }
     }
 
     @Test
@@ -196,6 +308,36 @@ class ChatControllerHitlTest {
                 .collectList()
                 .block(java.time.Duration.ofSeconds(5));
         assertThat(seen).containsExactly(true, false);
+    }
+
+    @Test
+    void dashboardStreamCarriesTheAdmittedGenerationToNativeToolContext() {
+        var boards = mock(io.agentscope.dataagent.dataset.DashboardService.class);
+        var asset = mock(io.agentscope.dataagent.dataset.DashboardService.Asset.class);
+        when(asset.groupId()).thenReturn("g1");
+        when(boards.requireDraft("alice", "board")).thenReturn(asset);
+        controller.configureDashboards(boards);
+        when(toolBus.subscribeRequest(anyString())).thenReturn(Flux.empty());
+        when(channel.dispatchStream(any()))
+                .thenReturn(Flux.just(new TextBlockDeltaEvent("reply", "block", "answer")));
+        var bound = new io.agentscope.dataagent.dataset.DashboardTurn("board", "generation");
+        controller.stream(
+                        "dashboard-agent",
+                        new ChatController.ChatRequest("改为折线", "board", List.of("g1"), false),
+                        authentication)
+                .contextWrite(
+                        ctx -> ctx.put(io.agentscope.dataagent.dataset.DashboardTurn.class, bound))
+                .collectList()
+                .block(java.time.Duration.ofSeconds(5));
+        var request =
+                org.mockito.ArgumentCaptor.forClass(
+                        io.agentscope.harness.agent.gateway.channel.InboundMessage.class);
+        verify(channel).dispatchStream(request.capture());
+        assertThat(
+                        request.getValue()
+                                .runtimeContext()
+                                .get(io.agentscope.dataagent.dataset.DashboardTurn.class))
+                .isSameAs(bound);
     }
 
     @Test

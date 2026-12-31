@@ -19,6 +19,7 @@ import OntologyChatPage from './pages/OntologyChatPage';
 import WorkspacePage from './pages/WorkspacePage';
 const DeploymentPage = React.lazy(() => import('./pages/admin/DeploymentPage'));
 import MorePage from './pages/MorePage';
+import MobileWorkPage from './pages/MobileWorkPage';
 import PublicKnowledgeBasesPage from './pages/PublicKnowledgeBasesPage';
 import KnowledgeBaseBrowsePage from './pages/KnowledgeBaseBrowsePage';
 import SkillsPage from './pages/configure/SkillsPage';
@@ -103,6 +104,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
           <Route path="/workspace" element={<WorkspacePage />} />
           <Route path="/more/deployment" element={<React.Suspense fallback={null}><DeploymentPage /></React.Suspense>} />
           <Route path="/more" element={<MorePage />} />
+          <Route path="/more/mobilework" element={<MobileWorkPage />} />
 
           {/* Configuration pages — EDIT tier only */}
           <Route path="/configure/skills"    element={<EditTierGate><SkillsPage /></EditTierGate>} />

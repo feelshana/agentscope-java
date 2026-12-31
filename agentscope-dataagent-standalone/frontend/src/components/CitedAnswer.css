@@ -1,0 +1,150 @@
+.da-source-host {
+  min-width: 0;
+  max-width: min(54%, max(330px, 100% - 430px));
+}
+
+/* Keep the jump control in the conversation gutter, clear of clickable citations. */
+.has-source .da-chat-jump { right: 4px; bottom: 10px; }
+.has-source .da-chat-jump-button { width: 29px; height: 29px; }
+.has-source .da-chat-jump-hint { left: auto; right: 0; transform: none; }
+.has-source .da-chat-jump:is(:hover, :focus-within) .da-chat-jump-hint { transform: none; }
+
+.da-source-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+  background: var(--da-surface);
+  color: var(--da-text);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.da-source-catalog section {
+  padding: 14px 2px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  color: var(--da-text-2);
+}
+.da-source-catalog section + section { border-top: 1px solid var(--da-border); }
+.da-source-catalog h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--da-text);
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 3px;
+}
+.da-source-catalog h3 span {
+  padding: 0 6px;
+  font-size: 12px;
+  border-radius: 6px;
+  background: var(--da-primary-soft);
+  color: var(--da-primary);
+}
+.da-source-catalog a, .da-source-catalog button { color: var(--da-primary); text-decoration: none; }
+.da-source-catalog a { font-weight: 600; }
+.da-source-catalog summary { cursor: pointer; color: var(--da-primary); }
+.da-source-catalog button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  font: inherit;
+}
+.da-source-catalog :is(a, button):hover { text-decoration: underline; text-underline-offset: 3px; }
+
+.da-source-body {
+  min-height: 0;
+  flex: 1;
+  padding: 8px 18px 20px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+.da-source-heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 16px 18px 13px;
+  border-bottom: 1px solid var(--da-border);
+}
+.da-source-heading h2 { margin: 0; flex: 1; font-size: 15px; line-height: 1.4; font-weight: 650; overflow-wrap: anywhere; }
+.da-source-heading button, .da-source-icon {
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  background: var(--da-primary-soft);
+  color: var(--da-primary);
+}
+.da-source-heading button { cursor: pointer; color: var(--da-text-muted); background: transparent; }
+.da-source-heading button:hover { color: var(--da-primary); background: var(--da-primary-soft); }
+.da-source-panel table { width: 100%; font-variant-numeric: tabular-nums; }
+.da-source-panel th { position: sticky; top: 0; background: var(--da-surface-sunken); }
+.da-source-panel tr + tr td { border-top: 1px solid var(--da-border); }
+
+.da-source-origin,
+.da-source-limit {
+  padding: 10px 12px;
+  border-radius: 8px;
+  line-height: 1.7;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* Keep both text and evidence available when two readable columns no longer fit. */
+@media (max-width: 960px) {
+  .da-chat-page-body.has-source { flex-direction: column; }
+  .has-source .da-chat-main-pane { min-height: 0; }
+  .has-source .da-chat-scroll { padding-left: 16px !important; }
+  .has-source .da-tool-panel-divider { display: none; }
+  .has-source .da-source-host {
+    width: 100% !important;
+    max-width: none;
+    height: 38%;
+    border-top: 1px solid var(--da-border);
+    border-left: 0 !important;
+  }
+  .da-source-heading { padding: 7px 14px; }
+  .da-source-body { padding: 4px 14px 12px; }
+  .has-source .da-composerwrap { padding: 0 12px 8px !important; }
+  .has-source .da-chat-composer-bar { gap: 4px; }
+  .has-source .da-composerwrap textarea { max-height: 12dvh !important; }
+}
+
+@container chat-main (max-width: 560px) {
+  .has-source .claw-md table:has(.da-cite) { table-layout: auto; }
+  .has-source .claw-md td:has(.da-cite) { overflow-wrap: normal; }
+}
+
+.da-source-origin {
+  background: var(--da-surface-sunken);
+  color: var(--da-text-2);
+  max-height: 30vh;
+  overflow: auto;
+}
+
+.da-source-origin .da-report-line {
+  margin: 0 0 3px;
+  color: var(--da-text);
+}
+
+.da-source-origin > div + div .da-report-line {
+  margin-top: 8px;
+}
+
+.da-source-limit {
+  margin-top: 8px;
+  background: #fff7e8;
+  color: #854409;
+}

@@ -1,18 +1,12 @@
 package io.agentscope.dataagent.runtime.model;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.agentscope.core.message.Msg;
-import io.agentscope.core.message.MsgRole;
-import io.agentscope.core.message.TextBlock;
-import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.Model;
-import io.agentscope.core.model.ToolChoice;
-import io.agentscope.core.model.ToolSchema;
 import io.agentscope.dataagent.web.persistence.jpa.ModelServiceConfigurationEntity;
 import io.agentscope.dataagent.web.persistence.jpa.ModelServiceConfigurationRepository;
 import java.net.URI;
-import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -22,7 +16,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.TimeoutException;
 import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -49,6 +42,12 @@ public class ModelServiceRegistry {
         QWEN
     }
 
+    public enum ThinkingFormat {
+        AUTO,
+        DEEPSEEK,
+        QWEN
+    }
+
     public record Profile(
             String id,
             long revision,
@@ -63,7 +62,8 @@ public class ModelServiceRegistry {
             double temperature,
             boolean disableThinking,
             boolean external,
-            String updatedAt) {
+            String updatedAt,
+            @JsonInclude(JsonInclude.Include.NON_NULL) ThinkingFormat thinkingFormat) {
         @Override
         public String toString() {
             return "ModelProfile[" + id + ", revision=" + revision + "]";
@@ -82,7 +82,8 @@ public class ModelServiceRegistry {
             Integer timeoutSeconds,
             Double temperature,
             Boolean disableThinking,
-            Boolean external) {
+            Boolean external,
+            ThinkingFormat thinkingFormat) {
         @Override
         public String toString() {
             return "ModelServiceRequest[credentials omitted]";
@@ -124,7 +125,8 @@ public class ModelServiceRegistry {
             String updatedAt,
             boolean current,
             boolean pendingChanges,
-            TestResult lastTest) {}
+            TestResult lastTest,
+            ThinkingFormat thinkingFormat) {}
 
     public record ActiveView(
             String id,
@@ -179,7 +181,8 @@ public class ModelServiceRegistry {
                                             current
                                                     && data.active().profile().revision()
                                                             != p.revision(),
-                                            data.tests().get(p.id()));
+                                            data.tests().get(p.id()),
+                                            p.thinkingFormat());
                                 })
                         .toList();
         Active a = data.active();
@@ -240,7 +243,10 @@ public class ModelServiceRegistry {
                         : request.apiKey().trim();
         if (key.isBlank() || key.length() > 16384 || key.chars().anyMatch(Character::isISOControl))
             throw bad("请填写有效API Key；编辑时留空可保留原Key。");
-        int timeout = request.timeoutSeconds() == null ? 60 : request.timeoutSeconds();
+        int timeout =
+                request.timeoutSeconds() != null
+                        ? request.timeoutSeconds()
+                        : previous == null ? 120 : previous.timeoutSeconds();
         double temperature = request.temperature() == null ? 0 : request.temperature();
         if (timeout < 5
                 || timeout > 300
@@ -262,7 +268,16 @@ public class ModelServiceRegistry {
                         temperature,
                         Boolean.TRUE.equals(request.disableThinking()),
                         Boolean.TRUE.equals(request.external()),
-                        Instant.now().toString());
+                        Instant.now().toString(),
+                        request.provider() == Provider.OPENAI
+                                        && Boolean.TRUE.equals(request.disableThinking())
+                                ? request.thinkingFormat() != null
+                                        ? request.thinkingFormat()
+                                        : previous == null
+                                                ? ThinkingFormat.AUTO
+                                                : previous.thinkingFormat()
+                                : null);
+        ManagedModelFactory.thinkingFormat(next);
         var profiles = new ArrayList<>(data.profiles());
         profiles.removeIf(p -> p.id().equals(next.id()));
         profiles.add(next);
@@ -322,6 +337,17 @@ public class ModelServiceRegistry {
     }
 
     public Mono<TestResult> test(String id, long revision) {
+        return runProbe(id, revision, null);
+    }
+
+    public Mono<TestResult> probeOutput(String id, long revision, int maxOutputTokens) {
+        if (maxOutputTokens != 32768 && maxOutputTokens != 49152 && maxOutputTokens != 65536) {
+            throw bad("仅支持 32K、48K 或 64K 参数测试。");
+        }
+        return runProbe(id, revision, maxOutputTokens);
+    }
+
+    private Mono<TestResult> runProbe(String id, long revision, Integer maxOutputTokens) {
         return Mono.defer(
                         () -> {
                             Profile profile;
@@ -331,37 +357,31 @@ public class ModelServiceRegistry {
                                 if (testing.size() >= 4 || !testing.add(id))
                                     throw conflict("已有连接测试执行中，请稍后重试。");
                             }
-                            return probe(profile)
-                                    .flatMap(
-                                            result ->
-                                                    Mono.fromCallable(
-                                                                    () -> {
-                                                                        synchronized (this) {
-                                                                            State data = load();
-                                                                            requireRevision(
-                                                                                    find(id),
-                                                                                    revision);
-                                                                            var tests =
-                                                                                    new HashMap<>(
-                                                                                            data
-                                                                                                    .tests());
-                                                                            tests.put(id, result);
-                                                                            store(
-                                                                                    new State(
-                                                                                            data
-                                                                                                    .profiles(),
-                                                                                            data
-                                                                                                    .active(),
-                                                                                            Map
-                                                                                                    .copyOf(
-                                                                                                            tests),
-                                                                                            data
-                                                                                                    .history()));
-                                                                            return result;
-                                                                        }
-                                                                    })
-                                                            .subscribeOn(
-                                                                    Schedulers.boundedElastic()))
+                            return Mono.defer(
+                                            () ->
+                                                    new ModelServiceProbe()
+                                                            .run(factory, profile, maxOutputTokens))
+                                    .publishOn(Schedulers.boundedElastic())
+                                    .map(
+                                            result -> {
+                                                synchronized (this) {
+                                                    requireRevision(find(id), revision);
+                                                    // A short parameter probe must never qualify a
+                                                    // revision for activation.
+                                                    if (maxOutputTokens == null) {
+                                                        State data = load();
+                                                        var tests = new HashMap<>(data.tests());
+                                                        tests.put(id, result);
+                                                        store(
+                                                                new State(
+                                                                        data.profiles(),
+                                                                        data.active(),
+                                                                        Map.copyOf(tests),
+                                                                        data.history()));
+                                                    }
+                                                }
+                                                return result;
+                                            })
                                     .doFinally(
                                             signal -> {
                                                 synchronized (this) {
@@ -370,122 +390,6 @@ public class ModelServiceRegistry {
                                             });
                         })
                 .subscribeOn(Schedulers.boundedElastic());
-    }
-
-    private Mono<TestResult> probe(Profile profile) {
-        long started = System.nanoTime();
-        return Mono.defer(
-                        () -> {
-                            Model model = factory.create(profile);
-                            var text =
-                                    Msg.builder()
-                                            .role(MsgRole.USER)
-                                            .textContent("这是一条无业务数据的连接测试，请只回复OK。")
-                                            .build();
-                            return model.stream(
-                                            List.of(text),
-                                            List.of(),
-                                            GenerateOptions.builder().maxTokens(32).build())
-                                    .collectList()
-                                    .flatMap(
-                                            responses -> {
-                                                boolean content =
-                                                        responses.stream()
-                                                                .flatMap(
-                                                                        r ->
-                                                                                r
-                                                                                        .getContent()
-                                                                                        .stream())
-                                                                .anyMatch(
-                                                                        c ->
-                                                                                c
-                                                                                                instanceof
-                                                                                                TextBlock
-                                                                                                        t
-                                                                                        && t
-                                                                                                        .getText()
-                                                                                                != null
-                                                                                        && !t.getText()
-                                                                                                .isBlank());
-                                                if (!content) return Mono.error(new ProbeFailure());
-                                                var tool =
-                                                        ToolSchema.builder()
-                                                                .name("connection_probe")
-                                                                .description(
-                                                                        "无业务数据的连接测试，仅返回空对象，不执行任何操作。")
-                                                                .parameters(
-                                                                        Map.of(
-                                                                                "type",
-                                                                                "object",
-                                                                                "properties",
-                                                                                Map.of(),
-                                                                                "additionalProperties",
-                                                                                false))
-                                                                .build();
-                                                var message =
-                                                        Msg.builder()
-                                                                .role(MsgRole.USER)
-                                                                .textContent(
-                                                                        "这是连接测试。请调用connection_probe工具，参数为空对象，不输出其他内容。")
-                                                                .build();
-                                                return model.stream(
-                                                                List.of(message),
-                                                                List.of(tool),
-                                                                GenerateOptions.builder()
-                                                                        .maxTokens(64)
-                                                                        .toolChoice(
-                                                                                new ToolChoice
-                                                                                        .Auto())
-                                                                        .build())
-                                                        .collectList();
-                                            })
-                                    .map(
-                                            responses -> {
-                                                boolean tools =
-                                                        responses.stream()
-                                                                .flatMap(
-                                                                        r ->
-                                                                                r
-                                                                                        .getContent()
-                                                                                        .stream())
-                                                                .anyMatch(
-                                                                        c ->
-                                                                                c
-                                                                                                instanceof
-                                                                                                ToolUseBlock
-                                                                                                        t
-                                                                                        && "connection_probe"
-                                                                                                .equals(
-                                                                                                        t
-                                                                                                                .getName()));
-                                                if (!tools) throw new ProbeFailure();
-                                                return testResult(
-                                                        profile, started, true, "连接与工具调用检查通过");
-                                            });
-                        })
-                .timeout(Duration.ofSeconds(Math.min(60, profile.timeoutSeconds() * 2L)))
-                .onErrorResume(
-                        error ->
-                                Mono.just(
-                                        testResult(
-                                                profile,
-                                                started,
-                                                false,
-                                                error instanceof TimeoutException
-                                                        ? "测试超时，请检查网络和超时配置。"
-                                                        : error instanceof ProbeFailure
-                                                                ? "响应或工具调用检查未通过，请确认模型兼容性。"
-                                                                : "连接测试失败，请检查地址、凭据、模型名称与网络。")));
-    }
-
-    private static TestResult testResult(
-            Profile profile, long started, boolean success, String message) {
-        return new TestResult(
-                success,
-                profile.revision(),
-                Instant.now().toString(),
-                Math.max(0, (System.nanoTime() - started) / 1_000_000),
-                message);
     }
 
     public synchronized Snapshot capture(Model startup) {
@@ -567,6 +471,4 @@ public class ModelServiceRegistry {
     private static ResponseStatusException conflict(String message) {
         return new ResponseStatusException(HttpStatus.CONFLICT, message);
     }
-
-    private static class ProbeFailure extends RuntimeException {}
 }

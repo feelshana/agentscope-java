@@ -106,6 +106,7 @@ BI普通用户默认在首次免登时按真实username匹配或自动创建，�
 | 平台元数据库 | DATAAGENT_DB_URL、DATAAGENT_DB_USER、DATAAGENT_DB_PASSWORD；与最终schema一致 |
 | 上传数据集MySQL | DATAAGENT_DATASET_DB_URL、DATAAGENT_DATASET_DB_USER、DATAAGENT_DATASET_DB_PASSWORD；不要沿用开发默认值 |
 | JWT与BI | DATAAGENT_JWT_SECRET、旧票据模式所需的DATAAGENT_BI_SHARED_KEY（新账号模式无需）、DATAAGENT_CORS_ALLOWED_ORIGINS；prod禁密码和演示种子，SQL初始化never，DDL validate |
+| 外部 AI 客户端 | DATAAGENT_PUBLIC_URL：用户打开平台的地址，含前缀；另需先执行[接入令牌迁移](../migrations/0187-access-token-mysql.sql)。反向代理一般不用改：`/api/mcp/` 与页面用的 `/api/` 走同一前缀，取数时每 10 秒有保活（2026-12-30 用假令牌访问现网，请求能到平台）。上线后若问数中途断开，再查代理是否缓冲响应或读超时过短 |
 | 大模型 | DATAAGENT_OPENAI_API_KEY、DATAAGENT_OPENAI_BASE_URL、DATAAGENT_OPENAI_MODEL_NAME，或既有DASHSCOPE_API_KEY路径；同时核对持久HOME中的实际agentscope.json配置，避免旧配置与环境不一致 |
 | Wren与模型缓存 | DATAAGENT_WREN_EXECUTABLE、DATAAGENT_WREN_PYTHON、实际HOME/HF_HOME的模型文件与权限；固定requirements-wren版本 |
 | 沙箱与容量 | DATAAGENT_SANDBOX_IMAGE及memory/cpus/max-containers；外置dataagent.chat、dataagent.wren.max-instances等预算按项目实际配额配置，建模不计入问答预算 |

@@ -27,7 +27,7 @@ public final class ExecutionTimingMiddleware implements MiddlewareBase {
     private static final com.fasterxml.jackson.databind.ObjectMapper JSON =
             new com.fasterxml.jackson.databind.ObjectMapper();
 
-    private record Trace(String id, AtomicInteger models, AtomicInteger tools) {}
+    private record Trace(String id, AtomicInteger models, AtomicInteger tools, String userMsgId) {}
 
     public static String traceId(RuntimeContext context) {
         Trace trace = context == null ? null : context.get(Trace.class);
@@ -44,13 +44,13 @@ public final class ExecutionTimingMiddleware implements MiddlewareBase {
         record(ctx, phase, call, start, status, Map.of());
     }
 
-    private static void record(
+    static void record(
             RuntimeContext ctx,
             String phase,
             String call,
             long start,
             String status,
-            Map<String, Integer> counts) {
+            Map<String, ?> counts) {
         try {
             Trace trace = ctx == null ? null : ctx.get(Trace.class);
             Map<String, Object> fields = new LinkedHashMap<>();
@@ -69,8 +69,10 @@ public final class ExecutionTimingMiddleware implements MiddlewareBase {
             fields.put("phase", phase);
             fields.put("callId", call);
             fields.put("durationMs", (System.nanoTime() - start) / 1_000_000);
-            fields.put("status", status);
-            if (!counts.isEmpty()) fields.put("counts", counts);
+            fields.put(
+                    "status", "model.output".equals(phase) ? ModelUsageLog.reason(status) : status);
+            if ("model.usage".equals(phase)) fields.putAll(counts);
+            else if (!counts.isEmpty()) fields.put("counts", counts);
             if (trace != null) {
                 fields.put("modelCalls", trace.models().get());
                 fields.put("toolCalls", trace.tools().get());
@@ -94,7 +96,8 @@ public final class ExecutionTimingMiddleware implements MiddlewareBase {
                             new Trace(
                                     UUID.randomUUID().toString(),
                                     new AtomicInteger(),
-                                    new AtomicInteger()));
+                                    new AtomicInteger(),
+                                    ModelInputChars.userMessageId(input)));
                     long start = System.nanoTime();
                     ctx.put(
                             CallTiming.Observer.class,
@@ -132,7 +135,9 @@ public final class ExecutionTimingMiddleware implements MiddlewareBase {
                                                     || input.options().getMaxTokens() == null
                                             ? 0
                                             : input.options().getMaxTokens()));
-                    return next.apply(input)
+                    var call = new ModelUsageLog.Call(ctx, id, t == null ? null : t.userMsgId());
+                    return Flux.defer(() -> next.apply(input))
+                            .contextWrite(view -> view.put(ModelUsageLog.Call.class, call))
                             .doOnNext(
                                     e -> {
                                         if (e instanceof TextBlockDeltaEvent) {

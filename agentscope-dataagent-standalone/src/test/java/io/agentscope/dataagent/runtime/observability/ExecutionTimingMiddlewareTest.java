@@ -18,10 +18,22 @@ import org.slf4j.LoggerFactory;
 import reactor.core.publisher.Flux;
 
 class ExecutionTimingMiddlewareTest {
+    // These pipelines run synchronously. Other tests can finish a model subscription on a
+    // Reactor worker while this appender is attached to the shared timing logger.
+    private static ListAppender<ILoggingEvent> localEvents() {
+        Thread caller = Thread.currentThread();
+        return new ListAppender<>() {
+            @Override
+            protected void append(ILoggingEvent event) {
+                if (Thread.currentThread() == caller) super.append(event);
+            }
+        };
+    }
+
     @Test
     void standaloneRecordsHaveEmptyCorrelationAndNoInventedInvocationCounters() throws Exception {
         Logger logger = (Logger) LoggerFactory.getLogger("EXECUTION_TIMING");
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        ListAppender<ILoggingEvent> appender = localEvents();
         appender.start();
         logger.addAppender(appender);
         try {
@@ -79,7 +91,7 @@ class ExecutionTimingMiddlewareTest {
     @Test
     void modelAndToolErrorsHaveCorrelatedTerminalTimings() {
         Logger logger = (Logger) LoggerFactory.getLogger("EXECUTION_TIMING");
-        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        ListAppender<ILoggingEvent> appender = localEvents();
         appender.start();
         logger.addAppender(appender);
         try {

@@ -84,7 +84,6 @@
 .da-ti-preview { flex-basis:100%; min-width:0; padding-top:10px; }
 .da-ti-preview img { max-width:100%; height:auto; display:block; border:1px solid #efedf4; border-radius:5px; }
 .da-ti-download-error { color:#b44e4e; font-size:12px; }
-.da-ti-call-files + .da-ti-call-files { border-top:1px solid var(--ti-line); margin-top:20px; padding-top:20px; }
 .da-ti-match { border-top:1px solid var(--ti-line); padding-top:18px; margin-top:18px; }
 .da-ti-raw-select { display:flex; align-items:center; gap:12px; font-size:12px; color:#88818f; margin-bottom:16px; }
 .da-ti select { max-width:100%; padding:5px 9px; border:1px solid var(--ti-line); border-radius:5px; background:#fff; font-size:12px; }

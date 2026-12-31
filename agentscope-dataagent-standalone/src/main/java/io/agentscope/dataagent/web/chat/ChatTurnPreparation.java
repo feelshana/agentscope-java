@@ -7,6 +7,7 @@ import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.DatasetGroupService;
 import io.agentscope.dataagent.dataset.DatasetScope;
 import io.agentscope.dataagent.dataset.ModelingTurnPurpose;
+import io.agentscope.dataagent.runtime.context.InvocationContextKeys;
 import io.agentscope.dataagent.runtime.session.ConversationScopeRegistry;
 import io.agentscope.dataagent.runtime.session.WrenQueryToolRegistrar;
 import io.agentscope.dataagent.tools.data.ModelingToolkitRegistrar;
@@ -117,6 +118,13 @@ public final class ChatTurnPreparation {
                                                 datasetGroupService.recordAcceptedQuestion(
                                                         authorized.get(0));
                                         }));
+        if (WrenQueryToolRegistrar.QUERY_AGENT_ID.equals(agentId)
+                || ModelingToolkitRegistrar.MODELING_AGENT_ID.equals(agentId)
+                || io.agentscope.dataagent.dataset.DashboardService.AGENT_ID.equals(agentId)
+                || io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService.AGENT_ID
+                        .equals(agentId)) {
+            runtimeContextBuilder.put(InvocationContextKeys.AGENT_ID, agentId);
+        }
         if (requestId != null) {
             runtimeContextBuilder.put(ToolEventBus.REQUEST_ID_CONTEXT_KEY, requestId);
         }

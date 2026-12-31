@@ -343,6 +343,7 @@ mvn spotless:check
 | `dataagent.dashboard.max-output-tokens` | `DATAAGENT_DASHBOARD_MAX_OUTPUT_TOKENS=32768`：看板单次模型输出上限，可设1024–65536并满足所选模型限制；不是上下文窗口或最低输出量，增大上限不要求生成更多内容 |
 | `dataagent.auth.password-login-enabled` | `DATAAGENT_PASSWORD_LOGIN_ENABLED=true`；prod 强制关闭密码入口 |
 | `dataagent.auth.bi.enabled` / `shared-key` | `DATAAGENT_BI_LOGIN_ENABLED=false`、`DATAAGENT_BI_SHARED_KEY`；prod 启用 BI，独立于 JWT 密钥 |
+| `dataagent.public-url` | `DATAAGENT_PUBLIC_URL`，默认空：用户打开平台的地址，含部署前缀；只用于外部 AI 客户端（如 MobileWork）答案里的会话链接，留空则不带链接 |
 
 MySQL Agent 上下文保存于平台库 `dataagent_agent_state`；H2 使用实际 HOME 下按数据库隔离的 JSON 文件。需同时保留工作区、附件、数据库与模型主密钥。图表按操作者私有校验。生产首次建库和升级见[单机发布手册](docs/guides/single-host-release.md)；整合边界见[ADR0114](docs/adr/0114-native-query-and-engineering-integration.md)。
 

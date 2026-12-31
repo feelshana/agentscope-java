@@ -59,11 +59,14 @@ class AdminModelServiceControllerTest {
                     .exchange()
                     .expectStatus()
                     .isEqualTo(status);
-            for (String action : List.of("test", "activate"))
+            for (String action : List.of("test", "activate", "probe-output"))
                 client.post()
                         .uri("/api/admin/model-services/a/" + action)
                         .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
-                        .bodyValue("{\"revision\":1}")
+                        .bodyValue(
+                                action.equals("probe-output")
+                                        ? "{\"revision\":1,\"maxOutputTokens\":32768}"
+                                        : "{\"revision\":1}")
                         .exchange()
                         .expectStatus()
                         .isEqualTo(status);

@@ -35,11 +35,26 @@ class ConversationScopeRegistryTest {
         var user = new SessionTurnParser.TurnEntry("m1", null, "USER", "问题", 0, null, null, null);
         var old =
                 new SessionTurnParser.TurnEntry("legacy", null, "USER", "旧问题", 0, null, null, null);
-        var turns = registry.enrichTurns("alice", List.of(user, old));
+        var partial =
+                new SessionTurnParser.TurnEntry(
+                        "a1",
+                        "m1",
+                        "ASSISTANT",
+                        "部分结果",
+                        1,
+                        null,
+                        null,
+                        null,
+                        null,
+                        null,
+                        "MAX_ITERATIONS",
+                        7);
+        var turns = registry.enrichTurns("alice", List.of(user, old, partial));
         assertThat(turns.get(0).knowledgeScope().groupIds()).containsExactly("g1");
         assertThat(turns.get(0).knowledgeScope().groupNames()).containsEntry("g1", "销售库");
         assertThat(turns.get(0).knowledgeScope().allGroups()).isTrue();
         assertThat(turns.get(1).knowledgeScope()).isNull();
+        assertThat(turns.get(2)).isEqualTo(partial);
         assertThat(registry.get("alice", "conversation")).containsExactly("g2");
         verify(repository, times(1)).findAllById(any());
     }

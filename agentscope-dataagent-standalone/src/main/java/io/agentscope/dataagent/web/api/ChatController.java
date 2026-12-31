@@ -21,17 +21,20 @@ import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.AgentResultEvent;
 import io.agentscope.core.event.ConfirmResult;
+import io.agentscope.core.event.ExceedMaxItersEvent;
 import io.agentscope.core.event.ModelCallStartEvent;
 import io.agentscope.core.event.RequireUserConfirmEvent;
 import io.agentscope.core.event.TextBlockDeltaEvent;
 import io.agentscope.core.event.ToolCallDeltaEvent;
 import io.agentscope.core.event.ToolCallStartEvent;
+import io.agentscope.core.message.GenerateReason;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
 import io.agentscope.core.message.ToolCallState;
 import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.model.Model;
 import io.agentscope.core.state.AgentState;
+import io.agentscope.dataagent.dataset.DashboardTurn;
 import io.agentscope.dataagent.dataset.DatasetGroupService;
 import io.agentscope.dataagent.dataset.DatasetScope;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService;
@@ -69,6 +72,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -435,7 +439,7 @@ public class ChatController {
      * </ul>
      *
      * <p>The frontend consumes these via {@code chat.ts}, parsing the {@code data:} payload as JSON
-     * with shape {@code { type, data?, toolName?, toolInput?, toolResult?, error?, sessionKey? }}.
+     * with shape {@code { type, data?, toolName?, toolInput?, toolResult?, toolState?, error?, sessionKey? }}.
      */
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<String>> stream(
@@ -580,6 +584,8 @@ public class ChatController {
         doneFrame.put("requestId", requestId);
 
         AtomicLong lastTokenAt = new AtomicLong();
+        boolean query = WrenQueryToolRegistrar.QUERY_AGENT_ID.equals(agentId);
+        AtomicInteger iterationLimit = new AtomicInteger();
         Sinks.One<ServerSentEvent<String>> scopeFrame = Sinks.one();
         Flux<ServerSentEvent<String>> agentEvents =
                 executeChatStream(
@@ -616,9 +622,21 @@ public class ChatController {
                         .doFinally(signal -> scopeFrame.tryEmitEmpty())
                         .doOnNext(
                                 event -> {
+                                    if (query && event instanceof ExceedMaxItersEvent exceeded) {
+                                        iterationLimit.set(exceeded.getMaxIters());
+                                    }
                                     if (event instanceof AgentResultEvent result
                                             && result.getResult() != null) {
                                         doneFrame.put("answerId", result.getResult().getId());
+                                        if (query
+                                                && result.getResult().getGenerateReason()
+                                                        == GenerateReason.MAX_ITERATIONS) {
+                                            doneFrame.put(
+                                                    "stopReason",
+                                                    GenerateReason.MAX_ITERATIONS.name());
+                                            if (iterationLimit.get() > 0)
+                                                doneFrame.put("maxIters", iterationLimit.get());
+                                        }
                                     }
                                 })
                         .flatMap(event -> toAgentFrame(event, outlineProgress))
@@ -630,6 +648,11 @@ public class ChatController {
                         .concatWith(
                                 Mono.fromSupplier(
                                         () -> {
+                                            // A failed summary has no MAX_ITERATIONS result.
+                                            if (iterationLimit.get() > 0
+                                                    && !doneFrame.containsKey("stopReason"))
+                                                throw new IllegalStateException(
+                                                        "已达到本次分析的执行轮次上限，未能生成总结。请拆分问题后重试。");
                                             var timingContext =
                                                     RuntimeContext.builder()
                                                             .put(
@@ -1114,11 +1137,12 @@ public class ChatController {
 
     private record PendingConfirmation(String replyId, List<Map<String, Object>> toolCalls) {}
 
-    private ServerSentEvent<String> toToolFrame(ToolEventBus.ToolEvent e) {
+    ServerSentEvent<String> toToolFrame(ToolEventBus.ToolEvent e) {
         Map<String, Object> data = new LinkedHashMap<>();
         boolean isResult = "TOOL_RESULT".equalsIgnoreCase(e.eventType());
         data.put("type", isResult ? "tool_result" : "tool_call");
         data.put("toolName", e.toolName());
+        if (isResult && e.toolState() != null) data.put("toolState", e.toolState().name());
         if (e.toolCallId() != null) data.put("toolCallId", e.toolCallId());
         if (e.requestId() != null) data.put("requestId", e.requestId());
         if (e.runId() != null) data.put("runId", e.runId());
@@ -1489,6 +1513,17 @@ public class ChatController {
         return Flux.deferContextual(
                         reactorContext -> {
                             InboundMessage inbound = input.apply(reactorContext);
+                            // Bind the admitted generation before the first tool, including delayed
+                            // calls.
+                            DashboardTurn bound =
+                                    reactorContext.getOrDefault(DashboardTurn.class, null);
+                            if (bound != null) {
+                                DashboardTurn turn =
+                                        inbound.runtimeContext().get(DashboardTurn.class);
+                                if (turn == null || !bound.dashboardId().equals(turn.dashboardId()))
+                                    throw new IllegalStateException("生成任务与看板不匹配，请刷新后重试");
+                                inbound.runtimeContext().put(DashboardTurn.class, bound);
+                            }
                             if (Boolean.TRUE.equals(
                                     reactorContext.getOrDefault(
                                             WebSearchTool.ALLOWED_CONTEXT_KEY, false))) {

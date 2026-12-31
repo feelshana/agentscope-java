@@ -47,7 +47,8 @@ class ModelServicePersistenceTest {
                                         10,
                                         0.0,
                                         false,
-                                        false))
+                                        false,
+                                        null))
                         .services()
                         .get(0);
         var row = repository.findById("global").orElseThrow();

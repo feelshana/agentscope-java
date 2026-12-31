@@ -32,6 +32,7 @@ import io.agentscope.dataagent.runtime.marketplace.NacosDataAgentMarketplace;
 import io.agentscope.dataagent.runtime.marketplace.UserMarketplaceRegistry.DataAgentMarketplaceFactoryRegistration;
 import io.agentscope.dataagent.runtime.session.DataDynamicContextMiddleware;
 import io.agentscope.dataagent.runtime.session.GroupScopedMemoryNamespace;
+import io.agentscope.dataagent.runtime.session.QuerySummaryMiddleware;
 import io.agentscope.dataagent.runtime.session.WrenScopedToolkitMiddleware;
 import io.agentscope.dataagent.tools.data.DataSourceRegistry;
 import io.agentscope.dataagent.tools.data.ModelingToolkitRegistrar;
@@ -390,6 +391,7 @@ public class DataAgentConfig {
         io.agentscope.core.model.transport.HttpTransportFactory.register(transport);
         log.info("Model HTTP protocol: {}", openaiHttpVersion);
         return OpenAIChatModel.builder()
+                .formatter(new io.agentscope.dataagent.runtime.observability.ModelUsageFormatter())
                 .httpTransport(transport)
                 .apiKey(openaiApiKey)
                 .baseUrl(baseUrl)
@@ -703,6 +705,7 @@ public class DataAgentConfig {
                         b.middleware(
                                 new io.agentscope.dataagent.runtime.session
                                         .AnalysisSkillMiddleware());
+                        b.middleware(new QuerySummaryMiddleware());
                     } else if (!io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService
                             .AGENT_ID
                             .equals(agentId)) {
@@ -766,6 +769,9 @@ public class DataAgentConfig {
                     b.name("仪表盘助手")
                             .description("通过官方GenBI技能生成和修改整张看板草稿")
                             .sysPrompt(io.agentscope.dataagent.tools.data.DashboardToolkit.PROMPT)
+                            .middleware(
+                                    new io.agentscope.dataagent.runtime.session
+                                            .DashboardHistoryMiddleware())
                             .generateOptions(dashboardGenerateOptions(dashboardMaxOutputTokens))
                             .disableWorkspaceContext()
                             .maxIters(35)

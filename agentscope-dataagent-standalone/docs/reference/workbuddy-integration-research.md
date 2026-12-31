@@ -3,6 +3,7 @@
 > 状态：调研与本地原型，2026-12-21，分支 `feature/metric-ontology`。未立项，未写 spec / ADR。
 > 进入正式开发前须先写 spec，并写 ADR：涉及对外暴露问数能力、外部客户端鉴权和多租户边界。
 > 原型代码在 [docs/integration/workbuddy/](../integration/workbuddy/)，不随应用打包。
+> 接入中国移动 MobileWork 的试用版另见[安装说明](../integration/mobilework/README.md)：它不传会话编号、不显示卡片，做法与本文不同。
 
 ## 1. 目标
 

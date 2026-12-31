@@ -1,10 +1,14 @@
 package io.agentscope.dataagent.tools.data;
 
 import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.dataagent.dataset.DashboardPanelScope;
 import io.agentscope.dataagent.dataset.DashboardService;
+import io.agentscope.dataagent.dataset.DashboardTurn;
+import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.harness.agent.filesystem.AbstractFilesystem;
 import io.agentscope.harness.agent.filesystem.local.LocalFilesystem;
 import io.agentscope.harness.agent.filesystem.model.EditResult;
+import io.agentscope.harness.agent.filesystem.model.FileData;
 import io.agentscope.harness.agent.filesystem.model.FileDownloadResponse;
 import io.agentscope.harness.agent.filesystem.model.FileUploadResponse;
 import io.agentscope.harness.agent.filesystem.model.GlobResult;
@@ -12,7 +16,11 @@ import io.agentscope.harness.agent.filesystem.model.GrepResult;
 import io.agentscope.harness.agent.filesystem.model.LsResult;
 import io.agentscope.harness.agent.filesystem.model.ReadResult;
 import io.agentscope.harness.agent.filesystem.model.WriteResult;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Map;
 
@@ -64,7 +72,32 @@ public final class DashboardFilesystem implements AbstractFilesystem {
     public ReadResult read(RuntimeContext c, String p, int offset, int limit) {
         try {
             return dashboards.withWorkspace(
-                    c, w -> fs(w).read(c, path(w, p, false), offset, limit));
+                    c,
+                    w -> {
+                        String file = path(w, p, false);
+                        if (w.panelId() == null || !file.equals("apps/dashboard/index.html"))
+                            return fs(w).read(c, file, offset, limit);
+                        try {
+                            String html = Files.readString(dashboards.file(w, p, false));
+                            String panel =
+                                    DashboardPanelScope.read(html, w.panelId(), offset, limit);
+                            var turn = c.get(DashboardTurn.class);
+                            if (offset <= 0
+                                    && panel.endsWith(DashboardPanelScope.PANEL_END)
+                                    && turn != null
+                                    && turn.recordPanelRead(panel)) {
+                                panel =
+                                        "目标面板已读取，内容未变。重复读取不会返回整页。"
+                                                + (turn.readOnly()
+                                                        ? "请根据已有片段回答，缺少的信息请明确说明。"
+                                                        : "请使用已有片段。涉及取数时按已发布模型试查，在目标 load 和 render"
+                                                                + " 内实现。无法确定口径时请直接提问。");
+                            }
+                            return ReadResult.success(new FileData(panel, "utf-8"));
+                        } catch (IOException e) {
+                            return ReadResult.fail("读取面板草稿失败");
+                        }
+                    });
         } catch (RuntimeException e) {
             return ReadResult.fail(e.getMessage());
         }
@@ -76,7 +109,12 @@ public final class DashboardFilesystem implements AbstractFilesystem {
                 || text.getBytes(StandardCharsets.UTF_8).length > DashboardService.MAX_HTML_BYTES)
             return WriteResult.fail("HTML最多512KB");
         try {
-            return dashboards.editPage(c, w -> fs(w).write(c, path(w, p, true), text));
+            return dashboards.editPage(
+                    c,
+                    w ->
+                            w.panelId() == null
+                                    ? fs(w).write(c, path(w, p, true), text)
+                                    : WriteResult.fail("已指定面板，不允许整体写入，请使用 edit_file 修改目标片段"));
         } catch (RuntimeException e) {
             return WriteResult.fail(e.getMessage());
         }
@@ -85,6 +123,8 @@ public final class DashboardFilesystem implements AbstractFilesystem {
     @Override
     public EditResult edit(
             RuntimeContext c, String p, String old, String replacement, boolean all) {
+        if (old == null || old.isEmpty() || replacement == null)
+            return EditResult.fail("请提供非空原文及替换文本");
         try {
             return dashboards.editPage(
                     c,
@@ -92,7 +132,39 @@ public final class DashboardFilesystem implements AbstractFilesystem {
                         String target = path(w, p, true);
                         var file = dashboards.file(w, p, true);
                         try {
-                            String existing = java.nio.file.Files.readString(file);
+                            String existing = Files.readString(file);
+                            if (w.panelId() != null) {
+                                var turn = c.get(DashboardTurn.class);
+                                if (all) return EditResult.fail("已指定面板，不支持批量替换，请一次只替换一处");
+                                String candidate;
+                                try {
+                                    candidate =
+                                            DashboardPanelScope.replace(
+                                                    existing, w.panelId(), old, replacement);
+                                } catch (DatasetException rejected) {
+                                    if (turn != null) turn.panelEditRejected(rejected);
+                                    throw rejected;
+                                }
+                                if (candidate.getBytes(StandardCharsets.UTF_8).length
+                                        > DashboardService.MAX_HTML_BYTES)
+                                    return EditResult.fail("HTML最多512KB");
+                                // Preserve bytes outside the panel, including the original line
+                                // endings.
+                                Path staged =
+                                        Files.createTempFile(file.getParent(), ".panel-", ".tmp");
+                                try {
+                                    Files.writeString(staged, candidate);
+                                    Files.move(
+                                            staged,
+                                            file,
+                                            StandardCopyOption.ATOMIC_MOVE,
+                                            StandardCopyOption.REPLACE_EXISTING);
+                                } finally {
+                                    Files.deleteIfExists(staged);
+                                }
+                                if (turn != null && !candidate.equals(existing)) turn.panelEdited();
+                                return EditResult.ok(target, 1);
+                            }
                             String updated =
                                     all
                                             ? existing.replace(old, replacement)
@@ -103,8 +175,8 @@ public final class DashboardFilesystem implements AbstractFilesystem {
                             if (updated.getBytes(StandardCharsets.UTF_8).length
                                     > DashboardService.MAX_HTML_BYTES)
                                 return EditResult.fail("HTML最多512KB");
-                        } catch (java.io.IOException e) {
-                            return EditResult.fail("读取草稿失败");
+                        } catch (IOException e) {
+                            return EditResult.fail("读取或保存草稿失败");
                         }
                         return fs(w).edit(c, target, old, replacement, all);
                     });
