@@ -93,14 +93,7 @@ final class PlanArgs {
                             ? CaliberList.texts(grouping)
                             : List.of(String.valueOf(grouping))) {
                 String name = groupName(dimensions, g);
-                if (name == null)
-                    return refused(
-                            out,
-                            "groupBy 里的「"
-                                    + g
-                                    + "」不是本表的维度。可分组的维度："
-                                    + labels(dimensions)
-                                    + "；按日期看走势写 period。");
+                if (name == null) return refused(out, unknownGroup(dimensions, g));
                 if (!dims.contains(name)) dims.add(name);
             }
             out.put("dimensions", dims);
@@ -224,7 +217,33 @@ final class PlanArgs {
                 || Set.of("日期", "时间", "账期", "日", "月").contains(w);
     }
 
-    private static String groupName(List<CaliberRows.Dimension> dimensions, String g) {
+    /**
+     * The query as the period check reads it: the plan's grouping stands in dimensions, each
+     * under the table's own name. A name the table does not have is left for {@link #read}.
+     */
+    static Map<String, Object> grouped(
+            Map<String, Object> args, List<CaliberRows.Dimension> dimensions) {
+        Object grouping = args.get(GROUP_BY);
+        List<String> asked = new ArrayList<>(CaliberList.texts(args.get("dimensions")));
+        if (grouping instanceof List<?>) asked.addAll(CaliberList.texts(grouping));
+        else if (grouping != null) asked.add(String.valueOf(grouping));
+        List<String> names = new ArrayList<>();
+        for (String g : asked) {
+            String name = groupName(dimensions, g);
+            if (!names.contains(name == null ? g : name)) names.add(name == null ? g : name);
+        }
+        Map<String, Object> out = new LinkedHashMap<>(args);
+        out.put("dimensions", names);
+        return out;
+    }
+
+    /** What to say about a grouping the table cannot be split by. */
+    static String unknownGroup(List<CaliberRows.Dimension> dimensions, String g) {
+        return "「" + g + "」不是本表的维度。拆开看写在 groupBy，可分组的维度：" + labels(dimensions) + "；按日期看走势写 period。";
+    }
+
+    /** The table's own name of the dimension a grouping means, or null. */
+    static String groupName(List<CaliberRows.Dimension> dimensions, String g) {
         String w = g == null ? "" : g.strip();
         if (period(w)) return CaliberCompiler.PERIOD;
         CaliberRows.Dimension d = dimension(dimensions, w);

@@ -262,8 +262,21 @@ public final class CaliberRows {
             out.append("\n## 可以拆开看的维度（groupBy）\n").append(String.join("、", labels)).append("\n");
         out.append("\n## 时间（period）\n")
                 .append(CaliberCompiler.periodDescription(s.time(), SPLIT_BY_PERIOD))
-                .append('\n');
+                .append('\n')
+                .append(unsaidPeriod(s.time()));
         return out.toString();
+    }
+
+    /** What a query does when the user gave no date; the platform fills it in. */
+    private static String unsaidPeriod(CaliberList.Time t) {
+        boolean month = "month".equals(t.grain());
+        return "用户没说日期时不写 period，由平台取"
+                + (month ? "上月" : "前日")
+                + "；“情况”“分析”不算说了日期，不要自己选一段时间。只有问走势、"
+                + (month ? "逐月" : "每天")
+                + "或变化时 groupBy 才写 period，同样不写 period 条件，由平台取最近 "
+                + (month ? "12 个月" : "30 天")
+                + "。\n";
     }
 
     // ------------------------------------------------------------------ what the model chooses

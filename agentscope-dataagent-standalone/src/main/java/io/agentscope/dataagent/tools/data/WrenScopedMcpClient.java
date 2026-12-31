@@ -700,6 +700,9 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                     return queryResponse(
                                             cached, defaultPeriod, scopeNotes, grounding);
                                 }
+                                Failure failed = failures.get(failureKey(tool, arguments));
+                                if (failed != null && failed.count() >= MAX_SAME_FAILURES)
+                                    return error(failed.text() + stop(failed.count(), true));
                                 long started = System.nanoTime();
                                 WrenQueryGateway.WrenCallResult result =
                                         gateway.callAuthorized(
@@ -932,13 +935,81 @@ public final class WrenScopedMcpClient extends McpClientWrapper {
                                     return queryResponse(
                                             executed, defaultPeriod, scopeNotes, grounding);
                                 }
+                                if (query)
+                                    return error(
+                                            payload
+                                                    + stop(
+                                                            failed(tool, arguments, payload),
+                                                            false));
                                 return McpSchema.CallToolResult.builder()
                                         .content(List.of(new McpSchema.TextContent(payload)))
                                         .isError(!result.ok())
                                         .build();
                             }
                         })
+                .onErrorMap(
+                        DatasetException.class,
+                        e -> {
+                            // Only refusals of the query itself; access is judged anew each time.
+                            if (e.status() != 400 || !DATA_QUERIES.contains(tool)) return e;
+                            // Counted apart: a refused query may stand later in the turn, once a
+                            // result showed the name it uses.
+                            String note =
+                                    stop(
+                                            failed("refused " + tool, arguments, e.getMessage()),
+                                            false);
+                            return note.isEmpty()
+                                    ? e
+                                    : new DatasetException(e.getMessage() + note, 400, e);
+                        })
                 .subscribeOn(Schedulers.boundedElastic());
+    }
+
+    /** One retry covers a passing fault; the same query is then no longer sent this turn. */
+    private static final int MAX_SAME_FAILURES = 2;
+
+    /** How often a query failed exactly as written, and what it last met. */
+    private record Failure(int count, String text) {}
+
+    /**
+     * Failed and refused data queries of this turn by what the model wrote. It concerns that very query only:
+     * any other query, and what a refusal says about this one, stay as they are (ADR0176).
+     */
+    private final Map<String, Failure> failures = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private int failed(String tool, Map<String, Object> arguments, String text) {
+        return failures.merge(
+                        failureKey(tool, arguments),
+                        new Failure(1, text),
+                        (old, now) -> new Failure(old.count() + 1, now.text()))
+                .count();
+    }
+
+    private static String failureKey(String tool, Map<String, Object> arguments) {
+        try {
+            return tool
+                    + ":"
+                    + JSON.writeValueAsString(
+                            new java.util.TreeMap<>(arguments == null ? Map.of() : arguments));
+        } catch (JsonProcessingException e) {
+            return tool + ":" + arguments;
+        }
+    }
+
+    private static String stop(int count, boolean skipped) {
+        if (count < MAX_SAME_FAILURES) return "";
+        return "\n\n**重复查询（平台）：** 完全相同的查询本轮已经失败 "
+                + count
+                + " 次"
+                + (skipped ? "，这次没有再执行" : "")
+                + "。不要原样重试：按上面的原因改参数；改不了时，用已经查到的数据回答，并写明哪一部分没有查到。";
+    }
+
+    private static McpSchema.CallToolResult error(String text) {
+        return McpSchema.CallToolResult.builder()
+                .content(List.of(new McpSchema.TextContent(text)))
+                .isError(true)
+                .build();
     }
 
     private static McpSchema.CallToolResult queryResponse(
