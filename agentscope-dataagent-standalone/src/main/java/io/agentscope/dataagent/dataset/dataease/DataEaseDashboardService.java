@@ -1111,6 +1111,15 @@ public class DataEaseDashboardService {
                                             ? "文字"
                                             : DataEasePage.isContainer(c) ? "组合或标签页" : "其他组件");
             item.put("text", page.title(c));
+            String heading = DataEasePage.isTitleCard(c) ? DataEasePage.heading(c) : "";
+            if (!heading.isEmpty()) {
+                // In one line the assistant takes the line under the title for a part of it.
+                String all = page.title(c);
+                item.put("text", heading);
+                if (all.startsWith(heading) && all.length() > heading.length())
+                    item.put("subtitle", all.substring(heading.length()).trim());
+                item.put("change", DataEaseCanvasEditor.TITLE_ONLY);
+            }
         }
         return item;
     }
@@ -1139,9 +1148,12 @@ public class DataEaseDashboardService {
     /**
      * What is on the page now, for checking a change against it.
      *
+     * @param title the page's title; null when somebody gave the page and the dashboard different
+     *     ones, so that neither may follow the charts
      * @param period what the page's date filter opens with, null without one
      */
     record Present(
+            String title,
             List<Map<String, Object>> charts,
             DataEaseDashboardSpec.DateFilter period,
             String theme,
@@ -1374,6 +1386,7 @@ public class DataEaseDashboardService {
         List<ObjectNode> dates = DataEasePage.of(json, dashboard).dateConditions();
         Map<String, Object> now = contents(userId, session, dashboard);
         return new Present(
+                DataEasePage.of(json, dashboard).title(dashboard.path("name").asText()),
                 (List<Map<String, Object>>) now.get("charts"),
                 dates.isEmpty() ? null : DataEaseDashboardDesigner.filterOf(dates.get(0)),
                 String.valueOf(now.get("theme")),

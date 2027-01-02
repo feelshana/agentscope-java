@@ -25,6 +25,9 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.springframework.web.util.HtmlUtils;
 
 /**
  * A stored dashboard as people left it: every component (those inside tabs and groups included),
@@ -36,6 +39,12 @@ final class DataEasePage {
 
     /** Component name of the title card the platform writes. */
     static final String TITLE_CARD = "标题";
+
+    /** The title in that card. */
+    static final Pattern STRONG = Pattern.compile("(<strong>)([^<]*)(</strong>)");
+
+    /** What a dashboard's name has behind it when there was one of that name already. */
+    private static final Pattern NUMBERED = Pattern.compile("（\\d+）$");
 
     /**
      * @param parent the array holding the component, so it can be taken out
@@ -117,6 +126,27 @@ final class DataEasePage {
 
     static boolean isTitleCard(JsonNode component) {
         return isText(component) && TITLE_CARD.equals(component.path("name").asText());
+    }
+
+    /**
+     * The title on the page; null without one or when it is not the dashboard's name. A name that was
+     * taken already has a number behind it that the page does not show.
+     */
+    String title(String name) {
+        for (JsonNode c : components) {
+            if (!isTitleCard(c)) continue;
+            String shown = heading(c);
+            boolean named =
+                    shown.equals(name) || shown.equals(NUMBERED.matcher(name).replaceFirst(""));
+            return shown.isEmpty() || !named ? null : shown;
+        }
+        return null;
+    }
+
+    /** The title in the title card, without the line under it; empty when it was written anew. */
+    static String heading(JsonNode titleCard) {
+        Matcher strong = STRONG.matcher(html(titleCard));
+        return strong.find() ? HtmlUtils.htmlUnescape(strong.group(2)).trim() : "";
     }
 
     /** Whether it stands beside the title, in the same bar. */

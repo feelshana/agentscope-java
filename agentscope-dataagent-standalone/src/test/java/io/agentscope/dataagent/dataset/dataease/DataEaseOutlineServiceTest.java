@@ -1372,6 +1372,78 @@ class DataEaseOutlineServiceTest {
         assertThat(client.stored).isEqualTo(saved);
     }
 
+    /** "只看外协": neither the page nor a chart goes on promising the others. */
+    @Test
+    void titlesFollowWhatTheWholeDashboardIsAboutNow() throws Exception {
+        dashboards.bind("alice", "c2", List.of("902"));
+        View v = outlines.start("alice", "c2", "empty", null);
+        v =
+                outlines.patch(
+                        "alice",
+                        "c2",
+                        v.outline().version(),
+                        edit(
+                                """
+                                {"title":"正式与外协人员概况","add":[
+                                 {"dataset":"用户维表","type":"line","title":"每日新增正式与外协人数","dimensions":["创建时间"],"granularity":"day",
+                                  "measures":[{"field":"记录数*","agg":"count"}]},
+                                 {"dataset":"用户维表","type":"bar","title":"每周正式与外协人数","dimensions":["创建时间"],"granularity":"week",
+                                  "measures":[{"field":"记录数*","agg":"count"}]}]}\
+                                """));
+        outlines.build("alice", "c2", v.outline().version());
+        List<Item> charts = outlines.outline("alice", "c2").outline().charts();
+        String one = charts.get(0).viewId();
+        String two = charts.get(1).viewId();
+        String only = "\"filter\":[{\"field\":\"用户类型\",\"op\":\"in\",\"values\":[\"外协\"]}]";
+
+        outlines.edit("alice", "c2", change("{\"update\":[{\"id\":\"%s\",%s}]}", one, only));
+        assertThat(client.stored.path("name").asText()).isEqualTo("正式与外协人员概况");
+        assertThat(client.stored.at("/canvasViewInfo/" + one + "/title").asText())
+                .startsWith("每日新增外协人数")
+                .doesNotContain("正式");
+        assertThat(client.stored.at("/canvasViewInfo/" + two + "/title").asText())
+                .contains("正式与外协人数");
+
+        var done =
+                outlines.edit(
+                        "alice", "c2", change("{\"update\":[{\"id\":\"%s\",%s}]}", two, only));
+        assertThat(client.stored.path("name").asText()).isEqualTo("外协人员概况");
+        assertThat(client.stored.path("componentData").asText())
+                .contains("外协人员概况")
+                .doesNotContain("正式与外协人员概况");
+        assertThat(done.changed().toString()).contains("「外协人员概况」");
+
+        String all = "\"filter\":[]";
+        var wide =
+                outlines.edit(
+                        "alice",
+                        "c2",
+                        change(
+                                "{\"update\":[{\"id\":\"%s\",%s},{\"id\":\"%s\",%s}]}",
+                                one, all, two, all));
+        assertThat(client.stored.path("name").asText()).isEqualTo("外协人员概况");
+        assertThat(wide.notes().toString()).contains("页面标题「外协人员概况」没有跟着改");
+        dashboards.undo("alice", "c2");
+        sees(
+                "写在最外层的 title",
+                () ->
+                        outlines.edit(
+                                "alice",
+                                "c2",
+                                change(
+                                        "{\"update\":[{\"id\":\"%s\",\"title\":\"x\"}]}",
+                                        titleCard())));
+
+        dashboards.undo("alice", "c2");
+        assertThat(client.stored.path("name").asText()).isEqualTo("正式与外协人员概况");
+    }
+
+    private String titleCard() {
+        for (var p : DataEasePage.of(json, client.stored).placed().values())
+            if (DataEasePage.isTitleCard(p.component())) return p.component().path("id").asText();
+        throw new AssertionError("no title");
+    }
+
     /** Reading aids go to the chart that was named; what people set in the editor meanwhile stays. */
     @Test
     void readingAidsChangeOneChartAndKeepWhatTheEditorHas() throws Exception {

@@ -77,7 +77,9 @@ final class DataEaseCanvasEditor {
     /** The period sentence the platform writes in the subtitle. */
     private static final Pattern PERIOD = Pattern.compile("默认统计周期：[^<，]*，可在右侧调整");
 
-    private static final Pattern STRONG = Pattern.compile("(<strong>)([^<]*)(</strong>)");
+    /** How the page's title and the line under it are changed. */
+    static final String TITLE_ONLY = "页面标题和副标题可以改：写在最外层的 title 和 subtitle 里，不写在 update 里";
+
     private static final Pattern LAST_LINE = Pattern.compile("(>)([^<>]+)(</span>\\s*</p>\\s*)$");
 
     private final ObjectMapper json;
@@ -339,6 +341,7 @@ final class DataEaseCanvasEditor {
         DataEasePage.Placed p = placed(u.id());
         ObjectNode component = p.component();
         String before = page.title(component);
+        if (DataEasePage.isTitleCard(component)) throw new DatasetException(TITLE_ONLY, 400);
         if (!isChart(p))
             throw new DatasetException("「" + before + "」不是图表，update 只能改图表；文字和图片请让用户在自助报表里改", 400);
         String id = component.path("id").asText();
@@ -1096,7 +1099,7 @@ final class DataEaseCanvasEditor {
         String safe = Matcher.quoteReplacement(DataEaseDashboardDesigner.escape(title));
         ObjectNode card = titleCard();
         if (card != null) {
-            Matcher strong = STRONG.matcher(DataEasePage.html(card));
+            Matcher strong = DataEasePage.STRONG.matcher(DataEasePage.html(card));
             if (strong.find()) {
                 html(card, strong.replaceFirst("$1" + safe + "$3"));
                 return;

@@ -975,7 +975,7 @@ public class DataEaseOutlineService {
                             outliner(data)
                                     .propose(
                                             o,
-                                            DataEaseRuleOutline.of(open, null, client::slow),
+                                            DataEaseRuleOutline.of(data, open, null, client::slow),
                                             Scope.PAGE,
                                             DataEaseOutline.RULES);
                     return view(
@@ -1521,7 +1521,10 @@ public class DataEaseOutlineService {
                         outAdds,
                         outRemove.isEmpty() ? null : outRemove,
                         edit.swap(),
-                        edit.title(),
+                        edit.title() == null && turn.chartId() == null && turn.datasetId() == null
+                                ? followed(
+                                        data, present, page, outUpdates, outAdds, outRemove, notes)
+                                : edit.title(),
                         edit.subtitle(),
                         edit.dateFilter(),
                         edit.theme(),
@@ -1530,6 +1533,40 @@ public class DataEaseOutlineService {
                 List.copyOf(notes),
                 List.copyOf(refused),
                 slicesKnown);
+    }
+
+    /** The page's title when it has to follow what all the charts are about now, else null. */
+    private String followed(
+            List<Data> data,
+            DataEaseDashboardService.Present present,
+            DataEaseOutline page,
+            List<DataEaseDashboardEdit.Update> updates,
+            List<DataEaseDashboardEdit.Add> adds,
+            List<String> removed,
+            Set<String> notes) {
+        // A chart or condition from the editor that the platform cannot read may be about the rest.
+        if (present.title() == null
+                || page.charts().size() != present.charts().size()
+                || !unread(present).isEmpty()) return null;
+        List<DataEaseOutliner.Covered> now = new ArrayList<>();
+        for (Item i : page.charts()) {
+            if (removed.contains(i.id())) continue;
+            List<Filter> filter = i.filter();
+            for (DataEaseDashboardEdit.Update u : updates)
+                if (u != null && i.id().equals(u.id()) && u.filter() != null) filter = u.filter();
+            now.add(new DataEaseOutliner.Covered(i.dataset(), filter));
+        }
+        for (DataEaseDashboardEdit.Add a : adds)
+            if (a != null)
+                now.add(
+                        new DataEaseOutliner.Covered(
+                                a.dataset(), a.filter() == null ? List.of() : a.filter()));
+        List<DataEaseOutliner.Covered> was = DataEaseOutliner.covered(page.charts());
+        String title = outliner(data).pageTitle(present.title(), was, now);
+        if (!title.equals(present.title())) return title;
+        String left = DataEaseOutliner.tooNarrow(title, was, now);
+        if (left != null) notes.add(left);
+        return null;
     }
 
     /** The finished dashboard in the outline's words, without the charts the platform cannot make. */

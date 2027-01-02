@@ -742,7 +742,9 @@ class DataEaseOutlinerTest {
 
     @Test
     void aDatasetThatAnswersSlowlyGetsTheTwoMostTellingCharts() {
-        var charts = DataEaseRuleOutline.of(List.of(log, depts), null, "1"::equals).charts();
+        var charts =
+                DataEaseRuleOutline.of(List.of(log, depts), List.of(log, depts), null, "1"::equals)
+                        .charts();
         assertThat(charts)
                 .filteredOn(a -> "1".equals(a.dataset()))
                 .extracting(DataEaseOutlineEdit.Add::type)
@@ -1021,6 +1023,140 @@ class DataEaseOutlinerTest {
                 .hasMessageContaining("近 30 天的「操作类型」里没有「归档」")
                 .hasMessageContaining("登录、导出")
                 .hasMessageContaining("请用户在这张图的“只看”里自己填");
+    }
+
+    // ---- titles that list what a condition leaves out ----
+
+    @Test
+    void aTitleThatListsKindsNamesOnlyThoseThatAreLeft() {
+        var only = List.of(new Filter("用户类型", "in", List.of("外协")));
+        var known = List.of("正式", "外协", "实习", "外协驻场");
+        for (String[] t :
+                new String[][] {
+                    {"正式与外协人数", "外协人数"},
+                    {"每日新增外协、正式和实习人数", "每日新增外协人数"},
+                    {"各部门外协 / 正式人数前 10（新增）", "各部门外协人数前 10（新增）"},
+                    // Nothing to tell apart, or no list at all.
+                    {"外协与费用", "外协与费用"},
+                    {"正式与实习人数", "正式与实习人数"},
+                    {"各部门人数", "各部门人数"},
+                    {"正式与外协驻场人数", "正式与外协驻场人数"},
+                })
+            assertThat(DataEaseWords.narrowed(t[0], only, f -> known)).as(t[0]).isEqualTo(t[1]);
+        var without = List.of(new Filter("用户类型", "not_in", List.of("实习")));
+        assertThat(DataEaseWords.narrowed("正式、外协与实习人数", without, f -> known)).isEqualTo("正式、外协人数");
+        // Values that could not be read are no reason to guess.
+        assertThat(DataEaseWords.narrowed("正式与外协人数", only, f -> null)).isEqualTo("正式与外协人数");
+        assertThat(
+                        DataEaseWords.narrowed(
+                                "各部门人数",
+                                only,
+                                f -> {
+                                    throw new AssertionError("nothing to look up");
+                                }))
+                .isEqualTo("各部门人数");
+    }
+
+    @Test
+    void onePageAboutOneKindIsCalledSo() {
+        var rules = recent("登录", "导出");
+        String a = log.id();
+        List<Filter> none = List.of();
+        var login = List.of(new Filter("操作类型", "in", List.of("登录")));
+        var export = List.of(new Filter("操作类型", "in", List.of("导出")));
+        var both = covered(a, none, none);
+        assertThat(rules.pageTitle("登录与导出情况", both, covered(a, login, login))).isEqualTo("登录情况");
+        // One chart still shows both.
+        assertThat(rules.pageTitle("登录与导出情况", both, covered(a, login, none))).isEqualTo("登录与导出情况");
+        // The last chart about both is taken away.
+        assertThat(rules.pageTitle("登录与导出情况", covered(a, login, none), covered(a, login)))
+                .isEqualTo("登录情况");
+        assertThat(rules.pageTitle("登录情况", covered(a, login), covered(a, export)))
+                .isEqualTo("导出情况");
+        // What to call it with both again is not for the platform to make up.
+        assertThat(rules.pageTitle("登录情况", covered(a, login, login), both)).isEqualTo("登录情况");
+        assertThat(DataEaseOutliner.tooNarrow("登录情况", covered(a, login, login), both))
+                .contains("各图不再只看「操作类型」为登录", "「登录情况」没有跟着改");
+        assertThat(DataEaseOutliner.tooNarrow("使用概况", covered(a, login, login), both)).isNull();
+        assertThat(
+                        DataEaseOutliner.tooNarrow(
+                                "登录情况", covered(a, login, login), covered(a, login, none)))
+                .isNull();
+        // Somebody called it so although that was settled before.
+        assertThat(rules.pageTitle("登录与导出情况", covered(a, login), covered(a, login, login)))
+                .isEqualTo("登录与导出情况");
+    }
+
+    @Test
+    void anOutlineMadeAnewAboutOneKindLosesTheOtherInItsName() {
+        String wish =
+                """
+                {%s"charts":[{"dataset":"平台操作日志","type":"bar","title":"登录与导出次数前 5",
+                 "dimensions":["模块名称"],"measures":[{"field":"记录数*"}],"limit":5%s}]}\
+                """;
+        var first = read(wish.formatted("\"title\":\"登录与导出情况\",", ""));
+        outline = recent("登录", "导出").propose(outline, first, Scope.PAGE, "model").outline();
+        assertThat(outline.title()).isEqualTo("登录与导出情况");
+        var login = ",\"filter\":[{\"field\":\"操作类型\",\"op\":\"in\",\"values\":[\"登录\"]}]";
+        var again = read(wish.formatted("\"replace\":[\"*\"],", login));
+        var r = recent("登录", "导出").propose(outline, again, Scope.PAGE, "model");
+        assertThat(r.outline().title()).isEqualTo("登录情况");
+        assertThat(r.changed()).contains("看板名称改为「登录情况」");
+        assertThat(r.outline().charts().get(0).title()).isEqualTo("登录次数前 5");
+        // A name given along with it is kept.
+        var called = read(wish.formatted("\"title\":\"登录与导出对照\",\"replace\":[\"*\"],", login));
+        assertThat(
+                        recent("登录", "导出")
+                                .propose(outline, called, Scope.PAGE, "model")
+                                .outline()
+                                .title())
+                .isEqualTo("登录与导出对照");
+    }
+
+    @Test
+    void anOldTitleWrittenOutAgainStillFollowsTheCondition() {
+        outline =
+                recent("登录", "导出")
+                        .propose(
+                                outline,
+                                read(
+                                        """
+                                        {"charts":[{"dataset":"平台操作日志","type":"bar","title":"登录与导出次数前 5",
+                                         "dimensions":["模块名称"],"measures":[{"field":"记录数*"}],"limit":5}]}\
+                                        """),
+                                Scope.PAGE,
+                                "model")
+                        .outline();
+        String id = outline.charts().get(0).id();
+        String only =
+                """
+                {"update":[{"id":"%s","title":"%s","filter":[{"field":"操作类型","op":"in","values":["登录"]}]}]}\
+                """;
+        for (String[] t : new String[][] {{"登录与导出次数前 5", "登录次数前 5"}, {"登录与导出对照", "登录与导出对照"}})
+            assertThat(
+                            recent("登录", "导出")
+                                    .apply(
+                                            outline,
+                                            DataEaseSpecReader.read(
+                                                    json,
+                                                    only.formatted(id, t[0]),
+                                                    DataEaseOutlineEdit.class),
+                                            Scope.PAGE)
+                                    .outline()
+                                    .item(id)
+                                    .title())
+                    .isEqualTo(t[1]);
+    }
+
+    private DataEaseOutlineEdit.Proposal read(String text) {
+        return DataEaseSpecReader.read(json, text, DataEaseOutlineEdit.Proposal.class);
+    }
+
+    @SafeVarargs
+    private static List<DataEaseOutliner.Covered> covered(String dataset, List<Filter>... filters) {
+        return java.util.Arrays.stream(filters)
+                .map(f -> new DataEaseOutliner.Covered(dataset, f))
+                .toList();
     }
 
     // ---- words and field names ----

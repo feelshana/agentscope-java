@@ -342,8 +342,97 @@ final class DataEaseOutliner {
         if (changed.isEmpty() && !refusals.isEmpty())
             throw new DatasetException(String.join("；", refusals) + "（" + untouched + "）", 400);
         if (changed.isEmpty()) throw new DatasetException("这次描述和当前大纲一致，没有任何改动", 400);
+        if (edit.title() == null && Scope.PAGE.equals(scope)) followCharts();
         crowded();
         return new Result(outline(), List.copyOf(changed), refusals());
+    }
+
+    /** The rows a chart shows: those of a dataset that meet its conditions. */
+    record Covered(String dataset, List<Filter> filter) {}
+
+    static List<Covered> covered(List<Item> charts) {
+        return charts.stream().map(i -> new Covered(i.dataset(), i.filter())).toList();
+    }
+
+    /**
+     * The page's title once all its charts are about fewer things: "正式与外协人员概况" is "外协人员概况" when
+     * every chart shows 外协 only. The same title when that did not change or it does not list them.
+     */
+    String pageTitle(String title, List<Covered> was, List<Covered> now) {
+        List<Filter> had = shared(was);
+        String out = title;
+        for (Filter f : shared(now)) {
+            if (had.stream().anyMatch(h -> same(h, f))) continue;
+            String next = out;
+            for (String id : now.stream().map(Covered::dataset).distinct().toList())
+                next = kindsLeft(data.get(id), next, List.of(f));
+            if (next.equals(out))
+                // From one kind to another: the title named the first.
+                for (Filter h : had) {
+                    String from = DataEaseWords.only(List.of(h));
+                    String to = DataEaseWords.only(List.of(f));
+                    if (h.field().equals(f.field())
+                            && h.op().equals(f.op())
+                            && !from.isEmpty()
+                            && !to.isEmpty()
+                            && !out.contains(to)) next = out.replace(from, to);
+                }
+            out = next;
+        }
+        return out.length() > 60 ? title : out;
+    }
+
+    private void followCharts() {
+        String now = pageTitle(title, covered(before.charts()), covered(items));
+        if (!now.equals(title)) title(now);
+        else {
+            String left = tooNarrow(title, covered(before.charts()), covered(items));
+            if (left != null) notes.add(left);
+        }
+    }
+
+    /**
+     * What to know when no chart is about one kind alone any more and the title still names it: what
+     * to call the page instead is for people or the assistant to say. Null otherwise.
+     */
+    static String tooNarrow(String title, List<Covered> was, List<Covered> now) {
+        for (Filter h : shared(was))
+            if (DataEaseChartFilter.IN.equals(h.op())
+                    && !now.isEmpty()
+                    && shared(now).stream().noneMatch(f -> f.field().equals(h.field()))
+                    && now.stream().noneMatch(c -> has(c, h))
+                    && h.values().stream().allMatch(title::contains))
+                return "各图不再只看"
+                        + DataEaseWords.conditions(List.of(h))
+                        + "，页面标题「"
+                        + title
+                        + "」没有跟着改；不合适时请再用最外层的 title 改";
+        return null;
+    }
+
+    /** The conditions that every chart has. */
+    private static List<Filter> shared(List<Covered> charts) {
+        if (charts.isEmpty()) return List.of();
+        return charts.get(0).filter().stream()
+                .filter(f -> charts.stream().allMatch(c -> has(c, f)))
+                .toList();
+    }
+
+    private static boolean has(Covered chart, Filter f) {
+        return chart.filter().stream().anyMatch(o -> same(o, f));
+    }
+
+    private static boolean same(Filter a, Filter b) {
+        return a.field().equals(b.field())
+                && a.op().equals(b.op())
+                && Set.copyOf(a.values()).equals(Set.copyOf(b.values()));
+    }
+
+    /** A title without the kinds its conditions leave out. */
+    private static String kindsLeft(Data d, String title, List<Filter> filters) {
+        return title == null || d == null || d.values() == null
+                ? title
+                : DataEaseWords.narrowed(title, filters, d.values()::of);
     }
 
     /** What was asked for and could not be drawn, one line each. */
@@ -511,7 +600,9 @@ final class DataEaseOutliner {
         made.values().removeIf(List::isEmpty);
         if (made.isEmpty())
             throw new DatasetException("没有一张图可以用，大纲没有改动。" + String.join("；", refused), 400);
-        if (free) made.replaceAll((id, all0) -> topped(data.get(id), all0, scope));
+        List<Data> filling = data.values().stream().filter(d -> made.containsKey(d.id())).toList();
+        String growing = DataEaseRuleOutline.growing(data.values(), filling, this::link);
+        made.replaceAll((id, all0) -> topped(data.get(id), all0, scope, id.equals(growing)));
         made.replaceAll((id, all0) -> figured(data.get(id), all0, scope));
         int figures = 0;
         int charts = 0;
@@ -562,6 +653,8 @@ final class DataEaseOutliner {
         if (kept.size() == total)
             throw new DatasetException("图太多，放不下了，大纲没有改动。" + String.join("；", refused), 400);
         items = kept;
+        // Made anew under the old name.
+        if (Scope.PAGE.equals(scope) && title.equals(before.title())) followCharts();
         this.origin = origin;
         return new Result(outline(), List.copyOf(changed), List.copyOf(refused));
     }
@@ -583,27 +676,49 @@ final class DataEaseOutliner {
         return DataEaseDrafting.typed(d, DataEaseDrafting.named(d, a));
     }
 
-    /** The numbers the charts below are about, side by side on top of the page. */
-    private List<Item> topped(Data d, List<Item> made, Scope scope) {
-        if (d.profile().hints().idle() || !DataEaseRuleOutline.trending(d, link(d))) return made;
+    /**
+     * The numbers the charts below are about, side by side on top of the page.
+     *
+     * @param growing whether this list of things stands in for a dataset kept by day: it gets one of
+     *     how many are new, when nobody said what to look at or when it had one before
+     */
+    private List<Item> topped(Data d, List<Item> made, Scope scope, boolean growing) {
+        boolean follows = DataEaseRuleOutline.trending(d, link(d));
+        boolean open =
+                unasked()
+                        || before.charts().stream()
+                                .anyMatch(i -> i.trend() != null && i.dataset().equals(d.id()));
+        if (!(follows && free || (follows || growing) && open)) return made;
         if (made.stream().anyMatch(i -> i.trend() != null)) return made;
-        if (said != null && CARDS.matcher(said).find()) return made;
-        List<Measure> measures = DataEaseDrafting.figures(made, 4);
+        if (said != null && (CARDS.matcher(said).find() || UNWANTED.matcher(said).find()))
+            return made;
+        // "Only these": what all the charts leave out is left out on top as well.
+        List<Filter> common = shared(covered(made));
+        if (DataEaseFilterRules.dated(common)) return made;
+        List<Measure> measures =
+                DataEaseDrafting.figures(
+                        made.stream()
+                                .filter(i -> i.filter().size() == common.size())
+                                .map(i -> i.with(s -> s.filter = List.of()))
+                                .toList(),
+                        4);
+        measures = !follows ? additions(d, measures) : unasked() ? filled(d, measures) : measures;
         if (measures.isEmpty()) return made;
         try {
             Item trend =
                     item(
                             new Add(
-                                    DataEaseIndicatorTrend.TYPE,
-                                    null,
-                                    "最近怎么样，和之前比呢",
-                                    d.id(),
-                                    null,
-                                    measures,
-                                    null,
-                                    null,
-                                    null,
-                                    null),
+                                            DataEaseIndicatorTrend.TYPE,
+                                            null,
+                                            follows ? "最近怎么样，和之前比呢" : "最近新增了多少，和之前比呢",
+                                            d.id(),
+                                            null,
+                                            measures,
+                                            null,
+                                            null,
+                                            null,
+                                            null)
+                                    .only(common),
                             scope,
                             true);
             List<Item> out = new ArrayList<>(made);
@@ -615,6 +730,51 @@ final class DataEaseOutliner {
             return made;
         }
     }
+
+    /**
+     * What is worth following day by day in a list of things: how many are new. An amount it keeps
+     * of each, such as how often it was opened, did not come about on the day it was made.
+     */
+    private static List<Measure> additions(Data d, List<Measure> measures) {
+        List<Measure> counted =
+                measures.stream().filter(m -> DataEaseRuleOutline.counting(d, m)).toList();
+        return counted.isEmpty() ? DataEaseRuleOutline.additions(d) : counted;
+    }
+
+    /** The numbers of the charts, then the dataset's own key figures as far as there is room. */
+    private List<Measure> filled(Data d, List<Measure> measures) {
+        List<Measure> out = new ArrayList<>(measures);
+        int most = DataEaseRuleOutline.most(data.size());
+        boolean monthly = link(d).state() == DataEaseDateLink.State.MONTHLY;
+        for (Measure m : DataEaseRuleOutline.figures(d, DataEaseIndicatorTrend.MEASURES)) {
+            if (out.size() >= most) break;
+            if (monthly && DataEaseRuleOutline.counting(d, m)) continue;
+            // Tasks by their number are the rows once more; the people who ran them are not.
+            var what = DataEaseRuleOutline.counted(d, m);
+            if (out.stream()
+                    .noneMatch(
+                            o ->
+                                    o.field().equals(m.field())
+                                            || what != null
+                                                    && what == DataEaseRuleOutline.counted(d, o)))
+                out.add(m);
+        }
+        return out;
+    }
+
+    /** Whether people left it to the platform what to look at. */
+    private boolean unasked() {
+        return !blankText(said) && ANYTHING.matcher(said).matches();
+    }
+
+    /** "按这些数据集拟一份大纲。" and the like, with nothing in it about what to see. */
+    private static final java.util.regex.Pattern ANYTHING =
+            java.util.regex.Pattern.compile(
+                    "(?:按|用|根据|基于|这些|这个|我|选的|选好的|数据集|数据|请|帮|自动|重新|再|直接|随便|来|拟|生成|做|出|写"
+                            + "|一份|一个|一张|一版|一下|大纲|仪表盘|看板|吧|[\\s，。,.!！])*");
+
+    private static final java.util.regex.Pattern UNWANTED =
+            java.util.regex.Pattern.compile("(不要|不用|不需要|去掉|去除|删掉|删除|别放|取消).{0,8}趋势图");
 
     // ---- key figures ----
 
@@ -1275,7 +1435,7 @@ final class DataEaseOutliner {
         // The page's period can change at any time, and without the filter a chart shows all there
         // is.
         i = i.titled(DataEaseWords.withoutPeriod(i.title(), used(i)));
-        i = i.titled(DataEaseWords.filtered(i.title(), i.filter()));
+        i = i.titled(DataEaseWords.filtered(kindsLeft(d, i.title(), i.filter()), i.filter()));
         if (few && dateFirst(d, i))
             notes.add("「" + i.title() + "」不随日期筛选变化，显示全部数据：" + fewPoints(i.granularity()));
         if (correct && !i.dimensions().isEmpty() && !"table-info".equals(i.type())) {
@@ -1662,6 +1822,9 @@ final class DataEaseOutliner {
             if (t.isEmpty() || t.length() > 60) throw new DatasetException("图的标题须为 1 到 60 个字", 400);
             now = now.linked(now.dateFilter(), t, null);
             if (trend) now = now.titled(coveredTitle(d, now, t));
+            // The old title written out once more is no wish to keep what it no longer shows.
+            if (t.equals(old.title()) && !now.filter().equals(old.filter()))
+                now = refiltered(d, old, now);
         } else if (trend && old.trend() != null) {
             // Another measure more or less leaves a name for all of them as it is.
             now = counts && plainlyTitled(d, old) ? retitled(d, now) : refiltered(d, old, now);
@@ -1691,6 +1854,10 @@ final class DataEaseOutliner {
                 && tooShort(now.granularity())) {
             notes.add("「" + now.title() + "」改为不随日期筛选变化，显示全部数据：" + fewPoints(now.granularity()));
             now = now.linked(false, now.title(), null);
+        }
+        if (u.question() == null && !now.filter().equals(old.filter())) {
+            String asked = kindsLeft(d, now.question(), now.filter());
+            now = now.with(s -> s.question = asked);
         }
         now = aided(d, old, now, u.reading());
         Paint left =
@@ -1771,7 +1938,8 @@ final class DataEaseOutliner {
 
     /** Titles say which rows a chart covers; new conditions change those words and no others. */
     private Item refiltered(Data d, Item old, Item now) {
-        String shown = reworded(now.title(), old.filter(), now.filter());
+        String shown =
+                reworded(kindsLeft(d, now.title(), now.filter()), old.filter(), now.filter());
         if (shown == null) return retitled(d, now);
         if (now.trend() != null) return entitled(d, now, shown);
         if (ranged(now) && !ranged(old)) return entitled(d, now, shown);
@@ -1779,7 +1947,7 @@ final class DataEaseOutliner {
                 now.unlinkedTitle() == null
                         ? null
                         : reworded(
-                                now.unlinkedTitle(),
+                                kindsLeft(d, now.unlinkedTitle(), now.filter()),
                                 DataEaseFilterRules.undated(old.filter()),
                                 DataEaseFilterRules.undated(now.filter()));
         if (!ranged(now) && ranged(old))

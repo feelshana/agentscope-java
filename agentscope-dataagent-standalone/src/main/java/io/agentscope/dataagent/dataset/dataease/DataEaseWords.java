@@ -3,8 +3,12 @@ package io.agentscope.dataagent.dataset.dataease;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Filter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
 import io.agentscope.dataagent.dataset.dataease.DataEaseOutline.Item;
+import java.util.Comparator;
 import java.util.List;
+import java.util.function.Function;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Chart titles the platform writes itself: for charts nobody named, and where a setting changes
@@ -26,6 +30,9 @@ final class DataEaseWords {
             Pattern.compile(
                     "[（(]?(最?近|过去)\\s*(\\d+|[一二两三四五六七八九十]+|半)\\s*个?\\s*(天|日|周|星期|月|季度|年)(内|以来)?的?[）)]?");
 
+    /** What stands between the kinds a title lists. */
+    private static final String AND = "\\s*(?:以及|[、，,/&＋+与和及])\\s*";
+
     private DataEaseWords() {}
 
     /** What one row of the dataset is counted as: "操作次数" for a log, "用户数" for a list. */
@@ -38,6 +45,8 @@ final class DataEaseWords {
                         .replaceFirst("")
                         .replaceAll("[_\\-\\s]+$", "");
         if (subject.isEmpty() || subject.length() > 12) return events ? "次数" : "总数";
+        // "销售_门店_相关" is a name for a table, not for the things in it.
+        if (subject.contains("_")) return events ? "次数" : "数量";
         return subject + (events ? "次数" : "数");
     }
 
@@ -214,6 +223,55 @@ final class DataEaseWords {
                 return false;
         }
         return true;
+    }
+
+    /**
+     * A title without the kinds its conditions leave out: "正式与外协人数" of 外协 alone is "外协人数". It
+     * names what is left already, so nothing would be added to it, and it would go on promising both.
+     * Only a list that names a kind that stays is shortened.
+     *
+     * @param known the values of a field, null when they could not be read
+     */
+    static String narrowed(
+            String title, List<Filter> filters, Function<String, List<String>> known) {
+        String out = title;
+        for (Filter f : filters) {
+            boolean in = DataEaseChartFilter.IN.equals(f.op());
+            if (!in && !DataEaseChartFilter.NOT_IN.equals(f.op())) continue;
+            // Looking values up may take a while; most titles list nothing.
+            if (!Pattern.compile(AND).matcher(out).find()
+                    || f.values().stream().noneMatch(out::contains)) continue;
+            List<String> all = known.apply(f.field());
+            if (all == null) continue;
+            String any =
+                    Stream.concat(all.stream(), f.values().stream())
+                            .filter(v -> v != null && !v.isBlank())
+                            .distinct()
+                            .sorted(Comparator.comparing(String::length).reversed())
+                            .map(Pattern::quote)
+                            .collect(Collectors.joining("|", "(?:", ")"));
+            Pattern one = Pattern.compile(any);
+            out =
+                    Pattern.compile(any + "(?:" + AND + any + ")+")
+                            .matcher(out)
+                            .replaceAll(
+                                    m -> {
+                                        List<String> named =
+                                                one.matcher(m.group())
+                                                        .results()
+                                                        .map(r -> r.group())
+                                                        .toList();
+                                        List<String> stay =
+                                                named.stream()
+                                                        .filter(v -> f.values().contains(v) == in)
+                                                        .toList();
+                                        return java.util.regex.Matcher.quoteReplacement(
+                                                stay.isEmpty() || stay.size() == named.size()
+                                                        ? m.group()
+                                                        : String.join("、", stay));
+                                    });
+        }
+        return out;
     }
 
     /** A number that covers only some rows says which. */

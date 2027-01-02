@@ -245,6 +245,108 @@ class DataEaseIndicatorTrendTest {
                 .containsOnlyKeys("成功率");
     }
 
+    private static final String OPEN = "按这些数据集拟一份大纲。";
+    private static final String BY_TYPE =
+            "{\"dataset\":\"任务执行日志\",\"type\":\"bar\",\"dimensions\":[\"类型\"],\"measures\":[{\"field\":\"记录数*\",\"agg\":\"count\"}]%s}";
+    private static final String NEW_USERS =
+            "{\"dataset\":\"用户维表\",\"type\":\"area\",\"dimensions\":[\"创建时间\"],\"measures\":[{\"field\":\"记录数*\",\"agg\":\"count\"}]}";
+
+    @Test
+    void dailyDataStartsWithItsOwnKeyFiguresWhenNobodySaidWhatToSee() {
+        choose(tasks);
+        propose(OPEN, BY_TYPE.formatted(""));
+        // Whatever chart types were written: the charts' number first, then the dataset's own.
+        assertThat(outline.charts())
+                .extracting(Item::type)
+                .containsExactly(DataEaseIndicatorTrend.TYPE, "bar");
+        assertThat(fields(trend("1"))).startsWith("记录数*").contains("用户数", "成功率");
+        assertThat(fields(trend("1"))).doesNotContain("任务数量");
+
+        // Daily data nobody has added to lately are daily data all the same.
+        var hints =
+                new DataEaseDatasetProfile.Hints(List.of(), List.of(), List.of(), Map.of(), true);
+        choose(new Data(tasks.id(), tasks.name(), tasks.fields(), tasks.profile().with(hints)));
+        propose(OPEN, BY_TYPE.formatted(""));
+        assertThat(trend("1").dateFilter()).isFalse();
+
+        for (String said : List.of("拟一份大纲，不要指标趋势图", "拟一份大纲，用指标卡")) {
+            choose(tasks);
+            propose(said, BY_TYPE.formatted("").replace("\"type\":\"bar\",", ""));
+            assertThat(outline.charts()).as(said).noneMatch(i -> i.trend() != null);
+        }
+    }
+
+    @Test
+    void chartsOfOneKindAreSummedUpForThatKindOnly() {
+        choose(tasks);
+        String only = ",\"filter\":[{\"field\":\"类型\",\"op\":\"in\",\"values\":[\"定时\"]}]";
+        propose("只看定时的任务", BY_TYPE.formatted(only).replace("\"type\":\"bar\",", ""));
+        assertThat(trend("1").filter()).isEqualTo(outline.charts().get(1).filter()).isNotEmpty();
+        assertThat(trend("1").title()).contains("定时");
+    }
+
+    @Test
+    void aListIsFollowedByItsNewOnesOnlyWhereNothingElseIsKeptByDay() throws Exception {
+        choose(users);
+        propose(OPEN, NEW_USERS);
+        assertThat(fields(trend("2"))).containsExactly("记录数*");
+        assertThat(trend("2").title()).startsWith("新增");
+        // Made anew about something else, the page keeps what it had on top.
+        var again =
+                outliner()
+                        .reading(null, "重新生成，换成每天的")
+                        .propose(
+                                outline,
+                                DataEaseSpecReader.read(
+                                        json,
+                                        "{\"replace\":[\"*\"],\"charts\":[" + NEW_USERS + "]}",
+                                        DataEaseOutlineEdit.Proposal.class),
+                                Scope.PAGE,
+                                DataEaseOutline.MODEL);
+        assertThat(again.outline().charts()).anyMatch(i -> i.trend() != null);
+
+        // What it keeps of each thing did not come about on the day the thing was made.
+        Data pages =
+                data(
+                        "4",
+                        "页面_清单_相关信息",
+                        users.profile().dates(),
+                        users.fields()
+                                .toString()
+                                .replace(
+                                        "\"quotaList\":[",
+                                        "\"quotaList\":[{\"id\":\"41\",\"name\":\"访问次数\",\"groupType\":\"q\",\"deType\":2,\"summary\":\"sum\",\"sort\":\"none\"},"));
+        choose(pages);
+        propose(
+                OPEN,
+                NEW_USERS
+                        .replace("用户维表", "页面_清单_相关信息")
+                        .replace("记录数*", "访问次数")
+                        .replace("count", "sum"));
+        assertThat(fields(trend("4"))).containsExactly("记录数*");
+        assertThat(trend("4").title()).startsWith("新增数量");
+        choose(pages);
+        rules();
+        assertThat(fields(trend("4"))).containsExactly("记录数*");
+
+        choose(users);
+        propose("每天新增多少用户", NEW_USERS.replace("\"type\":\"area\",", ""));
+        assertThat(outline.charts()).noneMatch(i -> i.trend() != null);
+
+        choose(users, tasks);
+        propose(OPEN, NEW_USERS + "," + BY_TYPE.formatted(""));
+        assertThat(outline.charts())
+                .filteredOn(i -> i.trend() != null)
+                .extracting(Item::dataset)
+                .containsExactly("1");
+
+        // The same by field types alone, when the assistant gave nothing.
+        choose(users);
+        rules();
+        assertThat(trend("2").title()).startsWith("新增");
+        assertThat(outline.of("2")).noneMatch(Item::kpi).anyMatch(i -> i.type().equals("area"));
+    }
+
     @Test
     void theOutlineRecommendsOneForWhatIsKeptUpToDateAndCardsForLists() {
         rules();

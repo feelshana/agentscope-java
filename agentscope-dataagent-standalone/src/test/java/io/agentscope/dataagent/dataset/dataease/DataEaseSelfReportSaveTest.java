@@ -319,9 +319,10 @@ class DataEaseSelfReportSaveTest {
                                 assertThat(part)
                                         .containsEntry("kind", "标题")
                                         .containsKey("id")
+                                        .containsEntry("text", "项目访问")
                                         .hasEntrySatisfying(
-                                                "text",
-                                                t -> assertThat((String) t).startsWith("项目访问")));
+                                                "change",
+                                                t -> assertThat((String) t).contains("title")));
     }
 
     @Test

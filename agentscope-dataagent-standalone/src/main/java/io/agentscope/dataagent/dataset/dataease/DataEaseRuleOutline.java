@@ -8,10 +8,12 @@ import io.agentscope.dataagent.dataset.dataease.DataEaseOutliner.Data;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
@@ -28,18 +30,22 @@ final class DataEaseRuleOutline {
     static final int SLOW = 2;
 
     static Proposal of(List<Data> datasets, List<String> replace) {
-        return of(datasets, replace, id -> false);
+        return of(datasets, datasets, replace, id -> false);
     }
 
-    static Proposal of(List<Data> datasets, List<String> replace, Predicate<String> slow) {
+    /** @param page all datasets of the page, those that already have charts included */
+    static Proposal of(
+            List<Data> page, List<Data> datasets, List<String> replace, Predicate<String> slow) {
         List<Add> charts = new ArrayList<>();
+        String growing = growing(page, datasets, d -> DataEaseDateLink.of(d.profile(), null));
         int each = datasets.size() > 6 ? 2 : datasets.size() > 3 ? 3 : DataEaseOutliner.PER_DATASET;
         int cards = datasets.size() > 3 ? 1 : 2;
         int room = DataEaseOutliner.FIGURES;
         for (Data d : datasets) {
-            boolean trend = trending(d, DataEaseDateLink.of(d.profile(), null));
+            boolean grows = d.id().equals(growing);
+            boolean trend = grows || trending(d, DataEaseDateLink.of(d.profile(), null));
             int most = Math.min(room, trend ? most(datasets.size()) : cards);
-            List<Add> own = charts(d, most, false);
+            List<Add> own = charts(d, most, false, grows);
             // One chart for all key figures leaves the page as long as it was with cards.
             int all = trend ? each - cards + 1 : each;
             if (slow.test(d.id())) all = Math.min(all, SLOW);
@@ -69,6 +75,33 @@ final class DataEaseRuleOutline {
         };
     }
 
+    /**
+     * The list of things whose new ones are followed day by day, so that a page without anything
+     * kept by day has an indicator trend too; null when it needs none or has no such list.
+     *
+     * @param page all datasets of the page
+     * @param filling those that get charts now
+     */
+    static String growing(
+            Collection<Data> page, List<Data> filling, Function<Data, DataEaseDateLink> link) {
+        if (page.stream().anyMatch(d -> trending(d, link.apply(d)))) return null;
+        return filling.stream()
+                .filter(d -> !d.profile().hints().idle() && link.apply(d).fresh())
+                .filter(d -> !additions(d).isEmpty())
+                .map(Data::id)
+                .findFirst()
+                .orElse(null);
+    }
+
+    /** How many things a list has more, the one number of it that came about on the day itself. */
+    static List<Measure> additions(Data d) {
+        List<Measure> counts = figures(d, 4).stream().filter(m -> counting(d, m)).limit(1).toList();
+        // A list that carries amounts is told by those elsewhere; what is new are still its rows.
+        return !counts.isEmpty() || !d.byName().containsKey(ROWS)
+                ? counts
+                : List.of(new Measure(ROWS, "count", null));
+    }
+
     /** Whether a number is a count of rows or of different values, by the dataset or the chart. */
     static boolean counting(Data d, Measure m) {
         if (m == null) return false;
@@ -79,6 +112,23 @@ final class DataEaseRuleOutline {
                         ? f == null ? "count" : DataEaseOutliner.usualAgg(m.field().trim(), f)
                         : m.agg().trim().toLowerCase(java.util.Locale.ROOT);
         return agg.startsWith("count");
+    }
+
+    enum Counted {
+        PEOPLE,
+        THINGS
+    }
+
+    /** What a plain count counts, null for any other number: a rate divides by a count, too. */
+    static Counted counted(Data d, Measure m) {
+        JsonNode f = d.byName().get(m.field().trim());
+        boolean formula = f != null && f.path("agg").asBoolean(false);
+        if (formula) {
+            if (COUNTED.matcher(text(f)).matches()) return Counted.THINGS;
+            if (!DISTINCT.matcher(text(f)).matches()) return null;
+        } else if (!counting(d, m)) return null;
+        boolean people = DataEaseFieldRules.person(m.field()) || m.field().contains("用户");
+        return people && !"count".equals(m.agg()) ? Counted.PEOPLE : Counted.THINGS;
     }
 
     /** The number a dataset is mainly about. */
@@ -93,24 +143,31 @@ final class DataEaseRuleOutline {
      * @param more also what a first outline leaves out, to choose from
      */
     static List<Add> charts(Data d, int cards, boolean more) {
+        return charts(d, cards, more, false);
+    }
+
+    /** @param grows see {@link #growing} */
+    private static List<Add> charts(Data d, int cards, boolean more, boolean grows) {
         List<Add> out = new ArrayList<>();
         DataEaseDateLink link = DataEaseDateLink.of(d.profile(), null);
         List<Measure> measures = measures(d);
         Measure main = measures.get(0);
-        boolean trend = cards > 0 && trending(d, link);
+        boolean trend = cards > 0 && (grows || trending(d, link));
         if (trend)
             out.add(
                     new Add(
                             DataEaseIndicatorTrend.TYPE,
                             null,
-                            "最近怎么样，和之前比呢",
+                            grows ? "最近新增了多少，和之前比呢" : "最近怎么样，和之前比呢",
                             d.id(),
                             List.of(link.field()),
-                            link.state() == DataEaseDateLink.State.MONTHLY
-                                    ? figures(d, cards).stream()
-                                            .filter(m -> !counting(d, m))
-                                            .toList()
-                                    : figures(d, cards),
+                            grows
+                                    ? additions(d)
+                                    : link.state() == DataEaseDateLink.State.MONTHLY
+                                            ? figures(d, cards).stream()
+                                                    .filter(m -> !counting(d, m))
+                                                    .toList()
+                                            : figures(d, cards),
                             null,
                             null,
                             null,

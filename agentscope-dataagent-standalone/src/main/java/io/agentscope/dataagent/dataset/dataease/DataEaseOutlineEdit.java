@@ -272,6 +272,35 @@ public record DataEaseOutlineEdit(
             return new Wanted(axis, axisRight, extremes, average, targets, numbers, places);
         }
 
+        /** The same chart of some of the rows only. */
+        Add only(List<Filter> rows) {
+            return new Add(
+                    type,
+                    title,
+                    question,
+                    dataset,
+                    dimensions,
+                    measures,
+                    sort,
+                    limit,
+                    granularity,
+                    dateFilter,
+                    section,
+                    series,
+                    rows,
+                    axis,
+                    axisRight,
+                    extremes,
+                    average,
+                    targets,
+                    value,
+                    compares,
+                    color,
+                    colorOf,
+                    numbers,
+                    places);
+        }
+
         /** The same chart for the dashboard made from an outline. */
         DataEaseDashboardEdit.Add forDashboard() {
             return new DataEaseDashboardEdit.Add(
