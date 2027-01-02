@@ -17,6 +17,7 @@ import java.util.Map;
  * @param sparse category fields that are empty in more than half of the sample
  * @param summarized whether the dataset holds totals already, one row for each value of a category
  * @param steps fields whose groups follow one another, with those of the sample in their order
+ * @param hints how the numbers have to be reckoned
  */
 public record DataEaseDatasetProfile(
         String id,
@@ -27,7 +28,66 @@ public record DataEaseDatasetProfile(
         Map<String, Integer> categories,
         List<String> sparse,
         boolean summarized,
-        Map<String, List<String>> steps) {
+        Map<String, List<String>> steps,
+        Hints hints) {
+
+    /**
+     * What the sample and the last thirty days say about using the fields; what nobody could tell is
+     * left out.
+     *
+     * @param blank fields nobody fills in
+     * @param shares percentages kept as text, which can be shown but not reckoned with
+     * @param tallies numbers of what happened, where a row already stands for many
+     * @param single categories that have had one value only lately, with that value
+     * @param idle whether nothing at all is dated within the last thirty days
+     * @param fractions rates kept as a number between 0 and 1, which people read in percent
+     */
+    record Hints(
+            List<String> blank,
+            List<String> shares,
+            List<String> tallies,
+            Map<String, String> single,
+            boolean idle,
+            List<String> fractions) {
+        static final Hints NONE = new Hints(List.of(), List.of(), List.of(), Map.of(), false);
+
+        Hints(
+                List<String> blank,
+                List<String> shares,
+                List<String> tallies,
+                Map<String, String> single,
+                boolean idle) {
+            this(blank, shares, tallies, single, idle, List.of());
+        }
+    }
+
+    DataEaseDatasetProfile(
+            String id,
+            String name,
+            boolean complete,
+            List<DateField> dates,
+            List<String> textDates,
+            Map<String, Integer> categories,
+            List<String> sparse,
+            boolean summarized,
+            Map<String, List<String>> steps) {
+        this(
+                id,
+                name,
+                complete,
+                dates,
+                textDates,
+                categories,
+                sparse,
+                summarized,
+                steps,
+                Hints.NONE);
+    }
+
+    DataEaseDatasetProfile with(Hints hints) {
+        return new DataEaseDatasetProfile(
+                id, name, complete, dates, textDates, categories, sparse, summarized, steps, hints);
+    }
 
     DataEaseDatasetProfile(
             String id,

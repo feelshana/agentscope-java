@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
+import '../appStyles';
 import { ACTIVE_AGENT_ID } from '../api/activeAgent';
 import { AgentDefinition, getAgent } from '../api/agents';
 import { SessionContext, useSessionState } from './SessionState';
-import './SessionHistory.css';
 import SessionsSidebar from './SessionsSidebar';
 import { ToastHost } from './Toast';
 import { HelpPanel } from './Onboarding';
@@ -13,7 +13,6 @@ import { ShellNavigationContext } from './ShellNavigation';
 import Icon from './Icon';
 import NewVersionBanner from './NewVersionBanner';
 import { isKnowledgeWorkspace } from '../state/embedded';
-import './AppShell.css';
 
 export default function AppShell() {
   const location = useLocation();
@@ -131,7 +130,7 @@ export default function AppShell() {
         </button>}
       </aside>}
       <main ref={content} id="main-content" style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
-        <Outlet context={ctx} />
+        <Suspense fallback={null}><Outlet context={ctx} /></Suspense>
       </main>
       <ToastHost />
       <HelpPanel />

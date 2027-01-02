@@ -715,6 +715,7 @@ final class DataEaseIndicatorTrend {
                         : "");
         List<String> notes = new ArrayList<>();
         List<Integer> percent = new ArrayList<>();
+        List<Integer> places = new ArrayList<>();
         for (JsonNode f : view.path("yAxis")) {
             notes.add(note(s.at("/indicatorContent/remarks").path(f.path("id").asText())));
             JsonNode format = f.path("formatterCfg");
@@ -722,9 +723,15 @@ final class DataEaseIndicatorTrend {
                     "percent".equals(format.path("type").asText())
                             ? (Integer) format.path("decimalCount").asInt(2)
                             : null);
+            places.add(
+                    "value".equals(format.path("type").asText())
+                                    && format.path("unit").asInt(1) == 1
+                            ? (Integer) format.path("decimalCount").asInt(2)
+                            : null);
         }
         out.put("notes", notes);
         out.put("percent", percent);
+        out.put("places", places);
         return out;
     }
 

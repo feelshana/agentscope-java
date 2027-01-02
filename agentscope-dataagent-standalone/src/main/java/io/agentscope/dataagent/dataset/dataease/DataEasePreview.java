@@ -31,6 +31,15 @@ final class DataEasePreview {
 
     private record Answer(CompletableFuture<Map<String, Object>> data, Instant at) {}
 
+    /**
+     * An answer without rows is not kept for long: DataEase gives one now and then where there are
+     * numbers a moment later. Until then the charts of a page need not ask again.
+     */
+    private static final Duration EMPTY = Duration.ofSeconds(10);
+
+    /** An empty answer that took no longer than this is asked for once more before it is believed. */
+    private static final Duration QUICK = Duration.ofSeconds(5);
+
     private final ObjectMapper json;
     private final DataEaseCanvasBuilder builder;
     private final DataEaseDashboardRenderer renderer;
@@ -117,6 +126,7 @@ final class DataEasePreview {
             chart.remove("pending");
             for (String part : ANSWER)
                 if (known.containsKey(part)) chart.put(part, known.get(part));
+            written(chart, dv, id);
         }
         return page;
     }
@@ -195,8 +205,16 @@ final class DataEasePreview {
                         try {
                             Map<String, Object> read =
                                     renderer.chartData(dv, id, asked, numbered(fetch));
+                            if (DataEaseOutcomes.empty(read)
+                                    && now.plus(QUICK).isAfter(clock.instant()))
+                                read = renderer.chartData(dv, id, asked, numbered(fetch));
                             // A failed read is worth trying again at once.
                             if (read.get("error") != null) answers.remove(key, answer);
+                            else if (DataEaseOutcomes.empty(read))
+                                answers.replace(
+                                        key,
+                                        answer,
+                                        new Answer(mine, clock.instant().minus(KEEP).plus(EMPTY)));
                             outcomes.ended(key, read);
                             mine.complete(read);
                         } catch (RuntimeException e) {
@@ -220,9 +238,16 @@ final class DataEasePreview {
         for (String part : ANSWER) if (read.containsKey(part)) out.put(part, read.get(part));
         for (String part : List.of("error", "late"))
             if (read.containsKey(part)) out.put(part, read.get(part));
+        written(out, dv, id);
         out.put("viewId", id);
         out.put("key", key.substring(key.lastIndexOf('|') + 1));
         return out;
+    }
+
+    private static void written(Map<String, Object> chart, ObjectNode dv, String id) {
+        JsonNode view = dv.path("canvasViewInfo").path(id);
+        if (chart.get("columns") instanceof List<?> columns && !DataEaseIndicatorTrend.is(view))
+            chart.put("columns", DataEaseDashboardRenderer.written(columns, view));
     }
 
     /** DataEase expects numeric chart ids, also for a chart it has never stored. */

@@ -26,6 +26,15 @@ export default defineConfig({
   build: {
     outDir: '../src/main/resources/static',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        // The styles of the pages inside the frame stay one file in one order, see src/appStyles.ts.
+        manualChunks(id, { getModuleIds, getModuleInfo }) {
+          const list = [...getModuleIds()].find(module => module.endsWith('/src/appStyles.ts'));
+          return list && (id === list || getModuleInfo(list)?.importedIds.includes(id)) ? 'app-styles' : undefined;
+        },
+      },
+    },
   },
   server: {
     proxy: {

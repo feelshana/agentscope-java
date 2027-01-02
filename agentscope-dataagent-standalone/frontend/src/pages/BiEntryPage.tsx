@@ -2,10 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { apiFetch, clearToken, getEntryOptions, saveToken, tokenExpiresAt } from '../api/auth';
 import { readBiAccount } from '../utils/biAccount';
 import { appPath } from '../api/paths';
+import { afterSignIn } from '../utils/entryReturn';
 import Brand from '../components/Brand';
 
-/** The explicit BI entry alone accepts credentials; expired pages never auto-renew. */
-export default function BiEntryPage({ receive = true }: { receive?: boolean }) {
+/**
+ * The explicit BI entry alone accepts credentials; expired pages never auto-renew, people ask for
+ * it with a button. Afterwards they are back at the page they wanted.
+ */
+export default function BiEntryPage({ receive = true, onAgain }: { receive?: boolean; onAgain?: () => void }) {
   const [errorMessage, setErrorMessage] = useState('');
   useEffect(() => {
     if (receive && getEntryOptions().biAccountLoginEnabled) {
@@ -17,7 +21,7 @@ export default function BiEntryPage({ receive = true }: { receive?: boolean }) {
         void fetch(appPath('/api/auth/bi-account-login'), { method: 'POST', signal: controller.signal,
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username }), cache: 'no-store' })
           .then(async response => { if (!response.ok) throw new Error('免登失败，请重新从分析云进入。'); return response.json(); })
-          .then(result => { if (active) { saveToken(result.token); window.parent.postMessage({ type: 'dataagent:accepted' }, window.location.origin); window.location.replace(appPath('/chat')); } })
+          .then(result => { if (active) { saveToken(result.token); window.parent.postMessage({ type: 'dataagent:accepted' }, window.location.origin); window.location.replace(afterSignIn()); } })
           .catch(error => { if (active) setErrorMessage(error instanceof Error ? error.message : String(error)); });
       } catch (error) { setErrorMessage(error instanceof Error ? error.message : String(error)); }
       return () => { active = false; controller.abort(); };
@@ -47,7 +51,7 @@ export default function BiEntryPage({ receive = true }: { receive?: boolean }) {
         clearToken(); saveToken(token);
         parent.postMessage({ type: 'dataagent:accepted', handshakeId }, window.location.origin);
         // A full reload discards all previous user caches, subscriptions and component state.
-        window.location.replace(appPath('/chat'));
+        window.location.replace(afterSignIn());
       }).catch(() => {
         if (active) { accepted = false; setErrorMessage('免登验证失败，请重新从分析云进入。'); }
       });
@@ -57,10 +61,12 @@ export default function BiEntryPage({ receive = true }: { receive?: boolean }) {
     return () => { active = false; window.clearTimeout(timer); window.removeEventListener('message', listener); };
   }, [receive]);
   const { biAccountLoginEnabled, biLoginEnabled } = getEntryOptions();
+  const again = biAccountLoginEnabled || (biLoginEnabled && window.parent !== window) ? onAgain : undefined;
   if (!errorMessage && receive && (biAccountLoginEnabled || (biLoginEnabled && window.parent !== window))) return null;
   return <main style={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', background: 'var(--da-app-bg)' }}>
     <section role="status" style={{ padding: 32, textAlign: 'center' }}>
-      <h1 style={{ marginBottom: 16 }}><Brand /></h1><p>{errorMessage || '请从分析云重新点击“数据分析智能体”进入。'}</p>
+      <h1 style={{ marginBottom: 16 }}><Brand /></h1><p>{errorMessage || (again ? '登录已过期，正在做的内容没有丢。' : '请从分析云重新点击“数据分析智能体”进入。')}</p>
+      {again && <button className="da-btn da-btn-primary" style={{ marginTop: 16 }} onClick={again}>重新进入</button>}
     </section>
   </main>;
 }

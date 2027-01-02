@@ -704,7 +704,10 @@ class DataEaseCanvasBuilderTest {
         assertThat(label.path("id")).isEqualTo(bar.at("/yAxis/0/id"));
         assertThat(label.path("show").asBoolean()).isTrue();
         assertThat(label.at("/formatterCfg/thousandSeparator").asBoolean()).isTrue();
-        assertThat(label.at("/formatterCfg/type").asText()).isEqualTo("auto");
+        assertThat(label.at("/formatterCfg/type").asText())
+                .as("an amount with a point would print every digit it has")
+                .isEqualTo("value");
+        assertThat(label.at("/formatterCfg/decimalCount").asInt()).isEqualTo(2);
     }
 
     @Test

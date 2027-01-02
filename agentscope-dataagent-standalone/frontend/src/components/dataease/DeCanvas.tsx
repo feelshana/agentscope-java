@@ -1,10 +1,26 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
-import * as echarts from 'echarts';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
+import { init, use } from 'echarts/core';
+import { BarChart, LineChart, PieChart } from 'echarts/charts';
+import { GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent, TooltipComponent } from 'echarts/components';
+import { LabelLayout } from 'echarts/features';
+import { CanvasRenderer } from 'echarts/renderers';
 import type { DeBlock, DeChartData, DeLook, DeRange, DeRender } from '../../api/dataease';
 import ChartSketch from './ChartSketch';
-import { chartKind, chartOption, cutOff, dayLabels, full, indicator, quickRanges, shown, sparkline, trendCell } from '../../utils/deChart';
+import { chartKind, chartOption, cutOff, dayLabels, full, indicator, partColor, quickRanges, rowText, shown, sparkline, trendCell } from '../../utils/deChart';
+
+// Only what chartOption draws with: all of ECharts is three times as much to read.
+use([BarChart, LineChart, PieChart, GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent, TooltipComponent, LabelLayout, CanvasRenderer]);
 
 export interface PickedChart { viewId: string; title: string }
+
+/** What stands on a chart besides the chart: how to change the picked one, and what each of them shows. */
+export interface CanvasTools {
+  /** Buttons of the picked chart. */
+  buttons: (viewId: string) => ReactNode;
+  /** The name of the picked chart as something to change; null leaves it as it is. */
+  title: (viewId: string) => ReactNode | null;
+  words: (viewId: string, picked: boolean) => ReactNode;
+}
 
 /** Colours of the page the charts stand on; nothing means the plain light ones. */
 const Look = createContext<DeLook | undefined>(undefined);
@@ -15,21 +31,26 @@ function EChart({ chart }: { chart: DeChartData }) {
   const option = useMemo(() => chartOption(chart, look), [chart, look]);
   useEffect(() => {
     if (!ref.current) return;
-    const instance = echarts.init(ref.current, undefined, { renderer: 'canvas' });
+    const instance = init(ref.current, undefined, { renderer: 'canvas' });
+    const box = ref.current;
     instance.setOption(option, true);
-    const observer = new ResizeObserver(() => instance.resize());
-    observer.observe(ref.current);
+    const observer = new ResizeObserver(() => {
+      instance.resize();
+      const names = rowText(option, box.clientHeight);
+      if (names) instance.setOption(names);
+    });
+    observer.observe(box);
     return () => { observer.disconnect(); instance.dispose(); };
   }, [option]);
   return <div ref={ref} className="des-echart" />;
 }
 
-function Indicator({ chart }: { chart: DeChartData }) {
+function Indicator({ chart, title }: { chart: DeChartData; title?: ReactNode }) {
   const k = indicator(chart);
   return (
     <div className="des-kpi">
-      <div className="des-kpi-label" title={chart.title || k.label}>{chart.title || k.label}</div>
-      <div className="des-kpi-value" style={wide(k.value)}>{k.value}</div>
+      <div className="des-kpi-label" title={chart.title || k.label}>{title ?? (chart.title || k.label)}</div>
+      <div className="des-kpi-value" style={{ ...wide(k.value), ...(chart.numberColor ? { color: chart.numberColor } : {}) }}>{k.value}</div>
     </div>
   );
 }
@@ -62,7 +83,7 @@ function Cells({ chart }: { chart: DeChartData }) {
             {c.compares.length > 0 && <div className="des-cell-compares">{c.compares.map(x => <span key={x.label}>{x.label} <b>{x.text}</b></span>)}</div>}
             <div className="des-spark" onPointerMove={e => point(n, e, days.length)} onPointerLeave={() => setOver(null)}>
               <svg viewBox="0 0 200 40" preserveAspectRatio="none" role="img" aria-label={`${c.label}走势，${c.days[0]} 至 ${c.days[last]}`}>
-                <path d={sparkline(c.points, 200, 40)} fill="none" stroke={chart.colors?.[n % (chart.colors.length || 1)] ?? '#4080FF'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+                <path d={sparkline(c.points, 200, 40)} fill="none" stroke={partColor(chart, c.label, n)} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
               </svg>
               {at !== null && <i style={{ left: `${x}%` }} />}
             </div>
@@ -74,10 +95,15 @@ function Cells({ chart }: { chart: DeChartData }) {
   );
 }
 
+/** Nothing came back; once in a while that is not what the dataset has, so it can be asked again. */
+const Nothing = ({ onRetry }: { onRetry?: () => void }) => (
+  <div className="des-empty-chart"><span>当前时间范围内没有数据</span>
+    {onRetry && <button type="button" className="des-link" onClick={e => { e.stopPropagation(); onRetry(); }} onKeyDown={e => e.stopPropagation()}>重试</button>}</div>
+);
+
 function Table({ chart }: { chart: DeChartData }) {
   const cols = chart.columns ?? [];
   const rows = chart.rows ?? [];
-  if (!rows.length) return <div className="des-empty-chart">当前时间范围内没有数据</div>;
   // As wide as in the dashboard: with set widths a long text is cut, without them it pushes the rest aside.
   const widths = chart.widths?.length === cols.length ? chart.widths : null;
   const whole = widths ? Math.max(100, widths.reduce((sum, w) => sum + w, 0)) : 100;
@@ -108,21 +134,21 @@ function Pending({ chart }: { chart: DeChartData }) {
   return (
     <div className={`des-chart-pending ${number ? 'is-number' : ''}`} aria-busy="true">
       {number && <div className="des-kpi-label" title={chart.title}>{chart.title}</div>}
-      <ChartSketch type={chart.type} />
+      <ChartSketch type={chart.type} cells={chart.trend?.percent.length} />
       {long && <span role="status">取数较慢，请稍候</span>}
     </div>
   );
 }
 
-function ChartBody({ chart, onRetry }: { chart: DeChartData; onRetry?: (viewId: string) => void }) {
-  if (chart.pending) return <Pending chart={chart} />;
+function ChartBody({ chart, title, onRetry }: { chart: DeChartData; title?: ReactNode; onRetry?: (viewId: string) => void }) {
+  if (chart.pending && !chart.rows) return <Pending chart={chart} />;
   if (chart.error) return <div className="des-chart-error"><b>{chart.late ? '取数超时' : '图表读取失败'}</b><span>{chart.late ? '这个数据集查询很慢，一分钟内没有返回' : chart.error}</span>
     {onRetry && <button type="button" className="des-link" onClick={e => { e.stopPropagation(); onRetry(chart.viewId); }} onKeyDown={e => e.stopPropagation()}>重试</button>}</div>;
   const kind = chartKind(chart.type);
-  if (kind === 'indicator') return <Indicator chart={chart} />;
-  if (kind === 'table') return <Table chart={chart} />;
+  if (kind === 'indicator') return <Indicator chart={chart} title={title} />;
   if (kind === 'unsupported') return <div className="des-empty-chart">此类图表请在仪表盘配置中查看</div>;
-  if (!chart.rows?.length) return <div className="des-empty-chart">当前时间范围内没有数据</div>;
+  if (!chart.rows?.length) return <Nothing onRetry={onRetry && (() => onRetry(chart.viewId))} />;
+  if (kind === 'table') return <Table chart={chart} />;
   if (kind === 'cells') return <Cells chart={chart} />;
   return <EChart chart={chart} />;
 }
@@ -162,8 +188,8 @@ function RangeControl({ range, onChange, disabled, note = '只改变这里的查
   );
 }
 
-function Block({ block, range, selected, spot, onSelect, onRange, onUnbound, onRetry, note, loading }: {
-  block: DeBlock; range: DeRange | null; selected: boolean; spot: { id: string } | null; loading: boolean; onRetry?: (viewId: string) => void;
+function Block({ block, range, selected, spot, tools, onSelect, onRange, onUnbound, onRetry, note, loading }: {
+  block: DeBlock; tools?: CanvasTools; range: DeRange | null; selected: boolean; spot: { id: string } | null; loading: boolean; onRetry?: (viewId: string) => void;
   onSelect?: (c: PickedChart | null) => void; onRange?: (r: { from: string; to: string }) => void; onUnbound?: (viewId: string, right: boolean) => void; note?: string;
 }) {
   const card = useRef<HTMLDivElement | null>(null);
@@ -201,19 +227,23 @@ function Block({ block, range, selected, spot, onSelect, onRange, onUnbound, onR
     const chart = block.chart;
     const picked = { viewId: chart.viewId, title: chart.title };
     const kpi = chartKind(chart.type) === 'indicator';
+    const title = selected ? tools?.title(chart.viewId) : null;
+    const words = tools?.words(chart.viewId, selected);
     return (
       <div ref={card} className={`des-card des-chart ${selected ? 'is-selected' : ''} ${flash ? 'is-changed' : ''} ${onSelect ? 'is-selectable' : ''}`}
-        role={onSelect ? 'button' : undefined} tabIndex={onSelect ? 0 : undefined} aria-pressed={onSelect ? selected : undefined}
-        aria-label={onSelect ? `选中图表：${chart.title}` : undefined}
-        onClick={() => onSelect?.(selected ? null : picked)}
-        onKeyDown={e => { if (onSelect && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(selected ? null : picked); } }}>
-        {!kpi && <div className="des-chart-head"><span className="des-chart-title" title={chart.title}>{chart.title}</span></div>}
+        // Picked, it holds buttons of its own.
+        role={onSelect ? selected ? 'group' : 'button' : undefined} tabIndex={onSelect ? 0 : undefined}
+        aria-label={onSelect ? `${selected ? '已选中' : '选中图表'}：${chart.title}` : undefined}
+        onClick={() => { if (!selected) onSelect?.(picked); }}
+        onKeyDown={e => { if (onSelect && !selected && e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onSelect(picked); } }}>
+        {(!kpi || selected) && <div className={`des-chart-head ${kpi ? 'is-over' : ''}`}>{!kpi && (title ?? <span className="des-chart-title" title={chart.title}>{chart.title}</span>)}{selected && tools?.buttons(chart.viewId)}</div>}
         {!kpi && !chart.pending && !chart.error && cutOff(chart).map(c => (
           <div key={String(c.right)} className="des-cut" role="note">{c.text}
             {onUnbound && <button type="button" className="des-link" onClick={e => { e.stopPropagation(); onUnbound(chart.viewId, c.right); }} onKeyDown={e => e.stopPropagation()}>恢复自动</button>}
           </div>
         ))}
-        <div className="des-chart-body"><ChartBody chart={chart} onRetry={onRetry} /></div>
+        <div className="des-chart-body"><ChartBody chart={chart} title={title ?? undefined} onRetry={onRetry} /></div>
+        {words}
       </div>
     );
   }
@@ -231,8 +261,8 @@ function colours(look?: DeLook): CSSProperties {
 }
 
 /** The dashboard as DataEase lays it out: a 72-column grid, rows about 1.5 columns tall. */
-export default function DeCanvas({ page, loading = false, selected, spot = null, onSelect, onRange, onUnbound, onRetry, note }: {
-  page: DeRender; loading?: boolean; selected?: string | null;
+export default function DeCanvas({ page, loading = false, selected, spot = null, tools, onSelect, onRange, onUnbound, onRetry, note }: {
+  page: DeRender; loading?: boolean; selected?: string | null; tools?: CanvasTools;
   /** A chart that was just changed; a new object each time, to go there once more. */
   spot?: { id: string } | null;
   /** Asks again for the data of a chart that did not get any. */
@@ -257,28 +287,18 @@ export default function DeCanvas({ page, loading = false, selected, spot = null,
   const height = page.blocks.reduce((m, b) => Math.max(m, (b.y - 1 + b.h) * row), 0);
   return (
     <Look.Provider value={page.look}>
-    <div className={`des-canvas ${loading ? 'is-loading' : ''} ${page.dark ? 'is-dark' : ''}`} style={{ background: page.background, ...colours(page.look) }}>
+    <div className={`des-canvas ${loading ? 'is-loading' : ''} ${page.dark ? 'is-dark' : ''}`} style={{ background: page.background, ...colours(page.look) }}
+      // A click beside the charts is about none of them.
+      onClick={e => { if (selected && !(e.target as Element).closest('.des-chart, .des-query')) onSelect?.(null); }}>
       <div ref={ref} className="des-grid" style={{ height }}>
         {page.blocks.map(b => (
           <div key={b.id} className="des-slot" style={{ left: (b.x - 1) * cell, top: (b.y - 1) * row, width: b.w * cell, height: b.h * row }}>
             <Block block={b} range={page.range} loading={loading} selected={!!selected && b.chart?.viewId === selected}
-              spot={spot} onSelect={onSelect} onRange={onRange} onUnbound={onUnbound} onRetry={onRetry} note={note} />
+              spot={spot} tools={tools} onSelect={onSelect} onRange={onRange} onUnbound={onUnbound} onRetry={onRetry} note={note} />
           </div>
         ))}
       </div>
     </div>
     </Look.Provider>
-  );
-}
-
-/** Placeholder shown while the first version is being generated. */
-export function DeCanvasSkeleton() {
-  const slots = [[1, 1, 48, 3], [49, 1, 24, 3], [1, 5, 18, 6], [19, 5, 18, 6], [37, 5, 18, 6], [55, 5, 18, 6], [1, 12, 36, 12], [37, 12, 36, 12], [1, 25, 72, 10]];
-  return (
-    <div className="des-skeleton" aria-hidden="true">
-      {slots.map(([x, y, w, h], i) => (
-        <div key={i} className="des-skel" style={{ left: `${((x - 1) / 72) * 100}%`, top: (y - 1) * 20, width: `${(w / 72) * 100}%`, height: h * 20 }}><i /></div>
-      ))}
-    </div>
   );
 }

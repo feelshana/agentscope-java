@@ -127,7 +127,7 @@ class DataEaseAbilitiesTest {
     private List<Ask> asks(Scope scope) {
         return new DataEaseAbilities(
                         json,
-                        new DataEaseAbilities.Page(outline, "简洁白", "总览", unread),
+                        new DataEaseAbilities.Page(outline, "简洁白", "总览", "跟随外观", unread),
                         data,
                         TODAY,
                         this::rules,
@@ -259,7 +259,7 @@ class DataEaseAbilitiesTest {
                 .extracting(Ask::say)
                 .contains("左轴最大值设为 ___", "右轴最大值设为 ___", "不要双轴，共用一个纵轴", "给「使用人数」加平均线")
                 .doesNotContain("换成折线图");
-        assertThat(saying(all, "标出最高和最低点").why()).contains("双轴图");
+        assertThat(saying(all, "标出最高和最低点").why()).contains("柱线组合图");
         // The second average joins the first one.
         outline = say(saying(all, "给「使用人数」加平均线"));
         outline = say(saying(asks(new Scope(null, id)), "给「访问次数」加平均线"));

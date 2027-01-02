@@ -22,7 +22,9 @@ import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService;
 import io.agentscope.dataagent.dataset.dataease.DataEaseOutlineEdit;
 import io.agentscope.dataagent.dataset.dataease.DataEaseOutlineService;
 import io.agentscope.dataagent.dataset.dataease.DataEaseProperties;
+import io.agentscope.dataagent.dataset.dataease.DataEaseTouchedException;
 import io.agentscope.dataagent.dataset.dataease.SelfReportIdentity;
+import io.agentscope.dataagent.dataset.dataease.SelfReportSignedOutException;
 import io.agentscope.dataagent.web.share.AgentAccessGuard;
 import io.agentscope.dataagent.web.share.AgentAclService.Tier;
 import java.util.List;
@@ -32,6 +34,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -109,10 +112,43 @@ public class DataEaseDashboardController {
                         })
                 .subscribeOn(Schedulers.boundedElastic())
                 .onErrorMap(
-                        DatasetException.class,
+                        e ->
+                                e instanceof DatasetException
+                                        && !(e instanceof SelfReportSignedOutException)
+                                        && !(e instanceof DataEaseTouchedException),
                         e ->
                                 new ResponseStatusException(
-                                        HttpStatus.valueOf(e.status()), e.getMessage(), e));
+                                        HttpStatus.valueOf(((DatasetException) e).status()),
+                                        e.getMessage(),
+                                        e));
+    }
+
+    /** Told apart from every other refusal: the page keeps what it has and offers to try again. */
+    @ExceptionHandler(SelfReportSignedOutException.class)
+    ResponseEntity<Map<String, Object>> signedOut(SelfReportSignedOutException e) {
+        return ResponseEntity.status(e.status())
+                .body(
+                        Map.of(
+                                "status", e.status(),
+                                "code", SelfReportSignedOutException.CODE,
+                                "message", e.getMessage()));
+    }
+
+    /** The page asks whether the work done in the editor may go. */
+    @ExceptionHandler(DataEaseTouchedException.class)
+    ResponseEntity<Map<String, Object>> touched(DataEaseTouchedException e) {
+        return ResponseEntity.status(e.status())
+                .body(
+                        Map.of(
+                                "status", e.status(),
+                                "code", DataEaseTouchedException.CODE,
+                                "message", e.getMessage()));
+    }
+
+    /** Looks of a page and colours of its charts to choose from. */
+    @GetMapping("/looks")
+    public Map<String, Object> looks() {
+        return DataEaseOutlineService.looks();
     }
 
     @GetMapping("/status")
@@ -129,6 +165,23 @@ public class DataEaseDashboardController {
     @GetMapping("/directories")
     public Mono<Map<String, Object>> directories(Authentication auth, ServerWebExchange exchange) {
         return run(auth, exchange, () -> dashboards.directories((String) auth.getPrincipal()));
+    }
+
+    /** @param again reads the names anew, after somebody renamed fields in self-report */
+    public record Names(List<String> ids, Boolean again) {}
+
+    /** Which of the listed datasets have Chinese field names only; reads names, never data. */
+    @PostMapping("/datasets/names")
+    public Mono<List<Map<String, Object>>> names(
+            Authentication auth, ServerWebExchange exchange, @RequestBody Names body) {
+        return run(
+                auth,
+                exchange,
+                () ->
+                        outlines.names(
+                                (String) auth.getPrincipal(),
+                                body.ids(),
+                                Boolean.TRUE.equals(body.again())));
     }
 
     @GetMapping("/datasets/{datasetId}/summary")
@@ -148,7 +201,7 @@ public class DataEaseDashboardController {
                 auth,
                 exchange,
                 () ->
-                        dashboards.bind(
+                        outlines.bind(
                                 (String) auth.getPrincipal(),
                                 conversationId,
                                 body == null ? null : body.ids(),
@@ -291,6 +344,19 @@ public class DataEaseDashboardController {
                                         body.edit()));
     }
 
+    /** Looks at the numbers of a version the page shows already; it may settle a few things. */
+    @PostMapping("/sessions/{conversationId}/outline/check")
+    public Mono<DataEaseOutlineService.View> checkOutline(
+            Authentication auth,
+            ServerWebExchange exchange,
+            @PathVariable String conversationId,
+            @RequestParam Integer version) {
+        return run(
+                auth,
+                exchange,
+                () -> outlines.check((String) auth.getPrincipal(), conversationId, version));
+    }
+
     @GetMapping("/sessions/{conversationId}/outline/render")
     public Mono<Map<String, Object>> renderOutline(
             Authentication auth,
@@ -387,13 +453,46 @@ public class DataEaseDashboardController {
                 () -> outlines.edit((String) auth.getPrincipal(), conversationId, body));
     }
 
-    @PostMapping("/sessions/{conversationId}/undo")
-    public Mono<DataEaseDashboardService.Session> undo(
-            Authentication auth, ServerWebExchange exchange, @PathVariable String conversationId) {
+    /**
+     * @param edit what is going to be changed, as text: the assistant's own is passed on as it is
+     * @param chartId the chart the assistant is limited to
+     * @param said the user's words, null for a change made by clicking
+     */
+    public record Trial(
+            String edit, String chartId, String datasetId, String said, String from, String to) {}
+
+    /** The page as a change will leave it, shown while the change is being saved. */
+    @PostMapping("/sessions/{conversationId}/trial")
+    public Mono<Map<String, Object>> trial(
+            Authentication auth,
+            ServerWebExchange exchange,
+            @PathVariable String conversationId,
+            @RequestBody Trial body) {
         return run(
                 auth,
                 exchange,
-                () -> dashboards.undo((String) auth.getPrincipal(), conversationId));
+                () ->
+                        outlines.trial(
+                                (String) auth.getPrincipal(),
+                                conversationId,
+                                body.edit(),
+                                body.chartId(),
+                                body.datasetId(),
+                                body.said(),
+                                body.from(),
+                                body.to()));
+    }
+
+    @PostMapping("/sessions/{conversationId}/undo")
+    public Mono<DataEaseDashboardService.Session> undo(
+            Authentication auth,
+            ServerWebExchange exchange,
+            @PathVariable String conversationId,
+            @RequestParam(required = false, defaultValue = "false") boolean overwrite) {
+        return run(
+                auth,
+                exchange,
+                () -> dashboards.undo((String) auth.getPrincipal(), conversationId, overwrite));
     }
 
     @GetMapping("/sessions")

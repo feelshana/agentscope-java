@@ -129,11 +129,8 @@ public class DataEaseOutlineService {
         DatasetRef ref = dashboards.dataset(userId, datasetId);
         String owner = dashboards.dataOwner(userId);
         JsonNode fields = profiles.fields(owner, userId, ref);
-        Map<String, Object> out =
-                facts(
-                        new Data(
-                                ref.id(), ref.name(), fields, profiles.profile(owner, userId, ref)),
-                        null);
+        Data data = new Data(ref.id(), ref.name(), fields, profiles.profile(owner, userId, ref));
+        Map<String, Object> out = facts(data, null);
         List<Map<String, Object>> shown = new ArrayList<>();
         for (Map<String, Object> f :
                 DataEaseDatasetProfiler.fields(fields, profiles.preview(owner, userId, ref))) {
@@ -145,10 +142,131 @@ public class DataEaseOutlineService {
             field.put("type", f.get("type"));
             if (f.get("样例") instanceof List<?> examples && !examples.isEmpty())
                 field.put("example", examples.get(0));
+            field.put("number", "指标".equals(f.get("role")));
             shown.add(field);
         }
         out.put("fields", shown);
+        out.put("foreign", DataEaseProfiles.foreign(fields));
+        out.put("asks", asks(data));
         return out;
+    }
+
+    private static final int ASKS = 3;
+
+    /** What people could ask about a dataset, as they would say it. */
+    private static List<String> asks(Data d) {
+        List<String> out = new ArrayList<>();
+        for (DataEaseOutlineEdit.Add a : DataEaseRuleOutline.charts(d, 0, false)) {
+            if (out.size() == ASKS) break;
+            if (a.measures() == null || a.dimensions().isEmpty()) continue;
+            String what = DataEaseWords.measure(a.measures().get(0), d.name());
+            String by = DataEaseFieldRules.subject(a.dimensions().get(0));
+            out.add(
+                    switch (a.type()) {
+                        case "area" -> (months(d, a) ? "每月" : "每天") + "的" + what;
+                        case "bar-horizontal" -> "哪些" + by + "的" + what + "最多";
+                        default -> "各" + by + "的" + what;
+                    });
+        }
+        return out;
+    }
+
+    private static boolean months(Data d, DataEaseOutlineEdit.Add a) {
+        var date = d.profile().date(a.dimensions().get(0));
+        return date != null && date.monthly();
+    }
+
+    /** Datasets a conversation starts with or goes up to. */
+    static final int DATASETS = 5;
+
+    /** Datasets whose field names are looked at in one request. */
+    private static final int LISTED = 20;
+
+    /**
+     * Which of these datasets can be picked: those whose fields all have Chinese names. Reads names
+     * only; one that cannot be read comes back without an answer.
+     *
+     * @param again for somebody who has just renamed the fields
+     */
+    public List<Map<String, Object>> names(String userId, List<String> datasetIds, boolean again) {
+        if (datasetIds == null || datasetIds.isEmpty()) return List.of();
+        if (datasetIds.size() > LISTED)
+            throw new DatasetException("一次最多核对 " + LISTED + " 个数据集", 400);
+        String owner = dashboards.dataOwner(userId);
+        Map<DatasetRef, CompletableFuture<JsonNode>> asked = new LinkedHashMap<>();
+        for (String id : new java.util.LinkedHashSet<>(datasetIds)) {
+            DatasetRef ref = dashboards.dataset(userId, id);
+            asked.put(ref, profiles.listed(owner, userId, ref, again));
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        asked.forEach(
+                (ref, fields) -> {
+                    Map<String, Object> one = new LinkedHashMap<>();
+                    one.put("id", ref.id());
+                    one.put("foreign", foreign(fields));
+                    if (client.slow(ref.id())) one.put("slow", true);
+                    out.add(one);
+                });
+        return out;
+    }
+
+    /** Null when the fields could not be read; a login that is over is said as such. */
+    private static List<String> foreign(CompletableFuture<JsonNode> fields) {
+        try {
+            return DataEaseProfiles.foreign(fields.join());
+        } catch (java.util.concurrent.CompletionException e) {
+            if (e.getCause() instanceof SelfReportSignedOutException over) throw over;
+            return null;
+        }
+    }
+
+    /**
+     * Binds datasets to a conversation. Charts take their names from the fields, so a dataset newly
+     * picked needs Chinese ones; what a draft or dashboard has used so far stays usable.
+     */
+    public DataEaseDashboardService.Session bind(
+            String userId, String conversationId, List<String> datasetIds, String directoryId) {
+        List<String> wanted =
+                datasetIds == null
+                        ? List.of()
+                        : datasetIds.stream()
+                                .filter(i -> i != null && !i.isBlank())
+                                .distinct()
+                                .toList();
+        DataEaseDashboardService.Session had = dashboards.session(userId, conversationId);
+        List<String> before =
+                had == null || had.datasets() == null
+                        ? List.of()
+                        : had.datasets().stream().map(DatasetRef::id).toList();
+        List<String> added = wanted.stream().filter(i -> !before.contains(i)).toList();
+        if (!added.isEmpty() && wanted.size() > DATASETS)
+            throw new DatasetException("一次最多选 " + DATASETS + " 个数据集", 400);
+        String owner = dashboards.dataOwner(userId);
+        for (String id : added) {
+            DatasetRef ref = dashboards.dataset(userId, id);
+            List<String> foreign = foreign(profiles.listed(owner, userId, ref, false));
+            // Somebody may have renamed them since they were read.
+            if (foreign == null || !foreign.isEmpty())
+                foreign = foreign(profiles.listed(owner, userId, ref, true));
+            if (foreign == null)
+                throw new DatasetException("没有读到数据集「" + ref.name() + "」的字段，请稍后再试", 502);
+            if (!foreign.isEmpty())
+                throw new DatasetException(
+                        "数据集「"
+                                + ref.name()
+                                + "」有 "
+                                + foreign.size()
+                                + " 个字段不是中文名："
+                                + String.join("、", foreign.stream().limit(5).toList())
+                                + (foreign.size() > 5 ? " 等" : "")
+                                + "。请先在自助报表的数据集里改成中文名，再来选",
+                        400);
+        }
+        DataEaseDashboardService.Session bound =
+                dashboards.bind(userId, conversationId, wanted, directoryId);
+        if (bound.dashboardId() == null)
+            for (DatasetRef ref : bound.datasets()) profiles.prepare(owner, userId, ref);
+        return bound;
     }
 
     /** What a text field held lately, the usual values first, for people choosing a condition. */
@@ -182,6 +300,7 @@ public class DataEaseOutlineService {
         out.put("dateState", link.state());
         out.put("dateField", link.field());
         out.put("reason", link.reason());
+        if (client.slow(d.id())) out.put("slow", true);
         return out;
     }
 
@@ -196,11 +315,6 @@ public class DataEaseOutlineService {
      * a cell whose comparison is easily misread gets an explanation. The page asks for the same
      * data right after, so the read is not an extra one.
      */
-    private DataEaseOutline looked(
-            String userId, List<Data> data, DataEaseOutline before, DataEaseOutline after) {
-        return looked(userId, data, before, after, null);
-    }
-
     /**
      * @param said what the user asked for when the whole page was written; figures that are nothing
      *     but zero are then left out unless the words name them. Null for single changes, which
@@ -212,24 +326,16 @@ public class DataEaseOutlineService {
             DataEaseOutline before,
             DataEaseOutline after,
             String said) {
-        List<Item> open =
-                after.charts().stream().filter(i -> unseen(before.item(i.id()), i)).toList();
-        List<Item> grouped =
-                after.charts().stream()
-                        .filter(i -> regrouped(before.item(i.id()), i) && unsized(data, i))
-                        .filter(i -> said != null || doubtful(data, i))
-                        .toList();
-        List<Item> stepped =
-                after.charts().stream().filter(i -> resorted(before.item(i.id()), i)).toList();
-        if (open.isEmpty() && grouped.isEmpty() && stepped.isEmpty()) return after;
+        Due due = due(data, before, after, said);
+        if (due.none()) return after;
+        List<Item> open = due.open();
+        List<Item> grouped = due.grouped();
+        List<Item> stepped = due.stepped();
         Map<String, List<String>> uneven = new LinkedHashMap<>();
         List<String> idle = new ArrayList<>();
         // All reads start before the first one is waited for, and share the time there is.
-        var ahead = reader(userId, data, Duration.ZERO);
-        for (Item i : open) read(ahead, after, i);
-        for (Item i : grouped) read(ahead, after, i);
-        for (Item i : stepped) if (!grouped.contains(i)) read(ahead, after, i);
-        var reader = reader(userId, data, LOOK);
+        ahead(userId, data, after, due);
+        var reader = reader(userId, data, CHECK);
         List<Item> charts = new ArrayList<>(after.charts());
         for (Item i : open)
             charts.set(
@@ -248,6 +354,142 @@ public class DataEaseOutlineService {
                 seen = seen.charts(seen.charts().stream().map(c -> c == now ? full : c).toList());
         }
         return seen.notes(notes);
+    }
+
+    /** Charts whose numbers decide something: by what has to be settled. */
+    private record Due(List<Item> open, List<Item> grouped, List<Item> stepped) {
+        boolean none() {
+            return open.isEmpty() && grouped.isEmpty() && stepped.isEmpty();
+        }
+    }
+
+    private static Due due(
+            List<Data> data, DataEaseOutline before, DataEaseOutline after, String said) {
+        return new Due(
+                after.charts().stream().filter(i -> unseen(before.item(i.id()), i)).toList(),
+                after.charts().stream()
+                        .filter(i -> regrouped(before.item(i.id()), i) && unsized(data, i))
+                        .filter(i -> said != null || doubtful(data, i))
+                        .toList(),
+                after.charts().stream().filter(i -> resorted(before.item(i.id()), i)).toList());
+    }
+
+    private void ahead(String userId, List<Data> data, DataEaseOutline page, Due due) {
+        var ahead = reader(userId, data, Duration.ZERO);
+        Set<Item> all = new LinkedHashSet<>(due.open());
+        all.addAll(due.grouped());
+        all.addAll(due.stepped());
+        for (Item i : all) read(ahead, page, i);
+    }
+
+    /**
+     * A change whose numbers nobody has looked at yet.
+     *
+     * @param said see {@link #looked}
+     * @param spoken whether the assistant changed it: it cannot see that a number is always zero
+     */
+    private record Stage(
+            DataEaseOutline before, DataEaseOutline after, String said, boolean spoken) {}
+
+    /** What is still to be looked at in the newest version of a conversation's outline. */
+    private record Unseen(int version, List<Stage> stages) {}
+
+    private final Map<String, Unseen> unseen = new ConcurrentHashMap<>();
+
+    /** The newest version that only differs from the one before it in what a look has settled. */
+    private record Settled(int from, int to) {}
+
+    private final Map<String, Settled> settled = new ConcurrentHashMap<>();
+
+    /**
+     * Saves a change and leaves the look at its numbers for {@link #check}: people see the charts
+     * seconds earlier, and the page asks for the same numbers anyway.
+     */
+    private DataEaseOutline show(
+            String userId,
+            Session session,
+            List<Data> data,
+            DataEaseOutline before,
+            DataEaseOutline after,
+            String said,
+            boolean spoken) {
+        DataEaseOutline saved = save(userId, session, before, after);
+        String key = userId + "|" + session.conversationId();
+        Due due = due(data, before, saved, said);
+        if (unseen.size() > 500) unseen.clear();
+        unseen.compute(
+                key,
+                (k, had) -> {
+                    List<Stage> all = new ArrayList<>();
+                    if (had != null && had.version() == before.version()) all.addAll(had.stages());
+                    if (spoken || !due.none()) all.add(new Stage(before, saved, said, spoken));
+                    return all.isEmpty() ? null : new Unseen(saved.version(), all);
+                });
+        if (!due.none()) ahead(userId, data, saved, due);
+        return saved;
+    }
+
+    /**
+     * Looks at the numbers of the version on the page and settles what follows from them. Nobody
+     * is kept from changing the outline meanwhile; what was changed then is not touched.
+     */
+    public View check(String userId, String conversationId, int version) {
+        Session session = session(userId, conversationId);
+        List<Data> data = data(userId, session);
+        String key = userId + "|" + conversationId;
+        Unseen due = unseen.get(key);
+        DataEaseOutline o = latest(userId, session, data);
+        if (o == null || due == null || due.version() != version || o.version() != version)
+            return view(session, data, o, List.of(), List.of());
+        DataEaseOutline seen = o;
+        for (Stage s : due.stages()) {
+            DataEaseOutline now = seen;
+            // A chart that was changed after this stage is looked at with the later one.
+            List<Item> had =
+                    now.charts().stream()
+                            .map(
+                                    i ->
+                                            i.equals(s.after().item(i.id()))
+                                                    ? s.before().item(i.id())
+                                                    : i)
+                            .filter(Objects::nonNull)
+                            .toList();
+            DataEaseOutline before = s.before().charts(had);
+            seen = looked(userId, data, before, now, s.said());
+            if (!s.spoken()) continue;
+            Glance glance = new Glance(userId, data, CHECK);
+            List<String> notes = new ArrayList<>(seen.notes());
+            for (Item i : seen.charts()) {
+                String silent = glance.silent(seen, before.item(i.id()), i);
+                if (silent != null) notes.add(silent);
+            }
+            seen = seen.notes(notes);
+        }
+        DataEaseOutline after = seen;
+        return dashboards.exclusively(
+                userId,
+                conversationId,
+                () -> {
+                    DataEaseOutline now = latest(userId, session, data);
+                    if (now == null || now.version() != version || now.status() != Status.DRAFT)
+                        return view(session, data, now, List.of(), List.of());
+                    unseen.remove(key, due);
+                    if (after.charts().equals(now.charts()) && after.notes().equals(now.notes()))
+                        return view(session, data, now, List.of(), List.of());
+                    // Undo goes back to what was there before the change, not to half of it.
+                    DataEaseOutline next = after.numbered(version + 1, now.undoTo());
+                    if (!store.add(userId, conversationId, next)) throw conflict();
+                    settled.put(key, new Settled(version, next.version()));
+                    return view(session, data, next, List.of(), List.of());
+                });
+    }
+
+    /** Refuses a change to a version that is not the newest, unless only a look came between. */
+    private void requireCurrent(
+            String userId, String conversationId, DataEaseOutline o, int version) {
+        if (o.version() == version) return;
+        Settled last = settled.get(userId + "|" + conversationId);
+        if (last == null || last.from() != version || last.to() != o.version()) throw conflict();
     }
 
     /** Whether a chart's groups were newly put in the platform's order, or there may be others. */
@@ -347,7 +589,7 @@ public class DataEaseOutlineService {
                 notes.add(
                         "「"
                                 + i.title()
-                                + (steps ? "」改用柱状图：「" : "」改用排行：「")
+                                + (steps ? "」改用柱状图：「" : "」改用条形图：「")
                                 + i.dimensions().get(0)
                                 + "」有 "
                                 + groups
@@ -389,9 +631,10 @@ public class DataEaseOutlineService {
         private final BiFunction<DataEaseOutline, String, Map<String, Object>> trends;
         private final BiFunction<DataEaseOutline, String, Map<String, Object>> others;
 
-        private Glance(String userId, List<Data> data, boolean talking) {
+        /** @param hint how long to wait before a number may go unnoticed, null not to look */
+        private Glance(String userId, List<Data> data, Duration hint) {
             this.trends = reader(userId, data, LOOK);
-            this.others = talking ? reader(userId, data, HINT) : null;
+            this.others = hint == null ? null : reader(userId, data, hint);
         }
 
         /** Polishes an indicator trend, and says when a figure that was asked for is always zero. */
@@ -732,13 +975,13 @@ public class DataEaseOutlineService {
                             outliner(data)
                                     .propose(
                                             o,
-                                            DataEaseRuleOutline.of(open, null),
+                                            DataEaseRuleOutline.of(open, null, client::slow),
                                             Scope.PAGE,
                                             DataEaseOutline.RULES);
                     return view(
                             session,
                             data,
-                            save(userId, session, o, looked(userId, data, o, made.outline(), "")),
+                            show(userId, session, data, o, made.outline(), "", false),
                             made.changed(),
                             made.refused());
                 });
@@ -753,7 +996,7 @@ public class DataEaseOutlineService {
         DataEaseOutline o = latest(userId, session, data);
         String id = session.dashboardId();
         if (id != null) {
-            if (unfinished(o)) throw new DatasetException("上次生成没有完成，请先再点一次“生成并发布”", 409);
+            if (unfinished(o)) throw new DatasetException("上次生成没有完成，请先再点一次“保存到自助报表”", 409);
             if (!gone(userId, id)) throw new DatasetException("仪表盘已经生成，现在修改的是仪表盘本身，不再改大纲", 409);
             // Deleted in self-report: back to the outline, with the datasets chosen now.
             if (o != null) o = outliner(data).fit(o);
@@ -794,12 +1037,12 @@ public class DataEaseOutlineService {
                     Session session = session(userId, conversationId);
                     List<Data> data = data(userId, session);
                     DataEaseOutline o = draft(userId, session, data);
-                    if (o.version() != version) throw conflict();
+                    requireCurrent(userId, conversationId, o, version);
                     var done = outliner(userId, data, null).apply(o, edit, Scope.PAGE);
                     return view(
                             session,
                             data,
-                            save(userId, session, o, looked(userId, data, o, done.outline())),
+                            show(userId, session, data, o, done.outline(), null, false),
                             done.changed(),
                             done.refused());
                 });
@@ -814,7 +1057,7 @@ public class DataEaseOutlineService {
                     Session session = session(userId, conversationId);
                     List<Data> data = data(userId, session);
                     DataEaseOutline o = draft(userId, session, data);
-                    if (o.version() != version) throw conflict();
+                    requireCurrent(userId, conversationId, o, version);
                     DataEaseOutline earlier =
                             o.undoTo() == null
                                     ? null
@@ -833,6 +1076,7 @@ public class DataEaseOutlineService {
                                     earlier.dateFilter(),
                                     earlier.theme(),
                                     earlier.layout(),
+                                    earlier.palette(),
                                     earlier.datasets(),
                                     earlier.charts(),
                                     earlier.notes());
@@ -840,6 +1084,29 @@ public class DataEaseOutlineService {
                     return view(
                             session, data, outliner(data).fit(back), List.of("已撤销上一步"), List.of());
                 });
+    }
+
+    /** The looks and colours to choose from, as they are drawn, so the page can show them at once. */
+    public static Map<String, Object> looks() {
+        List<Map<String, Object>> themes = new ArrayList<>();
+        for (DataEaseTheme t : DataEaseTheme.values())
+            themes.add(
+                    Map.of(
+                            "id", t.id(),
+                            "label", t.label(),
+                            "dark", t == DataEaseTheme.DARK,
+                            "look", t.colors(),
+                            "colors", t.palette()));
+        List<Map<String, Object>> palettes = new ArrayList<>();
+        for (DataEasePalette p : DataEasePalette.values()) {
+            if (p == DataEasePalette.FOLLOW) continue;
+            Map<String, Object> colors = new LinkedHashMap<>();
+            for (DataEaseTheme t : DataEaseTheme.values()) colors.put(t.id(), p.colors(t));
+            palettes.add(Map.of("id", p.id(), "label", p.label(), "colors", colors));
+        }
+        List<Map<String, String>> inks = new ArrayList<>();
+        DataEasePaint.inks().forEach((name, ink) -> inks.add(Map.of("label", name, "color", ink)));
+        return Map.of("themes", themes, "palettes", palettes, "inks", inks);
     }
 
     // ---- preview ----
@@ -903,6 +1170,9 @@ public class DataEaseOutlineService {
      */
     public Built build(
             String userId, String conversationId, int version, String name, String directoryId) {
+        // What a look at the numbers settles belongs on the dashboard as well.
+        Unseen due = unseen.get(userId + "|" + conversationId);
+        if (due != null && due.version() == version) check(userId, conversationId, version);
         return dashboards.exclusively(
                 userId,
                 conversationId,
@@ -916,7 +1186,7 @@ public class DataEaseOutlineService {
                             && !gone(userId, session.dashboardId()))
                         return new Built(
                                 session.dashboardId(), session.dashboardName(), List.of(), false);
-                    if (o.version() != version) throw conflict();
+                    requireCurrent(userId, conversationId, o, version);
                     if (o.charts().isEmpty()) throw new DatasetException("大纲里还没有图，先加一张再生成", 400);
                     if (name != null && !name.isBlank()) {
                         DataEaseDashboardService.requireShort(name.trim());
@@ -1054,16 +1324,53 @@ public class DataEaseOutlineService {
         return edit(userId, session, new DataEaseTurn(conversationId), edit);
     }
 
+    /**
+     * What a change is going to look like, without saving it: the page shows it while the change is
+     * being saved.
+     *
+     * @param edit as the page or the assistant writes it
+     * @param said the user's words when the change is the assistant's, else null
+     */
+    public Map<String, Object> trial(
+            String userId,
+            String conversationId,
+            String edit,
+            String chartId,
+            String datasetId,
+            String said,
+            String from,
+            String to) {
+        if (edit == null || edit.isBlank()) throw new DatasetException("没有写要改什么", 400);
+        Session session = session(userId, conversationId);
+        DataEaseTurn turn = new DataEaseTurn(conversationId, chartId, datasetId, said);
+        var change = DataEaseSpecReader.read(json, turn.named(edit), DataEaseDashboardEdit.class);
+        List<Data> data = plain(change) ? List.of() : data(userId, session);
+        return dashboards.trial(
+                userId,
+                conversationId,
+                chartId,
+                datasetId,
+                DataEaseDashboardService.range(from, to),
+                now ->
+                        data.isEmpty()
+                                ? new DataEaseDashboardService.Checked(
+                                        change, List.of(), List.of(), false)
+                                : checked(userId, data, now, turn, change));
+    }
+
+    /** Whether a change is about the page or a title only, which needs no look at the datasets. */
+    private static boolean plain(DataEaseDashboardEdit edit) {
+        return list(edit.update()).stream().noneMatch(DataEaseOutlineService::meaningful)
+                && list(edit.add()).isEmpty();
+    }
+
     private Edited edit(
             String userId, Session session, DataEaseTurn turn, DataEaseDashboardEdit edit) {
         if (edit == null) throw new DatasetException("没有写要改什么", 400);
         String conversationId = session.conversationId();
         if (session.dashboardId() == null)
-            throw new DatasetException("还没有生成仪表盘：现在只能改大纲，用户点击“生成并发布”后才能改仪表盘", 400);
-        boolean plain =
-                list(edit.update()).stream().noneMatch(DataEaseOutlineService::meaningful)
-                        && list(edit.add()).isEmpty();
-        if (plain)
+            throw new DatasetException("还没有生成仪表盘：现在只能改大纲，用户点击“保存到自助报表”后才能改仪表盘", 400);
+        if (plain(edit))
             return dashboards.edit(userId, conversationId, turn.chartId(), turn.datasetId(), edit);
         List<Data> data = data(userId, session);
         Set<String> had = new HashSet<>();
@@ -1127,7 +1434,7 @@ public class DataEaseOutlineService {
                         present,
                         edit.dateFilter() != null ? edit.dateFilter() : present.period());
         Set<String> own = unread(present);
-        Glance glance = new Glance(userId, data, turn.said() != null);
+        Glance glance = new Glance(userId, data, turn.said() == null ? null : HINT);
         List<DataEaseDashboardEdit.Update> outUpdates = new ArrayList<>();
         List<DataEaseDashboardEdit.Add> outAdds = new ArrayList<>();
         List<String> outRemove = new ArrayList<>(list(edit.remove()));
@@ -1218,7 +1525,8 @@ public class DataEaseOutlineService {
                         edit.subtitle(),
                         edit.dateFilter(),
                         edit.theme(),
-                        edit.layout()),
+                        edit.layout(),
+                        edit.palette()),
                 List.copyOf(notes),
                 List.copyOf(refused),
                 slicesKnown);
@@ -1258,7 +1566,8 @@ public class DataEaseOutlineService {
                         null,
                         trend.filter(),
                         null,
-                        trend.trend());
+                        trend.trend(),
+                        null);
         return outliner(data).absorbed(page, i);
     }
 
@@ -1289,6 +1598,7 @@ public class DataEaseOutlineService {
                             asOutline(data, present, present.period()),
                             present.theme(),
                             present.layout(),
+                            present.palette(),
                             unread(present));
         } else {
             DataEaseOutline now = o == null ? outliner(data).blank() : o;
@@ -1297,6 +1607,7 @@ public class DataEaseOutlineService {
                             now,
                             DataEaseTheme.named(now.theme()).label(),
                             DataEaseLayout.named(now.layout()).label(),
+                            DataEasePalette.named(now.palette()).label(),
                             Set.of());
         }
         Item item = scope.chartId() == null ? null : page.outline().item(scope.chartId());
@@ -1373,6 +1684,8 @@ public class DataEaseOutlineService {
                         || u.filter() != null
                         || u.value() != null
                         || u.compares() != null
+                        || u.color() != null
+                        || u.colorOf() != null
                         || u.reading().any());
     }
 
@@ -1404,7 +1717,11 @@ public class DataEaseOutlineService {
                         u.average(),
                         u.targets(),
                         u.value(),
-                        u.compares());
+                        u.compares(),
+                        u.color(),
+                        u.colorOf(),
+                        u.numbers(),
+                        u.places());
         DataEaseOutline after;
         try {
             after =
@@ -1474,10 +1791,35 @@ public class DataEaseOutlineService {
                 u.targets(),
                 u.value(),
                 u.compares(),
+                u.color(),
+                u.colorOf() == null ? null : named(u.colorOf(), next),
+                u.numbers(),
+                u.places(),
                 old.reading().equals(Reading.NONE) && next.reading().equals(Reading.NONE)
                         ? null
                         : next.reading(),
                 trend);
+    }
+
+    /** Colours by the names the rules have found for what people said. */
+    private static Map<String, String> named(Map<String, String> wanted, Item next) {
+        Map<String, String> parts = next.paint() == null ? Map.of() : next.paint().parts();
+        Map<String, String> out = new LinkedHashMap<>();
+        wanted.forEach(
+                (name, ink) -> {
+                    String real =
+                            parts.containsKey(name.trim())
+                                    ? name.trim()
+                                    : parts.keySet().stream()
+                                            .filter(
+                                                    p ->
+                                                            p.contains(name.trim())
+                                                                    || name.contains(p))
+                                            .findFirst()
+                                            .orElse(name);
+                    out.put(real, ink);
+                });
+        return out;
     }
 
     private DataEaseDashboardEdit.Add checked(
@@ -1513,7 +1855,11 @@ public class DataEaseOutlineService {
                                 a.average(),
                                 a.targets(),
                                 a.value(),
-                                a.compares()));
+                                a.compares(),
+                                a.color(),
+                                a.colorOf(),
+                                a.numbers(),
+                                a.places()));
         notes.addAll(rules.notes());
         refused.addAll(rules.refusals());
         i = glance.at(page, null, i, notes);
@@ -1541,6 +1887,10 @@ public class DataEaseOutlineService {
                 a.targets(),
                 a.value(),
                 a.compares(),
+                a.color(),
+                i.paint() == null || i.paint().parts().isEmpty() ? a.colorOf() : i.paint().parts(),
+                a.numbers(),
+                a.places(),
                 i.reading(),
                 i.trend());
     }
@@ -1576,7 +1926,8 @@ public class DataEaseOutlineService {
                 text(facts.get("series")),
                 (List<Filter>) facts.get("filter"),
                 (Reading) facts.get(DataEaseDashboardService.READING),
-                (Trend) facts.get(DataEaseDashboardService.TREND));
+                (Trend) facts.get(DataEaseDashboardService.TREND),
+                (DataEaseDashboardSpec.Paint) facts.get(DataEaseDashboardService.PAINT));
     }
 
     private static String text(Object value) {
@@ -1610,12 +1961,44 @@ public class DataEaseOutlineService {
                 () -> {
                     List<Data> data = data(userId, session);
                     DataEaseOutline o = draft(userId, session, data);
-                    var made =
-                            outliner(userId, data, words(turn))
-                                    .propose(o, proposal, scope, DataEaseOutline.MODEL);
-                    DataEaseOutline seen = looked(userId, data, o, made.outline(), words(turn));
-                    return report(userId, data, save(userId, session, o, seen), made);
+                    DataEaseOutliner.Result made;
+                    try {
+                        made =
+                                outliner(userId, data, words(turn))
+                                        .propose(o, proposal, scope, DataEaseOutline.MODEL);
+                    } catch (DatasetException e) {
+                        throw tried(userId, turn, e);
+                    }
+                    tries.remove(userId + "|" + turn.conversationId());
+                    DataEaseOutline shown =
+                            show(userId, session, data, o, made.outline(), words(turn), false);
+                    return report(userId, data, shown, made);
                 });
+    }
+
+    /** How often a proposal for the same words was turned down. */
+    private record Tries(String said, int count) {}
+
+    private final Map<String, Tries> tries = new ConcurrentHashMap<>();
+
+    private static final int TRIES = 2;
+
+    /** Once the reasons have been given twice, trying again only keeps people waiting. */
+    private DatasetException tried(String userId, DataEaseTurn turn, DatasetException e) {
+        if (tries.size() > 500) tries.clear();
+        Tries now =
+                tries.merge(
+                        userId + "|" + turn.conversationId(),
+                        new Tries(words(turn), 1),
+                        (had, one) ->
+                                had.said().equals(one.said())
+                                        ? new Tries(one.said(), had.count() + 1)
+                                        : one);
+        return now.count() < TRIES
+                ? e
+                : new DatasetException(
+                        e.getMessage() + " 已经试了 " + now.count() + " 次，不要再提交，把上面的原因告诉用户。",
+                        e.status());
     }
 
     /** Adds, changes or removes charts of the outline. */
@@ -1624,7 +2007,7 @@ public class DataEaseOutlineService {
         String userId = context.getUserId();
         DataEaseTurn turn = context.get(DataEaseTurn.class);
         Scope scope = scope(turn, session);
-        var edit = DataEaseSpecReader.read(json, editJson, DataEaseOutlineEdit.class);
+        var edit = DataEaseSpecReader.read(json, turn.named(editJson), DataEaseOutlineEdit.class);
         if (session.dashboardId() != null) {
             // After a long talk about the outline the assistant may reach for this tool once more.
             // The words are the same for the dashboard, so take them for that.
@@ -1647,14 +2030,9 @@ public class DataEaseOutlineService {
                     List<Data> data = data(userId, session);
                     DataEaseOutline o = draft(userId, session, data);
                     var done = outliner(userId, data, words(turn)).apply(o, edit, scope);
-                    DataEaseOutline seen = looked(userId, data, o, done.outline());
-                    Glance glance = new Glance(userId, data, true);
-                    List<String> notes = new ArrayList<>(seen.notes());
-                    for (Item i : seen.charts()) {
-                        String silent = glance.silent(seen, o.item(i.id()), i);
-                        if (silent != null) notes.add(silent);
-                    }
-                    return report(userId, data, save(userId, session, o, seen.notes(notes)), done);
+                    DataEaseOutline shown =
+                            show(userId, session, data, o, done.outline(), null, true);
+                    return report(userId, data, shown, done);
                 });
     }
 
@@ -1691,13 +2069,13 @@ public class DataEaseOutlineService {
                 context.getUserId(),
                 session,
                 spoken(turn),
-                DataEaseSpecReader.read(json, editJson, DataEaseDashboardEdit.class));
+                DataEaseSpecReader.read(json, turn.named(editJson), DataEaseDashboardEdit.class));
     }
 
     private Map<String, Object> report(
             String userId, List<Data> data, DataEaseOutline o, DataEaseOutliner.Result r) {
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("saved", "大纲已更新；还没有生成仪表盘，用户点击“生成并发布”后才会生成");
+        out.put("saved", "大纲已更新；还没有生成仪表盘，用户点击“保存到自助报表”后才会生成");
         out.put("changed", r.changed());
         if (!r.refused().isEmpty()) out.put("refused", r.refused());
         if (!o.notes().isEmpty()) out.put("corrected", o.notes());
@@ -1767,7 +2145,7 @@ public class DataEaseOutlineService {
         List<Map<String, Object>> others = List.of();
         if (!drafting) {
             out.append(
-                    "阶段：仪表盘已经生成，只能用 de_edit_dashboard 修改，保存后立即发布；"
+                    "阶段：仪表盘已经生成，只能用 de_edit_dashboard 修改，保存后立即生效；"
                             + "大纲工具不能再用，之前的图 id（c1、c2 这类）已失效，请用下面列出的 id。\n");
             charts = new ArrayList<>();
             Map<String, Object> now = dashboards.facts(userId, session);
@@ -1785,7 +2163,7 @@ public class DataEaseOutlineService {
             }
         } else {
             out.append("阶段：定大纲，还没有生成仪表盘。只能用 de_propose_outline 和 de_edit_outline 改大纲；")
-                    .append("生成只能由用户点击页面右上角的“生成并发布”。\n");
+                    .append("生成只能由用户点击页面右上角的“保存到自助报表”。\n");
             charts = o == null ? List.of() : charts(o, outcomes(owner, data, o));
         }
         out.append("本轮范围：").append(scopeText(turn, session, charts)).append('\n');
@@ -1827,6 +2205,107 @@ public class DataEaseOutlineService {
         return out.toString();
     }
 
+    /** Whether the page is still empty and this turn is about the whole of it. */
+    public boolean first(String userId, DataEaseTurn turn) {
+        if (turn.chartId() != null) return false;
+        Session session = session(userId, turn.conversationId());
+        if (session.dashboardId() != null) return false;
+        DataEaseOutline o = store.latest(userId, turn.conversationId());
+        return o == null || o.charts().isEmpty();
+    }
+
+    /** What the assistant needs for a first version: the datasets and how their numbers add up. */
+    public String brief(String userId, DataEaseTurn turn) {
+        Session session = session(userId, turn.conversationId());
+        String owner = dashboards.dataOwner(userId);
+        profiles.await(owner, userId, session.datasets(), patience());
+        StringBuilder out = new StringBuilder("\n\n## 数据集（平台提供，今天是 ").append(today()).append("）\n");
+        for (Data d : data(userId, session)) {
+            if (turn.datasetId() != null && !turn.datasetId().equals(d.id())) continue;
+            DatasetRef ref = refOf(session, d.id());
+            describe(
+                    out,
+                    d,
+                    profiles.preview(owner, userId, ref),
+                    null,
+                    field -> profiles.seen(owner, userId, ref, field));
+            reckoning(out, d);
+            if (client.slow(d.id()))
+                out.append("  - 取数很慢（最近超过 30 秒）：用户没说想看什么时，这个数据集只写 ")
+                        .append(DataEaseRuleOutline.SLOW)
+                        .append(" 张图；问到的照写\n");
+        }
+        return out.toString();
+    }
+
+    /** How the numbers of a dataset have to be reckoned, as far as its fields and sample tell. */
+    private static void reckoning(StringBuilder out, Data d) {
+        DataEaseDatasetProfile.Hints hints = d.profile().hints();
+        if (!hints.blank().isEmpty())
+            out.append("  - 没有填值、不能用的字段：").append(String.join("、", hints.blank())).append('\n');
+        List<String> shares = new ArrayList<>();
+        for (String x : hints.shares()) {
+            // "成功率文本" next to a number of the same name: the number can be reckoned with.
+            String number =
+                    d.byName().values().stream()
+                            .filter(f -> "q".equals(f.path("groupType").asText()))
+                            .map(f -> f.path("name").asText())
+                            .filter(x::startsWith)
+                            .findFirst()
+                            .orElse(null);
+            if (number == null) shares.add(x);
+            else
+                out.append("  - 数法：不要用「")
+                        .append(x)
+                        .append("」，改用「")
+                        .append(number)
+                        .append("」，是同一个数，能排序、能取平均\n");
+        }
+        if (!shares.isEmpty())
+            out.append("  - 数法：")
+                    .append(quoted(shares))
+                    .append("是文字形式的百分比，不能计算、不能画走势；要看时写一张明细表：不写 measures，dimensions 写日期或名称再加这些字段\n");
+        if (hints.idle()) out.append("  - 近 30 天没有数据：平台会自动改看全部时间，不用写 dateFilter，在回复里提一句\n");
+        hints.single()
+                .forEach(
+                        (field, value) ->
+                                out.append("  - 「")
+                                        .append(field)
+                                        .append("」近期只有一个取值「")
+                                        .append(value)
+                                        .append("」，不要按它分组\n"));
+        List<String> tallies = new ArrayList<>();
+        List<String> stocks = new ArrayList<>();
+        List<String> flags = new ArrayList<>();
+        for (JsonNode f : d.byName().values()) {
+            String name = f.path("name").asText();
+            if (!"q".equals(f.path("groupType").asText()) || f.path("agg").asBoolean(false))
+                continue;
+            if (DataEaseFieldRules.tally(name)) tallies.add(name);
+            if (DataEaseFieldRules.stock(name)) stocks.add(name);
+            if (DataEaseFieldRules.flag(name)) flags.add(name);
+        }
+        if (!tallies.isEmpty())
+            out.append("  - 数法：每行已经带着数量")
+                    .append(quoted(tallies))
+                    .append("，问次数、用量时对它求和；记录数* 只是行数，不是次数\n");
+        if (!stocks.isEmpty())
+            out.append("  - 数法：")
+                    .append(quoted(stocks))
+                    .append("是每天一份的存量，跨天相加会重复；按对象比较用 avg，按天看用 sum\n");
+        if (!flags.isEmpty())
+            out.append("  - 数法：")
+                    .append(quoted(flags))
+                    .append(
+                            "是 0/1，不能分组；想看是和否各多少，写两张图，各加一个 filter：是"
+                                    + " {\"op\":\"ge\",\"values\":[\"1\"]}，否"
+                                    + " {\"op\":\"le\",\"values\":[\"0\"]}\n");
+    }
+
+    private static String quoted(List<String> names) {
+        return "「" + String.join("」「", names) + "」";
+    }
+
     @SuppressWarnings("unchecked")
     private static List<Map<String, Object>> maps(Object value) {
         return value == null ? List.of() : (List<Map<String, Object>>) value;
@@ -1849,7 +2328,7 @@ public class DataEaseOutlineService {
         if (turn.chartId() != null) {
             for (Map<String, Object> c : charts)
                 if (turn.chartId().equals(c.get("id")))
-                    return "只针对「" + c.get("title") + "」（id " + turn.chartId() + "）这一张图，改其他图或整页会被拒绝";
+                    return "只针对「" + c.get("title") + "」这一张图，id 写 \"this\"；改其他图或整页会被拒绝";
             return "只针对一张图，但它已经不在页面上了，请让用户重新选择";
         }
         if (turn.datasetId() != null)

@@ -19,13 +19,29 @@ public interface DataEaseRevisionStore {
      * One earlier version, as findById returned it.
      *
      * @param summary what the change after it did, null when unknown
+     * @param written content id of the page that was saved here after this version, null when
+     *     unknown; the page carries another one once somebody saves it in the editor
      */
     record Revision(
             String name,
             String summary,
             String canvasStyleData,
             String componentData,
-            ObjectNode views) {}
+            ObjectNode views,
+            String written) {
+        public Revision(
+                String name,
+                String summary,
+                String canvasStyleData,
+                String componentData,
+                ObjectNode views) {
+            this(name, summary, canvasStyleData, componentData, views, null);
+        }
+
+        Revision written(String contentId) {
+            return new Revision(name, summary, canvasStyleData, componentData, views, contentId);
+        }
+    }
 
     /**
      * What can be undone.
@@ -43,6 +59,9 @@ public interface DataEaseRevisionStore {
 
     /** Forgets the version before the newest change. */
     void pop(String userId, String conversationId);
+
+    /** Keeps the content id of the page as it was saved last, with the newest version. */
+    void written(String userId, String conversationId, String contentId);
 
     Steps steps(String userId, String conversationId);
 
@@ -71,6 +90,12 @@ public interface DataEaseRevisionStore {
         @Override
         public synchronized void pop(String userId, String conversationId) {
             of(userId, conversationId).pollLast();
+        }
+
+        @Override
+        public synchronized void written(String userId, String conversationId, String contentId) {
+            Deque<Revision> stack = of(userId, conversationId);
+            if (!stack.isEmpty()) stack.addLast(stack.pollLast().written(contentId));
         }
 
         @Override

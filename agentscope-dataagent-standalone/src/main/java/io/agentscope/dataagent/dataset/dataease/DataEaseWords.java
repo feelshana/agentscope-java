@@ -244,10 +244,10 @@ final class DataEaseWords {
                 + switch (type) {
                     case "indicator" -> "指标卡";
                     case DataEaseIndicatorTrend.TYPE -> "指标趋势图";
-                    case "line" -> "折线图";
+                    case "line" -> "基础折线图";
                     case "area" -> "面积图";
-                    case "bar" -> "柱状图";
-                    case "bar-horizontal" -> "排行图";
+                    case "bar" -> "基础柱状图";
+                    case "bar-horizontal" -> "基础条形图";
                     case "pie" -> "饼图";
                     case "pie-donut" -> "环形图";
                     case "table-info" -> "明细表";
@@ -256,7 +256,7 @@ final class DataEaseWords {
                     case "bar-group" -> "分组柱状图";
                     case "bar-stack-horizontal" -> "堆叠条形图";
                     case "area-stack" -> "堆叠面积图";
-                    case DataEaseDualAxis.TYPE -> "双轴图";
+                    case DataEaseDualAxis.TYPE -> "柱线组合图";
                     default -> type;
                 };
     }

@@ -5,7 +5,7 @@
 
 import type { DeChartData, DeLook } from '../api/dataease';
 
-export interface ChartColumn { label: string; role: 'dimension' | 'series' | 'measure'; percent?: number }
+export interface ChartColumn { label: string; role: 'dimension' | 'series' | 'measure'; percent?: number; places?: number }
 /** Where a value axis starts and ends; a missing end finds its own place. */
 export interface ChartAxis { min?: number | null; max?: number | null }
 /** A line across the chart: at a number of its own, or at one read together with the data. */
@@ -13,7 +13,9 @@ export interface ChartLine { name: string; value?: number; key?: string; right?:
 export interface ChartInput {
   type: string; title: string; colors?: string[];
   columns?: ChartColumn[]; rows?: (string | number | null)[][]; cut?: boolean; error?: string;
-  /** Every bar carries its number. */
+  /** Colours of single parts, by their names, and of a big number. */
+  partColors?: Record<string, string>; numberColor?: string;
+  /** Every bar or point carries its number. */
   labels?: boolean;
   barWidth?: number; ring?: number[];
   /** Whether bars lying down have numbers along their axis. */
@@ -53,14 +55,17 @@ export function toNumber(v: unknown): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
+/** As many decimals as somebody asked for, two at most when nobody did. */
+const decimals = (places?: number) => (places === undefined ? { maximumFractionDigits: 2 } : { minimumFractionDigits: places, maximumFractionDigits: places });
+
 /** Compact Chinese number: 731616 → 73.16万, 1.2e9 → 12.00亿; small values keep two decimals at most. */
-export function compact(v: unknown): string {
+export function compact(v: unknown, places?: number): string {
   const n = toNumber(v);
   if (n === null) return v === null || v === undefined ? '-' : String(v);
   const abs = Math.abs(n);
   if (abs >= 1e8) return `${(n / 1e8).toFixed(2)}亿`;
   if (abs >= 1e4) return `${(n / 1e4).toFixed(2)}万`;
-  return Number.isInteger(n) ? n.toLocaleString('zh-CN') : n.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+  return Number.isInteger(n) && !places ? n.toLocaleString('zh-CN') : n.toLocaleString('zh-CN', decimals(places));
 }
 
 /** Days of one year without the year, so that more of them fit under a chart; null for anything else. */
@@ -72,10 +77,10 @@ export function dayLabels(categories: string[]): string[] | null {
 }
 
 /** Full number with thousands separators, for tables and tooltips. */
-export function full(v: unknown): string {
+export function full(v: unknown, places?: number): string {
   const n = toNumber(v);
   if (n === null) return v === null || v === undefined || v === '' ? '-' : String(v);
-  return n.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+  return n.toLocaleString('zh-CN', decimals(places));
 }
 
 /** A share as people read it: 0.066 → 6.6%. */
@@ -85,7 +90,7 @@ export function percent(v: unknown, digits = 1): string {
 }
 
 /** A number the way its column asks for. */
-export const shown = (v: unknown, col?: ChartColumn): string => (col?.percent === undefined ? full(v) : percent(v, col.percent));
+export const shown = (v: unknown, col?: ChartColumn): string => (col?.percent === undefined ? full(v, col?.places) : percent(v, col.percent));
 
 /** Headline of an indicator: its first measure in the first row, written as the dashboard writes it. */
 export function indicator(chart: ChartInput): { label: string; value: string; raw: number | null } {
@@ -110,7 +115,8 @@ export function trendCell(chart: ChartInput, n: number, at: number | null = null
   const rows = chart.rows ?? [];
   const cell = chart.cells?.[n];
   const digits = chart.trend?.percent[n] ?? undefined;
-  const column: ChartColumn = { label: chart.columns?.[n + 1]?.label ?? '', role: 'measure', ...(digits === undefined ? {} : { percent: digits }) };
+  const places = chart.trend?.places?.[n] ?? undefined;
+  const column: ChartColumn = { label: chart.columns?.[n + 1]?.label ?? '', role: 'measure', ...(digits === undefined ? {} : { percent: digits }), ...(places === undefined ? {} : { places }) };
   const total = chart.trend?.value === 'total' && at === null;
   const row = at ?? rows.length - 1;
   const points = rows.map(r => toNumber(r[n + 1]));
@@ -182,6 +188,26 @@ export function pivot(chart: ChartInput): Pivot {
   };
 }
 
+/** What a chart has a colour each for: its parts, its slices, or its numbers when there are several. */
+export function partsOf(chart: ChartInput): string[] {
+  const kind = chartKind(chart.type);
+  if (kind === 'table' || chart.type === 'indicator' || !chart.rows?.length) return [];
+  if (PIE.has(chart.type)) return pivot(chart).categories;
+  const columns = chart.columns ?? [];
+  if (columns.some(c => c.role === 'series')) return pivot(chart).series.map(s => s.name);
+  const measures = columns.filter(c => c.role === 'measure').map(c => c.label);
+  return kind === 'echarts' && measures.length > 1 ? measures : [];
+}
+
+/** The colour a part is drawn in, by its name or else by its place. */
+export function partColor(chart: ChartInput, name: string, at: number): string {
+  const own = chart.partColors?.[name];
+  if (own) return own;
+  if (chart.type === DUAL && at === 1 && chart.rightColor) return chart.rightColor;
+  const colors = chart.colors?.length ? chart.colors : PALETTE;
+  return colors[at % colors.length];
+}
+
 /** A line of the chart with the number it stands at; those without one are not drawn. */
 export function drawnLines(chart: ChartInput): (ChartLine & { at: number })[] {
   return (chart.lines ?? []).flatMap(l => {
@@ -221,6 +247,14 @@ export function cutOff(chart: ChartInput): { right: boolean; text: string }[] {
 export type ChartLook = Pick<DeLook, 'card' | 'text' | 'label' | 'muted' | 'line' | 'tooltip'>;
 const PLAIN: ChartLook = { card: '#fff', text: '#1D2129', label: '#4E5969', muted: '#86909C', line: '#E5E6EB', tooltip: '#fff' };
 
+/** Names beside lying bars get smaller instead of running into each other, and grow back with the room. */
+export function rowText(option: Record<string, unknown>, height: number): Record<string, unknown> | null {
+  const names = option.yAxis as { type?: string; data?: unknown[]; axisLabel?: { fontSize?: number } } | undefined;
+  if (names?.type !== 'category' || !names.data?.length) return null;
+  const fontSize = Math.max(9, Math.min(names.axisLabel?.fontSize ?? 12, Math.floor((height - 18) / names.data.length)));
+  return { yAxis: { axisLabel: { fontSize } } };
+}
+
 /** ECharts option for axis and pie charts. */
 export function chartOption(chart: ChartInput, look: ChartLook = PLAIN): Record<string, unknown> {
   const { card: CARD, label: LABEL, muted: MUTED, line: LINE } = look;
@@ -229,7 +263,9 @@ export function chartOption(chart: ChartInput, look: ChartLook = PLAIN): Record<
   const measures = (chart.columns ?? []).filter(c => c.role === 'measure');
   const share = measures.length > 0 && measures.every(c => c.percent !== undefined);
   const digits = measures[0]?.percent ?? 1;
-  const short = (v: unknown) => (share ? percent(v, digits) : compact(v));
+  const places = measures[0]?.places;
+  const short = (v: unknown) => (share ? percent(v, digits) : compact(v, places));
+  const ink = (name: string, i: number) => partColor(chart, name, i);
   const split = (chart.columns ?? []).some(c => c.role === 'series');
   const legend = split || series.length > 1;
   const base = {
@@ -240,14 +276,14 @@ export function chartOption(chart: ChartInput, look: ChartLook = PLAIN): Record<
       trigger: PIE.has(chart.type) ? 'item' : 'axis',
       confine: true,
       backgroundColor: look.tooltip, borderColor: LINE, textStyle: { color: look.text },
-      valueFormatter: (v: unknown) => (share ? percent(v, digits) : full(v)),
+      valueFormatter: (v: unknown) => (share ? percent(v, digits) : full(v, places)),
       axisPointer: { type: chart.type.startsWith('bar') || chart.type === DUAL ? 'shadow' : 'line', lineStyle: { color: MUTED }, shadowStyle: { color: 'rgba(76,141,246,0.1)' } },
     },
   };
   if (PIE.has(chart.type)) {
     // As the dashboard draws it: in the middle, every part named beside it, so no legend.
     const [outer, hole] = chart.ring ?? [74, chart.type.includes('donut') ? 62 : 0];
-    const data = categories.map((name, i) => ({ name, value: series[0]?.values[i] ?? 0 }));
+    const data = categories.map((name, i) => ({ name, value: series[0]?.values[i] ?? 0, itemStyle: { color: ink(name, i) } }));
     return {
       ...base,
       tooltip: { ...base.tooltip, formatter: (p: { name: string; value: number; percent: number }) => `${p.name}<br/><b>${full(p.value)}</b>（${p.percent}%）` },
@@ -290,17 +326,17 @@ export function chartOption(chart: ChartInput, look: ChartLook = PLAIN): Record<
   const lines = drawnLines(chart);
   /** A number as the axis it belongs to writes it. */
   const onAxis = (v: number, right: boolean) => {
-    const as = measures[right ? 1 : 0]?.percent;
-    const places = right ? chart.decimalsRight : chart.decimals;
-    return as !== undefined ? percent(v, as) : v.toLocaleString('zh-CN', { maximumFractionDigits: places ?? 2 });
+    const as = measures[right ? 1 : 0];
+    return as?.percent !== undefined ? percent(v, as.percent) : v.toLocaleString('zh-CN', { maximumFractionDigits: as?.places ?? (right ? chart.decimalsRight : chart.decimals) ?? 2 });
   };
+  const marked = !!chart.extremes && !dual && !horizontal && !stack;
   /** What stands on top of a series: its two ends, and the lines of its axis. */
   const reading = (i: number) => {
     const right = dual && i === 1;
     const mine = i === 0 || right ? lines.filter(l => !!l.right === right) : [];
     return {
-      ...(chart.extremes && !dual && !horizontal && !stack ? { markPoint: {
-        symbol: 'circle', symbolSize: 7, itemStyle: { color: CARD, borderColor: colors[i % colors.length], borderWidth: 2 },
+      ...(marked ? { markPoint: {
+        symbol: 'circle', symbolSize: 7, itemStyle: { color: CARD, borderColor: ink(series[i].name, i), borderWidth: 2 },
         label: { show: true, position: 'top', distance: 6, color: look.text, fontSize: 12, fontWeight: 600, formatter: (p: { value: number }) => onAxis(p.value, false) },
         data: [{ type: 'max', name: '最高' }, { type: 'min', name: '最低' }],
       } } : {}),
@@ -316,19 +352,20 @@ export function chartOption(chart: ChartInput, look: ChartLook = PLAIN): Record<
   const drawn = series.map((s, i) => (dual && i === 1 ? {
       name: s.name, type: 'line', yAxisIndex: 1, data: s.values, z: 3,
       ...dots, smooth: 0.35,
-      lineStyle: { width: 2, color: chart.rightColor }, itemStyle: { ...dots.itemStyle, color: chart.rightColor },
+      lineStyle: { width: 2, color: ink(s.name, i) }, itemStyle: { ...dots.itemStyle, color: ink(s.name, i) },
       tooltip: { valueFormatter: (v: unknown) => shown(v, measures[1]) },
       emphasis: { focus: 'series' }, ...reading(i),
     } : {
       ...(dual ? { tooltip: { valueFormatter: (v: unknown) => shown(v, measures[0]) } } : {}),
       name: s.name, type: line ? 'line' : 'bar', data: s.values, stack: stack ? 'all' : undefined,
-      color: colors[i % colors.length],
+      color: ink(s.name, i),
       ...(line ? { ...dots, smooth: 0.35, lineStyle: { width: 2 } } : {}),
       areaStyle: area ? { opacity: 1, color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1, colorStops: [
-        { offset: 0, color: hexAlpha(colors[i % colors.length], 0.28) }, { offset: 1, color: hexAlpha(colors[i % colors.length], 0.02) }] } } : undefined,
+        { offset: 0, color: hexAlpha(ink(s.name, i), 0.28) }, { offset: 1, color: hexAlpha(ink(s.name, i), 0.02) }] } } : undefined,
       ...(line ? {} : chart.barWidth ? { barCategoryGap: `${100 - chart.barWidth}%`, barGap: '10%' } : { barMaxWidth: horizontal ? 18 : 28 }),
       ...(line || stack ? {} : { itemStyle: { borderRadius: horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0] } }),
-      label: !legend && !line && (horizontal || chart.labels && !stack && !chart.extremes) ? { show: true, position: horizontal ? 'right' : 'top', color: LABEL, fontSize: small, formatter: (p: { value: number }) => short(p.value) } : undefined,
+      // Where they would run into each other some are left out, as on the dashboard.
+      ...(!legend && chart.labels && !stack ? { label: { show: true, position: horizontal ? 'right' : 'top', color: LABEL, fontSize: small, formatter: (p: { value: number }) => short(p.value) }, labelLayout: { hideOverlap: true } } : {}),
       emphasis: { focus: 'series' }, ...reading(i),
     }));
   // DataEase piles upright stacks from the top down: the first name is the topmost part.
@@ -337,7 +374,7 @@ export function chartOption(chart: ChartInput, look: ChartLook = PLAIN): Record<
     ...base,
     ...(down ? { tooltip: { ...base.tooltip, order: 'seriesDesc' } } : {}),
     legend: legend ? { data: series.map(s => s.name),  type: 'scroll', top: 0, left: 'auto', right: 0, icon: 'circle', itemWidth: 8, itemHeight: 8, itemGap: 14, textStyle: { color: LABEL, fontSize: 12 } } : undefined,
-    grid: { left: 4, right: horizontal ? 48 : 20, top: legend ? 30 : 14, bottom: 4, containLabel: true },
+    grid: { left: 4, right: horizontal ? 48 : 20, top: (legend ? 30 : 14) + (marked ? 12 : 0), bottom: 4, containLabel: true },
     xAxis: horizontal ? valueAxis : categoryAxis,
     yAxis: horizontal ? categoryAxis : dual ? [valueAxis, rightAxis] : valueAxis,
     series: down ? drawn.reverse() : drawn,

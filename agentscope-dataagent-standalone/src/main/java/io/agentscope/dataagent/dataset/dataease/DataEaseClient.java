@@ -199,7 +199,19 @@ public class DataEaseClient {
      * are paged by the request itself.
      */
     public JsonNode chartData(JsonNode view) {
-        return post("/chartData/getData", view);
+        long started = System.nanoTime();
+        try {
+            return post("/chartData/getData", view);
+        } finally {
+            pace.read(view.path("tableId").asText(), Duration.ofNanos(System.nanoTime() - started));
+        }
+    }
+
+    private final DataEasePace pace = new DataEasePace(java.time.Clock.systemUTC());
+
+    /** Whether a chart of this dataset took long lately. */
+    boolean slow(String datasetId) {
+        return pace.slow(datasetId);
     }
 
     /** Published version of a dashboard, as viewers see it. */
@@ -313,7 +325,7 @@ public class DataEaseClient {
         HttpResponse<String> response = http().send(request, HttpResponse.BodyHandlers.ofString());
         log.debug("DataEase {} took {} ms", path, (System.nanoTime() - started) / 1_000_000);
         if (response.statusCode() == 401 && borrowed != null)
-            throw new DatasetException("自助报表登录已过期，请刷新自助报表页面后重试", 401);
+            throw new SelfReportSignedOutException(SelfReportSignedOutException.EXPIRED);
         if (response.statusCode() == 401 && retry) {
             token = null;
             return send(path, body, false);

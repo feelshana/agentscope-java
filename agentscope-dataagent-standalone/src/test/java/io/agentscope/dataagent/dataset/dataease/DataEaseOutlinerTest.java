@@ -741,6 +741,21 @@ class DataEaseOutlinerTest {
     }
 
     @Test
+    void aDatasetThatAnswersSlowlyGetsTheTwoMostTellingCharts() {
+        var charts = DataEaseRuleOutline.of(List.of(log, depts), null, "1"::equals).charts();
+        assertThat(charts)
+                .filteredOn(a -> "1".equals(a.dataset()))
+                .extracting(DataEaseOutlineEdit.Add::type)
+                .containsExactly("indicator-trend", "area");
+        assertThat(charts)
+                .filteredOn(a -> "3".equals(a.dataset()))
+                .isEqualTo(
+                        DataEaseRuleOutline.of(List.of(log, depts), null).charts().stream()
+                                .filter(a -> "3".equals(a.dataset()))
+                                .toList());
+    }
+
+    @Test
     void totalsPerCategoryAreAddedUpInsteadOfCountingTheirRows() throws Exception {
         Data totals =
                 data(
@@ -834,6 +849,27 @@ class DataEaseOutlinerTest {
     }
 
     @Test
+    void aDurationKeptAsTextIsNoGroup() throws Exception {
+        Data tasks =
+                data(
+                        "8",
+                        "任务执行记录",
+                        2000L,
+                        List.of(),
+                        categories("耗时", 20, "项目名称", 12),
+                        """
+                        {"dimensionList":[
+                          {"id":"81","name":"耗时","groupType":"d","deType":0},
+                          {"id":"82","name":"项目名称","groupType":"d","deType":0}],
+                         "quotaList":[{"id":"-1","name":"记录数*","groupType":"q","deType":2,"summary":"count"}]}
+                        """);
+        assertThat(DataEaseRuleOutline.charts(tasks, 2, true))
+                .filteredOn(a -> a.type().startsWith("bar"))
+                .extracting(DataEaseOutlineEdit.Add::dimensions)
+                .containsExactly(List.of("项目名称"));
+    }
+
+    @Test
     void suggestionsAreChartsThatAreNotThereYet() {
         page();
         var suggested = outliner().suggest(outline, "1");
@@ -906,6 +942,7 @@ class DataEaseOutlinerTest {
     void anOutlineCarriesTheLookAndTheLayoutOfThePage() {
         DataEaseOutline outline = outliner().blank();
         assertThat(outline.theme()).isEqualTo("light");
+        assertThat(outline.palette()).isEqualTo("follow");
         assertThat(outline.layout()).isEqualTo("overview");
         var edit =
                 DataEaseSpecReader.read(
@@ -1029,5 +1066,33 @@ class DataEaseOutlinerTest {
 
     private static List<String> names(int n) {
         return java.util.stream.IntStream.range(0, n).mapToObj(i -> "很长的部门名称" + i).toList();
+    }
+
+    // ---- colours ----
+
+    @Test
+    void aChartOfTheOutlineKeepsItsOwnColoursUntilTheyAreTakenOff() {
+        propose(
+                Scope.PAGE,
+                "{\"charts\":[{\"dataset\":\"平台操作日志\",\"type\":\"bar-horizontal\",\"title\":\"模块操作次数\",\"dimensions\":[\"模块名称\"],\"measures\":[{\"field\":\"记录数*\"}]}]}");
+        String id = outline.charts().get(0).id();
+        var green = edit("{\"update\":[{\"id\":\"" + id + "\",\"color\":\"绿色\"}]}");
+        assertThat(green.changed()).singleElement().asString().endsWith("：颜色换成绿色");
+        assertThat(outline.item(id).paint().color()).isEqualTo("#2E9B5B");
+        assertThat(outline.spec().charts().get(0).paint()).isEqualTo(outline.item(id).paint());
+        var dark = edit("{\"theme\":\"dark\",\"palette\":\"forest\"}");
+        assertThat(dark.changed()).containsExactly("整页外观换成深色", "整页配色换成森林");
+        assertThat(dark.outline().notes()).contains("有 1 张图单独换过颜色，没有跟着变");
+        assertThat(outline.spec().palette()).isEqualTo("forest");
+        edit(
+                "{\"update\":[{\"id\":\""
+                        + id
+                        + "\",\"series\":\"操作类型\",\"colorOf\":{\"登录\":\"红色\"}}]}");
+        assertThat(outline.item(id).paint().parts()).containsEntry("登录", "#E0524D");
+        // Without the split there is nothing left to colour.
+        edit("{\"update\":[{\"id\":\"" + id + "\",\"series\":\"\"}]}");
+        assertThat(outline.item(id).paint().parts()).isEmpty();
+        edit("{\"update\":[{\"id\":\"" + id + "\",\"color\":\"\"}]}");
+        assertThat(outline.item(id).paint()).isNull();
     }
 }

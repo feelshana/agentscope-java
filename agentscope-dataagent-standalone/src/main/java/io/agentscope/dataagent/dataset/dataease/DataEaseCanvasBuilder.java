@@ -164,6 +164,7 @@ public class DataEaseCanvasBuilder {
         ObjectNode views = json.createObjectNode();
         List<String> ids = new ArrayList<>();
         List<DataEaseDashboardDesigner.Item> items = new ArrayList<>();
+        Map<String, DataEaseDashboardSpec.Paint> paints = new LinkedHashMap<>();
         boolean dragIds = dragIds();
         for (Chart chart : spec.charts()) {
             if (chart == null) continue;
@@ -192,6 +193,7 @@ public class DataEaseCanvasBuilder {
                             filtered));
             views.set(drawn.id(), drawn.view());
             ids.add(drawn.id());
+            if (chart.paint() != null) paints.put(drawn.id(), chart.paint());
         }
 
         DataEaseDashboardDesigner designer = designer();
@@ -223,7 +225,9 @@ public class DataEaseCanvasBuilder {
         ObjectNode canvasStyle =
                 DataEaseDashboardDesigner.canvasStyle(defaults.path("canvasStyle"));
         DataEasePage drawn = DataEasePage.over(page.components(), views);
-        paint(DataEaseTheme.named(spec.theme()), drawn, canvasStyle, dashboardId);
+        DataEaseLook look = DataEaseLook.named(spec.theme(), spec.palette());
+        paint(look, drawn, canvasStyle, dashboardId, false);
+        paints.forEach((id, p) -> DataEasePaint.write((ObjectNode) views.get(id), null, p, look));
         // One date range needs no button: without it the charts follow as soon as it is picked.
         for (JsonNode c : page.components())
             if (DataEasePage.isFilter(c)
@@ -234,9 +238,22 @@ public class DataEaseCanvasBuilder {
 
     // ---- looks ----
 
-    /** Gives the whole page a look, what stands inside tabs and groups included. */
-    void paint(DataEaseTheme theme, DataEasePage page, ObjectNode canvasStyle, String dashboardId) {
-        theme.paintCanvas(canvasStyle);
+    /**
+     * Gives the whole page a look, what stands inside tabs and groups included.
+     *
+     * @param keep leaves colours alone that somebody gave to a single chart
+     * @return how many charts kept theirs
+     */
+    int paint(
+            DataEaseLook look,
+            DataEasePage page,
+            ObjectNode canvasStyle,
+            String dashboardId,
+            boolean keep) {
+        DataEaseTheme theme = look.theme();
+        JsonNode before = canvasStyle.deepCopy();
+        int kept = 0;
+        theme.paintCanvas(canvasStyle, look.colors());
         for (DataEasePage.Placed p : page.placed().values()) {
             ObjectNode c = p.component();
             if (DataEasePage.isText(c)) theme.paintText(c, DataEasePage.isTitleCard(c));
@@ -246,12 +263,18 @@ public class DataEaseCanvasBuilder {
                         c,
                         p.container() == null && page.inHeader(c));
             else if (DataEasePage.isContainer(c)) theme.paintContainer(c);
-            else if (page.isChart(c)) paint(theme, page.views().path(c.path("id").asText()), c);
+            else if (page.isChart(c)
+                    && page.views().path(c.path("id").asText()) instanceof ObjectNode view) {
+                if (!keep) paint(look, view, c);
+                else if (DataEasePaint.keeping(view, before, look, () -> paint(look, view, c)))
+                    kept++;
+            }
         }
+        return kept;
     }
 
-    void paint(DataEaseTheme theme, JsonNode view, ObjectNode component) {
-        if (view instanceof ObjectNode v) theme.paintChart(v, component);
+    void paint(DataEaseLook look, JsonNode view, ObjectNode component) {
+        if (view instanceof ObjectNode v) look.theme().paintChart(v, component, look.colors());
     }
 
     /** The view that holds a filter's colours, made when the page has none yet. */
@@ -325,9 +348,9 @@ public class DataEaseCanvasBuilder {
         component.put("state", "ready");
         component.remove("_dragId"); // numbered by the page it goes onto
         DataEaseDashboardDesigner.style(view, component, type, groups(chart.limit(), chart.sort()));
-        DataEaseCompare.axis(view);
         DataEaseDashboardDesigner.setLegend(view, type);
         DataEaseDashboardDesigner.labelFormats(view, type);
+        DataEaseFormats.spread(view);
         if (DataEaseColumns.table(view)) DataEaseColumns.fit(view);
         if (chart.reading() != null)
             DataEaseReading.write(view, chart.reading(), DataEaseTheme.LIGHT);
@@ -475,8 +498,8 @@ public class DataEaseCanvasBuilder {
         } else if (DataEaseDualAxis.is(type)) {
             require(
                     x.size() == 1 && x.get(0).path("deType").asInt() == 1,
-                    label + "是双轴图，需要且只能有 1 个日期维度");
-            require(y.size() == 2, label + "是双轴图，正好要 2 个指标：第一个用左轴，第二个用右轴");
+                    label + "是柱线组合图，需要且只能有 1 个日期维度");
+            require(y.size() == 2, label + "是柱线组合图，正好要 2 个指标：第一个用左轴，第二个用右轴");
         } else if (PIE_CHARTS.contains(type)) {
             require(x.size() == 1 && y.size() == 1, label + "需要 1 个维度和 1 个指标");
         } else if ("indicator".equals(type)) {
@@ -684,7 +707,7 @@ public class DataEaseCanvasBuilder {
             DataEaseCompare.set(copy, compare);
             if (compare != null || m.label() != null && !m.label().isBlank())
                 copy.put("chartShowName", showName(m, ""));
-            percent(copy, m);
+            DataEaseFormats.fit(copy, m);
             return copy;
         }
         String agg =
@@ -710,22 +733,8 @@ public class DataEaseCanvasBuilder {
         copy.put("summary", agg);
         copy.put("chartShowName", showName(m, agg));
         DataEaseCompare.set(copy, compare);
-        percent(copy, m);
+        DataEaseFormats.fit(copy, m);
         return copy;
-    }
-
-    /** Writes a share between 0 and 1 in percent. */
-    static void percent(ObjectNode measure, Measure m) {
-        if (m.percent() == null || m.compare() != null) return;
-        ObjectNode format =
-                measure.get("formatterCfg") instanceof ObjectNode o
-                        ? o
-                        : measure.putObject("formatterCfg");
-        format.put("type", "percent");
-        format.put("unit", 1);
-        format.put("suffix", "");
-        format.put("decimalCount", 1);
-        format.put("thousandSeparator", true);
     }
 
     /** Where DataEase computes a comparison that people can rely on. */
@@ -868,6 +877,29 @@ public class DataEaseCanvasBuilder {
                                                                         java.nio.charset
                                                                                 .StandardCharsets
                                                                                 .UTF_8)));
+    }
+
+    /** Takes {@link #encodeCalcFields} back where a field is the one the stored page has. */
+    static void decodeCalcFields(JsonNode dashboard, JsonNode stored) {
+        dashboard
+                .path("canvasViewInfo")
+                .fields()
+                .forEachRemaining(
+                        v -> {
+                            JsonNode was = stored.path("canvasViewInfo").path(v.getKey());
+                            Map<String, String> plain = new java.util.HashMap<>();
+                            for (String list : FIELD_LISTS)
+                                for (JsonNode f : was.path(list))
+                                    if (f.path("extField").asInt() == 2)
+                                        plain.put(
+                                                f.path("id").asText(),
+                                                f.path("originName").asText());
+                            for (String list : FIELD_LISTS)
+                                for (JsonNode f : v.getValue().path(list))
+                                    if (f instanceof ObjectNode o
+                                            && plain.containsKey(f.path("id").asText()))
+                                        o.put("originName", plain.get(f.path("id").asText()));
+                        });
     }
 
     static Map<String, JsonNode> fieldsByName(JsonNode fields) {

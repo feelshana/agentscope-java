@@ -23,10 +23,13 @@ function shape(type: string): ReactNode {
   return columns([44, 66, 38, 80, 56, 92, 62]);
 }
 
-/** What kind of chart comes here, drawn in one quiet colour: while its data is read, and in small pictures of a page. */
-export default function ChartSketch({ type }: { type: string }) {
+/**
+ * What kind of chart comes here, drawn in one quiet colour: while its data is read, and in small pictures of a page.
+ * cells: how many figures an indicator trend holds.
+ */
+export default function ChartSketch({ type, cells = 3 }: { type: string; cells?: number }) {
   const kind = chartKind(type);
-  if (type === TREND || kind === 'cells') return <div className="des-sketch is-cells">{[0, 1, 2].map(i => <span key={i}><b /><i /><svg viewBox="0 0 100 60" preserveAspectRatio="none">{stroke(LINE)}</svg></span>)}</div>;
+  if (type === TREND || kind === 'cells') return <div className="des-sketch is-cells">{Array.from({ length: Math.min(Math.max(cells, 1), 4) }, (_, i) => <span key={i}><b /><i /><svg viewBox="0 0 100 60" preserveAspectRatio="none">{stroke(LINE)}</svg></span>)}</div>;
   if (kind === 'indicator') return <div className="des-sketch is-number"><b /><i /></div>;
   if (kind === 'table') return <div className="des-sketch is-table">{[0, 1, 2, 3, 4].map(i => <span key={i}><i /><i /><i /></span>)}</div>;
   return <svg className="des-sketch" viewBox="0 0 100 60" preserveAspectRatio={type.startsWith('pie') ? 'xMidYMid meet' : 'none'} fill="currentColor" aria-hidden="true">{shape(type)}</svg>;

@@ -164,6 +164,46 @@ class DataEaseRowsTest {
         assertThat(r.notes()).noneMatch(n -> n.contains("留空"));
     }
 
+    private List<String> twoDatasets(String charts) throws Exception {
+        var spec =
+                DataEaseSpecReader.read(
+                        json,
+                        "{\"title\":\"访问\",\"charts\":[" + charts + "]}",
+                        DataEaseDashboardSpec.class);
+        var canvas =
+                builder.build(
+                        spec,
+                        List.of(
+                                new Source("900", "访问明细", fields()),
+                                new Source("901", "耗时明细", fields())),
+                        "800");
+        dashboard.set("canvasViewInfo", canvas.canvasViewInfo());
+        dashboard.put("componentData", canvas.componentData());
+        return rows();
+    }
+
+    @Test
+    void aSingleKeyFigureStandsWithTheChartsOfItsOwnDataset() throws Exception {
+        String figure =
+                "{\"dataset\":\"耗时明细\",\"section\":\"核心指标\",\"type\":\"indicator\",\"title\":\"时长\",\"measures\":[{\"field\":\"时长\"}]},";
+        String visits =
+                "{\"dataset\":\"访问明细\",\"section\":\"访问明细\",\"type\":\"area\",\"title\":\"每日访问\",\"dimensions\":[\"访问时间\"],\"measures\":[{\"field\":\"记录数*\"}]},"
+                    + "{\"dataset\":\"访问明细\",\"section\":\"访问明细\",\"type\":\"bar\",\"title\":\"各渠道\",\"dimensions\":[\"渠道\"],\"measures\":[{\"field\":\"记录数*\"}]}";
+        String times =
+                ",{\"dataset\":\"耗时明细\",\"section\":\"耗时明细\",\"type\":\"bar\",\"title\":\"各页面\",\"dimensions\":[\"页面\"],\"measures\":[{\"field\":\"时长\"}]}";
+        List<String> with = twoDatasets(figure + visits + times);
+        assertThat(with.subList(with.indexOf("耗时明细 72"), with.size()))
+                .anyMatch(r -> r.contains("时长") && r.contains("各页面"));
+        assertThat(with.subList(0, with.indexOf("耗时明细 72"))).noneMatch(r -> r.contains("时长"));
+        // Nothing else of its dataset: it does not pass for a number of the other one.
+        List<String> without =
+                twoDatasets(
+                        figure + visits + "," + visits.replace("每日访问", "a").replace("各渠道", "b"));
+        assertThat(without)
+                .contains("核心指标 72", "访问明细 72")
+                .noneMatch(r -> r.startsWith("时长 ") && r.contains("|"));
+    }
+
     @Test
     void theLastChartOfASectionTakesItsHeadingAlong() throws Exception {
         var r = edit("{\"remove\":[\"%s\"]}", id("每日访问"));

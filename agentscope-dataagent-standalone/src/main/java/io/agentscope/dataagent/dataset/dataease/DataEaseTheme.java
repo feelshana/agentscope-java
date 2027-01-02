@@ -172,6 +172,11 @@ enum DataEaseTheme {
     private final Colors colors;
     private final List<String> palette;
 
+    /** Colours of its charts, in the order they are used. */
+    List<String> palette() {
+        return palette;
+    }
+
     DataEaseTheme(String id, String label, Colors colors, List<String> palette) {
         this.id = id;
         this.label = label;
@@ -209,7 +214,8 @@ enum DataEaseTheme {
                         + String.join(
                                 "、",
                                 Stream.of(values()).map(t -> t.id + "（" + t.label + "）").toList())
-                        + "；单独的颜色请让用户在自助报表里改",
+                        + "；想换图的配色写 palette，可选："
+                        + DataEasePalette.choices(),
                 400);
     }
 
@@ -238,7 +244,7 @@ enum DataEaseTheme {
     // ---- painting ----
 
     /** The page behind the cards, and what the editor gives to anything people add later. */
-    void paintCanvas(ObjectNode style) {
+    void paintCanvas(ObjectNode style, List<String> charts) {
         style.put("backgroundColor", colors.page);
         style.put("backgroundColorSelect", true);
         style.put("backgroundType", "backgroundColor");
@@ -247,7 +253,7 @@ enum DataEaseTheme {
         if (!(style.get("component") instanceof ObjectNode c)) return;
         set(c, "chartTitle/color", colors.text);
         set(c, "chartCommonStyle/backgroundColor", solid(colors.card));
-        palette(c, "chartColor/basicStyle");
+        palette(c, "chartColor/basicStyle", charts);
         set(c, "chartColor/basicStyle/tableBorderColor", colors.edge);
         set(c, "chartColor/basicStyle/tableScrollBarColor", colors.scroll);
         for (String part : List.of("tableHeader", "tableHeaderCorner", "tableHeaderCol")) {
@@ -268,11 +274,13 @@ enum DataEaseTheme {
 
     /**
      * One chart with its card.
+     *
+     * @param charts the colours charts take on this page
      */
-    void paintChart(ObjectNode view, ObjectNode component) {
+    void paintChart(ObjectNode view, ObjectNode component, List<String> charts) {
         card(component, colors.card);
         String type = view.path("type").asText();
-        palette(view, "customAttr/basicStyle");
+        palette(view, "customAttr/basicStyle", charts);
         set(view, "customAttr/label/color", colors.label);
         for (JsonNode one : view.at("/customAttr/label/seriesLabelFormatter"))
             if (one instanceof ObjectNode o && o.has("color")) o.put("color", colors.label);
@@ -415,10 +423,10 @@ enum DataEaseTheme {
             bg.put("backgroundColor", solid(color));
     }
 
-    private void palette(ObjectNode root, String path) {
+    private static void palette(ObjectNode root, String path, List<String> charts) {
         if (!(root.at("/" + path) instanceof ObjectNode basic)) return;
         ArrayNode list = basic.putArray("colors");
-        palette.forEach(list::add);
+        charts.forEach(list::add);
         // Colours given to single series would outlive the change.
         if (basic.path("seriesColor").size() > 0) basic.putArray("seriesColor");
     }

@@ -1,0 +1,1 @@
+import{H as t,o as s,N as o,r}from"./index-Bdk_Db0w.js";function g(){const[e]=t(),a=e.get("group");return s.jsx(o,{to:a?`${r(a)}?asset=knowledge`:"/configure/datasets",replace:!0})}export{g as default};

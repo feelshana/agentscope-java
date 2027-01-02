@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 
 /**
@@ -23,7 +24,14 @@ final class DataEaseRuleOutline {
 
     private DataEaseRuleOutline() {}
 
+    /** Charts of a dataset that answers slowly: every one of them is waited for. */
+    static final int SLOW = 2;
+
     static Proposal of(List<Data> datasets, List<String> replace) {
+        return of(datasets, replace, id -> false);
+    }
+
+    static Proposal of(List<Data> datasets, List<String> replace, Predicate<String> slow) {
         List<Add> charts = new ArrayList<>();
         int each = datasets.size() > 6 ? 2 : datasets.size() > 3 ? 3 : DataEaseOutliner.PER_DATASET;
         int cards = datasets.size() > 3 ? 1 : 2;
@@ -34,13 +42,14 @@ final class DataEaseRuleOutline {
             List<Add> own = charts(d, most, false);
             // One chart for all key figures leaves the page as long as it was with cards.
             int all = trend ? each - cards + 1 : each;
+            if (slow.test(d.id())) all = Math.min(all, SLOW);
             if (own.size() > all) own = own.subList(0, all);
             for (Add a : own)
                 if (DataEaseIndicatorTrend.is(a.type())) room -= a.measures().size();
                 else if ("indicator".equals(a.type())) room--;
             charts.addAll(own);
         }
-        return new Proposal(null, null, null, null, charts, replace, null, null);
+        return new Proposal(null, null, null, null, charts, replace, null, null, null);
     }
 
     /** Key figures of one dataset, by how many share the top of the page. */
@@ -118,7 +127,13 @@ final class DataEaseRuleOutline {
         String split = null;
         Map<String, Integer> kinds = new java.util.LinkedHashMap<>(d.profile().categories());
         kinds.keySet()
-                .removeIf(c -> DataEaseFieldRules.person(c) || d.profile().sparse().contains(c));
+                .removeIf(
+                        c ->
+                                DataEaseFieldRules.person(c)
+                                        || quantity(d, c)
+                                        || d.profile().sparse().contains(c)
+                                        || d.profile().hints().single().containsKey(c)
+                                        || d.profile().hints().shares().contains(c));
         // One value in the sample tells little about the rest, unless there is nothing better.
         if (kinds.values().stream().anyMatch(n -> n > 1)) kinds.values().removeIf(n -> n < 2);
         for (Map.Entry<String, Integer> c : kinds.entrySet()) {
@@ -157,6 +172,11 @@ final class DataEaseRuleOutline {
         return out;
     }
 
+    /** An amount kept as text, such as a duration: its values are no groups, unless it has ranges. */
+    private static boolean quantity(Data d, String category) {
+        return DataEaseFieldRules.lasting(category) && d.profile().inOrder(category) == null;
+    }
+
     private static Add add(Data d, String type, List<String> dims, Measure m, String question) {
         return new Add(type, null, question, d.id(), dims, List.of(m), null, null, null, null);
     }
@@ -174,8 +194,12 @@ final class DataEaseRuleOutline {
         List<Measure> out = new ArrayList<>();
         Measure people = null;
         boolean rows = false;
+        List<String> tallies = d.profile().hints().tallies();
+        // Rows that already stand for many are told by the number they carry.
+        for (String name : tallies) if (out.size() < 2) out.add(new Measure(name, "sum", null));
         for (JsonNode f : d.fields().path("quotaList")) {
             String name = f.path("name").asText();
+            if (tallies.contains(name)) continue;
             int type = f.path("deType").asInt();
             if (ROWS.equals(name)) rows = true;
             else if (!formulas && f.path("agg").asBoolean(false)) continue;
@@ -192,8 +216,10 @@ final class DataEaseRuleOutline {
         // An event log counts events first, whatever numbers it carries along.
         if (rows) {
             Measure count = new Measure(ROWS, "count", null);
-            if (out.isEmpty() || DataEaseFieldRules.events(d.name()) && !d.profile().summarized())
-                out.add(0, count);
+            if (out.isEmpty()
+                    || DataEaseFieldRules.events(d.name())
+                            && !d.profile().summarized()
+                            && tallies.isEmpty()) out.add(0, count);
         }
         if (people != null) out.add(Math.min(1, out.size()), people);
         if (out.isEmpty()) out.add(new Measure(ROWS, "count", null));
@@ -293,6 +319,8 @@ final class DataEaseRuleOutline {
             String name = f.path("name").asText();
             if (f.path("deType").asInt() == 1
                     || !DataEaseFieldRules.person(name)
+                    || DataEaseFieldRules.contact(name)
+                    || d.profile().hints().blank().contains(name)
                     || DataEaseFieldRules.dateRole(name) != DataEaseFieldRules.DateRole.BUSINESS
                     || d.profile().sparse().contains(name)) continue;
             if (DataEaseFieldRules.identifier(name))

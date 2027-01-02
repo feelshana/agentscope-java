@@ -12,6 +12,7 @@ import io.agentscope.core.middleware.ModelCallInput;
 import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.dataease.DataEaseOutlineService;
 import io.agentscope.dataagent.dataset.dataease.DataEaseTurn;
+import io.agentscope.dataagent.tools.data.DataEaseDashboardToolkit;
 import java.util.ArrayList;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -35,6 +36,20 @@ class DataEaseContextMiddlewareTest {
     void theSituationFollowsTheRulesForTheUserAndScopeOfTheTurn() {
         when(outlines.context("alice", turn)).thenReturn("\n本轮范围：一张图");
         assertThat(prompt(turn())).isEqualTo("规则\n本轮范围：一张图");
+    }
+
+    @Test
+    void theFirstVersionHasRulesOfItsOwn() {
+        String rules = "平台说明\n" + DataEaseDashboardToolkit.PROMPT.strip() + "\n其他";
+        when(outlines.first("alice", turn)).thenReturn(true);
+        when(outlines.brief("alice", turn)).thenReturn("\n数据集情况");
+        assertThat(middleware.onSystemPrompt(null, turn(), rules).block())
+                .isEqualTo("平台说明\n" + DataEaseDashboardToolkit.DRAFT.strip() + "\n其他\n数据集情况");
+        // Whatever goes wrong there, the full rules still do.
+        when(outlines.brief("alice", turn)).thenThrow(new IllegalStateException("x"));
+        when(outlines.context("alice", turn)).thenReturn("\n本轮情况");
+        assertThat(middleware.onSystemPrompt(null, turn(), rules).block())
+                .isEqualTo(rules + "\n本轮情况");
     }
 
     @Test

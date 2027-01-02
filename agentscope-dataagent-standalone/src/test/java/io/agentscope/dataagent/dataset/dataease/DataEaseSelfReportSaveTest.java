@@ -7,6 +7,7 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.KnowledgeBaseAccessService;
@@ -384,7 +385,7 @@ class DataEaseSelfReportSaveTest {
                         """
                                 .formatted(target));
 
-        assertThat(edited.changed()).containsExactly("「各项目」：换成折线图、标题改为「项目走势」");
+        assertThat(edited.changed()).containsExactly("「各项目」：换成基础折线图、标题改为「项目走势」");
         assertThat(client.stored.path("canvasViewInfo").path(kept)).isEqualTo(keptView);
         assertThat(component(kept)).isEqualTo(keptComponent);
         assertThat(client.stored.path("canvasViewInfo").path(target).path("type").asText())
@@ -426,7 +427,7 @@ class DataEaseSelfReportSaveTest {
                                         "{\"update\":[{\"id\":\"%s\",\"type\":\"line\"}]}"
                                                 .formatted(picked))
                                 .changed())
-                .containsExactly("「各项目」：换成折线图");
+                .containsExactly("「各项目」：换成基础折线图");
     }
 
     @Test
@@ -555,6 +556,34 @@ class DataEaseSelfReportSaveTest {
                                         .containsEntry("conversationId", "c1")
                                         .containsEntry("dashboardId", "555")
                                         .containsEntry("dashboardName", "项目访问"));
+    }
+
+    /** What people made in the editor meanwhile goes only when they say so, and can come back. */
+    @Test
+    void undoAsksBeforeItTakesWorkDoneInTheEditorAlong() {
+        create("c1", SPEC);
+        String first = client.stored.path("componentData").asText();
+        edit(null, "{\"remove\":[\"%s\"]}".formatted(chartId("累计访问")));
+        edit(null, "{\"title\":\"项目访问2\"}");
+        // Somebody saves it in the editor.
+        String byHand = client.stored.path("componentData").asText().replace("各项目", "各个项目");
+        ((ObjectNode) client.stored).put("componentData", byHand).put("contentId", "by-hand");
+
+        assertThatThrownBy(() -> service.undo("admin", "c1"))
+                .isInstanceOf(DataEaseTouchedException.class)
+                .hasMessageContaining("手动改过");
+        assertThat(client.stored.path("componentData").asText()).isEqualTo(byHand);
+        assertThat(service.undoable("admin", "c1")).isEqualTo(2);
+
+        assertThat(service.undo("admin", "c1", true).dashboardName()).isEqualTo("项目访问");
+        assertThat(client.stored.path("componentData").asText()).isNotEqualTo(byHand);
+        assertThat(service.undoable("admin", "c1")).isEqualTo(2);
+        // The next step back is what was made by hand, the one after that the page before.
+        service.undo("admin", "c1");
+        assertThat(client.stored.path("componentData").asText()).isEqualTo(byHand);
+        service.undo("admin", "c1");
+        assertThat(client.stored.path("componentData").asText()).isEqualTo(first);
+        assertThat(service.undoable("admin", "c1")).isZero();
     }
 
     @Test

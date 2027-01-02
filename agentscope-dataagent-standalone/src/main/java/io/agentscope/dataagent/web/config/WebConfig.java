@@ -15,10 +15,14 @@
  */
 package io.agentscope.dataagent.web.config;
 
+import java.time.Duration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
+import org.springframework.web.reactive.config.ResourceHandlerRegistry;
+import org.springframework.web.reactive.config.WebFluxConfigurer;
 import org.springframework.web.reactive.function.server.RouterFunction;
 import org.springframework.web.reactive.function.server.RouterFunctions;
 import org.springframework.web.reactive.function.server.ServerResponse;
@@ -34,10 +38,19 @@ import org.springframework.web.reactive.function.server.ServerResponse;
  * is forwarded to {@code /static/index.html} so the React router can handle navigation client-side.
  *
  * <p>Static assets (JS, CSS, images) with extensions are served directly by Spring's default static
- * resource handler from {@code classpath:/static/}.
+ * resource handler from {@code classpath:/static/}. Files of the build carry a hash in their name, so
+ * browsers may keep them for good; the page that names them is asked for every time.
  */
 @Configuration
-public class WebConfig {
+public class WebConfig implements WebFluxConfigurer {
+
+    @Override
+    public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        registry.addResourceHandler("/assets/**")
+                .addResourceLocations("classpath:/static/assets/")
+                .setCacheControl(
+                        CacheControl.maxAge(Duration.ofDays(365)).cachePublic().immutable());
+    }
 
     @Bean
     public RouterFunction<ServerResponse> spaFallback() {
@@ -53,6 +66,7 @@ public class WebConfig {
                         request ->
                                 ServerResponse.ok()
                                         .contentType(MediaType.TEXT_HTML)
+                                        .cacheControl(CacheControl.noCache())
                                         .bodyValue(indexHtml))
                 .build();
     }

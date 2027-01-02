@@ -166,7 +166,7 @@ public class SelfReportClient {
             HttpRequest.BodyPublisher body,
             String method) {
         if (identity == null || !identity.present())
-            throw new DatasetException("请先登录自助报表，再从自助报表进入对话建仪表盘", 401);
+            throw new SelfReportSignedOutException(SelfReportSignedOutException.MISSING);
         String root = properties.getSdarUrl();
         if (root == null || root.isBlank())
             throw new DatasetException("未配置自助报表地址（dataagent.dataease.sdar-url）", 503);
@@ -202,10 +202,11 @@ public class SelfReportClient {
         try {
             node = json.readTree(response.body());
         } catch (IOException e) {
-            throw new DatasetException("自助报表返回的不是 JSON，可能未登录", 401);
+            throw new SelfReportSignedOutException(SelfReportSignedOutException.EXPIRED);
         }
         int code = node.path("rspcode").asInt(-1);
-        if (code == 401) throw new DatasetException("自助报表登录已过期，请刷新自助报表页面后重试", 401);
+        if (code == 401)
+            throw new SelfReportSignedOutException(SelfReportSignedOutException.EXPIRED);
         if (code != 200 || !node.path("success").asBoolean(false)) {
             String desc = node.path("desc").asText("未知错误");
             throw new DatasetException("自助报表拒绝：" + desc, code == 403 ? 403 : 400);

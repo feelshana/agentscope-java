@@ -93,7 +93,7 @@ class DataEaseOutlineServiceTest {
                     return json.readTree(
                             bob
                                     ? "[{\"id\":\"903\",\"name\":\"别人的表\",\"editable\":true}]"
-                                    : "[{\"id\":\"900\",\"name\":\"平台操作日志\",\"editable\":true},{\"id\":\"902\",\"name\":\"用户维表\",\"editable\":true}]");
+                                    : "[{\"id\":\"900\",\"name\":\"平台操作日志\",\"editable\":true},{\"id\":\"902\",\"name\":\"用户维表\",\"editable\":true},{\"id\":\"904\",\"name\":\"接口调用记录\",\"editable\":true}]");
             } catch (java.io.IOException e) {
                 throw new IllegalStateException(e);
             }
@@ -123,11 +123,22 @@ class DataEaseOutlineServiceTest {
 
         volatile boolean dataFails;
 
+        /** Somebody gave the fields of dataset 904 Chinese names. */
+        volatile boolean renamed;
+
         /** While set, charts with comparisons get no answer. */
         volatile CountDownLatch hold;
 
         /** Dataset whose queries never come back in time. */
         volatile String tooSlow;
+
+        /** Dataset that took long the last time somebody asked. */
+        volatile String tookLong;
+
+        @Override
+        boolean slow(String datasetId) {
+            return datasetId.equals(tookLong);
+        }
 
         /** Dataset fields that nobody fills in: every number about them is zero. */
         volatile String unused;
@@ -197,6 +208,19 @@ class DataEaseOutlineServiceTest {
                               {"id":"23","name":"手机号","groupType":"d","deType":0,"summary":"count","sort":"none","extField":0}],
                              "quotaList":[{"id":"-1","name":"记录数*","groupType":"q","deType":2,"summary":"count","sort":"none","extField":1}]}
                             """);
+                if (path.startsWith("/chart/listByDQ/904"))
+                    return json.readTree(
+                            """
+                            {"dimensionList":[
+                              {"id":"41","name":"调用时间","groupType":"d","deType":1,"summary":"count","sort":"none","extField":0},
+                              {"id":"42","name":"%s","groupType":"d","deType":0,"summary":"count","sort":"none","extField":0},
+                              {"id":"43","name":"接口id","groupType":"d","deType":0,"summary":"count","sort":"none","extField":0}],
+                             "quotaList":[{"id":"44","name":"%s","groupType":"q","deType":2,"summary":"sum","sort":"none","extField":0},
+                              {"id":"-1","name":"记录数*","groupType":"q","deType":2,"summary":"count","sort":"none","extField":1}]}
+                            """
+                                    .formatted(
+                                            renamed ? "调用状态" : "call_status",
+                                            renamed ? "耗时" : "cost_ms"));
                 return switch (path) {
                     case "/datasetTree/tree" -> json.createArrayNode();
                     case "/datasetTree/details/900", "/datasetTree/details/902" ->
@@ -390,7 +414,12 @@ class DataEaseOutlineServiceTest {
     }
 
     private View rules() {
-        return outlines.start("alice", "c1", "rules", null);
+        return settled(outlines.start("alice", "c1", "rules", null));
+    }
+
+    /** What the page has a moment later, when the numbers were looked at. */
+    private View settled(View v) {
+        return outlines.check("alice", "c1", v.outline().version());
     }
 
     private DataEaseOutlineEdit edit(String text) {
@@ -472,13 +501,14 @@ class DataEaseOutlineServiceTest {
     }
 
     private View sorted(View v, String id, String field, String order) {
-        return outlines.patch(
-                "alice",
-                "c1",
-                v.outline().version(),
-                edit(
-                        "{\"update\":[{\"id\":\"%s\",\"sort\":{\"field\":\"%s\",\"order\":\"%s\"}}]}"
-                                .formatted(id, field, order)));
+        return settled(
+                outlines.patch(
+                        "alice",
+                        "c1",
+                        v.outline().version(),
+                        edit(
+                                "{\"update\":[{\"id\":\"%s\",\"sort\":{\"field\":\"%s\",\"order\":\"%s\"}}]}"
+                                        .formatted(id, field, order))));
     }
 
     // ---- before there is a dashboard ----
@@ -528,6 +558,108 @@ class DataEaseOutlineServiceTest {
                 .doesNotContain("记录数*");
         assertThat(outlines.profile("alice", "902").get("fields").toString())
                 .contains("name=用户类型, type=文本, example=");
+    }
+
+    // ---- the first version ----
+
+    @Test
+    void theFirstVersionGetsAShortBriefAndLaterTurnsTheWholeSituation() {
+        DataEaseTurn turn = new DataEaseTurn("c1", null, null, "看看");
+        assertThat(outlines.first("alice", turn)).isTrue();
+        assertThat(outlines.first("alice", new DataEaseTurn("c1", "c3", null, "看看"))).isFalse();
+        assertThat(outlines.brief("alice", turn))
+                .contains("「平台操作日志」", "「用户维表」", "分组：")
+                .doesNotContain("现有的图", "现在能做");
+        assertThat(outlines.brief("alice", new DataEaseTurn("c1", null, "902", "看看")))
+                .doesNotContain("「平台操作日志」");
+        rules();
+        assertThat(outlines.first("alice", turn)).isFalse();
+    }
+
+    @Test
+    void afterTwoRefusalsTheAssistantIsToldToStop() {
+        String bad =
+                "{\"charts\":[{\"dataset\":\"平台操作日志\",\"title\":\"x\",\"dimensions\":[\"没有这个\"],\"measures\":[{\"field\":\"记录数*\"}]}]}";
+        RuntimeContext turn = turn("alice", new DataEaseTurn("c1", null, null, "看看"));
+        assertThat(tools.propose(turn, bad)).startsWith("error:").doesNotContain("不要再提交");
+        assertThat(tools.propose(turn, bad)).contains("已经试了 2 次，不要再提交");
+        // Another question starts over.
+        assertThat(tools.propose(turn("alice", new DataEaseTurn("c1", null, null, "再看看")), bad))
+                .doesNotContain("不要再提交");
+    }
+
+    // ---- only datasets whose fields have Chinese names ----
+
+    @Test
+    void theListTellsWhichDatasetsCannotBePickedFromTheirFieldNamesAlone() {
+        client.calls.clear();
+        assertThat(outlines.names("alice", List.of("904", "902"), false).toString())
+                .isEqualTo("[{id=904, foreign=[call_status, cost_ms]}, {id=902, foreign=[]}]");
+        assertThat(client.calls)
+                .contains("/chart/listByDQ/904/-1")
+                .doesNotContain("/datasetData/previewData", "/chartData/getData");
+        // Scrolling back asks nothing anew, people who renamed the fields do.
+        outlines.names("alice", List.of("904"), false);
+        assertThat(client.count("/chart/listByDQ/904/-1")).isEqualTo(1);
+        client.renamed = true;
+        assertThat(outlines.names("alice", List.of("904"), true).toString())
+                .isEqualTo("[{id=904, foreign=[]}]");
+        sees("没有这个数据集", () -> outlines.names("alice", List.of("903"), false));
+        sees(
+                "一次最多核对",
+                () ->
+                        outlines.names(
+                                "alice",
+                                java.util.stream.IntStream.range(0, 21)
+                                        .mapToObj(String::valueOf)
+                                        .toList(),
+                                false));
+        assertThat(outlines.names("alice", null, false)).isEmpty();
+    }
+
+    @Test
+    void aDatasetThatAnswersSlowlyIsMarkedAndGetsFewerChartsNobodyAskedFor() {
+        var turn = new DataEaseTurn("c1", null, null, "按这些数据集拟一份大纲。");
+        assertThat(outlines.brief("alice", turn)).doesNotContain("取数很慢");
+        client.tookLong = "900";
+        assertThat(outlines.names("alice", List.of("900", "902"), false).toString())
+                .isEqualTo("[{id=900, foreign=[], slow=true}, {id=902, foreign=[]}]");
+        assertThat(outlines.profile("alice", "900")).containsEntry("slow", true);
+        assertThat(outlines.profile("alice", "902")).doesNotContainKey("slow");
+        assertThat(outlines.brief("alice", turn))
+                .containsOnlyOnce("取数很慢")
+                .contains("只写 2 张图；问到的照写");
+        var made = rules().outline();
+        assertThat(made.of("900")).hasSize(2);
+    }
+
+    @Test
+    void aDatasetWithOtherFieldNamesCannotBePickedByAnyWay() {
+        sees(
+                "「接口调用记录」有 2 个字段不是中文名：call_status、cost_ms",
+                () -> outlines.bind("alice", "c3", List.of("900", "904"), null));
+        assertThat(dashboards.session("alice", "c3")).isNull();
+        // The names may have been read before somebody changed them.
+        client.renamed = true;
+        assertThat(outlines.bind("alice", "c3", List.of("900", "904"), null).datasets()).hasSize(2);
+    }
+
+    @Test
+    void whatADraftHasUsedSoFarStaysUsable() {
+        dashboards.bind("alice", "c4", List.of("904"));
+        assertThat(outlines.bind("alice", "c4", List.of("904", "900"), null).datasets()).hasSize(2);
+        // Taken out, it is a new choice like any other.
+        outlines.bind("alice", "c4", List.of("900"), null);
+        sees("不是中文名", () -> outlines.bind("alice", "c4", List.of("900", "904"), null));
+    }
+
+    @Test
+    void aDatasetSaysWhatCouldBeAskedAboutIt() {
+        assertThat(outlines.profile("alice", "900").get("asks").toString()).contains("每天的平台操作次数");
+        assertThat(outlines.profile("alice", "904"))
+                .containsEntry("foreign", List.of("call_status", "cost_ms"));
+        assertThat(outlines.profile("alice", "904").get("fields").toString())
+                .contains("name=cost_ms, type=整数, number=true");
     }
 
     @Test
@@ -633,7 +765,7 @@ class DataEaseOutlineServiceTest {
         assertThat(ranked.title()).doesNotContain("占比").contains("前 10");
         assertThat(ranked.limit()).isEqualTo(10);
         assertThat(v.outline().notes())
-                .anyMatch(n -> n.contains("改用排行") && n.contains("「用户类型」有 14 种"));
+                .anyMatch(n -> n.contains("改用条形图") && n.contains("「用户类型」有 14 种"));
     }
 
     /** Six in the sample may be two hundred: only the chart's own numbers say how many there are. */
@@ -713,8 +845,57 @@ class DataEaseOutlineServiceTest {
                                 {"update":[{"id":"%s","measures":[{"field":"记录数*","agg":"count"},{"field":"操作人ID","agg":"count_distinct"}]}]}
                                 """
                                         .formatted(top.id())));
+        changed = settled(changed);
         assertThat(changed.outline().item(top.id()).measures()).hasSize(2);
         assertThat(changed.outline().notes()).anyMatch(n -> n.contains("全是 0，字段可能没有填"));
+    }
+
+    /** People see the charts first; what the numbers tell about them comes after. */
+    @Test
+    void anOutlineIsThereBeforeItsNumbersAre() throws Exception {
+        client.unused = "操作人ID";
+        client.people = true;
+        client.hold = new CountDownLatch(1);
+        View shown = outlines.start("alice", "c1", "rules", null);
+        assertThat(first(shown, "indicator-trend").measures()).hasSize(2);
+        assertThat(shown.outline().notes()).noneMatch(n -> n.contains("全是 0"));
+        // Nobody has to wait for the look before going on.
+        String area = first(shown, "area").id();
+        View renamed =
+                outlines.patch(
+                        "alice",
+                        "c1",
+                        shown.outline().version(),
+                        edit("{\"update\":[{\"id\":\"%s\",\"title\":\"走势\"}]}".formatted(area)));
+        client.hold.countDown();
+        // The page asks about what it has; an older version is no longer looked at.
+        assertThat(settled(shown).outline()).isEqualTo(renamed.outline());
+        View seen = settled(renamed);
+        assertThat(seen.outline().version()).isEqualTo(renamed.outline().version() + 1);
+        assertThat(first(seen, "indicator-trend").measures())
+                .extracting(m -> m.field())
+                .containsExactly("记录数*");
+        assertThat(seen.outline().item(area).title()).isEqualTo("走势");
+        assertThat(settled(seen).outline()).isEqualTo(seen.outline());
+
+        // A click on the version before the look still counts, and undo skips what the look did.
+        View again =
+                outlines.patch(
+                        "alice",
+                        "c1",
+                        renamed.outline().version(),
+                        edit("{\"update\":[{\"id\":\"%s\",\"title\":\"变化\"}]}".formatted(area)));
+        assertThat(again.outline().item(area).title()).isEqualTo("变化");
+        View back = outlines.undo("alice", "c1", again.outline().version());
+        assertThat(back.outline().item(area).title()).isEqualTo("走势");
+        assertThat(
+                        outlines.undo("alice", "c1", back.outline().version())
+                                .outline()
+                                .item(area)
+                                .title())
+                .isNotEqualTo("走势");
+        // Somebody else's conversation is nobody's to look at.
+        sees("对话", () -> outlines.check("bob", "c1", back.outline().version()));
     }
 
     /** Whether there is anything to compare with is only known once the numbers are there. */
@@ -731,6 +912,7 @@ class DataEaseOutlineServiceTest {
                         edit(
                                 "{\"update\":[{\"id\":\"%s\",\"compares\":[\"day_mom\",\"year_yoy\"]}]}"
                                         .formatted(top.id())));
+        changed = settled(changed);
         assertThat(changed.outline().item(top.id()).trend().compares())
                 .containsExactly("day_mom", "year_yoy");
         assertThat(changed.outline().notes())
@@ -750,7 +932,10 @@ class DataEaseOutlineServiceTest {
                 """;
         DataEaseTurn said = new DataEaseTurn("c1", null, null, "加上使用人数");
         var told = tools.editOutline(turn("alice", said), add.formatted(id));
-        assertThat(told.toString()).contains("使用人数全是 0，字段可能没有填");
+        // The chart is on the page before anybody knows what its numbers are.
+        assertThat(told.toString()).contains("使用人数").doesNotContain("全是 0");
+        assertThat(settled(outlines.outline("alice", "c1")).outline().notes())
+                .anyMatch(n -> n.contains("使用人数全是 0，字段可能没有填"));
 
         outlines.patch(
                 "alice",
@@ -916,6 +1101,67 @@ class DataEaseOutlineServiceTest {
         assertThat(keys(dashboards.render("alice", "c1", null, null, false))).isEqualTo(before);
     }
 
+    /** The page shows a change while it is being saved, and nothing is written for that. */
+    @Test
+    void aChangeIsShownBeforeItIsSaved() throws Exception {
+        client.sampled = 6;
+        View v = rules();
+        outlines.build("alice", "c1", v.outline().version());
+        View built = outlines.outline("alice", "c1");
+        String area = first(built, "area").viewId();
+        String bar =
+                built.outline().charts().stream()
+                        .filter(i -> i.dimensions().contains("用户类型"))
+                        .findFirst()
+                        .orElseThrow()
+                        .viewId();
+        JsonNode before = client.stored.deepCopy();
+        int asked = client.queries.size();
+        Map<String, Object> shown =
+                trial(
+                        "{\"update\":[{\"id\":\"%s\",\"limit\":5,\"type\":\"bar-horizontal\"}]}",
+                        bar);
+        Map<?, ?> changed = chart(shown, bar);
+        assertThat(changed.get("type")).isEqualTo("bar-horizontal");
+        assertThat((List<?>) changed.get("rows")).isNotEmpty();
+        assertThat(changed.containsKey("pending")).isFalse();
+        // The others keep the numbers the page has.
+        assertThat(chart(shown, area).get("same")).isEqualTo(true);
+        // Once to settle the change and once to draw it.
+        int drawn = client.queries.size();
+        assertThat(drawn).isBetween(asked + 1, asked + 2);
+        assertThat(client.stored).isEqualTo(before);
+
+        // Another look asks for nothing at all.
+        shown = trial("{\"update\":[{\"id\":\"%s\",\"color\":\"红色\",\"places\":1}]}", area);
+        assertThat(chart(shown, area).get("same")).isEqualTo(true);
+        assertThat(chart(shown, area).get("formats").toString()).contains("places=1");
+        assertThat(client.queries.size()).isEqualTo(drawn);
+        assertThat(client.stored).isEqualTo(before);
+
+        // What cannot be done is refused here as well, and others have no page to try it on.
+        sees("不在当前仪表盘中", () -> trial("{\"update\":[{\"id\":\"nope\",\"type\":\"line\"}]}"));
+        sees(
+                "对话",
+                () ->
+                        outlines.trial(
+                                "bob", "c1", "{\"title\":\"x\"}", null, null, null, null, null));
+    }
+
+    private Map<String, Object> trial(String text, Object... args) {
+        return outlines.trial("alice", "c1", text.formatted(args), null, null, null, null, null);
+    }
+
+    private static Map<?, ?> chart(Map<String, Object> page, String id) {
+        return ((List<?>) page.get("blocks"))
+                .stream()
+                        .map(b -> ((Map<?, ?>) b).get("chart"))
+                        .filter(c -> c instanceof Map<?, ?> m && id.equals(m.get("viewId")))
+                        .map(c -> (Map<?, ?>) c)
+                        .findFirst()
+                        .orElseThrow();
+    }
+
     @SuppressWarnings("unchecked")
     private static Map<Object, Object> keys(Map<String, Object> page) {
         Map<Object, Object> out = new LinkedHashMap<>();
@@ -999,7 +1245,9 @@ class DataEaseOutlineServiceTest {
         assertThat(client.last("/dataVisualization/saveCanvas").at("/parentIds/0").asText())
                 .isEqualTo("dir-1");
         assertThat(outlines.outline("alice", "c1").outline().title()).isEqualTo("平台使用");
-        assertThat(client.stages).contains("save", "publish", "check");
+        // The check reads what a background read may have fetched already, so it is not always
+        // seen.
+        assertThat(client.stages).contains("save", "publish");
         assertThat(outlines.making("alice", "c1")).containsEntry("stage", null);
     }
 
@@ -1543,6 +1791,43 @@ class DataEaseOutlineServiceTest {
         assertThat(client.count("/dataVisualization/findById")).isEqualTo(before + 3);
         assertThat(client.stored.path("canvasViewInfo").path(trend.viewId()).path("title").asText())
                 .isEqualTo("新走势");
+    }
+
+    /** The long ids of a dashboard's charts are easily copied wrong from earlier turns. */
+    @Test
+    void theAssistantCallsTheChosenChartThis() {
+        outlines.build("alice", "c1", rules().outline().version());
+        String trend = titled(outlines.outline("alice", "c1"), "每日平台操作次数").viewId();
+        DataEaseTurn picked = new DataEaseTurn("c1", trend, null, "标题改成走势");
+        assertThat(outlines.context("alice", picked)).contains("id 写 \"this\"");
+        String edit = "{\"update\":[{\"id\":\"this\",\"title\":\"走势\"}]}";
+
+        Map<String, Object> shown =
+                outlines.trial("alice", "c1", edit, trend, null, "标题改成走势", null, null);
+        assertThat(chart(shown, trend).get("title")).isEqualTo("走势");
+        assertThat(tools.edit(turn("alice", picked), edit)).doesNotContain("error");
+        assertThat(client.stored.path("canvasViewInfo").path(trend).path("title").asText())
+                .isEqualTo("走势");
+        // Without a chosen chart there is nothing it could mean.
+        assertThat(tools.edit(turn(), edit)).startsWith("error");
+    }
+
+    /** A page that opens asks for its outline and its layout at once. */
+    @Test
+    void anOpeningPageReadsItsDashboardOnce() {
+        outlines.build("alice", "c1", rules().outline().version());
+        // Nothing is known of it, as after a restart.
+        dashboards.render("alice", "c1", null, null, false);
+        client.deleted = true;
+        sees("已在自助报表中删除", () -> dashboards.render("alice", "c1", null, null, false));
+        client.deleted = false;
+        long before = client.count("/dataVisualization/findById");
+        outlines.outline("alice", "c1");
+        dashboards.render("alice", "c1", null, null, false);
+        assertThat(client.count("/dataVisualization/findById")).isEqualTo(before + 1);
+        // Coming back later shows what is there by then.
+        dashboards.render("alice", "c1", null, null, false);
+        assertThat(client.count("/dataVisualization/findById")).isEqualTo(before + 2);
     }
 
     @Test

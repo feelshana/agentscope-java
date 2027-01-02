@@ -45,6 +45,15 @@ final class DataEaseProfiles {
     private static final String RECENT = "30";
 
     private static final int VALUES = 500;
+
+    private static final Pattern ZERO = Pattern.compile("0+(\\.0+)?");
+    private static final Pattern SHARE = Pattern.compile("-?\\d+(\\.\\d+)?\\s*[%％]");
+    private static final Pattern MIDNIGHT =
+            Pattern.compile("\\d{4}[-/]\\d{2}[-/]\\d{2}([ T]00:00(:00(\\.0+)?)?)?");
+
+    /** With fewer rows, different numbers in all of them say nothing. */
+    private static final int NUMBERED = 5;
+
     private static final int ALIKE = 50;
     static final String ROWS = "记录数*";
 
@@ -93,7 +102,9 @@ final class DataEaseProfiles {
     private enum Rank {
         /** Opening an outline waits for the fields of all its datasets, and for nothing else. */
         FIELDS,
-        SAMPLE
+        SAMPLE,
+        /** Datasets somebody may only be scrolling past. */
+        LIST
     }
 
     private record Job(Rank rank, long number, Runnable work) implements Runnable, Comparable<Job> {
@@ -136,10 +147,13 @@ final class DataEaseProfiles {
         volatile Instant awaited;
         final Map<String, CompletableFuture<List<String>>> recent = new ConcurrentHashMap<>();
 
-        Live(String userId, DataEaseDashboardService.DatasetRef ref) {
+        Live(
+                String userId,
+                DataEaseDashboardService.DatasetRef ref,
+                CompletableFuture<JsonNode> fields) {
             this.userId = userId;
             this.ref = ref;
-            fields = submit(Rank.FIELDS, userId, () -> client.chartFields(ref.id()));
+            this.fields = fields;
             preview =
                     submit(Rank.SAMPLE, userId, () -> client.previewData(ref.id()))
                             .exceptionally(e -> null);
@@ -166,13 +180,7 @@ final class DataEaseProfiles {
         /** Reads a field's recent values once; a reading that failed is tried again. */
         private List<String> recent(String field) {
             if (dates(fields()).isEmpty()) return null;
-            return answer(
-                    recent.compute(
-                            field,
-                            (k, had) ->
-                                    had != null && !had.isCompletedExceptionally()
-                                            ? had
-                                            : lookUp(field, List.of(), VALUES)));
+            return answer(recently(field));
         }
 
         /** Recent values that contain a text; null when nobody can say. */
@@ -227,6 +235,99 @@ final class DataEaseProfiles {
                     .sorted(Map.Entry.<String, Integer>comparingByValue().reversed())
                     .map(Map.Entry::getKey)
                     .toList();
+        }
+
+        /** Categories of one value in the sample that are looked up, as the sample is only a part. */
+        private static final int ALONE = 3;
+
+        /**
+         * Asks ahead what the last thirty days hold, for a dataset that charts are about to be made
+         * of: whether there is anything, and whether a category really has one value only.
+         */
+        void prepare() {
+            done.thenRun(
+                    () -> {
+                        if (fields.isCompletedExceptionally() || dates(fields()).isEmpty()) return;
+                        recently(dates(fields()).get(0));
+                        int asked = 0;
+                        for (String f : categoryFields(fields(), sample()))
+                            if (asked < ALONE
+                                    && !DataEaseFieldRules.person(f)
+                                    && sampled(f).size() == 1) {
+                                recently(f);
+                                asked++;
+                            }
+                    });
+        }
+
+        private CompletableFuture<List<String>> recently(String field) {
+            return recent.compute(
+                    field,
+                    (k, had) ->
+                            had != null && !had.isCompletedExceptionally()
+                                    ? had
+                                    : lookUp(field, List.of(), VALUES));
+        }
+
+        /** How the numbers are to be reckoned, as far as it is known by now; waits for nothing. */
+        private DataEaseDatasetProfile.Hints hints(JsonNode f, JsonNode sample, boolean summed) {
+            if (DataEaseDatasetProfiler.rows(sample) == 0) return DataEaseDatasetProfile.Hints.NONE;
+            List<String> blank = new ArrayList<>();
+            List<String> shares = new ArrayList<>();
+            List<String> tallies = new ArrayList<>();
+            List<String> fractions = new ArrayList<>();
+            boolean totals = summed || totals(f, sample);
+            DataEaseCanvasBuilder.fieldsByName(f)
+                    .forEach(
+                            (name, field) -> {
+                                if (!DataEaseDatasetProfiler.shown(sample, name)) return;
+                                List<String> v = DataEaseDatasetProfiler.values(sample, name);
+                                boolean group = "d".equals(field.path("groupType").asText());
+                                // An account that is always 0 is one nobody filled in.
+                                if (v.isEmpty()
+                                        || DataEaseFieldRules.identifier(name)
+                                                && v.stream().allMatch(ZERO.asMatchPredicate()))
+                                    blank.add(name);
+                                else if (group && v.stream().allMatch(SHARE.asMatchPredicate()))
+                                    shares.add(name);
+                                else if (!group
+                                        && DataEaseFieldRules.ratio(name)
+                                        && DataEaseFormats.fractions(v)) fractions.add(name);
+                                else if (!group
+                                        && totals
+                                        && !field.path("agg").asBoolean(false)
+                                        && DataEaseFieldRules.tally(name)) tallies.add(name);
+                            });
+            Map<String, String> single = new LinkedHashMap<>();
+            boolean idle = false;
+            for (Map.Entry<String, CompletableFuture<List<String>>> e : recent.entrySet()) {
+                if (!e.getValue().isDone() || e.getValue().isCompletedExceptionally()) continue;
+                List<String> lately = e.getValue().join();
+                if (e.getKey().equals(dates(f).get(0))) idle = lately.isEmpty();
+                else if (lately.size() == 1 && lately.containsAll(sampled(e.getKey())))
+                    single.put(e.getKey(), lately.get(0));
+            }
+            return new DataEaseDatasetProfile.Hints(
+                    blank, shares, tallies, single, idle, fractions);
+        }
+
+        /**
+         * Whether the rows are totals of a day rather than things that happened one by one: their
+         * date has no time of day, and nothing numbers the rows.
+         */
+        private static boolean totals(JsonNode fields, JsonNode sample) {
+            List<String> dates = dates(fields);
+            if (dates.isEmpty()) return false;
+            List<String> days = DataEaseDatasetProfiler.values(sample, dates.get(0));
+            if (days.isEmpty() || !days.stream().allMatch(MIDNIGHT.asMatchPredicate()))
+                return false;
+            int rows = DataEaseDatasetProfiler.rows(sample);
+            for (String name : DataEaseCanvasBuilder.fieldsByName(fields).keySet())
+                if (rows >= NUMBERED
+                        && DataEaseFieldRules.identifier(name)
+                        && Set.copyOf(DataEaseDatasetProfiler.values(sample, name)).size() == rows)
+                    return false;
+            return true;
         }
 
         private JsonNode sample() {
@@ -302,7 +403,8 @@ final class DataEaseProfiles {
                     held,
                     sparse,
                     summarized,
-                    steps(f, sample));
+                    steps(f, sample),
+                    hints(f, sample, summarized));
         }
 
         JsonNode fields() {
@@ -452,14 +554,83 @@ final class DataEaseProfiles {
                     if (usable) return had;
                     if (live.size() > 500)
                         live.values().removeIf(l -> !l.started.plus(KEEP).isAfter(now));
-                    return new Live(userId, ref);
+                    Listed listed = names.get(key);
+                    // Read for the list a moment ago; one still queued there would come too late.
+                    boolean known =
+                            listed != null
+                                    && listed.at().plus(KEEP).isAfter(now)
+                                    && listed.fields().isDone()
+                                    && !listed.fields().isCompletedExceptionally();
+                    return new Live(
+                            userId,
+                            ref,
+                            known
+                                    ? listed.fields()
+                                    : submit(
+                                            Rank.FIELDS,
+                                            userId,
+                                            () -> client.chartFields(ref.id())));
                 });
+    }
+
+    /** The fields of a dataset that is only listed, with no sample of its data. */
+    private record Listed(CompletableFuture<JsonNode> fields, Instant at) {}
+
+    private final Map<String, Listed> names = new ConcurrentHashMap<>();
+
+    /**
+     * Fields of a dataset nobody has picked yet: what they are called and nothing else, so no data
+     * is read. It waits behind everything people have asked for themselves.
+     *
+     * @param again reads them anew, for somebody who has just renamed them
+     */
+    CompletableFuture<JsonNode> listed(
+            String owner, String userId, DataEaseDashboardService.DatasetRef ref, boolean again) {
+        String key = owner + "|" + ref.id();
+        Instant now = clock.instant();
+        if (again) live.remove(key);
+        Live l = live.get(key);
+        if (l != null && l.started.plus(KEEP).isAfter(now) && !l.fields.isCompletedExceptionally())
+            return l.fields;
+        return names.compute(
+                        key,
+                        (k, had) -> {
+                            boolean usable =
+                                    !again
+                                            && had != null
+                                            && had.at().plus(KEEP).isAfter(now)
+                                            && !had.fields().isCompletedExceptionally();
+                            if (usable) return had;
+                            if (names.size() > 2000)
+                                names.values().removeIf(n -> !n.at().plus(KEEP).isAfter(now));
+                            return new Listed(
+                                    submit(
+                                            again ? Rank.FIELDS : Rank.LIST,
+                                            userId,
+                                            () -> client.chartFields(ref.id())),
+                                    now);
+                        })
+                .fields();
+    }
+
+    /** Names of fields that do not say in Chinese what they are. */
+    static List<String> foreign(JsonNode fields) {
+        return DataEaseCanvasBuilder.describeFields(fields).stream()
+                .map(f -> String.valueOf(f.get("name")))
+                // DataEase's own count of rows is no field of the dataset.
+                .filter(n -> !ROWS.equals(n) && !DataEaseFieldRules.chinese(n))
+                .toList();
     }
 
     /** Starts reading, or finds what is under way; what is known so far comes back at once. */
     DataEaseDatasetProfile profile(
             String owner, String userId, DataEaseDashboardService.DatasetRef ref) {
         return live(owner, userId, ref).snapshot();
+    }
+
+    /** Finds out ahead what is going on in a dataset lately; nobody waits for it. */
+    void prepare(String owner, String userId, DataEaseDashboardService.DatasetRef ref) {
+        live(owner, userId, ref).prepare();
     }
 
     /** What the dataset's fields hold, read when somebody asks. */

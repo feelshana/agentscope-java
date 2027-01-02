@@ -26,6 +26,7 @@ import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardEdit.Update;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Chart;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.DateFilter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Paint;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Reading;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Trend;
 import java.util.ArrayList;
@@ -95,7 +96,7 @@ final class DataEaseCanvasEditor {
     private ObjectNode style;
 
     /** What new and converted charts look like on this page. */
-    private DataEaseTheme look;
+    private DataEaseLook look;
 
     private final List<String> placedIn = new ArrayList<>();
     private boolean gapClosed;
@@ -150,7 +151,7 @@ final class DataEaseCanvasEditor {
         JsonNode componentsBefore = page.components().deepCopy();
         JsonNode viewsBefore = page.views().deepCopy();
         style = canvasStyle(existing);
-        look = DataEaseTheme.near(style);
+        look = DataEaseLook.near(style);
         JsonNode styleBefore = style.deepCopy();
         if (only != null) requireOnly(edit, only);
         else if (dataset != null) requireDataset(edit, dataset);
@@ -175,7 +176,7 @@ final class DataEaseCanvasEditor {
         String title = blank(edit.title()) ? null : edit.title().trim();
         if (title != null) title(title, name);
         if (edit.subtitle() != null) subtitle(edit.subtitle().trim());
-        if (edit.theme() != null) theme(edit.theme(), dashboardId);
+        if (edit.theme() != null || edit.palette() != null) look(edit, dashboardId);
 
         if (page.components().equals(componentsBefore)
                 && page.views().equals(viewsBefore)
@@ -231,6 +232,7 @@ final class DataEaseCanvasEditor {
                 || edit.subtitle() != null
                 || edit.dateFilter() != null
                 || edit.theme() != null
+                || edit.palette() != null
                 || edit.layout() != null;
     }
 
@@ -372,6 +374,8 @@ final class DataEaseCanvasEditor {
         Trend trendWas = DataEaseIndicatorTrend.read(view);
         DataEaseRows.Cells cellsWere = cells(view);
         JsonNode splitBefore = DataEaseSeries.of(view);
+        Paint paintWas = DataEasePaint.read(view, style);
+        DataEasePaint.Shape paintedWas = DataEasePaint.shape(view);
         boolean resplit = u.series() != null || converted;
         boolean refiltered = u.filter() != null;
         if (refiltered && conditions(view).other())
@@ -444,7 +448,7 @@ final class DataEaseCanvasEditor {
                 DataEaseDashboardDesigner.setLegend(view, type);
             DataEaseDashboardDesigner.labelFormats(view, type);
         }
-        if (converted || refielded) DataEaseCompare.axis(view);
+        if (converted || refielded) DataEaseFormats.spread(view);
         boolean ends =
                 DataEaseCompare.over(type, x, y) != null
                         || DataEaseCompare.over(from, had.path("xAxis"), measuresBefore) != null;
@@ -478,12 +482,27 @@ final class DataEaseCanvasEditor {
         }
         // Last: what a line is called depends on everything above.
         if (u.settled() != null) {
-            DataEaseReading.write(view, u.settled(), look);
+            DataEaseReading.write(view, u.settled(), look.theme());
             if (u.reading().any()) what.add("辅助线和刻度");
         } else if (u.reading().any())
             throw new DatasetException(label + "是平台不认识的图，不能设轴的范围和辅助线，请让用户在自助报表里设", 400);
         else if (converted || refielded || resplit || u.limit() != null || !blank(u.granularity()))
-            DataEaseReading.carry(view, readingWas, shapeWas, groupsWere, shown(x), look);
+            DataEaseReading.carry(view, readingWas, shapeWas, groupsWere, shown(x), look.theme());
+        boolean painted = u.color() != null || u.colorOf() != null;
+        if (painted || converted || refielded || resplit) {
+            DataEasePaint.Shape shape = DataEasePaint.shape(view);
+            boolean regrouped =
+                    !shown(x).equals(groupsWere)
+                            || !java.util.Objects.equals(splitBefore, DataEaseSeries.of(view));
+            Paint paint = DataEasePaint.carried(paintWas, paintedWas, shape, regrouped);
+            try {
+                paint = DataEasePaint.settle(paint, u.color(), u.colorOf(), shape, v -> v);
+            } catch (DatasetException e) {
+                throw new DatasetException(label + "：" + e.getMessage(), e.status());
+            }
+            DataEasePaint.write(view, DataEasePaint.read(view, style), paint, look);
+            if (painted) what.add("颜色");
+        }
         String now = before;
         if (!blank(u.title())) {
             now = u.title().trim();
@@ -522,6 +541,7 @@ final class DataEaseCanvasEditor {
                         DataEaseReading.read(view),
                         shapeWas,
                         DataEaseReading.shape(view)));
+        if (painted) said.addAll(DataEasePaint.said(paintWas, DataEasePaint.read(view, style)));
         if (!now.equals(before)) said.add("标题改为「" + now + "」");
         if (u.dateFilter() != null || !blank(u.dateField()))
             said.add(Boolean.FALSE.equals(u.dateFilter()) ? "不随日期筛选变化" : "随日期筛选变化");
@@ -649,8 +669,7 @@ final class DataEaseCanvasEditor {
                 copy.set("chartShowName", fresh.path("chartShowName"));
         }
         if (!blank(m.label())) copy.put("chartShowName", m.label().trim());
-        if (!"percent".equals(copy.path("formatterCfg").path("type").asText()))
-            DataEaseCanvasBuilder.percent(copy, m);
+        DataEaseFormats.refit(copy, had, m);
         return copy;
     }
 
@@ -794,6 +813,17 @@ final class DataEaseCanvasEditor {
                             dashboardId);
             String title = drawn.view().path("title").asText();
             builder.paint(look, drawn.view(), drawn.component());
+            if (a.color() != null || a.colorOf() != null)
+                DataEasePaint.write(
+                        drawn.view(),
+                        null,
+                        DataEasePaint.settle(
+                                null,
+                                a.color(),
+                                a.colorOf(),
+                                DataEasePaint.shape(drawn.view()),
+                                v -> v),
+                        look);
             if (builder.dragIds()) drawn.component().put("_dragId", ++drag);
             page.views().set(drawn.id(), drawn.view());
             for (ObjectNode cond : page.dateConditions()) uncover(cond, drawn.id());
@@ -899,7 +929,7 @@ final class DataEaseCanvasEditor {
         drawn.component().put("y", top + headingHeight).put("sizeY", size[1]);
         ObjectNode heading =
                 builder.designer().heading(name, top, dashboardId, page.views(), dragId);
-        if (look != DataEaseTheme.LIGHT) look.paintText(heading, false);
+        if (look.theme() != DataEaseTheme.LIGHT) look.theme().paintText(heading, false);
         page.components().add(heading);
         placedIn.add(name);
         return true;
@@ -991,14 +1021,49 @@ final class DataEaseCanvasEditor {
         }
     }
 
-    private void theme(String wanted, String dashboardId) {
-        DataEaseTheme next = DataEaseTheme.named(wanted);
+    private void look(DataEaseDashboardEdit edit, String dashboardId) {
         DataEaseTheme was = DataEaseTheme.of(style);
-        if (next == was) return;
-        builder.paint(next, DataEasePage.over(page.components(), page.views()), style, dashboardId);
-        changed.add("整页外观：" + (was == null ? "自定义" : was.label()) + " → " + next.label());
-        if (was == null) notes.add("这页的颜色有人在自助报表里改过，换外观时一起换掉了；不合适可以撤销");
-        if (style.path("backgroundImageEnable").asBoolean()) notes.add("页面的背景图没有动，可以在自助报表里去掉");
+        DataEaseLook next =
+                new DataEaseLook(
+                        edit.theme() == null ? look.theme() : DataEaseTheme.named(edit.theme()),
+                        edit.palette() == null
+                                ? look.palette()
+                                : DataEasePalette.named(edit.palette()));
+        boolean themed = edit.theme() != null && next.theme() != was;
+        boolean recolored = next.palette() != look.palette();
+        if (!themed && !recolored) return;
+        // Colours of a page somebody painted in the editor are all changed together.
+        boolean keep = was != null || !themed;
+        DataEasePage all = DataEasePage.over(page.components(), page.views());
+        int kept =
+                themed ? builder.paint(next, all, style, dashboardId, keep) : recolored(all, next);
+        if (themed)
+            changed.add(
+                    "整页外观：" + (was == null ? "自定义" : was.label()) + " → " + next.theme().label());
+        if (recolored)
+            changed.add("整页配色：" + look.palette().label() + " → " + next.palette().label());
+        look = next;
+        if (kept > 0) notes.add(DataEasePaint.kept(kept));
+        if (!keep) notes.add("这页的颜色有人在自助报表里改过，换外观时一起换掉了；不合适可以撤销");
+        if (themed && style.path("backgroundImageEnable").asBoolean())
+            notes.add("页面的背景图没有动，可以在自助报表里去掉");
+    }
+
+    /** Other colours for the charts; cards, words and tables stay as they are. */
+    private int recolored(DataEasePage all, DataEaseLook next) {
+        int kept = 0;
+        for (DataEasePage.Placed p : all.placed().values())
+            if (all.isChart(p.component())
+                    && page.views().get(p.component().path("id").asText())
+                            instanceof ObjectNode view)
+                if (DataEasePaint.read(view, style) != null)
+                    kept += DataEasePaint.keeping(view, style, next, () -> {}) ? 1 : 0;
+                else DataEasePaint.follow(view, next);
+        if (style.at("/component/chartColor/basicStyle") instanceof ObjectNode basic) {
+            ArrayNode list = basic.putArray("colors");
+            next.colors().forEach(list::add);
+        }
+        return kept;
     }
 
     private void layout(String wanted, DataEaseLayout had) {

@@ -7,6 +7,7 @@ import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Chart;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.DateFilter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Filter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Paint;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Reading;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Sort;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Trend;
@@ -27,6 +28,7 @@ import java.util.function.Consumer;
  * @param lastId number of the newest chart ever added, so ids are not used twice
  * @param theme look of the page, see {@link DataEaseTheme}
  * @param layout how each block is arranged, see {@link DataEaseLayout}
+ * @param palette colours of all charts, see {@link DataEasePalette}
  * @param datasets in page order
  * @param charts in page order; KPI cards of every dataset share the top of the page
  * @param notes what the platform corrected in the last change
@@ -43,6 +45,7 @@ public record DataEaseOutline(
         Period dateFilter,
         String theme,
         String layout,
+        String palette,
         List<Part> datasets,
         List<Item> charts,
         List<String> notes) {
@@ -50,6 +53,7 @@ public record DataEaseOutline(
     public DataEaseOutline {
         theme = theme == null ? DataEaseTheme.LIGHT.id() : theme;
         layout = layout == null ? DataEaseLayout.OVERVIEW.id() : layout;
+        palette = palette == null ? DataEasePalette.FOLLOW.id() : palette;
     }
 
     static final String MANUAL = "MANUAL";
@@ -108,6 +112,7 @@ public record DataEaseOutline(
      * @param filter conditions of this chart alone, empty for none
      * @param reading axis bounds, marked points and lines
      * @param trend what the cells of an indicator trend show, null for other charts
+     * @param paint colours of this chart alone, null when it goes with the page
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Item(
@@ -127,7 +132,8 @@ public record DataEaseOutline(
             String series,
             List<Filter> filter,
             Reading reading,
-            @JsonInclude(JsonInclude.Include.NON_NULL) Trend trend) {
+            @JsonInclude(JsonInclude.Include.NON_NULL) Trend trend,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Paint paint) {
         /** Outlines from before there were reading aids have none. */
         public Item {
             filter = filter == null ? List.of() : List.copyOf(filter);
@@ -198,7 +204,8 @@ public record DataEaseOutline(
                     series,
                     filter,
                     reading,
-                    trend);
+                    trend,
+                    paint);
         }
     }
 
@@ -221,6 +228,7 @@ public record DataEaseOutline(
         List<Filter> filter;
         Reading reading;
         Trend trend;
+        Paint paint;
 
         private Settings(Item i) {
             id = i.id();
@@ -240,6 +248,7 @@ public record DataEaseOutline(
             filter = i.filter();
             reading = i.reading();
             trend = i.trend();
+            paint = i.paint();
         }
 
         private Item item() {
@@ -260,7 +269,8 @@ public record DataEaseOutline(
                     series,
                     filter,
                     reading,
-                    trend);
+                    trend,
+                    paint);
         }
     }
 
@@ -291,6 +301,7 @@ public record DataEaseOutline(
                 dateFilter,
                 theme,
                 layout,
+                palette,
                 datasets,
                 charts,
                 notes);
@@ -308,6 +319,7 @@ public record DataEaseOutline(
                 dateFilter,
                 theme,
                 layout,
+                palette,
                 datasets,
                 charts,
                 notes);
@@ -325,6 +337,7 @@ public record DataEaseOutline(
                 dateFilter,
                 theme,
                 layout,
+                palette,
                 datasets,
                 value,
                 notes);
@@ -343,6 +356,7 @@ public record DataEaseOutline(
                 dateFilter,
                 theme,
                 layout,
+                palette,
                 datasets,
                 charts,
                 value);
@@ -362,7 +376,7 @@ public record DataEaseOutline(
                                 f.to());
         return new DataEaseOutline(
                 version, undoTo, status, origin, lastId, title, audience, now, theme, layout,
-                datasets, charts, notes);
+                palette, datasets, charts, notes);
     }
 
     DataEaseOutline numbered(int version, Integer undoTo) {
@@ -377,6 +391,7 @@ public record DataEaseOutline(
                 dateFilter,
                 theme,
                 layout,
+                palette,
                 datasets,
                 charts,
                 notes);
@@ -420,7 +435,8 @@ public record DataEaseOutline(
                     fields.put(p.id(), p.dateField());
             filter = dateFilter.filter(fields);
         }
-        return new DataEaseDashboardSpec(title, subtitle(filter), filter, out, theme, layout);
+        return new DataEaseDashboardSpec(
+                title, subtitle(filter), filter, out, theme, layout, palette);
     }
 
     /**

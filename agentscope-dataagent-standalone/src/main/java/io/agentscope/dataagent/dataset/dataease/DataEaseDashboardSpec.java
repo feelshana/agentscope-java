@@ -31,6 +31,7 @@ import java.util.List;
  * @param dateFilter date range query component linked to every chart that has the field
  * @param theme look of the page, light when omitted
  * @param layout how each section is arranged, plain rows when omitted
+ * @param palette colours of all charts, those of the look when omitted
  */
 public record DataEaseDashboardSpec(
         String title,
@@ -38,7 +39,8 @@ public record DataEaseDashboardSpec(
         DateFilter dateFilter,
         List<Chart> charts,
         String theme,
-        String layout) {
+        String layout,
+        String palette) {
 
     public DataEaseDashboardSpec(String title, List<Chart> charts) {
         this(title, null, null, charts);
@@ -46,7 +48,7 @@ public record DataEaseDashboardSpec(
 
     public DataEaseDashboardSpec(
             String title, String subtitle, DateFilter dateFilter, List<Chart> charts) {
-        this(title, subtitle, dateFilter, charts, null, null);
+        this(title, subtitle, dateFilter, charts, null, null, null);
     }
 
     /**
@@ -92,7 +94,46 @@ public record DataEaseDashboardSpec(
             /* Axis bounds, marked points and lines; null for none. */
             Reading reading,
             /* What the cells of an indicator trend show; null for other charts. */
-            Trend trend) {
+            Trend trend,
+            /* Colours of this chart alone; null when it goes with the page. */
+            Paint paint) {
+        public Chart(
+                String type,
+                String title,
+                List<String> dimensions,
+                List<Measure> measures,
+                Sort sort,
+                Integer limit,
+                Integer width,
+                Integer height,
+                String granularity,
+                String section,
+                Boolean dateFilter,
+                String dataset,
+                String series,
+                List<Filter> filter,
+                Reading reading,
+                Trend trend) {
+            this(
+                    type,
+                    title,
+                    dimensions,
+                    measures,
+                    sort,
+                    limit,
+                    width,
+                    height,
+                    granularity,
+                    section,
+                    dateFilter,
+                    dataset,
+                    series,
+                    filter,
+                    reading,
+                    trend,
+                    null);
+        }
+
         public Chart(
                 String type,
                 String title,
@@ -190,6 +231,26 @@ public record DataEaseDashboardSpec(
                     null,
                     null,
                     null);
+        }
+    }
+
+    /**
+     * Colours one chart has for itself.
+     *
+     * @param color a colour like {@code #2E9B5B} or the id of a {@link DataEasePalette}; null when
+     *     only some parts differ from the page
+     * @param parts colours of single measures or field values, by name
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Paint(
+            @JsonInclude(JsonInclude.Include.NON_NULL) String color,
+            @JsonInclude(JsonInclude.Include.NON_EMPTY) java.util.Map<String, String> parts) {
+        public Paint {
+            parts =
+                    parts == null
+                            ? java.util.Map.of()
+                            : java.util.Collections.unmodifiableMap(
+                                    new java.util.LinkedHashMap<>(parts));
         }
     }
 
@@ -324,6 +385,9 @@ public record DataEaseDashboardSpec(
      * @param average measures with a line at their average, by the name the chart shows
      * @param decimals places the value axis is written with, null for as many as there are; the
      *     platform sets it so that an average does not end in a dozen digits
+     * @param numbers whether every bar or point says its number, null for what is usual for the
+     *     type
+     * @param places decimals of the chart's numbers, null for as many as the platform finds right
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Reading(
@@ -333,8 +397,22 @@ public record DataEaseDashboardSpec(
             List<String> average,
             List<Target> targets,
             Integer decimals,
-            Integer decimalsRight) {
-        static final Reading NONE = new Reading(null, null, false, null, null, null, null);
+            Integer decimalsRight,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Boolean numbers,
+            @JsonInclude(JsonInclude.Include.NON_NULL) Integer places) {
+        static final Reading NONE =
+                new Reading(null, null, false, null, null, null, null, null, null);
+
+        public Reading(
+                Axis axis,
+                Axis axisRight,
+                boolean extremes,
+                List<String> average,
+                List<Target> targets,
+                Integer decimals,
+                Integer decimalsRight) {
+            this(axis, axisRight, extremes, average, targets, decimals, decimalsRight, null, null);
+        }
 
         public Reading {
             axis = axis == null || axis.automatic() ? null : axis;

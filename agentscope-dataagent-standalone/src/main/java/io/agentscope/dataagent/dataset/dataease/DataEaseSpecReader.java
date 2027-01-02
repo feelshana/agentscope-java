@@ -118,7 +118,7 @@ final class DataEaseSpecReader {
     /** Where something the platform does under another name is written; null for the rest. */
     private static String elsewhere(String name) {
         if (contains(name, "axisright", "axis_right", "rightaxis", "right_axis"))
-            return "右轴的范围写在 axisRight 里，如 {\"min\":0,\"max\":500}，只有双轴图有";
+            return "右轴的范围写在 axisRight 里，如 {\"min\":0,\"max\":500}，只有柱线组合图有";
         if (contains(name, "secondary", "dual", "yaxis2", "y2"))
             return "双轴把图的 type 写成 chart-mix，按日期分组，正好 2 个指标：第一个左轴画柱子，第二个右轴画线";
         if (Set.of("min", "max", "ymin", "ymax", "y_min", "y_max", "range", "scale", "domain")
@@ -127,6 +127,9 @@ final class DataEaseSpecReader {
             return "数值轴的范围写在图的 axis 里，如 \"axis\":{\"min\":0,\"max\":2000}";
         if (contains(name, "extrem", "highest", "lowest", "peak", "markpoint"))
             return "标出最高和最低写 \"extremes\":true";
+        if (contains(name, "decimal", "precision", "digits")) return "小数位写 \"places\"，0 到 4，-1 是自动";
+        if (contains(name, "label") && !contains(name, "axis", "title"))
+            return "写出每个数值写 \"numbers\":true";
         if (contains(name, "average", "avg", "mean")) return "平均线写 \"average\":[\"指标名\"]";
         if (contains(name, "target", "goal", "threshold", "baseline")
                 || contains(name, "line") && !contains(name, "style", "width", "color"))
@@ -139,7 +142,12 @@ final class DataEaseSpecReader {
         if (contains(name, "compare", "yoy", "mom", "growth", "同比", "环比"))
             return "指标趋势图的对比写在图的 compares 里，如 [\"day_mom\",\"month_yoy\"]；其他图的环比、同比写在指标里，如"
                     + " {\"field\":\"指标\",\"compare\":\"mom\"}，图按日、按月或按年画";
-        if (contains(name, "stack", "group", "series", "breakdown", "color_by", "colorby"))
+        if (contains(name, "color_by", "colorby", "split"))
+            return "再按一个字段拆分写 series（字段名），图用 bar-stack、bar-group、line 等类型";
+        if (contains(name, "color", "colour", "palette"))
+            return "单张图的颜色写在图里：只有一种颜色时 \"color\":\"绿色\"，只换其中一类时"
+                    + " \"colorOf\":{\"名称\":\"红色\"}；整页的图换一套配色写在最外层 \"palette\":\"forest\"";
+        if (contains(name, "stack", "group", "series", "breakdown"))
             return "再按一个字段拆分写 series（字段名），图用 bar-stack、bar-group、line 等类型";
         return null;
     }
@@ -151,8 +159,8 @@ final class DataEaseSpecReader {
 
         if (Set.of("x", "y", "width", "height", "section", "position", "layout", "after", "before")
                 .contains(name)) return "不能单独改位置、大小和分区（两个组件可用 swap 互换位置）";
-        if (contains(name, "color", "style", "font", "theme", "label", "legend", "format"))
-            return "样式不由对话修改";
+        if (contains(name, "style", "font", "theme", "label", "legend", "format"))
+            return "字体、图例和数字格式不由对话修改；能改的样式有整页外观 theme、整页配色 palette 和单张图的 color";
         return null;
     }
 

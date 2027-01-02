@@ -155,6 +155,137 @@ class DataEaseLookTest {
         return v;
     }
 
+    // ---- colours of a single chart ----
+
+    private static List<String> colors(JsonNode view) {
+        List<String> out = new java.util.ArrayList<>();
+        view.at("/customAttr/basicStyle/colors").forEach(c -> out.add(c.asText()));
+        return out;
+    }
+
+    private ObjectNode painted(ObjectNode page, String title, String color) {
+        return saved(
+                page,
+                edit(
+                        page,
+                        "{\"update\":[{\"id\":\"" + id(page, title) + "\"," + color + "}]}",
+                        null));
+    }
+
+    /** Charts whose stored settings differ. */
+    private static List<String> changed(ObjectNode a, ObjectNode b) {
+        List<String> out = new java.util.ArrayList<>();
+        for (JsonNode v : a.path("canvasViewInfo"))
+            if (!v.equals(b.path("canvasViewInfo").path(v.path("id").asText())))
+                out.add(v.path("title").asText());
+        return out;
+    }
+
+    @Test
+    void oneChartTakesAColourAndNothingElseChanges() {
+        ObjectNode page = page("");
+        ObjectNode green = painted(page, "部门排行", "\"color\":\"绿色\"");
+        assertThat(changed(page, green)).containsExactly("部门排行");
+        assertThat(colors(view(green, "部门排行")).get(0)).isEqualTo("#2E9B5B");
+        assertThat(meaning(view(green, "部门排行"))).isEqualTo(meaning(view(page, "部门排行")));
+        // Back to the page's colours it is what it was.
+        assertThat(painted(green, "部门排行", "\"color\":\"\"")).isEqualTo(page);
+        // A card's colour is the one of its number.
+        ObjectNode card = painted(page, "用户总数", "\"color\":\"深红色\"");
+        assertThat(view(card, "用户总数").at("/customAttr/indicator/color").asText())
+                .isEqualTo("#A13B37");
+        assertThat(
+                        edit(
+                                        page,
+                                        "{\"update\":[{\"id\":\""
+                                                + id(page, "用户总数")
+                                                + "\",\"color\":\"green\"}]}",
+                                        null)
+                                .changed())
+                .containsExactly("「用户总数」：颜色换成绿色");
+    }
+
+    @Test
+    void oneKindOfSeveralTakesAColourTheEditorUnderstands() {
+        ObjectNode page = page("");
+        ObjectNode one = painted(page, "用户类型占比", "\"colorOf\":{\"外协\":\"红色\"}");
+        assertThat(view(one, "用户类型占比").at("/customAttr/basicStyle/seriesColor").toString())
+                .isEqualTo("[{\"id\":\"外协\",\"name\":\"外协\",\"color\":\"#E0524D\"}]");
+        assertThat(colors(view(one, "用户类型占比"))).isEqualTo(colors(view(page, "用户类型占比")));
+        ObjectNode two = painted(one, "用户类型占比", "\"colorOf\":{\"自有\":\"#123456\"}");
+        assertThat(view(two, "用户类型占比").at("/customAttr/basicStyle/seriesColor")).hasSize(2);
+        assertThat(painted(one, "用户类型占比", "\"colorOf\":{\"外协\":\"\"}")).isEqualTo(page);
+        // Which of them is meant has to be said.
+        assertThatThrownBy(() -> painted(page, "用户类型占比", "\"color\":\"红色\""))
+                .hasMessageContaining("有多种颜色")
+                .hasMessageContaining("先问");
+        assertThatThrownBy(() -> painted(page, "部门明细", "\"color\":\"红色\""))
+                .hasMessageContaining("表格没有图形颜色");
+    }
+
+    @Test
+    void measuresAreColouredByTheirFieldAndTheRightAxisByItsOwnList() {
+        ObjectNode page = page("");
+        String two =
+                "\"measures\":[{\"field\":\"记录数*\",\"agg\":\"count\",\"label\":\"人数\"},{\"field\":\"部门\",\"agg\":\"count_distinct\",\"label\":\"部门数\"}]";
+        ObjectNode lines = painted(page, "每日新增", two + ",\"colorOf\":{\"部门数\":\"橙色\"}");
+        JsonNode line = view(lines, "每日新增");
+        assertThat(line.at("/customAttr/basicStyle/seriesColor/0/id").asText())
+                .isEqualTo(line.at("/yAxis/1/id").asText());
+        ObjectNode dual =
+                painted(
+                        page,
+                        "每日新增",
+                        "\"type\":\"chart-mix\"," + two + ",\"colorOf\":{\"部门数\":\"橙色\"}");
+        JsonNode mixed = view(dual, "每日新增").at("/customAttr/basicStyle");
+        assertThat(mixed.at("/subColors/0").asText()).isEqualTo("#E58A2B");
+        assertThat(mixed.at("/subSeriesColor/0/color").asText()).isEqualTo("#E58A2B");
+        assertThat(mixed.path("seriesColor")).isEmpty();
+    }
+
+    @Test
+    void aChartWithColoursOfItsOwnDoesNotFollowThePage() {
+        ObjectNode page = painted(page(""), "部门排行", "\"color\":\"绿色\"");
+        page = painted(page, "每月新增", "\"color\":\"森林\"");
+        var r = edit(page, "{\"theme\":\"dark\",\"palette\":\"violet\"}", null);
+        ObjectNode dark = saved(page, r);
+        assertThat(r.notes()).contains("有 2 张图单独换过颜色，没有跟着变");
+        assertThat(colors(view(dark, "部门排行"))).isEqualTo(colors(view(page, "部门排行")));
+        assertThat(colors(view(dark, "每月新增")))
+                .isEqualTo(DataEasePalette.FOREST.colors(DataEaseTheme.DARK));
+        assertThat(colors(view(dark, "每日新增")))
+                .isEqualTo(DataEasePalette.VIOLET.colors(DataEaseTheme.DARK));
+        // Words on the card follow the page all the same.
+        assertThat(view(dark, "部门排行").at("/customStyle/text/color").asText())
+                .isEqualTo(DataEaseTheme.DARK.colors().text());
+        // Other colours alone leave the look as it is, and it can be told later on.
+        ObjectNode warm = saved(dark, edit(dark, "{\"palette\":\"暖阳\"}", null));
+        assertThat(DataEaseTheme.of(read(warm, "canvasStyleData"))).isEqualTo(DataEaseTheme.DARK);
+        assertThat(DataEaseLook.near(read(warm, "canvasStyleData")).palette())
+                .isEqualTo(DataEasePalette.WARM);
+        assertThat(saved(warm, edit(warm, "{\"palette\":\"violet\"}", null))).isEqualTo(dark);
+    }
+
+    @Test
+    void aNewPageHasTheColoursItsOutlineAsksFor() {
+        ObjectNode forest = page("\"palette\":\"forest\",");
+        assertThat(colors(view(forest, "每日新增")).get(0)).isEqualTo("#1E8E6A");
+        assertThat(DataEasePaint.read(view(forest, "每日新增"), read(forest, "canvasStyleData")))
+                .isNull();
+        assertThat(edit(forest, "{\"theme\":\"dark\"}", null).changed())
+                .containsExactly("整页外观：简洁白 → 深色");
+    }
+
+    @Test
+    void coloursOutliveAnotherKindOfChartAsFarAsTheyMeanSomething() {
+        ObjectNode page = painted(page(""), "部门排行", "\"color\":\"绿色\"");
+        ObjectNode bar = painted(page, "部门排行", "\"type\":\"bar\"");
+        assertThat(colors(view(bar, "部门排行")).get(0)).isEqualTo("#2E9B5B");
+        ObjectNode pie = painted(page(""), "用户类型占比", "\"colorOf\":{\"外协\":\"红色\"}");
+        ObjectNode other = painted(pie, "用户类型占比", "\"type\":\"bar-horizontal\"");
+        assertThat(view(other, "用户类型占比").at("/customAttr/basicStyle/seriesColor")).isEmpty();
+    }
+
     // ---- looks ----
 
     @ParameterizedTest

@@ -33,6 +33,16 @@ public record DataEaseTurn(String conversationId, String chartId, String dataset
         datasetId = blank(datasetId) || chartId != null ? null : datasetId.trim();
     }
 
+    /**
+     * A change as the assistant wrote it, with the chosen chart where it says "this". The ids of a
+     * dashboard's charts are long and alike, and an earlier one is easily copied from the talk.
+     */
+    String named(String edit) {
+        return edit == null || chartId == null || !chartId.matches("[\\w-]+")
+                ? edit
+                : edit.replace("\"this\"", '"' + chartId + '"');
+    }
+
     public DataEaseTurn(String conversationId, String chartId, String datasetId) {
         this(conversationId, chartId, datasetId, null);
     }

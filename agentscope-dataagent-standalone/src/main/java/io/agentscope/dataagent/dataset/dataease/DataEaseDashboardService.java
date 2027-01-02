@@ -183,21 +183,31 @@ public class DataEaseDashboardService {
         return value;
     }
 
-    /** How long a dashboard definition read for the page is reused; saves and undo clear it. */
-    private static final java.time.Duration DEFINITION_TTL = java.time.Duration.ofMinutes(2);
+    /**
+     * How long a dashboard definition read for the page is reused; saves and undo clear it, and the
+     * page reads anew whenever people come back to it. Saving checks that it is still the latest.
+     */
+    private static final java.time.Duration DEFINITION_TTL = java.time.Duration.ofMinutes(30);
 
-    /** The page asks again right after a save; the read ahead answers that one request. */
+    /**
+     * The page asks again right after a save, and for its outline and its layout at once when it
+     * opens: one read answers both, if the page has not drawn it yet.
+     */
     private static final java.time.Duration JUST_READ = java.time.Duration.ofSeconds(10);
 
     /**
      * @param dv the definition, or the read of it that is still running
      * @param at when that read started
-     * @param ahead read right after a save, for the page that has not asked yet
+     * @param ahead not drawn by the page yet: read after a save, or for something else
      */
     private record Definition(
             java.util.concurrent.CompletableFuture<JsonNode> dv,
             java.time.Instant at,
             boolean ahead) {
+        Definition drawn() {
+            return ahead ? new Definition(dv, at, false) : this;
+        }
+
         boolean within(java.time.Duration age) {
             return at.plus(age).isAfter(java.time.Instant.now());
         }
@@ -223,12 +233,9 @@ public class DataEaseDashboardService {
         String key = userId + ":" + session.dashboardId();
         if (!withData)
             definitions.computeIfPresent(
-                    key,
-                    (k, d) ->
-                            d.ahead() && d.within(JUST_READ)
-                                    ? new Definition(d.dv(), d.at(), false)
-                                    : null);
+                    key, (k, d) -> d.ahead() && d.within(JUST_READ) ? d.drawn() : null);
         JsonNode dv = definition(userId, session.dashboardId());
+        definitions.computeIfPresent(key, (k, d) -> d.drawn());
         Map<String, Object> page =
                 renderer.render(
                         dv,
@@ -378,17 +385,24 @@ public class DataEaseDashboardService {
 
     /** Reads a dashboard as it is now and keeps it for what follows. */
     private JsonNode read(String userId, String dashboardId) {
-        java.time.Instant now = java.time.Instant.now();
+        if (userId == null) return findOrGone(dashboardId);
+        String key = userId + ":" + dashboardId;
         Long save = saves.get(dashboardId);
-        JsonNode dv = asUser(userId, () -> findOrGone(dashboardId));
-        if (userId != null && java.util.Objects.equals(save, saves.get(dashboardId)))
-            definitions.put(
-                    userId + ":" + dashboardId,
-                    new Definition(
-                            java.util.concurrent.CompletableFuture.completedFuture(dv),
-                            now,
-                            false));
-        return dv;
+        var reading = new java.util.concurrent.CompletableFuture<JsonNode>();
+        Definition mine = new Definition(reading, java.time.Instant.now(), true);
+        definitions.values().removeIf(d -> !d.within(DEFINITION_TTL));
+        definitions.put(key, mine);
+        try {
+            JsonNode dv = asUser(userId, () -> findOrGone(dashboardId));
+            if (!java.util.Objects.equals(save, saves.get(dashboardId)))
+                definitions.computeIfPresent(key, (k, d) -> d.dv() == reading ? null : d);
+            reading.complete(dv);
+            return dv;
+        } catch (RuntimeException e) {
+            definitions.computeIfPresent(key, (k, d) -> d.dv() == reading ? null : d);
+            reading.completeExceptionally(e);
+            throw e;
+        }
     }
 
     /** Starts reading a dashboard that was just saved: the page is about to ask for it. */
@@ -896,6 +910,7 @@ public class DataEaseDashboardService {
             chart.remove(SORTED);
             chart.remove(READING);
             chart.remove(TREND);
+            chart.remove(PAINT);
         }
         return dashboard;
     }
@@ -938,19 +953,35 @@ public class DataEaseDashboardService {
         for (DatasetRef d : session.datasets()) names.put(d.id(), d.name());
         List<Map<String, Object>> charts = new ArrayList<>();
         List<Map<String, Object>> parts = new ArrayList<>();
+        JsonNode style = canvasStyle(dv);
         for (DataEasePage.Placed p : page.placed().values()) {
             ObjectNode c = p.component();
-            if (page.isChart(c))
-                charts.add(chartFacts(page, p, names, id -> fieldsById(userId, session, id)));
-            else parts.add(partFacts(page, p));
+            if (page.isChart(c)) {
+                Map<String, Object> facts =
+                        chartFacts(page, p, names, id -> fieldsById(userId, session, id));
+                colors(facts, DataEasePaint.read(page.views().path(c.path("id").asText()), style));
+                charts.add(facts);
+            } else parts.add(partFacts(page, p));
         }
         out.put("charts", charts);
         out.put("pageParts", parts);
-        DataEaseTheme theme = DataEaseTheme.of(canvasStyle(dv));
+        DataEaseTheme theme = DataEaseTheme.of(style);
         DataEaseLayout layout = DataEaseLayout.of(page);
         out.put("theme", theme == null ? "自定义" : theme.label());
+        out.put("palette", DataEaseLook.near(style).palette().label());
         out.put("layout", layout == null ? "自定义" : layout.label());
         return out;
+    }
+
+    /** A chart's own colours, for the rules and in words the assistant can write as well. */
+    private static void colors(Map<String, Object> facts, DataEaseDashboardSpec.Paint own) {
+        if (own == null) return;
+        facts.put(PAINT, own);
+        if (own.color() != null) facts.put("color", DataEasePaint.name(own.color()));
+        if (own.parts().isEmpty()) return;
+        Map<String, String> parts = new LinkedHashMap<>();
+        own.parts().forEach((name, ink) -> parts.put(name, DataEasePaint.name(ink)));
+        facts.put("colorOf", parts);
     }
 
     private JsonNode canvasStyle(JsonNode dv) {
@@ -1114,7 +1145,8 @@ public class DataEaseDashboardService {
             List<Map<String, Object>> charts,
             DataEaseDashboardSpec.DateFilter period,
             String theme,
-            String layout) {}
+            String layout,
+            String palette) {}
 
     /** The finished dashboard as the page shows it, to find out what could be changed next. */
     Present present(String userId, Session session) {
@@ -1139,6 +1171,9 @@ public class DataEaseDashboardService {
 
     /** The same for what the cells of an indicator trend show. */
     static final String TREND = "trend";
+
+    /** The same for the colours a chart has for itself. */
+    static final String PAINT = "paint";
 
     /**
      * @param notes what the check changed or people should know
@@ -1223,12 +1258,8 @@ public class DataEaseDashboardService {
             String id,
             JsonNode existing) {
         Checked checked = check.apply(present(userId, session, existing));
-        DataEaseCanvasBuilder.encodeCalcFields(existing);
-        DataEaseCanvasEditor editor =
-                new DataEaseCanvasEditor(json, builder, session.datasets(), client::chartFields);
-        if (checked.slicesKnown()) editor.slicesKnown();
         DataEaseCanvasEditor.Result result =
-                editor.apply(checked.edit(), chartId, datasetId, id, existing);
+                applied(session, chartId, datasetId, id, existing, checked);
         counted.settle(result.canvas().canvasViewInfo(), existing.path("canvasViewInfo"));
         String name = existing.path("name").asText(session.dashboardName());
         if (result.title() != null && !result.title().equals(name)) {
@@ -1249,6 +1280,95 @@ public class DataEaseDashboardService {
                 checked.refused());
     }
 
+    private DataEaseCanvasEditor.Result applied(
+            Session session,
+            String chartId,
+            String datasetId,
+            String id,
+            JsonNode existing,
+            Checked checked) {
+        DataEaseCanvasBuilder.encodeCalcFields(existing);
+        DataEaseCanvasEditor editor =
+                new DataEaseCanvasEditor(json, builder, session.datasets(), client::chartFields);
+        if (checked.slicesKnown()) editor.slicesKnown();
+        return editor.apply(checked.edit(), chartId, datasetId, id, existing);
+    }
+
+    /**
+     * The page as a change is going to leave it, with the numbers of the charts that ask something
+     * else from now on. Nothing is written: saving takes ten seconds and more, and people see what
+     * they get while it is under way.
+     */
+    Map<String, Object> trial(
+            String userId,
+            String conversationId,
+            String chartId,
+            String datasetId,
+            DataEaseDashboardRenderer.Range asked,
+            java.util.function.Function<Present, Checked> check) {
+        return asUser(
+                userId,
+                () -> {
+                    Session session = drawn(userId, conversationId);
+                    String id = session.dashboardId();
+                    JsonNode now = definition(userId, id);
+                    ObjectNode next = now.deepCopy();
+                    Checked checked = check.apply(present(userId, session, next));
+                    var canvas = applied(session, chartId, datasetId, id, next, checked).canvas();
+                    next.put("componentData", canvas.componentData());
+                    next.put("canvasStyleData", canvas.canvasStyleData());
+                    next.set("canvasViewInfo", canvas.canvasViewInfo());
+                    DataEaseCanvasBuilder.decodeCalcFields(next, now);
+                    return tried(userId, session, now, next, asked);
+                });
+    }
+
+    private Map<String, Object> tried(
+            String userId,
+            Session session,
+            JsonNode now,
+            JsonNode next,
+            DataEaseDashboardRenderer.Range asked) {
+        Map<String, Object> page = renderer.render(next, asked, null, null);
+        page.put("editUrl", session.editUrl());
+        page.put("charts", contents(userId, session, next).get("charts"));
+        DataEaseLayout layout = DataEaseLayout.of(DataEasePage.of(json, next));
+        page.put("layout", layout == null ? null : layout.id());
+        List<Map<String, Object>> open = new ArrayList<>();
+        for (Object b : (List<?>) page.get("blocks")) {
+            if (!(b instanceof Map<?, ?> block) || !(block.get("chart") instanceof Map<?, ?> c))
+                continue;
+            @SuppressWarnings("unchecked")
+            Map<String, Object> chart = (Map<String, Object>) c;
+            String view = String.valueOf(chart.get("viewId"));
+            boolean same =
+                    now.path("canvasViewInfo").has(view)
+                            && renderer.key(now, view, asked)
+                                    .equals(renderer.key(next, view, asked));
+            if (same) {
+                // The page has the numbers; only how they are written may be new.
+                chart.put("same", true);
+                chart.put(
+                        "formats",
+                        DataEaseDashboardRenderer.formats(next.path("canvasViewInfo").path(view)));
+            } else open.add(chart);
+        }
+        each(
+                userId,
+                open,
+                chart -> {
+                    chart.remove("pending");
+                    chart.putAll(
+                            renderer.chartData(
+                                    next,
+                                    String.valueOf(chart.get("viewId")),
+                                    asked,
+                                    request -> asUser(userId, () -> client.chartData(request))));
+                    return chart;
+                });
+        return page;
+    }
+
     @SuppressWarnings("unchecked")
     private Present present(String userId, Session session, JsonNode dashboard) {
         List<ObjectNode> dates = DataEasePage.of(json, dashboard).dateConditions();
@@ -1257,7 +1377,8 @@ public class DataEaseDashboardService {
                 (List<Map<String, Object>>) now.get("charts"),
                 dates.isEmpty() ? null : DataEaseDashboardDesigner.filterOf(dates.get(0)),
                 String.valueOf(now.get("theme")),
-                String.valueOf(now.get("layout")));
+                String.valueOf(now.get("layout")),
+                String.valueOf(now.get("palette")));
     }
 
     static void requireShort(String name) {
@@ -1312,7 +1433,7 @@ public class DataEaseDashboardService {
         DataEaseCanvasBuilder.Canvas canvas = builder.build(spec, sources, id);
         counted.settle(canvas.canvasViewInfo(), json.createObjectNode());
         String name = uniqueName(spec.title().trim(), folder(existing), id);
-        id = write(userId, key, session, id, name, existing, canvas);
+        id = write(userId, key, session, id, name, existing, canvas).id();
         return new Saved(id, name, editUrl(id), canvas.chartIds());
     }
 
@@ -1329,7 +1450,10 @@ public class DataEaseDashboardService {
         boolean kept = existing.path("componentData").isTextual();
         if (kept) revisions.push(userId, conversationId, revision(existing, summary));
         try {
-            write(userId, key(userId, conversationId), session, id, name, existing, canvas);
+            String content =
+                    write(userId, key(userId, conversationId), session, id, name, existing, canvas)
+                            .contentId();
+            if (kept) revisions.written(userId, conversationId, content);
         } catch (DatasetException e) {
             // Someone else saved meanwhile and nothing was written: there is nothing to undo.
             if (kept && e.status() == 409) revisions.pop(userId, conversationId);
@@ -1345,8 +1469,11 @@ public class DataEaseDashboardService {
         return all.isEmpty() ? null : String.join("；", all);
     }
 
+    /** @param contentId what DataEase tells this version from later ones by */
+    private record Written(String id, String contentId) {}
+
     /** Writes a finished canvas to DataEase and binds the conversation to it. */
-    private String write(
+    private Written write(
             String userId,
             String key,
             Session session,
@@ -1355,10 +1482,10 @@ public class DataEaseDashboardService {
             JsonNode existing,
             DataEaseCanvasBuilder.Canvas canvas) {
         if (client.properties().selfReport()) {
-            id = saveSelfReport(userId, key, session, id, name, existing, canvas);
-            store(userId, session.withDashboard(id, name, editUrl(id)));
-            readAhead(userId, id);
-            return id;
+            Written saved = saveSelfReport(userId, key, session, id, name, existing, canvas);
+            store(userId, session.withDashboard(saved.id(), name, editUrl(saved.id())));
+            readAhead(userId, saved.id());
+            return saved;
         }
         if (id == null) {
             ObjectNode empty = request(null, name);
@@ -1379,7 +1506,7 @@ public class DataEaseDashboardService {
         update.set("canvasViewInfo", canvas.canvasViewInfo());
         client.updateDashboard(update);
         store(userId, session.withDashboard(id, name, editUrl(id)));
-        return id;
+        return new Written(id, update.path("contentId").asText());
     }
 
     /** The page as findById returned it before a change. */
@@ -1410,6 +1537,14 @@ public class DataEaseDashboardService {
      * update and publish, or a DataEase update), so people see the earlier page again.
      */
     public Session undo(String userId, String conversationId) {
+        return undo(userId, conversationId, false);
+    }
+
+    /**
+     * @param overwrite go back although somebody saved the page in its editor since; what they made
+     *     becomes the version to go back to next
+     */
+    public Session undo(String userId, String conversationId, boolean overwrite) {
         owned(userId, conversationId);
         String key = key(userId, conversationId);
         return asUser(
@@ -1424,6 +1559,13 @@ public class DataEaseDashboardService {
                         if (snap == null) throw new DatasetException("没有可撤销的修改", 400);
                         String id = session.dashboardId();
                         JsonNode existing = findOrGone(id);
+                        boolean touched =
+                                snap.written() != null
+                                        && !snap.written()
+                                                .equals(existing.path("contentId").asText(""));
+                        if (touched && !overwrite) throw new DataEaseTouchedException();
+                        DataEaseRevisionStore.Revision byHand =
+                                touched ? revision(existing, "撤销时去掉了手动改的内容") : null;
                         DataEaseCanvasBuilder.Canvas canvas =
                                 new DataEaseCanvasBuilder.Canvas(
                                         snap.canvasStyleData(),
@@ -1434,8 +1576,15 @@ public class DataEaseDashboardService {
                                 snap.name() == null || snap.name().isBlank()
                                         ? session.dashboardName()
                                         : snap.name();
-                        write(userId, key, session, id, name, existing, canvas);
+                        String content =
+                                write(userId, key, session, id, name, existing, canvas).contentId();
                         revisions.pop(userId, conversationId);
+                        // Going back one step further starts from the page saved just now.
+                        revisions.written(userId, conversationId, content);
+                        if (touched) {
+                            revisions.push(userId, conversationId, byHand);
+                            revisions.written(userId, conversationId, content);
+                        }
                         return session.withDashboard(id, name, editUrl(id));
                     }
                 });
@@ -1447,7 +1596,7 @@ public class DataEaseDashboardService {
      * files into the self-report catalogue; later saves check for concurrent edits, update the
      * canvas without permission fields (so people's permission changes stay) and publish.
      */
-    private String saveSelfReport(
+    private Written saveSelfReport(
             String userId,
             String key,
             Session session,
@@ -1469,7 +1618,7 @@ public class DataEaseDashboardService {
                             ? session.directoryId()
                             : props.getDirectoryId();
             if (directory == null || directory.isBlank())
-                throw new DatasetException("还没有选择保存目录：请点“生成并发布”，在确认框里选好保存到自助报表的哪个目录", 400);
+                throw new DatasetException("还没有选择保存目录：请点“保存到自助报表”，在确认框里选好保存到自助报表的哪个目录", 400);
             // The signed-in self-report user owns the new dashboard; configured operators are
             // only for setups without a self-report login.
             List<String> operators =
@@ -1516,7 +1665,7 @@ public class DataEaseDashboardService {
                     client.publishDashboard(saved, name, viewIds);
                     return null;
                 });
-        return saved;
+        return new Written(saved, body.path("contentId").asText());
     }
 
     /**
@@ -1675,7 +1824,7 @@ public class DataEaseDashboardService {
     private SelfReportIdentity identity(String userId) {
         SelfReportIdentity identity = userId == null ? null : identities.get(userId);
         if (identity == null || !identity.present())
-            throw new DatasetException("请先登录自助报表，再从自助报表进入对话建仪表盘", 401);
+            throw new SelfReportSignedOutException(SelfReportSignedOutException.MISSING);
         return identity;
     }
 

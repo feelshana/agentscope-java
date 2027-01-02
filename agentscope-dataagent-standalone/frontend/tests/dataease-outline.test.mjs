@@ -6,7 +6,7 @@ import {
 } from '../src/api/dataease.ts';
 import {
   CHART_TYPES, PAGE, PERIODS, aggChoices, askKinds, averageChange, axisChange, builtItems, changedCharts, chartState, compareWhy, dataText, dateRow, datesText, editedResult, filterText, granularityWhy, groupChoices, keepData, limitChoices,
-  didChange, maybeEmpty, measureChoices, neighbour, nextTrouble, pageState, periodChoice, rangeText, readingOf, readingText, refusals, requestScope, scopeKey, sortSetting, scopeOf, slotOf, splitChoices, timeChange, timeOf, timeText, trendCompares, trendValues, troubled, typeChoices, typedNumber, withoutRecent,
+  didChange, maybeEmpty, measureChoices, neighbour, nextTrouble, pageState, periodChoice, rangeText, readingOf, refusals, requestScope, scopeKey, sortSetting, scopeOf, slotOf, splitChoices, timeChange, timeOf, trendCompares, trendValues, troubled, typeChoices, typedNumber, withoutRecent,
 } from '../src/utils/dataeaseOutline.ts';
 
 const field = (name, more = {}) => ({ name, agg: 'sum', number: true, id: false, ratio: false, fixed: false, ...more });
@@ -64,7 +64,7 @@ test('the scope of a sentence travels as a field of the request', () => {
 
 test('chart types the data cannot carry are greyed out with the reason', () => {
   const many = typeChoices(item(), block());
-  assert.equal(why(many, 'pie-donut'), '「部门」有 20 个以上，环形图看不清');
+  assert.equal(why(many, 'pie-donut'), '「部门」有 20 个以上，饼图、环形图看不清');
   assert.equal(why(many, 'line'), null);
   assert.equal(why(typeChoices(item({ dimensions: ['终端'] }), block()), 'pie-donut'), null);
   const ids = block({ dimensions: [{ name: '操作时间', date: true, values: null }, { name: '操作人ID', date: false, values: null }] });
@@ -72,7 +72,7 @@ test('chart types the data cannot carry are greyed out with the reason', () => {
   assert.equal(why(typeChoices(item({ type: 'area', dimensions: ['操作时间'] }), block()), 'bar-horizontal'), null);
   // A sample only tells the least there are.
   const eight = [{ name: '操作时间', date: true, values: null }, { name: '部门', date: false, values: 8 }];
-  assert.equal(why(typeChoices(item(), block({ dimensions: eight })), 'pie-donut'), '「部门」至少有 8 个，环形图看不清');
+  assert.equal(why(typeChoices(item(), block({ dimensions: eight })), 'pie-donut'), '「部门」至少有 8 个，饼图、环形图看不清');
   // From a trend the server picks a small category; without one there is nothing to pick.
   assert.equal(why(typeChoices(item({ type: 'line', dimensions: ['操作时间'] }), block()), 'pie'), null);
   assert.match(why(typeChoices(item({ type: 'indicator', dimensions: [] }), undated()), 'pie'), /没有不超过 6 个分类/);
@@ -194,18 +194,9 @@ test('a finished page says its period in the words of the choices', () => {
   assert.equal(rangeText({ from: '2026-11-01', to: '2026-11-30' }, today), '2026-11-01 至 2026-11-30');
 });
 
-test('closed groups of settings say what is set', () => {
-  const reading = more => ({ axis: null, axisRight: null, extremes: false, average: [], targets: [], ...more });
+test('the list says in short what a chart shows', () => {
   assert.equal(dataText(item({ limit: 10, filter: [{ field: '终端', op: 'in', values: ['PC'] }, { field: '操作时间', op: 'recent', values: ['7'] }] })), '按部门 · 记录数 · 前 10 · 终端：PC');
   assert.equal(dataText(item({ type: 'table-info', measures: [], dimensions: ['部门', '终端'] })), '2 列');
-  const trend = item({ type: 'line', dimensions: ['操作时间'], granularity: 'week' });
-  assert.equal(timeText(trend, block(), true), '按周 · 随页面变化');
-  assert.equal(timeText(trend, block(), false), '按周 · 全部数据');
-  assert.equal(timeText(item({ dateFilter: false, filter: [{ field: '操作时间', op: 'recent', values: ['7'] }] }), block(), true), '近 7 天');
-  assert.equal(readingText(item()), '没有设置');
-  assert.equal(readingText(item({ reading: reading({ average: ['记录数*'], targets: [{ value: 1500, name: '目标' }] }) })), '平均线、目标线 1,500');
-  assert.equal(readingText(item({ measures: [{ field: '记录数*', compare: 'mom' }] })), '环比');
-  assert.equal(readingText(item({ type: 'indicator-trend', granularity: 'month', trend: { value: 'latest', compares: ['month_mom', 'month_yoy'] } })), '看最新一个月、2 个对比');
 });
 
 test('charts without data are counted as worth a look, not as fine', () => {
@@ -351,7 +342,7 @@ test('a second axis needs a trend of exactly two numbers', () => {
   const two = [{ field: '记录数*', agg: 'count' }, { field: '操作人', agg: 'count_distinct' }];
   const trend = more => item({ dimensions: ['操作时间'], measures: two, ...more });
   assert.equal(why(typeChoices(trend(), block()), 'chart-mix'), null);
-  for (const more of [{ dimensions: ['部门'] }, { measures: two.slice(0, 1) }, { series: '终端' }]) assert.match(why(typeChoices(trend(more), block()), 'chart-mix'), /正好 2 个指标/);
+  for (const more of [{ dimensions: ['部门'] }, { measures: two.slice(0, 1) }, { series: '终端' }]) assert.match(why(typeChoices(trend(more), block()), 'chart-mix'), /正好 2 个数/);
   assert.deepEqual(groupChoices('chart-mix', block()).map(d => d.name), ['操作时间']);
   assert.equal(compareWhy(trend({ type: 'chart-mix' }), block()), undefined);
 });

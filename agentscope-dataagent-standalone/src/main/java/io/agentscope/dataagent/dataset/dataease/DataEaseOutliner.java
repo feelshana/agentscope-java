@@ -6,6 +6,7 @@ import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.DateFilter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Filter;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Measure;
+import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Paint;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Reading;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Sort;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Trend;
@@ -110,6 +111,7 @@ final class DataEaseOutliner {
     private Period period;
     private String theme;
     private String layout;
+    private String palette;
     private int lastId;
     private final Map<String, Part> parts = new LinkedHashMap<>();
     private List<Item> items = new ArrayList<>();
@@ -194,6 +196,7 @@ final class DataEaseOutliner {
                 Period.DEFAULT.on(dated),
                 null,
                 null,
+                null,
                 all,
                 List.of(),
                 List.of());
@@ -221,6 +224,7 @@ final class DataEaseOutliner {
                 o.dateFilter().on(dated && (o.dateFilter().enabled() || !wasDated)),
                 o.theme(),
                 o.layout(),
+                o.palette(),
                 now,
                 o.charts().stream().filter(i -> data.containsKey(i.dataset())).toList(),
                 o.notes());
@@ -305,6 +309,8 @@ final class DataEaseOutliner {
             if (edit.dateFilter() != null) period(edit.dateFilter());
             if (edit.dateFilterOn() != null) filterOn(edit.dateFilterOn());
             if (edit.theme() != null) theme(edit.theme());
+            if (edit.palette() != null) palette(edit.palette());
+            if (edit.theme() != null || edit.palette() != null) unfollowed();
             if (edit.layout() != null) layout(edit.layout());
             for (Block b : list(edit.datasets())) block(b);
             Set<String> seen = new HashSet<>();
@@ -352,6 +358,7 @@ final class DataEaseOutliner {
                         || e.dateFilter() != null
                         || e.dateFilterOn() != null
                         || e.theme() != null
+                        || e.palette() != null
                         || e.layout() != null;
         List<String> touched = new ArrayList<>(list(e.remove()));
         for (Update u : list(e.update())) if (u != null) touched.add(u.id());
@@ -454,6 +461,9 @@ final class DataEaseOutliner {
                                 if (!blankText(p.theme())) theme(p.theme());
                             },
                             () -> {
+                                if (!blankText(p.palette())) palette(p.palette());
+                            },
+                            () -> {
                                 if (!blankText(p.layout())) layout(p.layout());
                             }))
                 try {
@@ -480,7 +490,9 @@ final class DataEaseOutliner {
         headings(p, scope, replace, all);
 
         Map<String, List<Item>> made = new LinkedHashMap<>();
-        for (Add a : list(p.charts())) {
+        List<Add> wishes = new ArrayList<>();
+        for (Add a : list(p.charts())) wishes.addAll(typed(a, scope));
+        for (Add a : wishes) {
             String label = a == null || blankText(a.title()) ? "一张没有标题的图" : "「" + a.title() + "」";
             try {
                 if (a == null) throw new DatasetException("内容是空的", 400);
@@ -496,8 +508,10 @@ final class DataEaseOutliner {
                 refused.add(label + "：" + e.getMessage());
             }
         }
+        made.values().removeIf(List::isEmpty);
         if (made.isEmpty())
             throw new DatasetException("没有一张图可以用，大纲没有改动。" + String.join("；", refused), 400);
+        if (free) made.replaceAll((id, all0) -> topped(data.get(id), all0, scope));
         made.replaceAll((id, all0) -> figured(data.get(id), all0, scope));
         int figures = 0;
         int charts = 0;
@@ -520,10 +534,13 @@ final class DataEaseOutliner {
         for (var e : made.entrySet()) {
             boolean had = !of(e.getKey()).isEmpty();
             int count = 0;
+            int own = 0;
             for (Item i : e.getValue()) {
                 String full = null;
                 if (i.trend() != null && figures < FIGURES) i = narrowed(i, FIGURES - figures);
-                if (count >= PER_DATASET + 1) full = "一个数据集最多放 " + (PER_DATASET + 1) + " 张图";
+                // The trend of the key figures sums up the others instead of being one of them.
+                if (own >= PER_DATASET + 1 && i.trend() == null)
+                    full = "一个数据集最多放 " + (PER_DATASET + 1) + " 张图";
                 else if (figures + i.cells() > FIGURES) full = "页面最上方最多放 " + FIGURES + " 个指标";
                 else if (!i.key() && charts >= CHARTS) full = "整页最多 " + CHARTS + " 张图（不含最上方的指标）";
                 if (full != null) {
@@ -531,6 +548,7 @@ final class DataEaseOutliner {
                     continue;
                 }
                 kept.add(i);
+                if (i.trend() == null) own++;
                 count++;
                 figures += i.cells();
                 if (!i.key()) charts++;
@@ -541,10 +559,61 @@ final class DataEaseOutliner {
                     Integer::sum);
         }
         filled.forEach((what, count) -> changed.add(what + "，" + count + " 张图"));
-        if (kept.size() == total) throw new DatasetException("图太多，放不下了，大纲没有改动", 400);
+        if (kept.size() == total)
+            throw new DatasetException("图太多，放不下了，大纲没有改动。" + String.join("；", refused), 400);
         items = kept;
         this.origin = origin;
         return new Result(outline(), List.copyOf(changed), List.copyOf(refused));
+    }
+
+    /** Whether the proposal left it to the platform which charts to draw. */
+    private boolean free;
+
+    /** A wish with the dataset's own field names, as the charts that show it. */
+    private List<Add> typed(Add a, Scope scope) {
+        if (a == null) return java.util.Collections.singletonList(null);
+        Data d;
+        try {
+            d = dataset(blankText(a.dataset()) ? scope.datasetId() : a.dataset());
+        } catch (DatasetException e) {
+            // Said with the other refusals, one chart at a time.
+            return List.of(a);
+        }
+        free |= blankText(a.type());
+        return DataEaseDrafting.typed(d, DataEaseDrafting.named(d, a));
+    }
+
+    /** The numbers the charts below are about, side by side on top of the page. */
+    private List<Item> topped(Data d, List<Item> made, Scope scope) {
+        if (d.profile().hints().idle() || !DataEaseRuleOutline.trending(d, link(d))) return made;
+        if (made.stream().anyMatch(i -> i.trend() != null)) return made;
+        if (said != null && CARDS.matcher(said).find()) return made;
+        List<Measure> measures = DataEaseDrafting.figures(made, 4);
+        if (measures.isEmpty()) return made;
+        try {
+            Item trend =
+                    item(
+                            new Add(
+                                    DataEaseIndicatorTrend.TYPE,
+                                    null,
+                                    "最近怎么样，和之前比呢",
+                                    d.id(),
+                                    null,
+                                    measures,
+                                    null,
+                                    null,
+                                    null,
+                                    null),
+                            scope,
+                            true);
+            List<Item> out = new ArrayList<>(made);
+            out.removeAll(absorbed(trend, made));
+            out.add(0, trend);
+            return out;
+        } catch (DatasetException e) {
+            // The charts are right as they are.
+            return made;
+        }
     }
 
     // ---- key figures ----
@@ -702,6 +771,10 @@ final class DataEaseOutliner {
                 null,
                 null,
                 first.filter(),
+                null,
+                null,
+                null,
+                null,
                 null,
                 null,
                 null,
@@ -867,6 +940,19 @@ final class DataEaseOutliner {
         if (t.id().equals(theme)) return;
         theme = t.id();
         changed.add("整页外观换成" + t.label());
+    }
+
+    private void palette(String wanted) {
+        DataEasePalette p = DataEasePalette.named(wanted);
+        if (p.id().equals(palette)) return;
+        palette = p.id();
+        changed.add("整页配色换成" + p.label());
+    }
+
+    /** Says which charts a new look leaves as they are. */
+    private void unfollowed() {
+        int own = (int) items.stream().filter(i -> i.paint() != null).count();
+        if (own > 0) notes.add(DataEasePaint.kept(own));
     }
 
     private void layout(String wanted) {
@@ -1050,6 +1136,20 @@ final class DataEaseOutliner {
         boolean trend = DataEaseIndicatorTrend.is(type);
         List<String> dims = trimmed(a.dimensions());
         List<Measure> measures = given(a.measures(), List.of());
+        String called = blankText(a.title()) ? "有一张图" : "「" + a.title().trim() + "」";
+        DataEaseDatasetProfile.Hints hints = d.profile().hints();
+        if (correct) {
+            java.util.function.Consumer<String> say = n -> notes.add(called + n);
+            measures =
+                    measures.stream().map(m -> DataEaseDrafting.reckoned(d, m, said, say)).toList();
+            // Of an amount there is on a day, the days must not be added up.
+            boolean daily = trend || !dims.isEmpty() && d.date(dims.get(0));
+            if (!daily
+                    && (link.state() == DataEaseDateLink.State.LINKABLE
+                            || link.state() == DataEaseDateLink.State.MONTHLY))
+                measures = measures.stream().map(m -> DataEaseDrafting.averaged(m, say)).toList();
+            alone(hints, type, dims);
+        }
         if (trend) {
             requireTrend(d);
             if (dims.isEmpty()) dims = List.of(link.field());
@@ -1070,9 +1170,20 @@ final class DataEaseOutliner {
             linked = false;
             notes.add("「" + section(d.name()) + "」没有关联日期筛选：" + link.reason());
         }
+        boolean idle = correct && hints.idle() && linked;
+        if (idle) {
+            linked = false;
+            notes.add("「" + section(d.name()) + "」近 30 天没有数据，它的图显示全部时间");
+        }
+        // "How many in all, and who has most": both are about everything there is.
+        if (correct
+                && free
+                && !trend
+                && a.dateFilter() == null
+                && altogether()
+                && (dims.isEmpty() || !d.date(dims.get(0)))) linked = false;
         // Whatever nobody asked for stays within the page's days.
-        boolean within = correct && usual && !asked();
-        String called = blankText(a.title()) ? "有一张图" : "「" + a.title().trim() + "」";
+        boolean within = correct && usual && !asked() && !hints.idle();
         if (within && !linked && !DataEaseFilterRules.dated(filter)) {
             linked = true;
             notes.add(called + "改为随日期筛选变化：没有点名要全部数据时，只统计默认时间内的");
@@ -1122,6 +1233,7 @@ final class DataEaseOutliner {
                         blankText(a.series()) ? null : a.series().trim(),
                         filter,
                         Reading.NONE,
+                        null,
                         null);
         if (!trend && a.dimensions() == null && a.measures() == null) i = started(d, i);
         i = i.with(s -> s.limit = rows(type, a.limit(), correct));
@@ -1134,7 +1246,9 @@ final class DataEaseOutliner {
                         && (wanted != null ? wanted.inSequence() : steps != null)
                         && !best(correct);
         if (whole) i = i.with(s -> s.limit = null);
-        boolean ranked = i.limit() == null && steps == null;
+        // Steps somebody wrote down themselves are all wanted, like those the platform knows.
+        boolean ranked =
+                i.limit() == null && steps == null && (wanted == null || !wanted.inSequence());
         if (i.sort() == null && "table-info".equals(type)) {
             Sort newest = newest(d, i.dimensions());
             i = i.with(s -> s.sort = newest);
@@ -1177,7 +1291,53 @@ final class DataEaseOutliner {
             notes.addAll(refusals.stream().filter(r -> !before.contains(r)).toList());
             refusals.retainAll(before);
         }
-        return asking(d, i);
+        return asking(d, colored(d, i, null, a.color(), a.colorOf(), correct));
+    }
+
+    // ---- colours ----
+
+    private static DataEasePaint.Shape painted(Item i) {
+        return new DataEasePaint.Shape(
+                i.type(),
+                i.series() != null || DataEaseSeries.needed(i.type()),
+                i.measures().stream()
+                        .map(m -> new Measure(m.field(), m.agg(), DataEaseReading.key(m)))
+                        .toList());
+    }
+
+    private Item colored(
+            Data d, Item i, Paint had, String color, Map<String, String> of, boolean correct) {
+        String by =
+                i.series() != null
+                        ? i.series()
+                        : i.dimensions().isEmpty() ? null : i.dimensions().get(0);
+        Paint now;
+        try {
+            now = DataEasePaint.settle(had, color, of, painted(i), v -> value(d, by, v));
+        } catch (DatasetException e) {
+            if (!correct)
+                throw new DatasetException("「" + i.title() + "」" + e.getMessage(), e.status());
+            notes.add("「" + i.title() + "」颜色没有换：" + e.getMessage());
+            return i;
+        }
+        return java.util.Objects.equals(now, i.paint()) ? i : i.with(s -> s.paint = now);
+    }
+
+    /** The field value people mean; a colour for one there is not would do nothing. */
+    private static String value(Data d, String field, String wanted) {
+        List<String> found = field == null || d.values() == null ? null : d.values().of(field);
+        if (found == null || found.isEmpty() || found.contains(wanted)) return wanted;
+        List<String> near =
+                found.stream().filter(v -> v.contains(wanted) || wanted.contains(v)).toList();
+        if (near.size() == 1) return near.get(0);
+        throw new DatasetException(
+                "「"
+                        + field
+                        + "」里没有「"
+                        + wanted
+                        + "」，近期有："
+                        + String.join("、", found.subList(0, Math.min(12, found.size()))),
+                400);
     }
 
     // ---- reading aids ----
@@ -1264,7 +1424,9 @@ final class DataEaseOutliner {
                                 average,
                                 r.targets(),
                                 null,
-                                null));
+                                null,
+                                r.numbers(),
+                                r.places()));
         String title = "「" + now.title() + "」";
         for (String n : rules.notes) notes.add(title + n);
         for (String f : rules.failed) refusals.add(title + f);
@@ -1436,7 +1598,10 @@ final class DataEaseOutliner {
         if (first == null && steps != null && u.sort() == null) limit = null;
         else if (first == null && regrouped && !"table-info".equals(type)) {
             // "前 10" belonged to the old grouping, and so did "all of them".
-            limit = !dims.isEmpty() && BARS.contains(type) ? RANKED : null;
+            limit =
+                    !dims.isEmpty() && BARS.contains(type) && !inOrder(d, dims, sort)
+                            ? RANKED
+                            : null;
         }
         if (u.limit() == null && !blankText(u.series())) limit = null;
         boolean ownTime = DataEaseFilterRules.dated(filter);
@@ -1528,6 +1693,10 @@ final class DataEaseOutliner {
             now = now.linked(false, now.title(), null);
         }
         now = aided(d, old, now, u.reading());
+        Paint left =
+                DataEasePaint.carried(
+                        old.paint(), painted(old), painted(now), regrouped || resplit);
+        now = colored(d, now, left, u.color(), u.colorOf(), false);
         if (!now.equals(old)) {
             put(now);
             changed.add(difference(d, old, now));
@@ -1689,6 +1858,8 @@ final class DataEaseOutliner {
             parts.addAll(DataEaseIndicatorTrend.said(old.trend(), now.trend()));
         parts.addAll(
                 DataEaseReading.said(old.reading(), now.reading(), shape(d, old), shape(d, now)));
+        if (!java.util.Objects.equals(old.paint(), now.paint()))
+            parts.addAll(DataEasePaint.said(old.paint(), now.paint()));
         if (old.dateFilter() != now.dateFilter())
             parts.add(now.dateFilter() ? "随日期筛选变化" : "不随日期筛选变化");
         if (!old.title().equals(now.title())) parts.add("标题改为「" + now.title() + "」");
@@ -1867,7 +2038,7 @@ final class DataEaseOutliner {
         if (TRENDS.contains(type) && !dated) {
             requireTrend(d);
             throw new DatasetException(
-                    "趋势图要按日期画，分组请用日期字段「" + link(d).field() + "」；比较类别请用柱状图或排行", 400);
+                    "趋势图要按日期画，分组请用日期字段「" + link(d).field() + "」；比较类别请用柱状图或条形图", 400);
         }
         if (dated) {
             if (limit != null) {
@@ -1916,7 +2087,7 @@ final class DataEaseOutliner {
                                     : values + " 种");
             boolean steps =
                     sort == null && limit == null && d.profile().inOrder(dims.get(0)) != null;
-            String instead = steps ? "柱状图" : "排行";
+            String instead = steps ? "柱状图" : "条形图";
             if (!correct) throw new DatasetException(many + "，环形图看不清，请改用" + instead, 400);
             type = steps ? "bar" : "bar-horizontal";
             limit = steps ? null : (Integer) RANKED;
@@ -1971,7 +2142,7 @@ final class DataEaseOutliner {
             limit = null;
         }
         if (sort != null && DataEaseDualAxis.is(type) && !dims.contains(sort.field())) {
-            notes.add((title == null ? "双轴图" : "「" + title + "」") + "按日期先后排列：自助报表的双轴图不能按数值排序");
+            notes.add((title == null ? "柱线组合图" : "「" + title + "」") + "按日期先后排列：自助报表的柱线组合图不能按数值排序");
             sort = null;
         }
         if (sort == null
@@ -2109,6 +2280,25 @@ final class DataEaseOutliner {
             java.util.regex.Pattern.compile(
                     "(\\d+|[二两三五十百千][一二三四五六七八九十百千]*)\\s*(条|行|笔)(?!.{0,6}线)"
                             + "|明细.{0,8}前\\s*\\d+|前\\s*\\d+.{0,4}明细");
+
+    /** A category that has had one value only would be drawn as a single bar. */
+    private void alone(DataEaseDatasetProfile.Hints hints, String type, List<String> dims) {
+        if (dims.size() != 1 || "table-info".equals(type)) return;
+        String by = dims.get(0);
+        String only = hints.single().get(by);
+        if (only == null || said != null && said.contains(DataEaseFieldRules.subject(by))) return;
+        throw new DatasetException("「" + by + "」近期只有一个取值「" + only + "」，分组看不出什么；换一个字段", 400);
+    }
+
+    /** Whether the words are about everything there is, and about no time as well. */
+    private boolean altogether() {
+        return said != null && ALTOGETHER.matcher(said).find() && !LATELY.matcher(said).find();
+    }
+
+    private static final java.util.regex.Pattern ALTOGETHER =
+            java.util.regex.Pattern.compile("累计|总数|总量|总人数|总共|一共|总计|历史|至今|以来");
+    private static final java.util.regex.Pattern LATELY =
+            java.util.regex.Pattern.compile("最近|近\\s*[\\d一二两三七]|每天|每日|今天|昨天|本周|上周");
 
     /** Whether the user's own words ask for more than the page's days. */
     private boolean asked() {
@@ -2332,7 +2522,12 @@ final class DataEaseOutliner {
         if (blankText(label)
                 && (DataEaseProfiles.ROWS.equals(name) || "count_distinct".equals(agg)))
             label = DataEaseWords.measure(new Measure(name, agg, null, compare), d.name());
-        return new Measure(name, agg, compared(label, compare), compare, m.percent());
+        boolean percent =
+                m.percent() != null
+                        || compare == null
+                                && Set.of("avg", "max", "min").contains(agg)
+                                && d.profile().hints().fractions().contains(name);
+        return new Measure(name, agg, compared(label, compare), compare, percent);
     }
 
     /** A percentage of change must not go by the name of the number itself. */
@@ -2405,6 +2600,7 @@ final class DataEaseOutliner {
         period = o.dateFilter();
         theme = o.theme();
         layout = o.layout();
+        palette = o.palette();
         lastId = o.lastId();
         refusals.clear();
         recounted.clear();
@@ -2439,6 +2635,7 @@ final class DataEaseOutliner {
                 period,
                 theme,
                 layout,
+                palette,
                 now,
                 List.copyOf(items),
                 List.copyOf(notes));
@@ -2477,6 +2674,12 @@ final class DataEaseOutliner {
         }
         String w = wanted.trim();
         for (Data d : data.values()) if (w.equals(d.id()) || w.equals(d.name())) return d;
+        String bare = DataEaseFieldRules.bare(w);
+        List<Data> near =
+                data.values().stream()
+                        .filter(d -> DataEaseFieldRules.bare(d.name()).equals(bare))
+                        .toList();
+        if (near.size() == 1 && !bare.isEmpty()) return near.get(0);
         throw new DatasetException("没有选数据集「" + w + "」，可选：" + names(), 400);
     }
 

@@ -33,7 +33,24 @@ final class DataEaseFieldRules {
             Pattern.compile(
                     "(19|20)\\d{2}([-/.年]?(0?[1-9]|1[0-2]))([-/.月]?(0?[1-9]|[12]\\d|3[01])日?)?.*");
 
+    private static final Pattern STOCK =
+            Pattern.compile("容量(?!.*(率|增))|库存|余额|配额|存量|累计|月活|文件数(?!.*(率|增))");
+    private static final Pattern TALLY =
+            Pattern.compile(
+                    "(?i)次数|(访问|点击|浏览|下载|播放|调用|订阅|任务)数?量|数量$|(^|_)(num|cnt|count)$|^count\\(");
+    private static final Pattern WHOLE = Pattern.compile("(?<![系指分倍均])数$|日活|周活|月活|[访用]客$|用户$");
+    private static final Pattern CONTACT = Pattern.compile("(?i)手机|电话|邮箱|phone|mobile|e_?mail");
+    private static final Pattern NAMED = Pattern.compile("(?i)(姓名|名称|名|name)$");
+    private static final Pattern LASTING = Pattern.compile("(?i)时长|耗时|用时|分钟|秒|duration|_sec");
+
+    private static final Pattern CHINESE = Pattern.compile("\\p{IsHan}");
+
     private DataEaseFieldRules() {}
+
+    /** Whether a name says in Chinese what it is: "报表id" does, "report_id" does not. */
+    static boolean chinese(String name) {
+        return name != null && CHINESE.matcher(name).find();
+    }
 
     /** What a date field records, best first: the choice when a dataset has several. */
     enum DateRole {
@@ -60,6 +77,57 @@ final class DataEaseFieldRules {
     /** A numeric field that is plainly an amount; codes and flags are numeric too. */
     static boolean additive(String name) {
         return !identifier(name) && !ratio(name) && ADDITIVE.matcher(plain(name)).find();
+    }
+
+    /** An amount there is on a day: adding several days up counts the same thing again. */
+    static boolean stock(String name) {
+        return !identifier(name)
+                && !ratio(name)
+                && !name.contains("增")
+                && STOCK.matcher(name).find();
+    }
+
+    /** A field that says how often something happened. */
+    static boolean tally(String name) {
+        return !identifier(name) && !ratio(name) && TALLY.matcher(name).find();
+    }
+
+    /** A field that counts something, so that nothing of it stands after the point. */
+    static boolean whole(String name) {
+        return tally(name) || !ratio(name) && WHOLE.matcher(name).find();
+    }
+
+    /** A way to reach somebody: some leave it out and some share it, so it does not tell people apart. */
+    static boolean contact(String name) {
+        return CONTACT.matcher(plain(name)).find();
+    }
+
+    /** How long something took. */
+    static boolean lasting(String name) {
+        return LASTING.matcher(plain(name)).find();
+    }
+
+    /** A yes-or-no question kept as 0 and 1. */
+    static boolean flag(String name) {
+        return plain(name).contains("是否");
+    }
+
+    /** What something is called, which others may be called as well. */
+    static boolean called(String name) {
+        return NAMED.matcher(plain(name)).find() && !identifier(name);
+    }
+
+    /** What a field is about, whether it names it or numbers it: "操作人姓名" and "操作人ID" are one. */
+    static String about(String name) {
+        return plain(name).replaceAll("(?i)(姓名|名称|名|_?name|_?id|编号|编码|账号|工号)$", "").trim();
+    }
+
+    /** A name without what people leave out or write differently: brackets, blanks, underscores. */
+    static String bare(String name) {
+        return name == null
+                ? ""
+                : name.replaceAll("[\\s_\\-*（）()\\[\\]【】「」《》“”\"'·:：,，、./]", "")
+                        .toLowerCase(java.util.Locale.ROOT);
     }
 
     static boolean weekday(String name) {

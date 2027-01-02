@@ -59,8 +59,7 @@ final class DataEaseOutcomes {
         List<?> rows = read.get("rows") instanceof List<?> l ? l : List.of();
         List<String> blank = blank(read);
         List<String> zero = zero(read);
-        int measures = measures(read).size();
-        if (rows.isEmpty() || measures > 0 && blank.size() == measures) return "没有数据";
+        if (empty(read)) return "没有数据";
         String out = "有数据，" + rows.size() + " 行";
         if (!zero.isEmpty()) out += "，但「" + String.join("、", zero) + "」全是 0";
         if (!blank.isEmpty()) out += "，但「" + String.join("、", blank) + "」全是空的";
@@ -68,6 +67,15 @@ final class DataEaseOutcomes {
         if (!none.isEmpty())
             out += "，但「" + DataEaseIndicatorTrend.names(none) + "」是空的：还没有更早的数据可以对比";
         return out;
+    }
+
+    /** Whether a read went well and brought nothing to draw. */
+    static boolean empty(Map<String, Object> read) {
+        if (read.get("error") != null) return false;
+        int measures = measures(read).size();
+        return !(read.get("rows") instanceof List<?> rows)
+                || rows.isEmpty()
+                || measures > 0 && blank(read).size() == measures;
     }
 
     /** Places of the measures among the columns. */

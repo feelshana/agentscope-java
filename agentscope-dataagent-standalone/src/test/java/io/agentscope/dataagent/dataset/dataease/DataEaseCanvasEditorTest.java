@@ -385,7 +385,8 @@ class DataEaseCanvasEditorTest {
                 "图上显示的是原值",
                 "{\"add\":[{\"dataset\":\"用户维表\",\"type\":\"indicator\",\"title\":\"人数\",\"measures\":[{\"field\":\"记录数*\",\"label\":\"同比\"}]}]}");
         refuses("不能单独改位置", "{\"update\":[{\"id\":\"%s\",\"width\":72}]}", top);
-        refuses("样式不由对话修改", "{\"update\":[{\"id\":\"%s\",\"color\":\"red\"}]}", top);
+        refuses("字体、图例和数字格式不由对话修改", "{\"update\":[{\"id\":\"%s\",\"fontSize\":20}]}", top);
+        refuses("没有「五彩」这种颜色", "{\"update\":[{\"id\":\"%s\",\"color\":\"五彩\"}]}", top);
         refuses("不是平台支持的设置", "{\"update\":[{\"id\":\"%s\",\"foo\":1}]}", top);
         refuses(
                 "不支持按“hour”分组",

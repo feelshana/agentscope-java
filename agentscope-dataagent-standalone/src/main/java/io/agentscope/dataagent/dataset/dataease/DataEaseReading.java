@@ -35,13 +35,19 @@ final class DataEaseReading {
             Axis axisRight,
             Boolean extremes,
             List<String> average,
-            List<Target> targets) {
+            List<Target> targets,
+            Boolean numbers,
+            Integer places) {
+        static final Wanted NOTHING = new Wanted(null, null, null, null, null, null, null);
+
         boolean any() {
             return axis != null
                     || axisRight != null
                     || extremes != null
                     || average != null
-                    || targets != null;
+                    || targets != null
+                    || numbers != null
+                    || places != null;
         }
     }
 
@@ -50,7 +56,9 @@ final class DataEaseReading {
         EXTREMES,
         AVERAGE,
         TARGET,
-        DUAL
+        DUAL,
+        NUMBERS,
+        PLACES
     }
 
     /**
@@ -113,6 +121,8 @@ final class DataEaseReading {
 
     /** Why a chart cannot have an aid, with what to do instead; null when it can. */
     static String unable(Aid aid, Shape s) {
+        if (aid == Aid.PLACES) return s.type().startsWith("pie") ? "饼图和环形图写的是占比，固定保留一位小数" : null;
+        if (aid == Aid.NUMBERS) return unlabelled(s);
         if (s.type().startsWith("pie")) return "饼图和环形图没有坐标轴，不能设" + name(aid);
         if ("indicator".equals(s.type())) return "指标卡只有一个数，不能设" + name(aid);
         if (DataEaseIndicatorTrend.is(s.type()))
@@ -126,9 +136,9 @@ final class DataEaseReading {
             case AXIS -> null;
             case EXTREMES ->
                     s.dual()
-                            ? "自助报表的双轴图标不出最高和最低点"
+                            ? "自助报表的柱线组合图标不出最高和最低点"
                             : SIDEWAYS.contains(s.type()) && !s.split()
-                                    ? "条形排行标不出最高和最低点；它按大小排列，头尾两条就是"
+                                    ? "条形图标不出最高和最低点；它按大小排列，头尾两条就是"
                                     : s.split() || !SINGLE.contains(s.type())
                                             ? "按字段拆分的图每一部分都会各标一次，看不清；可以先去掉拆分"
                                             : null;
@@ -143,12 +153,28 @@ final class DataEaseReading {
                             : s.split()
                                     ? "按字段拆分的图不能再用双轴；可以先去掉拆分"
                                     : s.measures().size() != 2
-                                            ? "双轴图正好要 2 个指标，第一个用左轴画柱子，第二个用右轴画线"
+                                            ? "柱线组合图正好要 2 个指标，第一个用左轴画柱子，第二个用右轴画线"
                                                     + (s.measures().size() > 2
                                                             ? "；一张图最多左右两个轴，更多指标请分成几张图"
                                                             : "")
                                             : null;
+            case NUMBERS, PLACES -> null;
         };
+    }
+
+    /** Why the numbers cannot be written next to the bars or points. */
+    private static String unlabelled(Shape s) {
+        if (s.type().startsWith("pie")) return "饼图和环形图已经写出了每一类的占比";
+        if (!AXES.contains(s.type())) return "这种图本来就写着数值";
+        if (s.dual()) return "柱线组合图的柱子和线叠在一起，再写上数值会看不清";
+        if (s.split()) return "拆开以后每一段都写数值会看不清；可以先去掉拆分";
+        return s.measures().size() > 1 ? "一张图看几个数时，数值会叠在一起看不清" : null;
+    }
+
+    /** Whether the numbers stand there when nobody has said anything about them. */
+    private static boolean usual(Shape s) {
+        return "bar-horizontal".equals(s.type())
+                || "bar".equals(s.type()) && s.limit() != null && s.limit() <= 12;
     }
 
     static String name(Aid aid) {
@@ -158,6 +184,8 @@ final class DataEaseReading {
             case AVERAGE -> "平均线";
             case TARGET -> "目标线";
             case DUAL -> "双轴";
+            case NUMBERS -> "每个数值";
+            case PLACES -> "小数位";
         };
     }
 
@@ -329,7 +357,18 @@ final class DataEaseReading {
         if (!gone.isEmpty()) notes.add("去掉了" + String.join("、", gone) + "：" + why);
         axis = kept(axis, false, wanted.axis());
         axisRight = kept(axisRight, true, wanted.axisRight());
-        return new Reading(axis, axisRight, extremes, average, targets, null, null);
+        // Decimals were chosen for the numbers there were.
+        boolean same = keys(was.measures()).equals(keys(shape.measures()));
+        return new Reading(
+                axis,
+                axisRight,
+                extremes,
+                average,
+                targets,
+                null,
+                null,
+                numbers(had.numbers()),
+                same && unable(Aid.PLACES, shape) == null ? had.places() : null);
     }
 
     /** Bounds that still hold everything; a chart that outgrew them finds its own scale again. */
@@ -358,6 +397,13 @@ final class DataEaseReading {
         return same >= 0 ? same : before < shape.measures().size() ? before : 0;
     }
 
+    /** The wish to see every number, as far as it says more than what is usual for the chart. */
+    private Boolean numbers(Boolean wanted) {
+        return wanted == null || unable(Aid.NUMBERS, shape) != null || wanted == usual(shape)
+                ? null
+                : wanted;
+    }
+
     /** Puts what is asked for onto the chart; what cannot be done goes to {@link #failed}. */
     Reading apply(Reading now, Wanted w) {
         List<String> average = now.average();
@@ -380,7 +426,22 @@ final class DataEaseReading {
         if (w.axis() != null) axis = attempt(() -> wantedAxis(w.axis(), false), axis);
         if (w.axisRight() != null)
             axisRight = attempt(() -> wantedAxis(w.axisRight(), true), axisRight);
-        return new Reading(axis, axisRight, extremes, average, targets, null, null);
+        Boolean numbers = now.numbers();
+        if (w.numbers() != null) {
+            String no = w.numbers() ? unable(Aid.NUMBERS, shape) : null;
+            if (no != null) failed.add("没有写出每个数：" + no);
+            else numbers = numbers(w.numbers());
+        }
+        Integer places = now.places();
+        if (w.places() != null) {
+            String no = w.places() < 0 ? null : unable(Aid.PLACES, shape);
+            if (no != null) failed.add(no);
+            else if (w.places() > DataEaseFormats.MOST)
+                failed.add("小数位最多保留 " + DataEaseFormats.MOST + " 位");
+            else places = w.places() < 0 ? null : w.places();
+        }
+        return new Reading(
+                axis, axisRight, extremes, average, targets, null, null, numbers, places);
     }
 
     /** DataEase has one switch for both marks; whoever named one of them is told about the other. */
@@ -415,7 +476,9 @@ final class DataEaseReading {
                 r.average(),
                 r.targets(),
                 decimals(had, r, false),
-                shape.dual() ? decimals(had, r, true) : null);
+                shape.dual() ? decimals(had, r, true) : null,
+                r.numbers(),
+                r.places());
     }
 
     // ---- averages ----
@@ -440,7 +503,7 @@ final class DataEaseReading {
             out.add(key(shape.measures().get(at)));
         }
         if (out.size() > (shape.dual() ? 2 : 1) && out.size() > had.size())
-            throw refused("一张图最多 1 条平均线，再多就看不清（双轴图左右各 1 条）");
+            throw refused("一张图最多 1 条平均线，再多就看不清（柱线组合图左右各 1 条）");
         return List.copyOf(out);
     }
 
@@ -805,7 +868,16 @@ final class DataEaseReading {
             if (!old.targets().contains(t)) out.add("加目标线「" + named(t) + "」");
         for (Target t : old.targets())
             if (!now.targets().contains(t)) out.add("去掉目标线「" + named(t) + "」");
+        if (written(old, was) != written(now, shape) && unable(Aid.NUMBERS, shape) == null)
+            out.add(written(now, shape) ? "写出每个数" : "不写每个数");
+        if (!java.util.Objects.equals(old.places(), now.places()))
+            out.add(now.places() == null ? "小数位恢复自动" : "保留 " + now.places() + " 位小数");
         return out;
+    }
+
+    /** Whether the chart says every number, asked for or by its type. */
+    static boolean written(Reading r, Shape s) {
+        return r.numbers() == null ? usual(s) : r.numbers();
     }
 
     private static String named(Target t) {
@@ -840,6 +912,8 @@ final class DataEaseReading {
         if (r.extremes()) out.put("extremes", true);
         if (!r.average().isEmpty()) out.put("average", r.average());
         if (!r.targets().isEmpty()) out.put("targets", r.targets());
+        if (r.numbers() != null) out.put("numbers", r.numbers());
+        if (r.places() != null) out.put("places", r.places());
     }
 
     // ---- DataEase's own settings ----
@@ -884,13 +958,7 @@ final class DataEaseReading {
             List<String> groups,
             DataEaseTheme look) {
         DataEaseReading rules = new DataEaseReading(shape(view), null, null);
-        Reading left =
-                rules.carry(
-                        was,
-                        shapeWas,
-                        groupsWere,
-                        groups,
-                        new Wanted(null, null, null, null, null));
+        Reading left = rules.carry(was, shapeWas, groupsWere, groups, Wanted.NOTHING);
         write(view, rules.finish(was, left), look);
     }
 
@@ -959,7 +1027,12 @@ final class DataEaseReading {
     /** What a stored chart shows, whoever set it. */
     static Reading read(JsonNode view) {
         Shape s = shape(view);
-        if (!AXES.contains(s.type())) return Reading.NONE;
+        Integer written = unable(Aid.PLACES, s) == null ? DataEaseFormats.places(view) : null;
+        if (!AXES.contains(s.type()))
+            return written == null
+                    ? Reading.NONE
+                    : new Reading(null, null, false, null, null, null, null, null, written);
+        boolean numbers = numbers(view);
         List<String> average = new ArrayList<>();
         List<Target> targets = new ArrayList<>();
         JsonNode cfg = view.at("/senior/assistLineCfg");
@@ -987,7 +1060,9 @@ final class DataEaseReading {
                 average,
                 targets,
                 places(view, false),
-                s.dual() ? places(view, true) : null);
+                s.dual() ? places(view, true) : null,
+                unable(Aid.NUMBERS, s) != null || numbers == usual(s) ? null : (Boolean) numbers,
+                written);
     }
 
     /**
@@ -997,10 +1072,15 @@ final class DataEaseReading {
     static void write(ObjectNode view, Reading want, DataEaseTheme look) {
         Reading had = read(view);
         Shape s = shape(view);
+        if (!java.util.Objects.equals(had.places(), want.places()))
+            DataEaseFormats.places(view, want.places());
+        if (!AXES.contains(s.type())) return;
         if (!java.util.Objects.equals(had.axis(), want.axis())) axis(view, false, want.axis());
         if (s.dual() && !java.util.Objects.equals(had.axisRight(), want.axisRight()))
             axis(view, true, want.axisRight());
         if (had.extremes() != want.extremes()) extremes(view, want.extremes());
+        if (!java.util.Objects.equals(had.numbers(), want.numbers()))
+            numbers(view, written(want, s));
         lines(view, want, s, look);
         places(view, false, want.decimals());
         if (s.dual()) places(view, true, want.decimalsRight());
@@ -1015,6 +1095,7 @@ final class DataEaseReading {
         if (had.axis() != null) axis(view, false, null);
         if (had.axisRight() != null) axis(view, true, null);
         if (had.extremes()) extremes(view, false);
+        if (had.numbers() != null) numbers(view, usual(shape(view)));
         places(view, false, null);
         if (DataEaseDualAxis.is(view)) places(view, true, null);
     }
@@ -1111,6 +1192,41 @@ final class DataEaseReading {
         if (any) return;
         label.put("show", false);
         label.putArray("seriesLabelFormatter");
+    }
+
+    /** Whether every bar or point says its number, not just the two ends. */
+    static boolean numbers(JsonNode view) {
+        JsonNode label = view.at("/customAttr/label");
+        if (!label.path("show").asBoolean()) return false;
+        JsonNode each = label.path("seriesLabelFormatter");
+        for (JsonNode one : each) if (one.path("show").asBoolean()) return true;
+        return each.isEmpty();
+    }
+
+    private static void numbers(ObjectNode view, boolean on) {
+        ObjectNode label = object(object(view, "customAttr"), "label");
+        String type = view.path("type").asText();
+        boolean marks = extremes(view);
+        if (on) {
+            if (!label.path("show").asBoolean()) {
+                label.put("show", true);
+                label.putArray("seriesLabelFormatter");
+                if (!SIDEWAYS.contains(type)) label.put("position", "top");
+            }
+            DataEaseDashboardDesigner.labelFormats(view, type);
+        }
+        for (JsonNode one : label.path("seriesLabelFormatter"))
+            if (one instanceof ObjectNode o) o.put("show", on);
+        if (!on && !marks) {
+            label.put("show", false);
+            label.putArray("seriesLabelFormatter");
+        }
+        // Bars lying down go without a scale only where each of them says its number.
+        if (SIDEWAYS.contains(type)) {
+            ObjectNode scale = object(object(view, "customStyle"), "xAxis");
+            object(scale, "axisLabel").put("show", !on);
+            object(scale, "splitLine").put("show", !on);
+        }
     }
 
     private static void lines(ObjectNode view, Reading want, Shape s, DataEaseTheme look) {

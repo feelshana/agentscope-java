@@ -14,7 +14,7 @@ function when(ms: number) {
 const STEPS = [
   { n: '1', t: '选择数据', d: '从有权限的自助报表数据集中选一个或多个' },
   { n: '2', t: '定大纲', d: '先看要画哪些图，用真实数据预览，点选或对话调整' },
-  { n: '3', t: '生成并发布', d: '确认名称和目录后发布到自助报表，可继续修改' },
+  { n: '3', t: '保存到自助报表', d: '确认名称和目录后保存，可继续修改' },
 ];
 
 /** "数据集建仪表盘": the user's AI-built DataEase dashboards; building happens in the full-screen studio. */

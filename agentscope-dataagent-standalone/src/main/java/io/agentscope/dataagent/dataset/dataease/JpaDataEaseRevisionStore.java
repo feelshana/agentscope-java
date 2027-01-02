@@ -63,6 +63,21 @@ public class JpaDataEaseRevisionStore implements DataEaseRevisionStore {
     }
 
     @Override
+    public void written(String userId, String conversationId, String contentId) {
+        repository
+                .findFirstByConversationOrderByVersionDesc(key(userId, conversationId))
+                .ifPresent(
+                        e ->
+                                repository.saveAndFlush(
+                                        new DataEaseRevisionEntity(
+                                                e.getConversation(),
+                                                e.getVersion(),
+                                                e.getName(),
+                                                e.getSummary(),
+                                                pack(unpack(e).written(contentId)))));
+    }
+
+    @Override
     public Steps steps(String userId, String conversationId) {
         List<Object[]> known = repository.notes(key(userId, conversationId));
         return known.isEmpty() ? Steps.NONE : new Steps(known.size(), (String) known.get(0)[1]);
@@ -83,6 +98,7 @@ public class JpaDataEaseRevisionStore implements DataEaseRevisionStore {
         all.put("canvasStyleData", r.canvasStyleData());
         all.put("componentData", r.componentData());
         all.set("views", r.views());
+        if (r.written() != null) all.put("written", r.written());
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         try (GZIPOutputStream zip = new GZIPOutputStream(out)) {
             zip.write(json.writeValueAsBytes(all));
@@ -101,9 +117,8 @@ public class JpaDataEaseRevisionStore implements DataEaseRevisionStore {
                     e.getSummary(),
                     all.path("canvasStyleData").asText("{}"),
                     all.path("componentData").asText("[]"),
-                    all.path("views") instanceof ObjectNode views
-                            ? views
-                            : json.createObjectNode());
+                    all.path("views") instanceof ObjectNode views ? views : json.createObjectNode(),
+                    all.path("written").asText(null));
         } catch (IOException ex) {
             throw new IllegalStateException("cannot read DataEase revision", ex);
         }

@@ -11,6 +11,7 @@ import io.agentscope.core.middleware.ModelCallInput;
 import io.agentscope.dataagent.dataset.DatasetException;
 import io.agentscope.dataagent.dataset.dataease.DataEaseOutlineService;
 import io.agentscope.dataagent.dataset.dataease.DataEaseTurn;
+import io.agentscope.dataagent.tools.data.DataEaseDashboardToolkit;
 import io.agentscope.harness.agent.middleware.HarnessRuntimeMiddleware;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,7 +47,7 @@ public final class DataEaseContextMiddleware implements HarnessRuntimeMiddleware
         String base = currentPrompt == null ? "" : currentPrompt;
         DataEaseTurn turn = context == null ? null : context.get(DataEaseTurn.class);
         if (turn == null) return Mono.just(base);
-        return Mono.fromCallable(() -> base + situation(context.getUserId(), turn))
+        return Mono.fromCallable(() -> told(base, context.getUserId(), turn))
                 .subscribeOn(Schedulers.boundedElastic());
     }
 
@@ -76,6 +77,30 @@ public final class DataEaseContextMiddleware implements HarnessRuntimeMiddleware
                     new ModelCallInput(messages, input.tools(), input.options(), input.model()));
         }
         return next.apply(input);
+    }
+
+    /**
+     * For the first version of a page the rules about changing one only take attention and time, so
+     * a short set of its own takes their place.
+     */
+    private String told(String base, String userId, DataEaseTurn turn) {
+        String rules = DataEaseDashboardToolkit.PROMPT.strip();
+        if (base.contains(rules) && first(userId, turn))
+            try {
+                return base.replace(rules, DataEaseDashboardToolkit.DRAFT.strip())
+                        + outlines.get().brief(userId, turn);
+            } catch (RuntimeException e) {
+                log.warn("The short brief failed, going on with the full one", e);
+            }
+        return base + situation(userId, turn);
+    }
+
+    private boolean first(String userId, DataEaseTurn turn) {
+        try {
+            return outlines.get().first(userId, turn);
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     private String situation(String userId, DataEaseTurn turn) {

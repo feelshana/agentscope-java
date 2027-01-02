@@ -14,6 +14,7 @@ import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardService;
 import io.agentscope.dataagent.dataset.dataease.DataEaseOutlineEdit;
 import io.agentscope.dataagent.dataset.dataease.DataEaseOutlineService;
 import io.agentscope.dataagent.dataset.dataease.DataEaseProperties;
+import io.agentscope.dataagent.dataset.dataease.SelfReportSignedOutException;
 import io.agentscope.dataagent.web.share.AgentAccessGuard;
 import java.util.List;
 import org.junit.jupiter.api.Test;
@@ -90,5 +91,20 @@ class DataEaseDashboardControllerHttpTest {
         when(outlines.patch(any(), any(), eq(1), any()))
                 .thenThrow(new DatasetException("大纲刚刚在别处改过", 409));
         patch("{\"version\":1,\"edit\":{\"title\":\"x\"}}").expectStatus().isEqualTo(409);
+    }
+
+    /** 401 would make the page drop the platform's own login, and the draft with it. */
+    @Test
+    void anExpiredSelfReportLoginIsNoExpiredPlatformLogin() {
+        when(outlines.patch(any(), any(), eq(2), any()))
+                .thenThrow(new SelfReportSignedOutException("自助报表登录已过期"));
+        patch("{\"version\":2,\"edit\":{\"title\":\"x\"}}")
+                .expectStatus()
+                .isEqualTo(424)
+                .expectBody()
+                .jsonPath("$.code")
+                .isEqualTo("SELF_REPORT_SIGNED_OUT")
+                .jsonPath("$.message")
+                .isEqualTo("自助报表登录已过期");
     }
 }

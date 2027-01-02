@@ -57,16 +57,20 @@ final class DataEaseAbilities {
         COMPARE(Kind.CHART, "环比和同比"),
         MEASURE(Kind.CHART, "加指标、换指标"),
         TITLE(Kind.CHART, "改标题"),
+        COLOR(Kind.CHART, "换这张图的颜色，或只换其中一类的颜色"),
         AVERAGE(Kind.READING, "平均线"),
         EXTREMES(Kind.READING, "标出最高和最低点"),
         TARGET(Kind.READING, "目标线"),
         AXIS(Kind.READING, "固定坐标轴的最大最小值"),
-        DUAL(Kind.READING, "双轴（柱加线）"),
+        DUAL(Kind.READING, "柱线组合图（双轴）"),
+        NUMBERS(Kind.READING, "写出每个数值"),
+        PLACES(Kind.READING, "保留几位小数"),
         FILTER(Kind.DATA, "单图筛选（只看某些取值）"),
         DAYS(Kind.DATA, "单图固定近 7 天或近 30 天"),
         GRANULARITY(Kind.DATA, "按天、周、月、季、年看"),
         PERIOD(Kind.PAGE, "页面默认时间"),
         THEME(Kind.PAGE, "换整页外观"),
+        PALETTE(Kind.PAGE, "换整页配色"),
         LAYOUT(Kind.PAGE, "换版式"),
         NAME(Kind.PAGE, "改仪表盘名称");
 
@@ -91,10 +95,14 @@ final class DataEaseAbilities {
                     Ability.TARGET,
                     Ability.AXIS,
                     Ability.DUAL,
+                    Ability.NUMBERS,
+                    Ability.PLACES,
                     Ability.FILTER,
                     Ability.DAYS,
                     Ability.GRANULARITY,
+                    Ability.COLOR,
                     Ability.THEME,
+                    Ability.PALETTE,
                     Ability.LAYOUT);
 
     /**
@@ -119,7 +127,7 @@ final class DataEaseAbilities {
                     new Limit("一张图里放两个数据集的指标", "每个数据集各一张，并排放", null),
                     new Limit("按统计结果筛选（如只看超过 100 次的部门）", "只看前几名", "图表“数据”栏里的“过滤器”"),
                     new Limit("条件颜色（如低于目标标红）", "加一条目标线", "“高级”栏里的“条件样式设置”"),
-                    new Limit("单独改某张图的颜色、字体、数字单位", "换整页外观", "“样式”栏"),
+                    new Limit("单独改某张图的字体、数字单位和背景", "换整页外观", "“样式”栏"),
                     new Limit("单独移动或缩放某张图", "和旁边的图对调位置，或者换版式", "直接拖动图的边框"),
                     new Limit("改平均线、目标线的颜色和粗细", null, "“高级”栏里的“辅助线设置”"),
                     new Limit("按星期几、按一天中的时段汇总", null, "先在数据集里新建计算字段"),
@@ -138,11 +146,13 @@ final class DataEaseAbilities {
     static final String READING_PROMPT =
             """
             - 读数：和其他属性一样写在这张图里，一句话提了几项就一起写，平台逐项检查，能做的做，做不到的在 refused 里说明原因。
-              "axis":{"min":0,"max":2000} 固定纵轴范围（条形排行是横轴），只说了一头就只写一头；"axis":{} 恢复自动。柱状图、面积图、条形排行要从 0 开始，范围要包得住现有数据。
+              "axis":{"min":0,"max":2000} 固定纵轴范围（条形图是横轴），只说了一头就只写一头；"axis":{} 恢复自动。柱状图、面积图、条形图要从 0 开始，范围要包得住现有数据。
               "extremes":true 标出最高和最低点，false 去掉。自助报表里这是同一个开关：用户只说最高或只说最低时照样写 true，并在回复里说明另一个也会标出来；用户明说只要其中一个、不要另一个时做不到，图保持原样。
               "average":["使用人数"] 给这个指标加平均线，[] 去掉。线名由平台写，如“日均”“前 10 平均”。
               "targets":[{"value":1500,"name":"目标"}] 加目标线，最多 2 条；会替换原有的，要保留的一起写上，[] 去掉。
               目标是多少只能用用户说过的数。用户没说数值时不要写 targets，也不要自己估一个，请用户给一个数；这是唯一可以追问的事。
+              "numbers":true 在每根柱子、每个点旁写出数值，false 不写；每张图都适用的规则由平台判断。
+              "places":0～4 是这张图数值的小数位，-1 恢复自动。比率自动写成百分比，平均值自动保留两位，用户没提就不要写。
               双轴写 "type":"chart-mix"：按日期分组，measures 正好 2 个，第一个用左轴画柱子，第二个用右轴画线。右轴的范围写 "axisRight"，右轴的目标线在 targets 里写 "axis":"right"。
               只在用户说“双轴”“放到右轴”这类话时才用双轴，自己拟大纲时不要用；取消双轴就把 type 改回 line 或 bar。
               refused 里说明了原因的，照实转告，有替代做法就一起说，不要换个数再试。平台说会误导人的设置，不要让用户去自助报表里手动设。
@@ -184,7 +194,12 @@ final class DataEaseAbilities {
      *
      * @param unread charts with conditions the platform cannot read
      */
-    record Page(DataEaseOutline outline, String theme, String layout, Set<String> unread) {}
+    record Page(
+            DataEaseOutline outline,
+            String theme,
+            String layout,
+            String palette,
+            Set<String> unread) {}
 
     private static final int RECOMMENDED = 3;
     private static final int MANY_GROUPS = 15;
@@ -284,10 +299,39 @@ final class DataEaseAbilities {
             slot(Ability.MEASURE, 0, "再加一个指标 " + SLOT, moreMeasures(i));
         }
         slot(Ability.TITLE, 90, "标题改成 " + SLOT, null);
+        colors(i);
         reading(i, d, dated, tops);
         filters(i, d);
         times(i, d);
         granularities(i, d, dated);
+    }
+
+    private void colors(Item i) {
+        if (i.type().startsWith("table")) {
+            refused(Ability.COLOR, "换颜色", "表格没有图形颜色，可以换整页外观");
+            return;
+        }
+        boolean parts =
+                i.series() != null
+                        || i.type().startsWith("pie")
+                        || i.trend() == null && i.measures().size() > 1;
+        if (!parts) {
+            direct(Ability.COLOR, 0, "换成绿色", update(i, "color", "绿色"));
+            direct(Ability.COLOR, 0, "换成橙色", update(i, "color", "橙色"));
+        } else {
+            direct(Ability.COLOR, 0, "配色换成森林", update(i, "color", DataEasePalette.FOREST.id()));
+            if (i.series() == null && !i.type().startsWith("pie"))
+                direct(
+                        Ability.COLOR,
+                        0,
+                        "「" + DataEaseReading.key(i.measures().get(0)) + "」换成红色",
+                        update(
+                                i,
+                                "colorOf",
+                                Map.of(DataEaseReading.key(i.measures().get(0)), "红色")));
+            else slot(Ability.COLOR, 0, "把 " + SLOT + " 换成红色", null);
+        }
+        if (i.paint() != null) direct(Ability.COLOR, 0, "颜色跟随整页", update(i, "color", ""));
     }
 
     private static final Map<String, String> TYPES = new LinkedHashMap<>();
@@ -295,7 +339,7 @@ final class DataEaseAbilities {
     static {
         TYPES.put("line", "折线图");
         TYPES.put("bar", "柱状图");
-        TYPES.put("bar-horizontal", "条形排行");
+        TYPES.put("bar-horizontal", "条形图");
         TYPES.put("pie-donut", "环形图");
         TYPES.put("table-normal", "汇总表");
         TYPES.put("indicator", "指标卡");
@@ -477,7 +521,7 @@ final class DataEaseAbilities {
     }
 
     private static String moreMeasures(Item i) {
-        if (DataEaseDualAxis.is(i.type())) return "双轴图正好放 2 个指标";
+        if (DataEaseDualAxis.is(i.type())) return "柱线组合图正好放 2 个指标";
         if (i.series() != null) return "按字段拆分的图只能放 1 个指标";
         if (i.trend() != null)
             return i.measures().size() < DataEaseIndicatorTrend.MEASURES
@@ -521,6 +565,26 @@ final class DataEaseAbilities {
                     "标出最高和最低点",
                     update(i, "extremes", true),
                     DataEaseReading.unable(Aid.EXTREMES, shape));
+        // Every number, and how long it is.
+        boolean written = DataEaseReading.written(had, shape);
+        option(
+                Ability.NUMBERS,
+                0,
+                written ? "不写每个数值" : "写出每个数值",
+                update(i, "numbers", !written),
+                DataEaseReading.unable(Aid.NUMBERS, shape));
+        no = DataEaseReading.unable(Aid.PLACES, shape);
+        if (no != null) refused(Ability.PLACES, "不要小数", no);
+        else {
+            for (int places : List.of(0, 1))
+                if (had.places() == null || had.places() != places)
+                    direct(
+                            Ability.PLACES,
+                            0,
+                            places == 0 ? "不要小数" : "保留 1 位小数",
+                            update(i, "places", places));
+            if (had.places() != null) direct(Ability.PLACES, 0, "小数位恢复自动", update(i, "places", -1));
+        }
         // Targets.
         no = DataEaseReading.unable(Aid.TARGET, shape);
         if (no == null && had.targets().size() >= DataEaseReading.TARGETS)
@@ -759,6 +823,13 @@ final class DataEaseAbilities {
                         whole && "blue".equals(t.id()) ? 45 : 0,
                         "外观换成" + t.label(),
                         Map.of("theme", t.id()));
+        for (DataEasePalette p : DataEasePalette.values())
+            if (!p.label().equals(page.palette()))
+                direct(
+                        Ability.PALETTE,
+                        0,
+                        p == DataEasePalette.FOLLOW ? "配色跟随外观" : "整页配色换成" + p.label(),
+                        Map.of("palette", p.id()));
         for (DataEaseLayout l : DataEaseLayout.values())
             if (!l.label().equals(page.layout()))
                 option(
@@ -784,7 +855,7 @@ final class DataEaseAbilities {
                         : !dated(d, i) && i.type().startsWith("bar") && drawn.size() > 1)
                     return null;
         }
-        return l == DataEaseLayout.TREND ? "没有趋势图，换了也一样" : "没有能和别的图并排的排行图，换了也一样";
+        return l == DataEaseLayout.TREND ? "没有趋势图，换了也一样" : "没有能和别的图并排的条形图，换了也一样";
     }
 
     // ---- trying ----

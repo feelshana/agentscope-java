@@ -110,16 +110,4 @@ final class DataEaseCompare {
                 ? OVER.get(dimensions.path(0).path("dateStyle").asText("y_M_d"))
                 : null;
     }
-
-    /** The value axis of a chart that shows nothing but changes counts in percent. */
-    static void axis(ObjectNode view) {
-        JsonNode format = view.path("customStyle").path("yAxis").path("axisLabelFormatter");
-        if (!(format instanceof ObjectNode o)) return;
-        boolean all = !view.path("yAxis").isEmpty();
-        for (JsonNode m : view.path("yAxis")) all &= of(m) != null;
-        boolean percent = "percent".equals(o.path("type").asText());
-        if (all == percent) return;
-        o.put("type", all ? "percent" : "auto");
-        o.put("decimalCount", all ? 0 : 2);
-    }
 }

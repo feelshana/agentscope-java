@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chartKind, chartOption, compact, cutOff, dayLabels, drawnLines, indicator, percent, pivot, quickRanges, shown, sparkline, trendCell } from '../src/utils/deChart.ts';
+import { chartKind, chartOption, rowText, compact, cutOff, dayLabels, drawnLines, indicator, percent, pivot, quickRanges, shown, sparkline, trendCell } from '../src/utils/deChart.ts';
 
 const trend = {
   type: 'area', title: '每日访问',
@@ -48,7 +48,7 @@ test('options: area gets a gradient and legend, horizontal bars list the top fir
   assert.deepEqual(donut.color, ['#111111']);
   // The dashboard leaves the middle empty, and distinct counts of overlapping groups do not add up.
   assert.equal(donut.title, undefined);
-  assert.deepEqual(donut.series[0].data, [{ name: 'a', value: 3 }, { name: 'b', value: 1 }]);
+  assert.deepEqual(donut.series[0].data.map(d => [d.name, d.value]), [['a', 3], ['b', 1]]);
 });
 
 test('a ring and bars are drawn in the sizes the dashboard has', () => {
@@ -115,9 +115,9 @@ test('empty text and no value stay two bars, as on the dashboard', () => {
 });
 
 test('a ranking of many bars leaves the room of its scale to the names', () => {
-  const ranking = n => chartOption({ viewId: 'v', type: 'bar-horizontal', title: 't', columns: [{ label: '机构', role: 'dimension' }, { label: '人数', role: 'measure' }], rows: Array.from({ length: n }, (_, i) => [`机构${i}`, n - i]) });
+  const ranking = n => chartOption({ viewId: 'v', type: 'bar-horizontal', title: 't', labels: true, columns: [{ label: '机构', role: 'dimension' }, { label: '人数', role: 'measure' }], rows: Array.from({ length: n }, (_, i) => [`机构${i}`, n - i]) });
   assert.equal(ranking(5).xAxis.axisLabel.show, true, 'a dashboard made before keeps its scale');
-  const bare = chartOption({ type: 'bar-horizontal', title: 't', scale: false, columns: [{ label: '机构', role: 'dimension' }, { label: '人数', role: 'measure' }], rows: [['一个名字特别特别长的机构', 1]] });
+  const bare = chartOption({ type: 'bar-horizontal', title: 't', labels: true, scale: false, columns: [{ label: '机构', role: 'dimension' }, { label: '人数', role: 'measure' }], rows: [['一个名字特别特别长的机构', 1]] });
   assert.equal(bare.xAxis.axisLabel.show, false);
   assert.equal(bare.xAxis.splitLine.show, false);
   assert.equal(bare.series[0].label.show, true);
@@ -154,7 +154,7 @@ test('upright bars carry their number when the dashboard shows it', () => {
   const chart = { viewId: 'v', type: 'bar', title: 't', columns: [{ label: '耗时区间', role: 'dimension' }, { label: '次数', role: 'measure' }], rows: [['0-1s', 9], ['>5s', 3]] };
   assert.equal(chartOption(chart).series[0].label, undefined);
   assert.equal(chartOption({ ...chart, labels: true }).series[0].label.position, 'top');
-  assert.equal(chartOption({ ...chart, labels: true, extremes: true }).series[0].label, undefined, 'the ends are marked already');
+  assert.equal(chartOption({ ...chart, labels: true, extremes: true }).series[0].label.position, 'top', 'the dashboard says when every bar has its number');
   assert.deepEqual(chartOption({ ...chart, labels: true }).xAxis.data, ['0-1s', '>5s'], 'the order the dashboard has');
 });
 
@@ -238,4 +238,18 @@ test('data that has outgrown fixed bounds is told, each axis by its own numbers'
   const stacked = { type: 'bar-stack', title: 't', axis: { min: 0, max: 100 }, columns: [{ label: '日', role: 'dimension' }, { label: '类型', role: 'series' }, { label: '量', role: 'measure' }], rows: [['1', 'A', 60], ['1', 'B', 60]] };
   assert.equal(cutOff(stacked).length, 1);
   assert.deepEqual(cutOff(visits({ axis: { min: 0, max: 5 }, rows: [] })), []);
+});
+
+test('names beside lying bars shrink with the room and grow back', () => {
+  const many = { viewId: 'r', type: 'bar-horizontal', title: '', columns: [{ label: '部门', role: 'dimension' }, { label: '次数', role: 'measure' }], rows: Array.from({ length: 10 }, (_, i) => [`部门${i}`, i]) };
+  const o = chartOption(many);
+  assert.equal(rowText(o, 400).yAxis.axisLabel.fontSize, o.yAxis.axisLabel.fontSize);
+  assert.equal(rowText(o, 118).yAxis.axisLabel.fontSize, 10);
+  assert.equal(rowText(o, 60).yAxis.axisLabel.fontSize, 9);
+  assert.equal(rowText(chartOption({ ...many, type: 'bar' }), 60), null, 'standing bars have their names below');
+});
+
+test('the highest point has room for its number', () => {
+  const days = { viewId: 'd', type: 'line', title: '', columns: [{ label: '日期', role: 'dimension' }, { label: '次数', role: 'measure' }], rows: [['2026-12-01', 1], ['2026-12-02', 12]] };
+  assert.ok(chartOption({ ...days, extremes: true }).grid.top > chartOption(days).grid.top);
 });

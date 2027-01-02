@@ -51,6 +51,10 @@ public class DataEaseRevisionEntity {
         this.createdAt = Instant.now();
     }
 
+    public String getConversation() {
+        return conversation;
+    }
+
     public int getVersion() {
         return version;
     }

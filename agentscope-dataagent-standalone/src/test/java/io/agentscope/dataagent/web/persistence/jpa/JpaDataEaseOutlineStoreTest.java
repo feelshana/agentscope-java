@@ -55,6 +55,7 @@ class JpaDataEaseOutlineStoreTest {
                 new DataEaseOutline.Period(true, 30, null, "day", null, null, null),
                 "dark",
                 "trend",
+                "forest",
                 List.of(),
                 List.of(),
                 List.of());

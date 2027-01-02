@@ -110,6 +110,64 @@ class DataEaseOutcomesTest {
         }
     }
 
+    /** DataEase answers without rows now and then; that is not taken for "no data" at once. */
+    @Test
+    void anEmptyAnswerIsAskedForOnceMoreAndNotKept() throws Exception {
+        ObjectNode dv = page();
+        String id = dv.path("canvasViewInfo").fieldNames().next();
+        ObjectNode none = (ObjectNode) answer();
+        ((ObjectNode) none.path("data")).putArray("tableRow");
+        AtomicInteger asked = new AtomicInteger();
+        Map<String, Object> read =
+                preview.data(
+                        "alice",
+                        dv,
+                        id,
+                        (DataEaseDashboardRenderer.Range) null,
+                        request -> asked.incrementAndGet() == 1 ? none : answer());
+        assertThat((List<?>) read.get("rows")).hasSize(1);
+        assertThat(asked).hasValue(2);
+        assertThat(preview.outcome("alice", dv, id)).contains("有数据");
+
+        // Where there really is nothing, the next one to ask some seconds later looks again.
+        java.util.concurrent.atomic.AtomicReference<Instant> now =
+                new java.util.concurrent.atomic.AtomicReference<>(
+                        Instant.parse("2026-12-26T04:00:00Z"));
+        DataEasePreview later =
+                new DataEasePreview(
+                        json,
+                        builder,
+                        new Clock() {
+                            @Override
+                            public java.time.ZoneId getZone() {
+                                return ZoneOffset.UTC;
+                            }
+
+                            @Override
+                            public Clock withZone(java.time.ZoneId zone) {
+                                return Clock.fixed(now.get(), zone);
+                            }
+
+                            @Override
+                            public Instant instant() {
+                                return now.get();
+                            }
+                        });
+        asked.set(0);
+        Function<JsonNode, JsonNode> empty =
+                request -> {
+                    asked.incrementAndGet();
+                    return none;
+                };
+        for (int i = 0; i < 3; i++)
+            later.data("alice", dv, id, (DataEaseDashboardRenderer.Range) null, empty);
+        assertThat(asked).as("the charts of one page share it").hasValue(2);
+        assertThat(later.outcome("alice", dv, id)).isEqualTo("没有数据");
+        now.set(now.get().plusSeconds(11));
+        later.data("alice", dv, id, (DataEaseDashboardRenderer.Range) null, empty);
+        assertThat(asked).hasValue(4);
+    }
+
     @Test
     @Timeout(20)
     void aReadGoesOnWhenNobodyWaitsAndThePageJoinsIt() throws Exception {

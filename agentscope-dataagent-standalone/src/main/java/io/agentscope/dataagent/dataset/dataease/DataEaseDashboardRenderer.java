@@ -113,6 +113,7 @@ public final class DataEaseDashboardRenderer {
         DataEaseTheme look = DataEaseTheme.near(style);
         out.put("dark", look == DataEaseTheme.DARK);
         out.put("look", look.colors());
+        out.put("palette", DataEasePalette.of(DataEaseLook.chartColors(style)).id());
         if (range != null) {
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("from", range.from().toString());
@@ -137,6 +138,8 @@ public final class DataEaseDashboardRenderer {
             b.put("h", Math.max(1, c.path("sizeY").asInt(4)));
             String inner = c.path("innerType").asText();
             JsonNode view = views.path(id);
+            DataEaseDashboardSpec.Paint own = DataEasePaint.read(view, style);
+            if (own != null) b.put("paint", own);
             if ("VQuery".equals(inner)) {
                 b.put("kind", "query");
                 b.put("background", c.at("/commonBackground/backgroundColor").asText());
@@ -216,8 +219,10 @@ public final class DataEaseDashboardRenderer {
         ObjectNode o = trend ? DataEaseIndicatorTrend.lines(request) : request.deepCopy();
         if (trend) o.put("asked", DataEaseIndicatorTrend.TYPE);
         if (trend && DataEaseIndicatorTrend.summary(request)) o.put("total", true);
-        // How its numbers are written is decided after a first look at them.
-        if (trend) for (JsonNode f : o.path("yAxis")) ((ObjectNode) f).remove("formatterCfg");
+        // How its numbers are written makes no other numbers of them.
+        for (String slot : List.of("yAxis", "yAxisExt"))
+            for (JsonNode f : o.path(slot))
+                if (f instanceof ObjectNode field) field.remove("formatterCfg");
         o.remove(List.of("id", "title", "sceneId", "customAttr", "customStyle"));
         // Lines at an average are worked out with the data; names, colours and targets are not.
         if (o.path("senior") instanceof ObjectNode senior && senior.has("assistLineCfg"))
@@ -398,6 +403,43 @@ public final class DataEaseDashboardRenderer {
         return v;
     }
 
+    private static void written(Map<String, Object> column, JsonNode format) {
+        column.remove("percent");
+        column.remove("places");
+        if (format == null) return;
+        String type = format.path("type").asText();
+        if ("percent".equals(type)) column.put("percent", format.path("decimalCount").asInt(2));
+        else if ("value".equals(type) && format.path("unit").asInt(1) == 1)
+            column.put("places", format.path("decimalCount").asInt(2));
+    }
+
+    /** How each of a chart's measures is written, in their order. */
+    static List<Map<String, Object>> formats(JsonNode view) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (JsonNode f : DataEaseDualAxis.measures(view)) {
+            Map<String, Object> one = new LinkedHashMap<>();
+            written(one, f.path("formatterCfg"));
+            out.add(one);
+        }
+        return out;
+    }
+
+    /** An answer's columns with the formats a chart has now: they may have changed since. */
+    static List<Map<String, Object>> written(List<?> columns, JsonNode view) {
+        List<JsonNode> measures = new ArrayList<>();
+        for (JsonNode f : DataEaseDualAxis.measures(view)) measures.add(f.path("formatterCfg"));
+        List<Map<String, Object>> out = new ArrayList<>();
+        int m = 0;
+        for (Object c : columns) {
+            Map<String, Object> column = new LinkedHashMap<>();
+            ((Map<?, ?>) c).forEach((k, v) -> column.put(String.valueOf(k), v));
+            if ("measure".equals(column.get("role")) && m < measures.size())
+                written(column, measures.get(m++));
+            out.add(column);
+        }
+        return out;
+    }
+
     /** One chart: its kind, title, columns (dimensions first) and rows, or the read error. */
     Map<String, Object> chart(JsonNode view, Function<JsonNode, JsonNode> fetch, JsonNode request) {
         Map<String, Object> out = meta(view);
@@ -438,11 +480,7 @@ public final class DataEaseDashboardRenderer {
                 col.put("label", dual ? DataEaseDualAxis.plain(label) : label);
                 String role = roles.getOrDefault(f.path("id").asText(), "measure");
                 col.put("role", role);
-                JsonNode format = formats.get(f.path("id").asText());
-                if ("measure".equals(role)
-                        && format != null
-                        && "percent".equals(format.path("type").asText()))
-                    col.put("percent", format.path("decimalCount").asInt(2));
+                if ("measure".equals(role)) written(col, formats.get(f.path("id").asText()));
                 columns.add(col);
                 keys.add(f.path("dataeaseName").asText());
             }
@@ -511,6 +549,14 @@ public final class DataEaseDashboardRenderer {
             colors.forEach(c -> list.add(c.asText()));
             out.put("colors", list);
         }
+        Map<String, String> parts = new LinkedHashMap<>();
+        for (JsonNode one : view.at("/customAttr/basicStyle/seriesColor"))
+            parts.put(one.path("name").asText(one.path("id").asText()), one.path("color").asText());
+        if (!parts.isEmpty()) out.put("partColors", parts);
+        if ("indicator".equals(view.path("type").asText())) {
+            String number = view.at("/customAttr/indicator/color").asText("");
+            if (!number.isBlank()) out.put("numberColor", number);
+        }
         if (DataEaseDualAxis.is(view)) {
             String right = view.at("/customAttr/basicStyle/subColors/0").asText("");
             if (!right.isBlank()) out.put("rightColor", right);
@@ -520,7 +566,8 @@ public final class DataEaseDashboardRenderer {
         if (widths != null) out.put("widths", widths);
         JsonNode attr = view.path("customAttr");
         if (attr.isTextual()) attr = read(attr.asText("{}"));
-        if (attr.path("label").path("show").asBoolean(false)) out.put("labels", true);
+        if (attr.path("label").path("show").asBoolean(false) && DataEaseReading.numbers(view))
+            out.put("labels", true);
         JsonNode basic = attr.path("basicStyle");
         String type = view.path("type").asText();
         if (type.startsWith("bar") || DataEaseDualAxis.is(type))

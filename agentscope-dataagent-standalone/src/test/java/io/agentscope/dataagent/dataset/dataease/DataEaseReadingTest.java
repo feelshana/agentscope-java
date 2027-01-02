@@ -260,6 +260,82 @@ class DataEaseReadingTest {
         assertThat(reads).isZero();
     }
 
+    // ---- numbers ----
+
+    @Test
+    void everyNumberIsWrittenWhereThereIsRoomForIt() {
+        String line = id("每日时长");
+        assertThat(edit(line, "\"numbers\":true").changed()).containsExactly("「每日时长」：写出每个数");
+        JsonNode label = view(line).at("/customAttr/label");
+        assertThat(label.path("show").asBoolean()).isTrue();
+        assertThat(label.at("/seriesLabelFormatter/0/show").asBoolean()).isTrue();
+        assertThat(DataEaseReading.read(view(line)).numbers()).isTrue();
+        // Marking both ends as well, and back to those two only.
+        edit(line, "\"extremes\":true");
+        label = view(line).at("/customAttr/label/seriesLabelFormatter/0");
+        assertThat(label.path("show").asBoolean()).isTrue();
+        assertThat(label.path("showExtremum").asBoolean()).isTrue();
+        assertThat(edit(line, "\"numbers\":false").changed()).containsExactly("「每日时长」：不写每个数");
+        label = view(line).at("/customAttr/label/seriesLabelFormatter/0");
+        assertThat(label.path("show").asBoolean()).isFalse();
+        assertThat(label.path("showExtremum").asBoolean()).isTrue();
+
+        // Bars lying down say their numbers instead of having a scale.
+        String ranking = id("部门排行前 10");
+        assertThat(DataEaseReading.read(view(ranking)).numbers()).isNull();
+        edit(ranking, "\"numbers\":false");
+        assertThat(view(ranking).at("/customAttr/label/show").asBoolean()).isFalse();
+        assertThat(view(ranking).at("/customStyle/xAxis/axisLabel/show").asBoolean()).isTrue();
+        edit(ranking, "\"numbers\":true");
+        assertThat(outline.item(ranking).reading().numbers()).isNull();
+        assertThat(view(ranking).at("/customStyle/xAxis/axisLabel/show").asBoolean()).isFalse();
+
+        refuses(id("次数和人数"), "\"numbers\":true", "叠在一起看不清");
+        refuses(id("类型占比"), "\"numbers\":true", "已经写出了每一类的占比");
+        refuses(id("总次数（最新一天）"), "\"numbers\":true", "本来就写着数值");
+    }
+
+    /** DataEase would write an average with all its digits, in every place it turns up. */
+    @Test
+    void averagesAndChosenDecimalsAreWrittenTheSameEverywhere() {
+        String line = id("每日时长");
+        JsonNode v = view(line);
+        assertThat(v.at("/yAxis/0/formatterCfg/type").asText())
+                .as("a sum of fractions has as many digits as an average")
+                .isEqualTo("value");
+        edit(line, "\"measures\":[{\"field\":\"时长\",\"agg\":\"avg\"}]");
+        v = view(line);
+        for (String at :
+                List.of(
+                        "/yAxis/0/formatterCfg",
+                        "/customAttr/tooltip/seriesTooltipFormatter/0/formatterCfg")) {
+            assertThat(v.at(at).path("type").asText()).as(at).isEqualTo("value");
+            assertThat(v.at(at).path("decimalCount").asInt()).as(at).isEqualTo(2);
+        }
+        assertThat(DataEaseReading.read(v).places()).as("nobody chose that").isNull();
+
+        assertThat(edit(line, "\"places\":0,\"extremes\":true").changed().get(0))
+                .contains("保留 0 位小数");
+        v = view(line);
+        assertThat(v.at("/yAxis/0/formatterCfg/decimalCount").asInt()).isZero();
+        assertThat(
+                        v.at("/customAttr/label/seriesLabelFormatter/0/formatterCfg/decimalCount")
+                                .asInt())
+                .isZero();
+        assertThat(DataEaseReading.read(v).places()).isZero();
+        edit(line, "\"type\":\"area\"");
+        assertThat(outline.item(line).reading().places()).isZero();
+        edit(line, "\"places\":-1");
+        assertThat(view(line).at("/yAxis/0/formatterCfg/decimalCount").asInt()).isEqualTo(2);
+
+        // What is counted is whole, until somebody says otherwise.
+        String card = id("总次数（最新一天）");
+        edit(card, "\"places\":1");
+        assertThat(DataEaseReading.read(view(card)).places()).isEqualTo(1);
+        refuses(card, "\"places\":9", "最多保留 4 位");
+        refuses(id("类型占比"), "\"places\":1", "写的是占比");
+    }
+
     // ---- marks ----
 
     @Test
@@ -484,7 +560,7 @@ class DataEaseReadingTest {
     void twoMeasuresGetAnAxisEach() {
         String both = id("次数和人数");
         var r = edit(both, "\"type\":\"chart-mix\"");
-        assertThat(r.changed().get(0)).contains("双轴图");
+        assertThat(r.changed().get(0)).contains("柱线组合图");
         JsonNode v = view(both);
         assertThat(v.path("type").asText()).isEqualTo("chart-mix");
         assertThat(v.path("yAxis")).hasSize(1);
@@ -512,7 +588,7 @@ class DataEaseReadingTest {
                 .usingRecursiveComparison()
                 .ignoringFields("decimals", "decimalsRight")
                 .isEqualTo(outline.item(both).reading());
-        refuses(both, "\"extremes\":true", "双轴图标不出最高和最低点");
+        refuses(both, "\"extremes\":true", "柱线组合图标不出最高和最低点");
 
         // Back to one axis: what belonged to the right one goes, with a word.
         r = edit(both, "\"type\":\"line\"");
@@ -595,7 +671,7 @@ class DataEaseReadingTest {
             assertThat(kept).as(l.toString()).isTrue();
         }
         // Another look changes the platform's own colours only.
-        DataEaseTheme.DARK.paintChart(view, json.createObjectNode());
+        DataEaseTheme.DARK.paintChart(view, json.createObjectNode(), DataEaseTheme.DARK.palette());
         assertThat(view.at("/senior/assistLineCfg/assistLine").toString())
                 .contains("#123456", "#ff0000", "#00ff00");
     }

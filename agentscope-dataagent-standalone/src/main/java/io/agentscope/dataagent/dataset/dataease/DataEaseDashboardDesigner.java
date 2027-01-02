@@ -288,7 +288,7 @@ final class DataEaseDashboardDesigner {
         }
 
         List<String> order = sectionOrder(items, sources.stream().map(Source::name).toList());
-        boolean headings = decorated && order.size() > 1 && items.size() >= 4;
+        boolean headings = decorated && order.size() > 1 && items.size() >= HEADED;
         for (String section : order) {
             List<Item> inSection =
                     items.stream()
@@ -309,6 +309,9 @@ final class DataEaseDashboardDesigner {
         }
         return new Page(out, views);
     }
+
+    /** Charts a page has at least before its sections get headings. */
+    private static final int HEADED = 4;
 
     /** A section heading across the page. */
     ObjectNode heading(String section, int y, String dashboardId, ObjectNode views, int dragId) {
@@ -342,19 +345,30 @@ final class DataEaseDashboardDesigner {
     }
 
     /**
-     * A section that is only one key figure joins the next one with charts: a single number on a
-     * line of its own leaves the line empty.
+     * A section that is only one key figure joins the charts of its own dataset, or else the next
+     * ones: a single number on a line of its own leaves the line empty. Under the heading of another
+     * dataset it would be read as a number of that one, so there it stays by itself.
      */
     private static List<Item> joined(List<Item> items, List<String> order) {
         for (int i = 0; i + 1 < order.size(); i++) {
             String from = order.get(i);
-            String to = order.get(i + 1);
             List<Item> mine = items.stream().filter(x -> from.equals(x.section())).toList();
+            if (!alone(mine)) continue;
+            String table = mine.get(0).tableId();
+            String own =
+                    items.stream()
+                            .filter(x -> !from.equals(x.section()) && table.equals(x.tableId()))
+                            .filter(x -> rank(x) != 0 && rank(x) != 3)
+                            .map(Item::section)
+                            .findFirst()
+                            .orElse(null);
+            if (own == null && items.size() >= HEADED) continue;
+            String to = own == null ? order.get(i + 1) : own;
             boolean charts =
                     items.stream()
                             .anyMatch(x -> to.equals(x.section()) && rank(x) != 0 && rank(x) != 3);
             boolean figures = items.stream().anyMatch(x -> to.equals(x.section()) && rank(x) == 0);
-            if (!alone(mine) || !charts || figures) continue;
+            if (!charts || figures) continue;
             return items.stream().map(x -> from.equals(x.section()) ? x.in(to) : x).toList();
         }
         return items;

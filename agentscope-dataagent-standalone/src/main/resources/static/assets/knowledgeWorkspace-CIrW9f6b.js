@@ -1,0 +1,1 @@
+import{c as s,m as r}from"./index-Bdk_Db0w.js";async function c(a,n={}){const t=await s(a,{...n,headers:{Authorization:`Bearer ${r()}`,"Content-Type":"application/json"}});if(!t.ok){const o=await t.json().catch(()=>({}));throw new Error(o.message||o.detail||"操作失败，请重试")}const e=await t.text();return e?JSON.parse(e):void 0}export{c as k};

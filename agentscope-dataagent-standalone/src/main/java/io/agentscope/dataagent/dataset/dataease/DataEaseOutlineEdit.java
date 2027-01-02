@@ -8,6 +8,7 @@ import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Sort;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Target;
 import io.agentscope.dataagent.dataset.dataease.DataEaseReading.Wanted;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A change to an outline, from a click or from the assistant. It says the same things in the same
@@ -20,6 +21,7 @@ import java.util.List;
  * @param datasets changes to a dataset's block
  * @param theme new look of the whole page
  * @param layout new arrangement of the whole page
+ * @param palette new colours of all charts
  */
 public record DataEaseOutlineEdit(
         String title,
@@ -32,7 +34,8 @@ public record DataEaseOutlineEdit(
         List<String> remove,
         List<List<String>> swap,
         String theme,
-        String layout) {
+        String layout,
+        String palette) {
 
     public DataEaseOutlineEdit(
             String title,
@@ -54,6 +57,7 @@ public record DataEaseOutlineEdit(
                 add,
                 remove,
                 swap,
+                null,
                 null,
                 null);
     }
@@ -95,6 +99,10 @@ public record DataEaseOutlineEdit(
                                         u.targets(),
                                         u.value(),
                                         u.compares(),
+                                        u.color(),
+                                        u.colorOf(),
+                                        u.numbers(),
+                                        u.places(),
                                         null,
                                         null)),
                 each(add, Add::forDashboard),
@@ -104,7 +112,8 @@ public record DataEaseOutlineEdit(
                 null,
                 dateFilter,
                 theme,
-                layout);
+                layout,
+                palette);
     }
 
     private static <A, B> List<B> each(List<A> all, java.util.function.Function<A, B> change) {
@@ -149,9 +158,17 @@ public record DataEaseOutlineEdit(
             /* Indicator trend: latest or total. */
             String value,
             /* Its comparisons, for all measures; an empty list takes them off. */
-            List<String> compares) {
+            List<String> compares,
+            /* One colour or a set of colours for this chart alone; empty goes with the page again. */
+            String color,
+            /* Colours for some of its measures or field values, by name; empty for the usual one. */
+            Map<String, String> colorOf,
+            /* Whether every bar or point says its number; null for what is usual for the type. */
+            Boolean numbers,
+            /* Decimals of its numbers, -1 for as many as the platform finds right. */
+            Integer places) {
         Wanted reading() {
-            return new Wanted(axis, axisRight, extremes, average, targets);
+            return new Wanted(axis, axisRight, extremes, average, targets, numbers, places);
         }
 
         public Update(
@@ -180,6 +197,10 @@ public record DataEaseOutlineEdit(
                     dateFilter,
                     series,
                     filter,
+                    null,
+                    null,
+                    null,
+                    null,
                     null,
                     null,
                     null,
@@ -240,9 +261,15 @@ public record DataEaseOutlineEdit(
             List<String> average,
             List<Target> targets,
             String value,
-            List<String> compares) {
+            List<String> compares,
+            String color,
+            Map<String, String> colorOf,
+            /* Whether every bar or point says its number; null for what is usual for the type. */
+            Boolean numbers,
+            /* Decimals of its numbers, -1 for as many as the platform finds right. */
+            Integer places) {
         Wanted reading() {
-            return new Wanted(axis, axisRight, extremes, average, targets);
+            return new Wanted(axis, axisRight, extremes, average, targets, numbers, places);
         }
 
         /** The same chart for the dashboard made from an outline. */
@@ -270,6 +297,10 @@ public record DataEaseOutlineEdit(
                     targets,
                     value,
                     compares,
+                    color,
+                    colorOf,
+                    numbers,
+                    places,
                     null,
                     null);
         }
@@ -305,6 +336,10 @@ public record DataEaseOutlineEdit(
                     null,
                     null,
                     null,
+                    null,
+                    null,
+                    null,
+                    null,
                     null);
         }
     }
@@ -322,5 +357,6 @@ public record DataEaseOutlineEdit(
             List<Add> charts,
             List<String> replace,
             String theme,
-            String layout) {}
+            String layout,
+            String palette) {}
 }

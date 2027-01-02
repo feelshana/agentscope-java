@@ -28,6 +28,7 @@ import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Target;
 import io.agentscope.dataagent.dataset.dataease.DataEaseDashboardSpec.Trend;
 import io.agentscope.dataagent.dataset.dataease.DataEaseReading.Wanted;
 import java.util.List;
+import java.util.Map;
 
 /**
  * A change to an existing dashboard. It names only what changes; the platform leaves every chart,
@@ -38,6 +39,7 @@ import java.util.List;
  * @param dateFilter new default period of the page's date filter
  * @param theme new look of the whole page
  * @param layout arranges the whole page anew; the only way charts nobody named change their order
+ * @param palette new colours of all charts but those that have some of their own
  */
 public record DataEaseDashboardEdit(
         List<Update> update,
@@ -48,7 +50,8 @@ public record DataEaseDashboardEdit(
         String subtitle,
         DateFilter dateFilter,
         String theme,
-        String layout) {
+        String layout,
+        String palette) {
 
     /**
      * Changes to one chart: a property left out keeps its current setting. The question a chart
@@ -82,12 +85,20 @@ public record DataEaseDashboardEdit(
             /* Indicator trend: latest or total, and the comparisons under every number. */
             String value,
             List<String> compares,
+            /* One colour or a set of colours for this chart alone; empty goes with the page again. */
+            String color,
+            /* Colours for some of its measures or field values, by name; empty for the usual one. */
+            Map<String, String> colorOf,
+            /* Whether every bar or point says its number; null for what is usual for the type. */
+            Boolean numbers,
+            /* Decimals of its numbers, -1 for as many as the platform finds right. */
+            Integer places,
             /* What the rules made of the reading aids, for the whole chart; nobody else writes it. */
             @JsonIgnore Reading settled,
             /* The same for the cells of an indicator trend. */
             @JsonIgnore Trend trend) {
         Wanted reading() {
-            return new Wanted(axis, axisRight, extremes, average, targets);
+            return new Wanted(axis, axisRight, extremes, average, targets, numbers, places);
         }
 
         /** The same change to a card, which has room for this number only. */
@@ -113,6 +124,10 @@ public record DataEaseDashboardEdit(
                     targets,
                     null,
                     null,
+                    null,
+                    null,
+                    numbers,
+                    places,
                     null,
                     null);
         }
@@ -145,6 +160,10 @@ public record DataEaseDashboardEdit(
                     dateField,
                     series,
                     filter,
+                    null,
+                    null,
+                    null,
+                    null,
                     null,
                     null,
                     null,
@@ -187,12 +206,20 @@ public record DataEaseDashboardEdit(
             /* Indicator trend: latest or total, and the comparisons under every number. */
             String value,
             List<String> compares,
+            /* One colour or a set of colours for this chart alone; empty goes with the page again. */
+            String color,
+            /* Colours for some of its measures or field values, by name; empty for the usual one. */
+            Map<String, String> colorOf,
+            /* Whether every bar or point says its number; null for what is usual for the type. */
+            Boolean numbers,
+            /* Decimals of its numbers, -1 for as many as the platform finds right. */
+            Integer places,
             /* What the rules made of the reading aids, for the whole chart; nobody else writes it. */
             @JsonIgnore Reading settled,
             /* The same for the cells of an indicator trend. */
             @JsonIgnore Trend trend) {
         Wanted reading() {
-            return new Wanted(axis, axisRight, extremes, average, targets);
+            return new Wanted(axis, axisRight, extremes, average, targets, numbers, places);
         }
 
         Chart chart() {
