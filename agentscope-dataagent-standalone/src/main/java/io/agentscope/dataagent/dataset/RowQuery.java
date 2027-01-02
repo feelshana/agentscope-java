@@ -263,10 +263,14 @@ public final class RowQuery {
         List<String> grouped = new ArrayList<>();
         List<String> plain = new ArrayList<>();
         for (String d : CaliberList.texts(args.get("dimensions"))) {
+            // Written as in groupBy: a dimension's name, column or label, or a word for the period.
+            String name = PlanArgs.groupName(dimensions, d);
+            if (name == null) return refuse(args, PlanArgs.unknownGroup(dimensions, d));
             CaliberRows.Dimension of =
-                    dimensions.stream().filter(x -> x.name().equals(d)).findFirst().orElse(null);
-            if (of != null) grouped.add(of.column());
-            else plain.add(d);
+                    dimensions.stream().filter(x -> x.name().equals(name)).findFirst().orElse(null);
+            List<String> into = of == null ? plain : grouped;
+            String member = of == null ? name : of.column();
+            if (!into.contains(member)) into.add(member);
         }
 
         Map<String, String> defaults = list.lookup().defaults();
