@@ -322,7 +322,14 @@ public final class CaliberQueryGate {
         DimensionDictionary dict = DimensionDictionary.read(published, listPath);
         args = mergePeriods(args);
         if (list.lookup() != null) {
-            String time = hasPeriodFilter(args) ? time(cube, list, args) : null;
+            // The grouping is written in the plan and translated later, so it is read here too.
+            String time =
+                    hasPeriodFilter(args)
+                            ? time(
+                                    cube,
+                                    list,
+                                    PlanArgs.grouped(args, CaliberRows.dimensions(list, dict)))
+                            : null;
             if (time != null) return new PreparedQuery(args, null, time);
             PreparedQuery q = RowQuery.prepare(published, listPath, list, dict, args, asked);
             return q.defaultPeriod() == null || today == null
@@ -1055,6 +1062,8 @@ public final class CaliberQueryGate {
         CaliberList.Time t = list.scenario().time();
         if (t == null) return null;
         String unit = "month".equals(t.grain()) ? "月" : "日";
+        // The parameter this table's card tells the model to split by.
+        String split = list.lookup() != null ? PlanArgs.GROUP_BY : "dimensions";
         String example = CaliberCompiler.periodFilterExample(t);
         String sample = example.substring(example.lastIndexOf(':') + 1);
         String spec = args.get("time_dimension") instanceof String s ? s.strip() : "";
@@ -1065,7 +1074,9 @@ public final class CaliberQueryGate {
                     + example
                     + "；问多个"
                     + unit
-                    + "时在 dimensions 中加入 period 逐"
+                    + "时在 "
+                    + split
+                    + " 中加入 period 逐"
                     + unit
                     + "列出。";
         boolean grouped =
@@ -1109,7 +1120,9 @@ public final class CaliberQueryGate {
                     + unit
                     + "预先算好的统计结果，筛选了多个"
                     + unit
-                    + "时必须在 dimensions 中加入 period 逐"
+                    + "时必须在 "
+                    + split
+                    + " 中加入 period 逐"
                     + unit
                     + "列出，不能把多"
                     + unit

@@ -596,6 +596,7 @@ class RowQueryTest {
         assertThat(card)
                 .contains("- members：在订会员数（默认：没说具体指标时用它）", "## 可以拆开看的维度（groupBy）")
                 .contains("period:eq:20261001", "groupBy 写 period")
+                .contains("没说日期时不写 period，由平台取前日", "不算说了日期")
                 .doesNotContain("dimensions", "不能写进 filters", "来源列 c1");
         assertThat(card.split("每个结果只取一行", -1)).hasSize(2);
         assertThat(card.split("只说统计对象|没说具体指标", -1)).hasSize(2);
@@ -720,6 +721,49 @@ class RowQueryTest {
         assertThat(q.refusal()).isNull();
         assertThat(filters(q)).isEqualTo(filters(ask("大屏自主付费用户有多少", said("大屏,自主付费"))));
         assertThat(q.args()).doesNotContainKeys("scope", "groupBy", "analysis", "assumptions");
+    }
+
+    /** groupBy is how these tables split, so a run of days grouped by it is listed day by day. */
+    @Test
+    void aRunOfDaysGroupedByThePlanIsAccepted() {
+        for (String period : List.of("period", "日期")) {
+            var q = ask("会员11月情况分析", range(List.of(), List.of(period)));
+            assertThat(q.refusal()).isNull();
+            assertThat(filters(q)).contains("period:gte:20261201", "period:lte:20261205");
+            assertThat(CaliberList.texts(q.args().get("dimensions"))).containsExactly("period");
+        }
+        var split = ask("会员各渠道每天", range(List.of(), List.of("period", "渠道")));
+        assertThat(split.refusal()).isNull();
+        assertThat(CaliberList.texts(split.args().get("dimensions")))
+                .containsExactlyInAnyOrder("period", "channel_dim");
+    }
+
+    /** A dimension's own words work in dimensions too, alone or repeated from groupBy. */
+    @Test
+    void dimensionsTakeTheWordsGroupByTakes() {
+        for (List<String> groupBy : List.of(List.<String>of(), List.of("period", "渠道"))) {
+            var q = ask("会员各渠道每天", range(List.of("period", "渠道"), groupBy));
+            assertThat(q.refusal()).isNull();
+            assertThat(CaliberList.texts(q.args().get("dimensions")))
+                    .containsExactlyInAnyOrder("period", "channel_dim");
+        }
+        assertThat(ask("会员各城市每天", range(List.of("period", "城市"), List.of())).refusal())
+                .contains("「城市」不是本表的维度", "渠道", "groupBy");
+    }
+
+    /** Several days without the period stay refused, in the words the table's card uses. */
+    @Test
+    void aRunOfDaysSplitWithoutThePeriodIsToldToGroupByIt() {
+        assertThat(ask("会员各渠道", range(List.of(), List.of("渠道"))).refusal())
+                .contains("groupBy 中加入 period", "多日的值相加")
+                .doesNotContain("dimensions");
+    }
+
+    private static Map<String, Object> range(List<String> dimensions, List<String> groupBy) {
+        Map<String, Object> out =
+                args(List.of("period:gte:20261201", "period:lte:20261205"), dimensions);
+        if (!groupBy.isEmpty()) out.put("groupBy", groupBy);
+        return out;
     }
 
     /** The screenshot case: analysis words limit nothing and need no basis in the table. */

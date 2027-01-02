@@ -637,6 +637,64 @@ class WrenScopedMcpClientTest {
         verify(gateway, org.mockito.Mockito.times(2)).call("a", "run_sql", args);
     }
 
+    /** One retry covers a passing fault; the same failing query is then no longer sent. */
+    @Test
+    void theSameFailingQueryIsNotSentAThirdTime() {
+        grant("alice", "a");
+        var client = client("alice", "a");
+        var args = Map.<String, Object>of("sql", "SELECT 1");
+        when(gateway.call(eq("a"), eq("run_sql"), anyMap()))
+                .thenReturn(new WrenQueryGateway.WrenCallResult(false, "Unknown dimension 'x'"));
+        assertThat(text(client.callTool("run_sql", args).block()))
+                .isEqualTo("Unknown dimension 'x'");
+        assertThat(text(client.callTool("run_sql", args).block()))
+                .contains("Unknown dimension 'x'", "已经失败 2 次");
+        var third = client.callTool("run_sql", args).block();
+        assertThat(third.isError()).isTrue();
+        assertThat(text(third)).contains("Unknown dimension 'x'", "没有再执行");
+        verify(gateway, org.mockito.Mockito.times(2)).call("a", "run_sql", args);
+        // Another query is not affected, and access is still checked first.
+        client.callTool("run_sql", Map.of("sql", "SELECT 2")).block();
+        verify(gateway).call("a", "run_sql", Map.of("sql", "SELECT 2"));
+        when(groups.queryGroups("alice", List.of("a"))).thenReturn(List.of());
+        assertThatThrownBy(() -> client.callTool("run_sql", args).block())
+                .isInstanceOf(DatasetException.class);
+    }
+
+    /** A refusal keeps its reason; repeated unchanged, it also says to stop. */
+    @Test
+    void theSameRefusedQueryIsToldToStop(@TempDir Path published) throws Exception {
+        var client = lookupClient(published, "会员有多少");
+        Map<String, Object> args =
+                Map.of(
+                        "cube", "vip_metrics",
+                        "measures", List.of("members"),
+                        "filters", List.of("period:gte:20261201", "period:lte:20261205"));
+        assertThatThrownBy(() -> client.callTool("query_cube", args).block())
+                .hasMessageContaining("groupBy 中加入 period")
+                .hasMessageNotContaining("已经失败");
+        assertThatThrownBy(() -> client.callTool("query_cube", args).block())
+                .hasMessageContaining("groupBy 中加入 period")
+                .hasMessageContaining("已经失败 2 次");
+        verify(gateway, never()).call(eq("a"), eq("query_cube"), anyMap());
+    }
+
+    /** A name first refused is accepted, and run, once a result of the turn showed it. */
+    @Test
+    void aQueryRefusedTwiceStillRunsWhenItLaterStands(@TempDir Path published) throws Exception {
+        var client = lookupClient(published, "会员有多少");
+        when(gateway.call(eq("a"), eq("query_cube"), anyMap()))
+                .thenReturn(
+                        new WrenQueryGateway.WrenCallResult(
+                                true,
+                                "{\"columns\":[\"kind_dim\",\"members\"],\"rows\":[[\"足球\",6]]}"));
+        for (int i = 0; i < 2; i++)
+            assertThatThrownBy(() -> client.callTool("query_cube", footballQuery()).block())
+                    .isInstanceOf(DatasetException.class);
+        client.callTool("query_cube", screenQuery()).block();
+        assertThat(client.callTool("query_cube", footballQuery()).block().isError()).isFalse();
+    }
+
     private final DatasetGroupService groups = mock(DatasetGroupService.class);
     private final io.agentscope.dataagent.dataset.ExternalDataSourceAccess sources =
             mock(io.agentscope.dataagent.dataset.ExternalDataSourceAccess.class);
